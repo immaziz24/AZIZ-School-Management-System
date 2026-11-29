@@ -262,6 +262,8 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   const thisMonth = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
   S.classFees = { ...(profile.classFees || {}) };
   function feesSec() {
+    // A coaching centre now manages every fee screen under Fees & Finance; Settings keeps no second copy.
+    if (inst.type === 'coaching') return h('div', {}, head('Fee settings', 'Class fees, due days and grace days are now set where fees are managed.'), h('div', { class: 'scard' }, h('p', {}, 'Open Fees & Finance → Fee Settings to set the monthly fee for each class, the default due day and the grace days.'), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => guard(() => go('Fees')) }, 'Open Fees & Finance'))));
     const tabs = [['class', 'Class-wise fees'], ['students', 'Students by class'], ['more', 'Collect & history']];
     if (!tabs.some(([k]) => k === view.fsub)) view.fsub = 'class';
     const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { type: 'button', ...(view.fsub === k ? { 'aria-current': 'true' } : {}), onclick: () => guard(() => { view.fsub = k; draw(); }) }, l)));
