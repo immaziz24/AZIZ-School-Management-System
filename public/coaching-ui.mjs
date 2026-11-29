@@ -93,6 +93,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
     const fileBase = (t) => (t.name || 'teacher').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-profile';
     // Downloads start straight away: nothing opens, the button just says "Preparing" while the file is drawn in the browser.
+    let logoCache;
+    const getLogo = async () => { if (logoCache === undefined) { try { logoCache = (await api('institutionLogoGet')).dataUrl || ''; } catch (e) { logoCache = ''; } } return logoCache; };
     const jpegBytes = (cv, q) => { const bin = atob(cv.toDataURL('image/jpeg', q).split(',')[1]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };
     const tick = () => new Promise((res) => setTimeout(res, 30));
     const photoOf = (t) => (t.hasPhoto ? api('coachingTeacherPhotoGet', { teacherId: t.id }).then((r) => r.dataUrl || '').catch(() => '') : Promise.resolve(''));
@@ -107,9 +109,13 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
           saveBlob(new Blob([pdfFromJpegs(parts, 595.28, 841.89)], { type: 'application/pdf' }), stem + '-profile.pdf'); }
         else { const cv = await paintTeacherCard({ ...base, scale: kind === 'uhd' ? 2 : 1 }); await tick();
           await new Promise((res, rej) => cv.toBlob((b) => { if (!b) { rej(new Error('empty')); return; } saveBlob(b, stem + (kind === 'uhd' ? '-profile-card-ultra-hd.png' : '-profile-card.png')); res(); }, 'image/png')); cv.width = 1; }
-      } catch (e) { window.alert('Could not make the file. Please try again.'); }
+      } catch (e) { window.alert('Could not make the file (' + ((e && e.message) || 'unknown problem') + '). Please try again.'); }
       btn.disabled = false; btn.textContent = label;
     };
+    // Highest qualification is a real drop-down. A value saved earlier that is not in the list stays selectable.
+    const QUALS = ['Madhyamik / Class 10', 'Higher Secondary / Class 12', 'Graduate (B.A.)', 'Graduate (B.Sc.)', 'Graduate (B.Com.)', 'B.Tech', 'Post Graduate (M.A.)', 'Post Graduate (M.Sc.)', 'Post Graduate (M.Com.)', 'M.Tech', 'M.Phil', 'Ph.D.', 'Other'];
+    const qualBox = (value) => h('select', { name: 'highestQualification', 'aria-label': 'Highest qualification' }, h('option', { value: '' }, 'Choose highest qualification'),
+      [...new Set([...QUALS, ...(value ? [value] : [])])].map((x) => h('option', { value: x, selected: x === value ? true : undefined }, x)));
     const form = (t) => {
       const photoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'Teacher photo' }); const photoPrev = h('div', {});
       const showPhoto = (u) => photoPrev.replaceChildren(u ? h('img', { src: u, alt: 'Teacher photo', style: 'width:96px;height:120px;object-fit:cover;object-position:center top;border-radius:.5rem;border:1px solid #293346' }) : h('p', { class: 'hint' }, 'No photo yet.'));
