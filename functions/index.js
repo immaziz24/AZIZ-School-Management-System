@@ -1493,6 +1493,7 @@ function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
   const classFees = {};
   for (const c of Object.keys(cfIn).slice(0, 40)) { if (!c || c.length > 40 || c === '__proto__' || /^__.*__$/.test(c) || c.includes('/')) continue; const n = cfIn[c]; if (Number.isInteger(n) && n > 0 && n <= 100000000) classFees[c] = n; }
   clean.classFees = classFees;
+  { const g = Number(v.feeGraceDays); clean.feeGraceDays = Number.isInteger(g) && g >= 0 && g <= 15 ? g : 0; const dd = Number(v.defaultDueDay); clean.defaultDueDay = Number.isInteger(dd) && dd >= 1 && dd <= 28 ? dd : 10; }
   const templates = []; const tplIds = new Set();
   for (const t of (Array.isArray(v.templates) ? v.templates.slice(0, 20) : [])) {
     if (!t || typeof t !== 'object') continue;
@@ -1559,23 +1560,26 @@ function daysInMonth(cycle) { const [y, m] = cycle.split('-').map(Number); retur
 function dueDateFor(cycle, dueDay) { return cycle + '-' + String(Math.min(Math.max(1, dueDay), daysInMonth(cycle))).padStart(2, '0'); }
 const chargeIdFor = (studentId, cycle) => studentId + '_' + cycle;
 // paid, unpaid (not due yet or due today) or overdue (due date passed with a balance). Future cycles are never overdue.
-function chargeStatus(charge, today) {
+function addDays(dateStr, n) { const d = new Date(dateStr + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const daysBetween = (later, earlier) => Math.round((new Date(later + 'T00:00:00Z') - new Date(earlier + 'T00:00:00Z')) / 86400000);
+// paid, waived (everything forgiven, nothing paid), unpaid (not due yet, or inside the grace days) or overdue (grace days over, balance left).
+function chargeStatus(charge, today, graceDays = 0) {
   const balance = (charge.amountPaise || 0) - (charge.paidPaise || 0);
-  if (balance <= 0) return 'paid';
-  return charge.dueDate < today ? 'overdue' : 'unpaid';
+  if (balance <= 0) return (charge.waivedPaise || 0) > 0 && !(charge.paidPaise > 0) ? 'waived' : 'paid';
+  return addDays(charge.dueDate, Math.max(0, graceDays | 0)) < today ? 'overdue' : 'unpaid';
 }
-const WORST = { overdue: 3, unpaid: 2, paid: 1 };
+const WORST = { overdue: 3, unpaid: 2, paid: 1, waived: 1 };
 const worstStatus = (statuses) => statuses.reduce((a, b) => (WORST[b] > WORST[a] ? b : a), 'paid');
 // Spreads a payment over charges. With a target charge it goes only there; otherwise oldest due date first. Overpayment is refused.
-function allocatePayment(charges, amountPaise, targetId = '') {
+function allocatePayment(charges, amountPaise, targetId = '', allowAdvance = false) {
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) return { error: 'Enter an amount above zero.' };
   const open = charges.filter((c) => (c.amountPaise - c.paidPaise) > 0).sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id < b.id ? -1 : 1));
   const list = targetId ? open.filter((c) => c.id === targetId) : open;
   if (targetId && !list.length) return { error: 'That charge is already paid or does not exist.' };
   let left = amountPaise; const allocations = [];
   for (const c of list) { if (left <= 0) break; const take = Math.min(left, c.amountPaise - c.paidPaise); allocations.push({ chargeId: c.id, amountPaise: take }); left -= take; }
-  if (left > 0) return { error: 'That is more than the balance due. The most you can record is ' + (amountPaise - left) / 100 + ' rupees.' };
-  return { allocations };
+  if (left > 0 && !allowAdvance) return { error: 'That is more than the balance due. The most you can record is ' + (amountPaise - left) / 100 + ' rupees.' };
+  return { allocations, advancePaise: left > 0 ? left : 0 };
 }
 // Fee plan: a student's monthly fee and due day can change from a chosen month. Older months keep the plan that applied then.
 function nextCycle(cycle) { const [y, m] = cycle.split('-').map(Number); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); }
@@ -1583,7 +1587,8 @@ function planFor(plan, cycle, fallback) { const list = (Array.isArray(plan) ? pl
 function updatePlan(plan, entry) { return [...(Array.isArray(plan) ? plan : []).filter((p) => p.from < entry.from), entry]; }
 const receiptNoFor = (n) => 'R-' + String(n).padStart(6, '0');
 const STUDENT_STATUSES = ['active', 'inactive', 'archived'];
-const PAY_METHODS = ['cash', 'upi', 'bank'];
+const PAY_METHODS = ['cash', 'upi', 'bank', 'cheque', 'other'];
+const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', cheque: 'Cheque', other: 'Other', advance: 'Advance credit' };
 const ATT_STATUSES = ['present', 'absent', 'late', 'excused'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function cleanText(v, key, label, min, max, errors, out) {
@@ -1616,10 +1621,11 @@ function checkStudent(v, today = todayIST()) {
       else if (joinCycle && (Number(raw.slice(0, 4)) - Number(joinCycle.slice(0, 4))) * 12 + Number(raw.slice(5)) - Number(joinCycle.slice(5)) > 24) errors.feeStartMonth = 'Choose a month within two years of joining.';
       else c.feeStartCycle = raw;
     } }
-  for (const [key, label] of [['monthlyFee', 'Monthly fee'], ['admissionFee', 'Admission fee'], ['openingBalance', 'Opening balance']]) {
+  for (const [key, label] of [['monthlyFee', 'Monthly fee'], ['monthlyDiscount', 'Monthly discount'], ['admissionFee', 'Admission fee'], ['openingBalance', 'Opening balance']]) {
     const raw = v[key] === '' || v[key] == null ? '0' : v[key]; const p = rupeesToPaise(raw);
     if (p === null) errors[key] = label + ' must be an amount in rupees.'; c[key + 'Paise'] = p === null ? 0 : p;
   }
+  if (!errors.monthlyDiscount && !errors.monthlyFee && c.monthlyDiscountPaise > c.monthlyFeePaise) errors.monthlyDiscount = 'The discount cannot be more than the monthly fee.';
   const dd = Number(v.dueDay); if (!Number.isInteger(dd) || dd < 1 || dd > 31) errors.dueDay = 'Due day must be from 1 to 31.'; c.dueDay = Number.isInteger(dd) ? dd : 1;
   c.status = v.status === 'inactive' ? 'inactive' : 'active';
   return { ok: Object.keys(errors).length === 0, errors, clean: c };
@@ -1639,12 +1645,13 @@ function checkBatch(v) {
 function checkPayment(v, today = todayIST()) {
   const errors = {}; const amountPaise = rupeesToPaise(v.amount);
   if (amountPaise === null || amountPaise <= 0) errors.amount = 'Enter an amount above zero.';
-  if (!PAY_METHODS.includes(v.method)) errors.method = 'Choose cash, UPI or bank transfer.';
+  if (!PAY_METHODS.includes(v.method)) errors.method = 'Choose cash, UPI, bank transfer, cheque or other.';
   if (!validDate(v.paidOn)) errors.paidOn = 'Enter the payment date.'; else if (v.paidOn > today) errors.paidOn = 'The payment date cannot be in the future.';
   const note = typeof v.note === 'string' ? v.note.trim().slice(0, 100) : '';
   const key = typeof v.idempotencyKey === 'string' ? v.idempotencyKey.trim() : '';
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) errors.idempotencyKey = 'Missing request key. Reload and try again.';
-  return { ok: Object.keys(errors).length === 0, errors, clean: { amountPaise, method: v.method, paidOn: v.paidOn, note, idempotencyKey: key } };
+  const reference = typeof v.reference === 'string' ? v.reference.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { amountPaise, method: v.method, paidOn: v.paidOn, note, reference, idempotencyKey: key } };
 }
 function checkAttendanceEntries(entries, date, today = todayIST()) {
   if (!validDate(date)) return { error: 'Enter a valid date.' };
@@ -1657,6 +1664,69 @@ function checkAttendanceEntries(entries, date, today = todayIST()) {
     if (seen.has(studentId)) return { error: 'A student is listed twice.' }; seen.add(studentId); out.push({ studentId, status });
   }
   return { entries: out };
+}
+
+// ---- Fees & Finance (Phase 1): discounts, waivers, extra fees, ageing and the class-wise picture. Pure code. ----
+// A discount or a waiver lowers what is payable on ONE charge. The first amount is kept as originalAmountPaise so the ledger can show it.
+function applyRelief(charge, type, amountPaise) {
+  const paid = charge.paidPaise || 0; const balance = (charge.amountPaise || 0) - paid;
+  if (type !== 'discount' && type !== 'waiver') return { error: 'Choose discount or waiver.' };
+  if (balance <= 0) return { error: 'Nothing is due on this charge.' };
+  const take = type === 'waiver' && (amountPaise == null || amountPaise === 0) ? balance : amountPaise;
+  if (!Number.isInteger(take) || take <= 0) return { error: 'Enter an amount above zero.' };
+  if (take > balance) return { error: 'That is more than the balance due (' + balance / 100 + ' rupees).' };
+  return { taken: take, amountPaise: charge.amountPaise - take, balancePaise: balance - take, originalAmountPaise: charge.originalAmountPaise ?? charge.amountPaise,
+    discountPaise: (charge.discountPaise || 0) + (type === 'discount' ? take : 0), waivedPaise: (charge.waivedPaise || 0) + (type === 'waiver' ? take : 0) };
+}
+// A student's own monthly discount comes off each new monthly charge. It never goes below zero and never changes charges already made.
+function monthlyChargeAmounts(feePaise, discountPaise = 0) {
+  const d = Math.min(Math.max(0, Number(discountPaise) || 0), feePaise);
+  return { amountPaise: feePaise - d, originalAmountPaise: feePaise, discountPaise: d };
+}
+// How long a balance has been due: not yet due, 1-30, 31-60, 61-90 or over 90 days past the due date.
+function ageingBucket(dueDate, today) { const d = daysBetween(today, dueDate); return d <= 0 ? 'current' : d <= 30 ? 'd30' : d <= 60 ? 'd60' : d <= 90 ? 'd90' : 'd90p'; }
+function checkCharge(v) {
+  const errors = {}; const kind = v.kind === 'exam' || v.kind === 'other' ? v.kind : '';
+  if (!kind) errors.kind = 'Choose the fee type.';
+  const title = typeof v.title === 'string' ? v.title.trim().replace(/\s+/g, ' ') : '';
+  if (title.length < 2 || title.length > 60) errors.title = 'Write a title of 2 to 60 characters.';
+  const amountPaise = rupeesToPaise(v.amount); if (amountPaise === null || amountPaise <= 0) errors.amount = 'Enter an amount above zero.';
+  if (!validDate(v.dueDate)) errors.dueDate = 'Enter the due date.';
+  const key = typeof v.idempotencyKey === 'string' ? v.idempotencyKey.trim() : ''; if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) errors.idempotencyKey = 'Missing request key. Reload and try again.';
+  const studentId = typeof v.studentId === 'string' ? v.studentId.trim() : ''; const className = typeof v.className === 'string' ? v.className.trim().slice(0, 40) : '';
+  if (studentId && !/^ST-[A-Z0-9]{6,20}$/.test(studentId)) errors.studentId = 'Unknown student.';
+  if (!studentId && !className) errors.studentId = 'Choose a student or a class.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { kind, title, amountPaise, dueDate: String(v.dueDate || ''), studentId, className, idempotencyKey: key } };
+}
+// One pass over the active students and their charges. Returns a row for each student, a summary for each class and the totals.
+// Collected = what was paid against the selected month's charges. Earlier dues stay linked to their own months and are shown separately.
+function classSummary({ students, charges, cycle, today, grace = 0, classFees = {} }) {
+  const rows = {}; const order = [];
+  for (const s of students) { rows[s.id] = { studentId: s.id, name: s.name || '', className: s.className || 'No class', batchId: s.batchId || '', guardianName: s.guardianName || '', guardianMobile: s.guardianMobile || '',
+    monthlyFeePaise: planFor(s.feePlan, cycle, s).monthlyFeePaise || 0, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, lastPaidOn: s.lastPaidOn || '',
+    billedPaise: 0, paidPaise: 0, balancePaise: 0, prevDuePaise: 0, nextDue: '', overdue: false, charges: 0, waivedAll: true }; order.push(s.id); }
+  const ageing = { current: 0, d30: 0, d60: 0, d90: 0, d90p: 0 }; const seen = new Set();
+  for (const c of charges) {
+    if (seen.has(c.id)) continue; seen.add(c.id); const r = rows[c.studentId]; if (!r) continue;
+    const bal = (c.amountPaise || 0) - (c.paidPaise || 0);
+    if (c.cycle === cycle) { r.billedPaise += c.amountPaise || 0; r.paidPaise += c.paidPaise || 0; r.balancePaise += bal; r.charges += 1; if (!((c.waivedPaise || 0) > 0 && bal <= 0 && !(c.paidPaise > 0))) r.waivedAll = false; }
+    else if (c.cycle < cycle) r.prevDuePaise += bal;
+    if (bal > 0) { if (c.cycle <= cycle) { if (!r.nextDue || c.dueDate < r.nextDue) r.nextDue = c.dueDate; if (addDays(c.dueDate, Math.max(0, grace | 0)) < today) r.overdue = true; } ageing[ageingBucket(c.dueDate, today)] += bal; }
+  }
+  const list = order.map((id) => { const r = rows[id]; const owing = r.balancePaise + r.prevDuePaise;
+    r.status = !r.charges && !r.prevDuePaise ? 'none' : owing <= 0 ? (r.charges && r.waivedAll ? 'waived' : 'paid') : r.paidPaise > 0 ? 'partial' : 'unpaid'; delete r.waivedAll; return r; });
+  const classes = {};
+  for (const r of list) {
+    const c = classes[r.className] || (classes[r.className] = { className: r.className, classFeePaise: classFees[r.className] || 0, students: 0, billedPaise: 0, collectedPaise: 0, pendingPaise: 0, prevDuePaise: 0, paid: 0, partial: 0, unpaid: 0, overdue: 0 });
+    c.students += 1; c.billedPaise += r.billedPaise; c.collectedPaise += r.paidPaise; c.pendingPaise += r.balancePaise; c.prevDuePaise += r.prevDuePaise;
+    if (r.status === 'paid' || r.status === 'waived') c.paid += 1; else if (r.status === 'partial') c.partial += 1; else if (r.status === 'unpaid') c.unpaid += 1; if (r.overdue) c.overdue += 1;
+  }
+  for (const name of Object.keys(classFees)) if (!classes[name]) classes[name] = { className: name, classFeePaise: classFees[name], students: 0, billedPaise: 0, collectedPaise: 0, pendingPaise: 0, prevDuePaise: 0, paid: 0, partial: 0, unpaid: 0, overdue: 0 };
+  const classList = Object.values(classes).map((c) => ({ ...c, percent: c.billedPaise > 0 ? Math.min(100, Math.round((c.collectedPaise * 100) / c.billedPaise)) : 0 })).sort((a, b) => (a.className < b.className ? -1 : 1));
+  const sum = (k) => list.reduce((t, r) => t + r[k], 0);
+  const totals = { students: list.length, billedPaise: sum('billedPaise'), collectedPaise: sum('paidPaise'), pendingPaise: sum('balancePaise'), prevDuePaise: sum('prevDuePaise'), advancePaise: sum('advancePaise'), overdueStudents: list.filter((r) => r.overdue).length };
+  totals.percent = totals.billedPaise > 0 ? Math.min(100, Math.round((totals.collectedPaise * 100) / totals.billedPaise)) : 0;
+  return { rows: list, classes: classList, totals, ageing };
 }
 // --- tuition rules end ---
 
@@ -2148,14 +2218,17 @@ const BATCH_ID = /^BT-[A-Z0-9]{6,20}$/;
 const CYCLE = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 const studentFields = (c, now) => ({ name: c.name, nameLower: c.name.toLowerCase(), className: c.className, schoolName: c.schoolName, guardianName: c.guardianName, guardianMobile: c.guardianMobile,
   studentMobile: c.studentMobile, address: c.address, subject: c.subject, subjects: c.subjects, batchId: c.batchId, joiningDate: c.joiningDate, joiningTime: c.joiningTime, joiningCycle: cycleOf(c.joiningDate), feeStartCycle: c.feeStartCycle || cycleOf(c.joiningDate),
-  monthlyFeePaise: c.monthlyFeePaise, dueDay: c.dueDay, admissionFeePaise: c.admissionFeePaise, openingBalancePaise: c.openingBalancePaise, notes: c.notes, updatedAt: now });
+  monthlyFeePaise: c.monthlyFeePaise, monthlyDiscountPaise: c.monthlyDiscountPaise || 0, dueDay: c.dueDay, admissionFeePaise: c.admissionFeePaise, openingBalancePaise: c.openingBalancePaise, notes: c.notes, updatedAt: now });
 
+const graceOf = (ctx) => { const g = Number(((ctx.inst || {}).profile || {}).feeGraceDays); return Number.isInteger(g) && g >= 0 && g <= 15 ? g : 0; };
 async function ensureCharges(ctx, cycle) {
   const students = await ctx.col('students').where('status', '==', 'active').limit(600).get();
   await Promise.all(students.docs.filter((d) => (d.data().feeStartCycle || d.data().joiningCycle) <= cycle && planFor(d.data().feePlan, cycle, d.data()).monthlyFeePaise > 0).map(async (d) => {
     const s = d.data(); const pl = planFor(s.feePlan, cycle, s);
-    try { await ctx.doc('feeCharges/' + chargeIdFor(d.id, cycle)).create({ studentId: d.id, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, pl.dueDay), amountPaise: pl.monthlyFeePaise, paidPaise: 0, balancePaise: pl.monthlyFeePaise, createdAt: Timestamp.now() }); }
-    catch (error) { if (error.code !== 6) throw error; }
+    const amt = monthlyChargeAmounts(pl.monthlyFeePaise, s.monthlyDiscountPaise);
+    try { await ctx.doc('feeCharges/' + chargeIdFor(d.id, cycle)).create({ studentId: d.id, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, pl.dueDay), amountPaise: amt.amountPaise, originalAmountPaise: amt.originalAmountPaise, discountPaise: amt.discountPaise, paidPaise: 0, balancePaise: amt.amountPaise, createdAt: Timestamp.now() }); }
+    catch (error) { if (error.code !== 6) throw error; return; }
+    if ((s.advancePaise || 0) > 0) await useAdvance(ctx, d.id);
   }));
 }
 
@@ -2197,7 +2270,7 @@ exports.tuitionStudentSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
     const base = { studentId, paidPaise: 0, createdAt: now };
     if (c.openingBalancePaise > 0) tx.create(ctx.doc('feeCharges/' + studentId + '_OPEN'), { ...base, cycle: cycleOf(c.joiningDate), kind: 'opening', dueDate: c.joiningDate, amountPaise: c.openingBalancePaise, balancePaise: c.openingBalancePaise });
     if (c.admissionFeePaise > 0) tx.create(ctx.doc('feeCharges/' + studentId + '_ADM'), { ...base, cycle: cycleOf(c.joiningDate), kind: 'admission', dueDate: c.joiningDate, amountPaise: c.admissionFeePaise, balancePaise: c.admissionFeePaise });
-    if (c.status === 'active' && c.monthlyFeePaise > 0 && (c.feeStartCycle || cycleOf(c.joiningDate)) <= cycle) tx.create(ctx.doc('feeCharges/' + chargeIdFor(studentId, cycle)), { ...base, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, c.dueDay), amountPaise: c.monthlyFeePaise, balancePaise: c.monthlyFeePaise });
+    if (c.status === 'active' && c.monthlyFeePaise > 0 && (c.feeStartCycle || cycleOf(c.joiningDate)) <= cycle) { const amt = monthlyChargeAmounts(c.monthlyFeePaise, c.monthlyDiscountPaise); tx.create(ctx.doc('feeCharges/' + chargeIdFor(studentId, cycle)), { ...base, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, c.dueDay), amountPaise: amt.amountPaise, originalAmountPaise: amt.originalAmountPaise, discountPaise: amt.discountPaise, balancePaise: amt.amountPaise }); }
     if (c.status === 'active') tx.update(ctx.ref, { 'usage.activeStudents': FieldValue.increment(1) });
   });
   return { studentId };
@@ -2237,7 +2310,7 @@ exports.tuitionStudentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
   const size = 25; const total = rows.length; const pages = Math.max(1, Math.ceil(total / size)); const page = Math.min(Math.max(1, Math.floor(Number(data.page)) || 1), pages);
   rows = rows.slice((page - 1) * size, page * size).map((s) => ({ id: s.id, name: s.name, className: s.className, schoolName: s.schoolName, guardianName: s.guardianName, guardianMobile: s.guardianMobile, studentMobile: s.studentMobile,
     address: s.address, subject: s.subject, subjects: s.subjects || [], batchId: s.batchId, joiningDate: s.joiningDate, joiningTime: s.joiningTime, monthlyFeePaise: s.monthlyFeePaise, dueDay: s.dueDay, admissionFeePaise: s.admissionFeePaise,
-    openingBalancePaise: s.openingBalancePaise, feePlan: s.feePlan || [], status: s.status, notes: s.notes }));
+    openingBalancePaise: s.openingBalancePaise, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, feePlan: s.feePlan || [], status: s.status, notes: s.notes }));
   return { items: rows, total, page, pages };
 });
 
@@ -2297,7 +2370,7 @@ exports.tuitionFees = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (re
   if (!only && !open) { const o = await ctx.col('feeCharges').where('balancePaise', '>', 0).limit(600).get(); o.docs.forEach((q) => { const y = q.data(); (openBy[y.studentId] = openBy[y.studentId] || []).push({ id: q.id, dueDate: y.dueDate, balancePaise: y.balancePaise }); }); }
   const items = snap.docs.map((d) => { const x = d.data(); const s = map[x.studentId] || {};
     const prevDuePaise = (openBy[x.studentId] || []).filter((o) => o.id !== d.id && o.dueDate < x.dueDate).reduce((t, o) => t + o.balancePaise, 0);
-    return { id: d.id, studentId: x.studentId, studentName: s.name || '', className: s.className || '', guardianMobile: s.guardianMobile || '', kind: x.kind, cycle: x.cycle, dueDate: x.dueDate, amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, prevDuePaise, status: chargeStatus(x, today) }; })
+    return { id: d.id, studentId: x.studentId, studentName: s.name || '', className: s.className || '', guardianMobile: s.guardianMobile || '', kind: x.kind, title: x.title || '', cycle: x.cycle, dueDate: x.dueDate, amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, prevDuePaise, status: chargeStatus(x, today, graceOf(ctx)) }; })
     .sort((a, b) => (a.studentName < b.studentName ? -1 : a.studentName > b.studentName ? 1 : a.dueDate < b.dueDate ? -1 : 1));
   let roster = [];
   if (!only && !open) { const rs = await ctx.col('students').where('status', '==', 'active').limit(500).get(); roster = rs.docs.map((d) => ({ studentId: d.id, studentName: d.data().name || '', className: d.data().className || '', guardianMobile: d.data().guardianMobile || '', feeStart: d.data().feeStartCycle || d.data().joiningCycle || '' })).sort((a, b) => (a.studentName < b.studentName ? -1 : 1)); }
@@ -2328,6 +2401,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   if (!checked.ok) throw invalid(checked);
   const p = checked.clean; const studentId = text(data.studentId, 30); const target = text(data.chargeId, 60);
   if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Choose a student.');
+  const pre = await ctx.doc('students/' + studentId).get(); const batchName = pre.exists && pre.data().batchId ? (((await ctx.doc('batches/' + pre.data().batchId).get()).data() || {}).name || '') : '';
   const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + p.idempotencyKey).digest('hex').slice(0, 20).toUpperCase();
   const payRef = ctx.doc('payments/' + paymentId);
   return db.runTransaction(async (tx) => {
@@ -2335,16 +2409,18 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
     if (pay.exists) return { duplicate: true, paymentId, receiptNo: pay.data().receiptNo };
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
     const charges = chargesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const alloc = allocatePayment(charges, p.amountPaise, target);
+    const alloc = allocatePayment(charges, p.amountPaise, target, true);
     if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
     const n = ((inst.data().counters || {}).receipt || 0) + 1; const receiptNo = receiptNoFor(n); const now = Timestamp.now();
     const byId = Object.fromEntries(charges.map((c) => [c.id, c]));
-    const labelOf = (id) => { const c = byId[id]; return c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : 'Opening balance'; };
+    const labelOf = (id) => { const c = byId[id]; return c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : c.kind === 'exam' ? (c.title || 'Examination fee') : c.kind === 'other' ? (c.title || 'Other fee') : 'Opening balance'; };
     for (const a of alloc.allocations) { const c = byId[a.chargeId]; tx.update(ctx.doc('feeCharges/' + c.id), { paidPaise: c.paidPaise + a.amountPaise, balancePaise: c.balancePaise - a.amountPaise }); }
-    const owedBefore = charges.reduce((sum, c) => sum + c.balancePaise, 0);
-    tx.create(payRef, { studentId, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, allocations: alloc.allocations, receiptNo, status: 'posted', recordedBy: ctx.uid, createdAt: now });
+    const owedBefore = charges.reduce((sum, c) => sum + c.balancePaise, 0); const adv = alloc.advancePaise || 0; const prof = inst.data().profile || {};
+    const stu = student.data(); tx.update(student.ref, { lastPaidOn: !stu.lastPaidOn || stu.lastPaidOn < p.paidOn ? p.paidOn : stu.lastPaidOn, ...(adv > 0 ? { advancePaise: (stu.advancePaise || 0) + adv } : {}) });
+    tx.create(payRef, { studentId, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, allocations: alloc.allocations, receiptNo, status: 'posted', recordedBy: ctx.uid, createdAt: now });
     tx.create(ctx.doc('receipts/' + receiptNo), { paymentId, studentId, studentName: student.data().name, guardianName: student.data().guardianName, className: student.data().className, institutionName: inst.data().name,
-      amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })), balanceAfterPaise: owedBefore - p.amountPaise, status: 'posted', createdAt: now });
+      amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, batchName, studentCode: studentId, payableBeforePaise: owedBefore, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' },
+      lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })).concat(adv > 0 ? [{ label: 'Advance credit', amountPaise: adv }] : []), balanceAfterPaise: Math.max(0, owedBefore - (p.amountPaise - adv)), status: 'posted', createdAt: now });
     tx.update(ctx.ref, { 'counters.receipt': n });
     return { duplicate: false, paymentId, receiptNo };
   });
@@ -2360,12 +2436,17 @@ exports.tuitionPaymentReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   await db.runTransaction(async (tx) => {
     const pay = await tx.get(ref); if (!pay.exists) throw new HttpsError('not-found', 'Unknown payment.');
     if (pay.data().status !== 'posted') throw new HttpsError('failed-precondition', 'This payment is already reversed.');
-    const charges = await Promise.all(pay.data().allocations.map((a) => tx.get(ctx.doc('feeCharges/' + a.chargeId))));
-    pay.data().allocations.forEach((a, i) => { const c = charges[i]; if (c.exists) tx.update(c.ref, { paidPaise: Math.max(0, c.data().paidPaise - a.amountPaise), balancePaise: c.data().balancePaise + a.amountPaise }); });
+    const x = pay.data(); const sRef = ctx.doc('students/' + x.studentId);
+    const [charges, sSnap, others] = await Promise.all([Promise.all(x.allocations.map((a) => tx.get(ctx.doc('feeCharges/' + a.chargeId)))), tx.get(sRef), tx.get(ctx.col('payments').where('studentId', '==', x.studentId).limit(200))]);
+    let advance = sSnap.exists ? (sSnap.data().advancePaise || 0) : 0;
+    if (x.kind === 'advance-use') advance += x.amountPaise;
+    else if ((x.advancePaise || 0) > 0) { if (advance < x.advancePaise) throw new HttpsError('failed-precondition', 'Part of this payment was kept as advance credit and has since been used. Reverse the later credit use first.'); advance -= x.advancePaise; }
+    x.allocations.forEach((a, i) => { const c = charges[i]; if (c.exists) tx.update(c.ref, { paidPaise: Math.max(0, c.data().paidPaise - a.amountPaise), balancePaise: c.data().balancePaise + a.amountPaise }); });
     const now = Timestamp.now();
+    if (sSnap.exists) { const last = others.docs.filter((d) => d.id !== paymentId && d.data().status === 'posted' && d.data().kind !== 'advance-use').map((d) => d.data().paidOn).sort().pop() || ''; tx.update(sRef, { advancePaise: advance, lastPaidOn: last }); }
     tx.update(ref, { status: 'reversed', reversedAt: now, reversedBy: ctx.uid, reverseReason: reason });
-    tx.update(ctx.doc('receipts/' + pay.data().receiptNo), { status: 'reversed' });
-    tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'payment-reversed', paymentId, amountPaise: pay.data().amountPaise, reason, at: now });
+    if (x.receiptNo) tx.update(ctx.doc('receipts/' + x.receiptNo), { status: 'reversed' });
+    tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'payment-reversed', paymentId, studentId: x.studentId, amountPaise: x.amountPaise, reason, at: now });
   });
   return { ok: true };
 });
@@ -2379,7 +2460,7 @@ exports.tuitionPayments = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   else { const from = validDate(data.from) ? data.from : todayIST().slice(0, 8) + '01'; const to = validDate(data.to) ? data.to : '9999-12-31'; snap = await ctx.col('payments').where('paidOn', '>=', from).where('paidOn', '<=', to).limit(500).get(); }
   const ids = [...new Set(snap.docs.map((d) => d.data().studentId))];
   const studs = ids.length ? await db.getAll(...ids.map((id) => ctx.doc('students/' + id))) : []; const names = {}; studs.forEach((s) => { if (s.exists) names[s.id] = s.data().name; });
-  const items = snap.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: names[x.studentId] || '', amountPaise: x.amountPaise, method: x.method, paidOn: x.paidOn, receiptNo: x.receiptNo, status: x.status, note: x.note, reverseReason: x.reverseReason || '', allocations: (x.allocations || []).map((l) => ({ chargeId: l.chargeId, amountPaise: l.amountPaise })) }; })
+  const items = snap.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: names[x.studentId] || '', amountPaise: x.amountPaise, method: x.method, paidOn: x.paidOn, receiptNo: x.receiptNo, status: x.status, kind: x.kind || '', reference: x.reference || '', advancePaise: x.advancePaise || 0, note: x.note, reverseReason: x.reverseReason || '', allocations: (x.allocations || []).map((l) => ({ chargeId: l.chargeId, amountPaise: l.amountPaise })) }; })
     .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.receiptNo < b.receiptNo ? 1 : -1));
   return { items };
 });
@@ -2451,8 +2532,8 @@ exports.tuitionDashboard = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
   const sum = (docs, f) => docs.reduce((t, d) => t + f(d.data()), 0);
   const u = ctx.inst.usage || {};
   return { activeStudents: u.activeStudents || 0, batches: u.batches || 0, limits: ctx.inst.limits, cycle,
-    expectedPaise: sum(month.docs, (x) => (x.kind === 'monthly' ? x.amountPaise : 0)), collectedPaise: sum(pays.docs, (x) => (x.status === 'posted' ? x.amountPaise : 0)),
-    pendingPaise: sum(open.docs, (x) => x.balancePaise), overdueCount: open.docs.filter((d) => chargeStatus(d.data(), today) === 'overdue').length, ...(await coachingDashboardExtra(ctx)) };
+    expectedPaise: sum(month.docs, (x) => (x.kind === 'monthly' ? x.amountPaise : 0)), collectedPaise: sum(pays.docs, (x) => (x.status === 'posted' && x.kind !== 'advance-use' ? x.amountPaise : 0)),
+    pendingPaise: sum(open.docs, (x) => x.balancePaise), overdueCount: open.docs.filter((d) => chargeStatus(d.data(), today, graceOf(ctx)) === 'overdue').length, ...(await coachingDashboardExtra(ctx)) };
 });
 // Coaching dashboard extras: team size and a quick look at every active batch.
 async function coachingDashboardExtra(ctx) {
@@ -2467,13 +2548,105 @@ exports.tuitionReport = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (
   const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : cycleOf(todayIST());
   const [month, open, pays] = await Promise.all([ctx.col('feeCharges').where('cycle', '==', cycle).limit(900).get(), ctx.col('feeCharges').where('balancePaise', '>', 0).limit(900).get(),
     ctx.col('payments').where('paidOn', '>=', cycle + '-01').where('paidOn', '<=', cycle + '-31').limit(900).get()]);
-  const posted = pays.docs.map((d) => d.data()).filter((x) => x.status === 'posted');
-  const byMethod = { cash: 0, upi: 0, bank: 0 }; posted.forEach((x) => { byMethod[x.method] += x.amountPaise; });
+  const posted = pays.docs.map((d) => d.data()).filter((x) => x.status === 'posted' && x.kind !== 'advance-use');
+  const byMethod = { cash: 0, upi: 0, bank: 0, cheque: 0, other: 0 }; posted.forEach((x) => { byMethod[x.method] = (byMethod[x.method] || 0) + x.amountPaise; });
   const billed = month.docs.reduce((t, d) => t + d.data().amountPaise, 0);
   const arrears = open.docs.filter((d) => d.data().dueDate < cycle + '-01').reduce((t, d) => t + d.data().balancePaise, 0);
   const outstanding = open.docs.filter((d) => d.data().dueDate <= cycle + '-31').reduce((t, d) => t + d.data().balancePaise, 0);
   return { cycle, billedPaise: billed, receiptsPaise: posted.reduce((t, x) => t + x.amountPaise, 0), receiptCount: posted.length, arrearsPaise: arrears, outstandingPaise: outstanding, byMethod };
 });
+
+// ---- Fees & Finance (Phase 1): advance credit, discounts and waivers, extra fees, the class-wise picture and the student ledger (coaching owner) ----
+// Advance credit: money paid before any charge exists is kept on the student. When a charge appears, the credit settles it (oldest first). It is logged
+// as a payment of kind "advance-use" with no receipt and is never counted as new cash; reversing it gives the credit back.
+async function useAdvance(ctx, studentId) {
+  const sRef = ctx.doc('students/' + studentId);
+  return db.runTransaction(async (tx) => {
+    const [s, cs] = await Promise.all([tx.get(sRef), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200))]);
+    const adv = s.exists ? (s.data().advancePaise || 0) : 0; if (adv <= 0) return 0;
+    const charges = cs.docs.map((d) => ({ id: d.id, ...d.data() })); const open = charges.reduce((t, c) => t + Math.max(0, c.amountPaise - c.paidPaise), 0);
+    const take = Math.min(adv, open); if (take <= 0) return 0;
+    const alloc = allocatePayment(charges, take, '', false); if (alloc.error) return 0;
+    const byId = Object.fromEntries(charges.map((c) => [c.id, c]));
+    for (const a of alloc.allocations) { const c = byId[a.chargeId]; tx.update(ctx.doc('feeCharges/' + c.id), { paidPaise: c.paidPaise + a.amountPaise, balancePaise: c.balancePaise - a.amountPaise }); }
+    const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':adv:' + studentId + ':' + Date.now() + nodeCrypto.randomBytes(4).toString('hex')).digest('hex').slice(0, 20).toUpperCase();
+    tx.create(ctx.doc('payments/' + paymentId), { studentId, amountPaise: take, method: 'advance', kind: 'advance-use', paidOn: todayIST(), note: 'Advance credit used', reference: '', advancePaise: 0, allocations: alloc.allocations, receiptNo: '', status: 'posted', recordedBy: 'system', createdAt: Timestamp.now() });
+    tx.update(sRef, { advancePaise: adv - take });
+    return take;
+  });
+}
+// A discount or waiver on one charge. The reason is required and kept in the audit trail; the first amount is kept on the charge.
+exports.coachingChargeRelief = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireCoaching(request, data, ['owner']);
+  const chargeId = text(data.chargeId, 60); const type = data.type === 'waiver' ? 'waiver' : data.type === 'discount' ? 'discount' : ''; const reason = text(data.reason, 200);
+  if (!/^ST-[A-Z0-9]{6,20}_[A-Za-z0-9-]{3,10}$/.test(chargeId)) throw new HttpsError('invalid-argument', 'Unknown charge.');
+  if (!type) throw new HttpsError('invalid-argument', 'Choose discount or waiver.');
+  if (reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason (at least 5 characters). It is kept in the audit trail.');
+  const raw = data.amount === undefined || data.amount === null ? '' : String(data.amount).trim(); const amountPaise = raw === '' ? null : rupeesToPaise(raw);
+  if (raw !== '' && amountPaise === null) throw new HttpsError('invalid-argument', 'Enter the amount in rupees.');
+  const ref = ctx.doc('feeCharges/' + chargeId);
+  await db.runTransaction(async (tx) => {
+    const c = await tx.get(ref); if (!c.exists) throw new HttpsError('not-found', 'Unknown charge.');
+    const r = applyRelief(c.data(), type, amountPaise); if (r.error) throw new HttpsError('failed-precondition', r.error);
+    tx.update(ref, { amountPaise: r.amountPaise, balancePaise: r.balancePaise, originalAmountPaise: r.originalAmountPaise, discountPaise: r.discountPaise, waivedPaise: r.waivedPaise });
+    tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'charge-' + type, chargeId, studentId: c.data().studentId, from: c.data().amountPaise, to: r.amountPaise, amountPaise: r.taken, reason, at: Timestamp.now() });
+  });
+  return { ok: true };
+});
+// Exam fee or any other fee, for one student or for every active student of a class. Sending the same request twice makes nothing twice.
+exports.coachingChargeAdd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireCoaching(request, data, ['owner']);
+  const checked = checkCharge(data); if (!checked.ok) throw invalid(checked); const c = checked.clean;
+  let studs;
+  if (c.studentId) { const d = await ctx.doc('students/' + c.studentId).get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown student.'); studs = [d]; }
+  else { const q = await ctx.col('students').where('status', '==', 'active').limit(400).get(); studs = q.docs.filter((d) => d.data().className === c.className); if (!studs.length) throw new HttpsError('failed-precondition', 'There are no active students in that class.'); }
+  const idOf = (d) => d.id + '_X' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + c.idempotencyKey + ':' + d.id).digest('hex').slice(0, 8).toUpperCase();
+  const existing = await db.getAll(...studs.map((d) => ctx.doc('feeCharges/' + idOf(d))));
+  const todo = studs.filter((d, i) => !existing[i].exists); const now = Timestamp.now();
+  for (let i = 0; i < todo.length; i += 400) {
+    const batch = db.batch();
+    for (const d of todo.slice(i, i + 400)) batch.create(ctx.doc('feeCharges/' + idOf(d)), { studentId: d.id, cycle: cycleOf(c.dueDate), kind: c.kind, title: c.title, dueDate: c.dueDate, amountPaise: c.amountPaise, originalAmountPaise: c.amountPaise, paidPaise: 0, balancePaise: c.amountPaise, createdAt: now, createdBy: ctx.uid });
+    await batch.commit();
+  }
+  if (todo.length) await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'charge-added', kind: c.kind, title: c.title, amountPaise: c.amountPaise, students: todo.length, className: c.className, studentId: c.studentId, at: now });
+  for (const d of todo) if ((d.data().advancePaise || 0) > 0) await useAdvance(ctx, d.id);
+  return { created: todo.length, skipped: studs.length - todo.length };
+});
+// The whole fees picture for one month: totals, ageing, a card for each class and a row for each active student (search and filters happen on the screen).
+exports.coachingFeesByClass = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireCoaching(request, data, ['owner']);
+  const today = todayIST(); const current = cycleOf(today); const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : current;
+  if (cycle === current) await ensureCharges(ctx, current);
+  const [stu, cyc, open, bat] = await Promise.all([ctx.col('students').where('status', '==', 'active').limit(600).get(), ctx.col('feeCharges').where('cycle', '==', cycle).limit(900).get(),
+    ctx.col('feeCharges').where('balancePaise', '>', 0).limit(900).get(), ctx.col('batches').limit(100).get()]);
+  const names = {}; bat.docs.forEach((d) => { names[d.id] = d.data().name || ''; });
+  const sum = classSummary({ students: stu.docs.map((d) => ({ id: d.id, ...d.data() })), charges: [...cyc.docs, ...open.docs].map((d) => ({ id: d.id, ...d.data() })), cycle, today, grace: graceOf(ctx), classFees: (ctx.inst.profile || {}).classFees || {} });
+  return { cycle, today, graceDays: graceOf(ctx), totals: sum.totals, ageing: sum.ageing, classes: sum.classes, rows: sum.rows.map((r) => ({ ...r, batchName: names[r.batchId] || '' })) };
+});
+// One student's complete money history: every charge with its discounts and waivers, every payment, the advance credit and the lifetime totals.
+exports.coachingStudentLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireCoaching(request, data, ['owner']);
+  const studentId = text(data.studentId, 30); if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Unknown student.');
+  const today = todayIST(); const grace = graceOf(ctx);
+  const [s, cs, ps] = await Promise.all([ctx.doc('students/' + studentId).get(), ctx.col('feeCharges').where('studentId', '==', studentId).limit(300).get(), ctx.col('payments').where('studentId', '==', studentId).limit(300).get()]);
+  if (!s.exists) throw new HttpsError('not-found', 'Unknown student.');
+  const st = s.data(); const batch = st.batchId ? await ctx.doc('batches/' + st.batchId).get() : null;
+  const charges = cs.docs.map((d) => { const x = d.data(); return { id: d.id, cycle: x.cycle, kind: x.kind, title: x.title || '', dueDate: x.dueDate, originalAmountPaise: x.originalAmountPaise ?? x.amountPaise, discountPaise: x.discountPaise || 0, waivedPaise: x.waivedPaise || 0,
+    amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, status: chargeStatus(x, today, grace) }; }).sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id < b.id ? -1 : 1));
+  const payments = ps.docs.map((d) => { const x = d.data(); return { id: d.id, receiptNo: x.receiptNo || '', paidOn: x.paidOn, amountPaise: x.amountPaise, method: x.method, kind: x.kind || '', reference: x.reference || '', status: x.status, note: x.note || '', advancePaise: x.advancePaise || 0, reverseReason: x.reverseReason || '' }; })
+    .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.id < b.id ? 1 : -1));
+  const total = (k) => charges.reduce((t, c) => t + c[k], 0); const cash = payments.filter((p) => p.status === 'posted' && p.kind !== 'advance-use');
+  const open = charges.filter((c) => c.balancePaise > 0).sort((a, b) => (a.dueDate < b.dueDate ? -1 : 1));
+  return { student: { id: studentId, name: st.name, className: st.className, batchName: batch && batch.exists ? batch.data().name : '', guardianName: st.guardianName, guardianMobile: st.guardianMobile, joiningDate: st.joiningDate, joiningTime: st.joiningTime || '', status: st.status,
+      monthlyFeePaise: planFor(st.feePlan, current_(today), st).monthlyFeePaise || 0, monthlyDiscountPaise: st.monthlyDiscountPaise || 0, dueDay: planFor(st.feePlan, current_(today), st).dueDay || st.dueDay },
+    totals: { originalPaise: total('originalAmountPaise'), discountPaise: total('discountPaise'), waivedPaise: total('waivedPaise'), billedPaise: total('amountPaise'), paidPaise: total('paidPaise'), outstandingPaise: total('balancePaise'), advancePaise: st.advancePaise || 0,
+      lastPaidOn: cash.length ? cash.map((p) => p.paidOn).sort().pop() : '', nextDue: open.length ? open[0].dueDate : '' }, charges, payments, today };
+});
+function current_(today) { return cycleOf(today); }
 
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};

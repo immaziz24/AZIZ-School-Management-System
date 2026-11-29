@@ -2,15 +2,16 @@
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { mountTuition } from './tuition-ui.mjs?v=tc-17';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-16';
+import { mountTuition } from './tuition-ui.mjs?v=tc-18';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-17';
+import { mountFees } from './fees-ui.mjs?v=fx-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
 const fns = getFunctions(app, 'asia-south1');
 // Speed (Batch 120/121). 1) All calls go through one always-awake server function (institutionApi), so no screen waits for a cold start. 2) Read results are kept for 45 seconds, so
 // going back to a screen is instant; any save, payment or other change clears the kept results so nothing stale is shown after your own edit.
-const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch)$|^tuition(Fees|Payments)$/;
+const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Ledger)$|^tuition(Fees|Payments)$/;
 const kept = new Map(); const KEEP_MS = 45000;
 const gateway = httpsCallable(fns, 'institutionApi');
 const rawCall = async (name, data) => (await gateway({ fn: name, args: data || {} })).data;
@@ -112,16 +113,17 @@ function render(mode) {
   if (!nav.includes(current)) current = 'Dashboard';
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
   const layout = h('div', { class: 'layout' });
-  const side = h('nav', { class: 'side', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, n)));
+  const side = h('nav', { class: 'side', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, n === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : n)));
   const body = h('main', {});
-  body.append(h('h1', {}, current === 'Dashboard' ? inst.name : current));
+  body.append(h('h1', {}, current === 'Dashboard' ? inst.name : current === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : current));
   if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
   const go = (to, mode) => { current = to; render(mode === 'add' ? 'Students+add' : undefined); };
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });
-  const handled = (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
-  if (handled && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
+  const finance = inst.type === 'coaching' && !isTeacher && args.section === 'Fees';
+  const handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
+  if (handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
   const bar = h('header', { class: 'bar' }, h('div', { class: 'brand' }, h('i', {}, 'A'), h('span', {}, 'AZIZ'), h('span', { class: 'tag' }, inst.type)),
     h('div', { style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' },

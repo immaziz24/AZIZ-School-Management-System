@@ -1,6 +1,6 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-5';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-6';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const rupees = (p) => (Number(p || 0) / 100).toFixed(2).replace(/\.00$/, '');
@@ -216,7 +216,8 @@ export function mountTuition(args) {
         h('h3', { class: 'fsec' }, 'Admission information'),
         h('div', { class: 'two' }, field('Joining date', joinBox, 'joiningDate'), field('Joining time (optional)', inp('joiningTime', 'time', s?.joiningTime || (!s && prefs.autoTime ? nowTime() : '')), 'joiningTime')),
         h('h3', { class: 'fsec' }, 'Fee information'),
-        h('div', { class: 'two' }, field('Monthly fee (₹)', feeBox, 'monthlyFee'), field('Fee due day of month (1–31)', inp('dueDay', 'number', s?.dueDay ?? 5, { min: 1, max: 31 }), 'dueDay')),
+        h('div', { class: 'two' }, field('Monthly fee (₹)', feeBox, 'monthlyFee'), field('Fee due day of month (1–31)', inp('dueDay', 'number', s?.dueDay ?? (isCoaching && profile.defaultDueDay ? profile.defaultDueDay : 5), { min: 1, max: 31 }), 'dueDay')),
+        isCoaching ? h('div', {}, field('Monthly discount (₹, optional)', inp('monthlyDiscount', 'text', s?.monthlyDiscountPaise ? rupees(s.monthlyDiscountPaise) : '', { inputmode: 'decimal', placeholder: 'For example 100' }), 'monthlyDiscount'), h('p', { class: 'hint' }, 'Taken off every new monthly charge. Charges already made do not change; use Fees & Finance → Discount for those.')) : null,
         !s ? h('div', {}, field('Charge the monthly fee from', startBox, 'feeStartMonth'), h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => { startBox.value = joinMonth(); touched = true; showStart(); } }, 'This month'),
           h('button', { type: 'button', onclick: () => { startBox.value = addMonth(joinMonth()); touched = true; showStart(); } }, 'Next month')), startHint) : null,
         s ? h('div', {}, field('If you change the fee or due day, it starts from (month)', inp('feeEffectiveFrom', 'month', nextMonth(), { min: today().slice(0, 7) }), 'feeEffectiveFrom'), h('p', { class: 'hint' }, 'Months before this keep their old fee. To fix a charge already created, use Fees → Adjust.' + upcomingFee(s))) : h('div', { class: 'two' },

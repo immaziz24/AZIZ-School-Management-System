@@ -42,8 +42,8 @@ const press = (root, tag, text, nth = 0) => { const l = find(root, tag, text); a
 
 const makeProfile = () => ({ email: 'o@x.in', centreName: 'Bright', ownerName: 'Aziz', address: '12 Main Road', pin: '711101', mobile: '+919830012345', teachingMode: 'offline',
   classes: ['Class 5', 'Class 6', 'Class 10'], subjects: ['English', 'Bengali', 'Mathematics', 'Science', 'General Knowledge', 'Physics'], classSubjects: { 'Class 10': ['English', 'Physics'] }, templates: [] });
-function setup() {
-  const calls = []; const profile = makeProfile(); const inst = { name: 'Bright', type: 'coaching', role: 'owner', profile };
+function setup(type = 'coaching') {
+  const calls = []; const profile = makeProfile(); const inst = { name: 'Bright', type, role: 'owner', profile };
   const api = async (fn, data) => { calls.push({ fn, data }); if (fn === 'tuitionFees') return { items: globalThis.__feeItems || [] }; return { ok: true, name: 'Bright' }; };
   const body = new El('main'); const nav = [];
   ui.mountSettings({ inst, profile, api, h, body, go: (to) => nav.push(to), say: (el, t, ok) => { el.textContent = t; }, failText: (e) => String(e.message), fieldErrors: () => ({}), showErrors() {}, field: (l, i) => h('label', {}, l, i), inp: (n, t, v) => h('input', { name: n, type: t, value: v }), sel: (n, o, v) => h('select', { name: n }, o.map((x) => h('option', { value: x }, x))), brandingMount: null });
@@ -136,7 +136,7 @@ test('Settings remembers where you were across a refresh, and West Bengal scienc
 });
 
 test('class-wise fees: amounts are saved in paise, bad amounts are refused, empty means not set', async () => {
-  const { body, calls } = setup(); press(body, 'button', 'Fee Settings'); assert.match(body.textContent, /Class-wise fees/); assert.match(body.textContent, /Class 5/);
+  const { body, calls } = setup('tuition'); press(body, 'button', 'Fee Settings'); assert.match(body.textContent, /Class-wise fees/); assert.match(body.textContent, /Class 5/);
   const box = (n) => body.querySelectorAll('input').find((i) => i.attrs['aria-label'] === 'Monthly fee for ' + n);
   box('Class 5').value = '1500'; box('Class 6').value = '999.5'; box('Class 10').value = 'abc'; press(body, 'button', 'Save class fees'); await tick();
   assert.match(body.textContent, /Enter the fee for Class 10/); assert.equal(calls.filter((c) => c.fn === 'institutionProfileSave').length, 0);
@@ -150,11 +150,17 @@ test('students by class: classes list totals, a class opens its students with pa
     { studentId: 'ST-B', studentName: 'Bimal', className: 'Class 5', guardianMobile: '+912', amountPaise: 150000, paidPaise: 50000, balancePaise: 100000, prevDuePaise: 0, status: 'unpaid' },
     { studentId: 'ST-C', studentName: 'Chitra', className: 'Class 5', guardianMobile: '+913', amountPaise: 150000, paidPaise: 0, balancePaise: 150000, prevDuePaise: 100000, status: 'overdue' },
     { studentId: 'ST-D', studentName: 'Dev', className: 'Class 6', guardianMobile: '+914', amountPaise: 160000, paidPaise: 0, balancePaise: 160000, prevDuePaise: 0, status: 'unpaid' }];
-  const { body, calls } = setup(); press(body, 'button', 'Fee Settings'); press(body, 'button', 'Students by class'); await tick(); await tick();
+  const { body, calls } = setup('tuition'); press(body, 'button', 'Fee Settings'); press(body, 'button', 'Students by class'); await tick(); await tick();
   assert.equal(calls.filter((c) => c.fn === 'tuitionFees').length, 1); assert.match(body.textContent, /Class 53 students/); assert.match(body.textContent, /Class 61 student/); assert.match(body.textContent, /1 paid/);
   press(body, 'button', 'Class 5'); await tick(); await tick(); const t = body.textContent;
   for (const n of ['Anika', 'Bimal', 'Chitra']) assert.ok(t.includes(n), n); assert.ok(!t.includes('Dev')); assert.match(t, /Paid/); assert.match(t, /Partial/); assert.match(t, /Overdue/); assert.match(t, /₹1,000/);
   press(body, 'button', 'Partial'); await tick(); await tick(); assert.ok(body.textContent.includes('Bimal') && !body.textContent.includes('Anika'));
   assert.equal(calls.filter((c) => c.fn === 'tuitionFees').length, 1, 'switching class or filter does not read again');
   delete globalThis.__feeItems;
+});
+
+test('coaching Settings: fee settings point to Fees & Finance and keep no second copy of the fee screens', () => {
+  const { body, nav } = setup(); press(body, 'button', 'Fee Settings');
+  assert.match(body.textContent, /Fees & Finance/); assert.ok(!/Students by class/.test(body.textContent) && !/Save class fees/.test(body.textContent));
+  press(body, 'button', 'Open Fees & Finance'); assert.deepEqual(nav, ['Fees']);
 });
