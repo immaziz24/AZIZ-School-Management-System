@@ -129,7 +129,7 @@ export function pdfSections(t, opts = {}) {
     { title: 'Teaching Assignments', icon: 'room', items: [['room', 'Assigned Classes', list(t.classes)], ['school', 'Assigned Batches', batches], ['cal', 'Joined Coaching Centre', sinceText(t.joiningDate)]] },
   ];
   if (!opts.hideContact) defs.push({ title: 'Contact Information', icon: 'phone', items: [['phone', 'Mobile', has(t.mobile) ? t.mobile.trim() : ''], ['mail', 'Email', has(t.email) ? t.email.trim() : ''], ['pin', 'Address', has(t.address) ? t.address.trim() : '']] });
-  defs.push({ title: 'Administrative Information', icon: 'id', quiet: true, items: [['id', 'Teacher ID', has(t.id) ? t.id : ''], ['cal', 'Joined', sinceText(t.joiningDate)], ['note', 'Notes', has(t.notes) ? t.notes.trim() : '']] });
+  defs.push({ title: 'Administrative Information', icon: 'id', quiet: true, items: [['id', 'Teacher ID', has(t.id) ? t.id : ''], ['note', 'Notes', has(t.notes) ? t.notes.trim() : '']] });
   return defs.map((d) => ({ ...d, items: d.items.filter((i) => i[2]).map(([ic, label, value]) => ({ icon: ic, label, value })) })).filter((d) => d.items.length);
 }
 
@@ -249,10 +249,16 @@ export async function paintTeacherPdfPages({ teacher, centreName, photo, logo, s
   const m = makeCanvas(10, 10).getContext('2d'); const name = has(t.name) ? t.name.trim() : ''; const centre = has(centreName) ? centreName.trim() : '';
   const MX = 90; const GAPX = 60; const COLW = (PAGE_W - MX * 2 - GAPX) / 2; const BOTTOM = PAGE_H - 160;
   // Lay out the sections, then flow them onto as many pages as they need.
-  const secs = pdfSections(t, { hideContact }).map((s) => { const vf = s.quiet ? 21 : 26; const lf = s.quiet ? 15 : 17; m.font = '500 ' + vf + 'px ' + SANS;
-    const items = s.items.map((i) => ({ ...i, lines: wrapLines(m, i.value, COLW - (s.quiet ? 0 : 76), s.quiet ? 4 : 5) })); const rows = []; for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
-    const rh = rows.map((r) => Math.max(...r.map((i) => (s.quiet ? 28 : 40) + i.lines.length * (vf + 9) + 22))); return { ...s, items, rows, rh, vf, lf, height: 76 + rh.reduce((a, b) => a + b, 0) + 20 }; });
-  const pages = [{ y: 690, list: [] }]; for (const s of secs) { let pg = pages[pages.length - 1]; if (pg.y + s.height > BOTTOM) { pg = { y: 190, list: [] }; pages.push(pg); } pg.list.push({ s, y: pg.y }); pg.y += s.height; }
+  const secs = pdfSections(t, { hideContact }).map((s) => { const vf = s.quiet ? 22 : 29; const lf = s.quiet ? 16 : 18; m.font = '500 ' + vf + 'px ' + SANS;
+    const items = s.items.map((i) => ({ ...i, lines: wrapLines(m, i.value, PAGE_W - MX * 2 - (s.quiet ? 0 : 80), s.quiet ? 4 : 5) })); const rows = items.map((i) => [i]); // one detail per line, not a grid
+    const rh = rows.map((r) => Math.max(...r.map((i) => (s.quiet ? 30 : 48) + i.lines.length * (vf + 10) + (s.quiet ? 16 : 34)))); return { ...s, items, rows, rh, vf, lf, height: 76 + rh.reduce((a, b) => a + b, 0) + 20 }; });
+  // Sections can continue on the next page, so a page is never left half empty.
+  const pages = [{ y: 690, list: [] }]; const HEAD = 76;
+  for (const s of secs) { let pg = pages[pages.length - 1]; let cur = null;
+    s.rows.forEach((row, ri) => { if (pg.y + (cur ? 0 : HEAD) + s.rh[ri] > BOTTOM) { pg = { y: 190, list: [] }; pages.push(pg); cur = null; }
+      if (!cur) { cur = { s: { ...s, rows: [], rh: [] }, y: pg.y }; pg.list.push(cur); pg.y += HEAD; }
+      cur.s.rows.push(row); cur.s.rh.push(s.rh[ri]); pg.y += s.rh[ri]; });
+    pg.y += 20; }
   const out = [];
   for (let pi = 0; pi < pages.length; pi++) {
     const cv = makeCanvas(PAGE_W * scale, PAGE_H * scale); const g = cv.getContext('2d'); g.scale(scale, scale); const first = pi === 0; const ls = (px) => { if ('letterSpacing' in g) g.letterSpacing = px + 'px'; };

@@ -7,7 +7,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_NAME = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 const ALL_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance'];
 
-import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-4';
+import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-5';
 
 // A PDF that holds one JPEG picture per page (made in the browser, nothing is sent anywhere). pages: [{ jpeg, w, h }]
 export function pdfFromJpegs(pages, pageW = 595.28, pageH = 841.89) {
