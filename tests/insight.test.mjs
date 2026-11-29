@@ -18,7 +18,7 @@ test('months between: inclusive, in order, at most 24, bad input gives nothing',
 });
 test('series: money in is fees plus other income, money out is salaries plus expenses, surplus is the difference; other months are ignored', () => {
   const s = lib.foldSeries(['2026-10', '2026-11'], { fees: [{ date: '2026-10-05', amountPaise: 100000 }, { date: '2026-11-02', amountPaise: 50000 }, { date: '2026-12-02', amountPaise: 999 }], incomes: [{ date: '2026-11-09', amountPaise: 20000 }], salaries: [{ date: '2026-11-05', amountPaise: 30000 }], expenses: [{ date: '2026-10-07', amountPaise: 120000 }] });
-  assert.deepEqual(s.rows[0], { cycle: '2026-10', feesPaise: 100000, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 120000, incomePaise: 100000, outPaise: 120000, surplusPaise: -20000 });
+  assert.deepEqual(s.rows[0], { cycle: '2026-10', feesPaise: 100000, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 120000, refundsPaise: 0, incomePaise: 100000, outPaise: 120000, surplusPaise: -20000 });
   assert.equal(s.rows[1].surplusPaise, 40000); assert.equal(s.totals.incomePaise, 170000); assert.equal(s.totals.outPaise, 150000); assert.equal(s.totals.surplusPaise, 20000);
 });
 test('comparison: change and percent; percent is empty when the earlier figure is zero', () => {

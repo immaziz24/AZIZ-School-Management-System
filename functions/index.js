@@ -1703,7 +1703,7 @@ function checkCharge(v) {
 function classSummary({ students, charges, cycle, today, grace = 0, classFees = {} }) {
   const rows = {}; const order = [];
   for (const s of students) { rows[s.id] = { studentId: s.id, name: s.name || '', className: s.className || 'No class', batchId: s.batchId || '', guardianName: s.guardianName || '', guardianMobile: s.guardianMobile || '',
-    monthlyFeePaise: planFor(s.feePlan, cycle, s).monthlyFeePaise || 0, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, lastPaidOn: s.lastPaidOn || '',
+    monthlyFeePaise: planFor(s.feePlan, cycle, s).monthlyFeePaise || 0, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, lastPaidOn: s.lastPaidOn || '', lastReminderOn: s.lastReminderOn || '', reminderCount: s.reminderCount || 0,
     billedPaise: 0, paidPaise: 0, balancePaise: 0, prevDuePaise: 0, nextDue: '', overdue: false, charges: 0, waivedAll: true }; order.push(s.id); }
   const ageing = { current: 0, d30: 0, d60: 0, d90: 0, d90p: 0 }; const seen = new Set();
   for (const c of charges) {
@@ -1837,28 +1837,48 @@ function cyclesBetween(from, to, max = 24) { const out = []; if (!CYCLE_OK.test(
 const pctChange = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null);
 // One row per month: fees collected, other income, salaries and expenses paid. Reversed entries are left out by the caller.
 function foldSeries(cycles, parts) {
-  const rows = cycles.map((c) => ({ cycle: c, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0 })); const idx = new Map(cycles.map((c, i) => [c, i]));
+  const rows = cycles.map((c) => ({ cycle: c, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, refundsPaise: 0 })); const idx = new Map(cycles.map((c, i) => [c, i]));
   const add = (list, key) => { for (const x of list || []) { const i = idx.get(String(x.date).slice(0, 7)); if (i !== undefined) rows[i][key] += x.amountPaise; } };
-  add(parts.fees, 'feesPaise'); add(parts.incomes, 'otherIncomePaise'); add(parts.salaries, 'salariesPaise'); add(parts.expenses, 'expensesPaise');
-  for (const r of rows) { r.incomePaise = r.feesPaise + r.otherIncomePaise; r.outPaise = r.salariesPaise + r.expensesPaise; r.surplusPaise = r.incomePaise - r.outPaise; }
-  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, incomePaise: 0, outPaise: 0, surplusPaise: 0 }; for (const r of rows) for (const k of Object.keys(totals)) totals[k] += r[k];
+  add(parts.fees, 'feesPaise'); add(parts.incomes, 'otherIncomePaise'); add(parts.salaries, 'salariesPaise'); add(parts.expenses, 'expensesPaise'); add(parts.refunds, 'refundsPaise');
+  for (const r of rows) { r.incomePaise = r.feesPaise + r.otherIncomePaise; r.outPaise = r.salariesPaise + r.expensesPaise + r.refundsPaise; r.surplusPaise = r.incomePaise - r.outPaise; }
+  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, refundsPaise: 0, incomePaise: 0, outPaise: 0, surplusPaise: 0 }; for (const r of rows) for (const k of Object.keys(totals)) totals[k] += r[k];
   return { rows, totals };
 }
-const COMPARE_KEYS = ['feesPaise', 'otherIncomePaise', 'incomePaise', 'salariesPaise', 'expensesPaise', 'outPaise', 'surplusPaise'];
+const COMPARE_KEYS = ['feesPaise', 'otherIncomePaise', 'incomePaise', 'salariesPaise', 'expensesPaise', 'refundsPaise', 'outPaise', 'surplusPaise'];
 function compareRows(now, before) { return COMPARE_KEYS.map((key) => ({ key, nowPaise: now[key] || 0, beforePaise: before[key] || 0, changePaise: (now[key] || 0) - (before[key] || 0), pct: pctChange(now[key] || 0, before[key] || 0) })); }
 // Day book: every day with activity, money in (fees + other income) and money out (salaries + expenses), and the same by payment method.
 function dayBook(items) {
   const days = new Map();
   for (const x of items) {
-    const d = days.get(x.date) || { date: x.date, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, methods: {} }; days.set(x.date, d);
-    const key = { fee: 'feesPaise', income: 'otherIncomePaise', salary: 'salariesPaise', expense: 'expensesPaise' }[x.type]; if (!key) continue; d[key] += x.amountPaise;
+    const d = days.get(x.date) || { date: x.date, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, refundsPaise: 0, methods: {} }; days.set(x.date, d);
+    const key = { fee: 'feesPaise', income: 'otherIncomePaise', salary: 'salariesPaise', expense: 'expensesPaise', refund: 'refundsPaise' }[x.type]; if (!key) continue; d[key] += x.amountPaise;
     const m = d.methods[x.method] || { inPaise: 0, outPaise: 0 }; d.methods[x.method] = m; if (x.type === 'fee' || x.type === 'income') m.inPaise += x.amountPaise; else m.outPaise += x.amountPaise;
   }
   const out = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
-  for (const d of out) { d.inPaise = d.feesPaise + d.otherIncomePaise; d.outPaise = d.salariesPaise + d.expensesPaise; d.netPaise = d.inPaise - d.outPaise; }
-  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, inPaise: 0, outPaise: 0, netPaise: 0 }; for (const d of out) for (const k of Object.keys(totals)) totals[k] += d[k];
+  for (const d of out) { d.inPaise = d.feesPaise + d.otherIncomePaise; d.outPaise = d.salariesPaise + d.expensesPaise + d.refundsPaise; d.netPaise = d.inPaise - d.outPaise; }
+  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, refundsPaise: 0, inPaise: 0, outPaise: 0, netPaise: 0 }; for (const d of out) for (const k of Object.keys(totals)) totals[k] += d[k];
   return { days: out, totals };
 }
+// ---- Fees & Finance Phase 4: refunds and the audit history. Pure code. ----
+// A refund returns money to a family. It either gives back unused advance credit, or gives back money paid for one fee (the fee is then no longer billed, so the balance does not change).
+function checkRefund(v, today = todayIST()) {
+  const errors = {}; const amountPaise = rupeesToPaise(v.amount); const source = v.source === 'advance' ? 'advance' : v.source === 'fee' ? 'fee' : '';
+  if (amountPaise === null || amountPaise <= 0) errors.amount = 'Enter an amount above zero.'; if (!source) errors.source = 'Choose what is being refunded.';
+  if (!/^ST-[A-Z0-9]{6,20}$/.test(String(v.studentId || ''))) errors.studentId = 'Choose a student.';
+  const chargeId = typeof v.chargeId === 'string' ? v.chargeId.trim() : ''; if (source === 'fee' && !/^ST-[A-Z0-9]{6,20}_[A-Za-z0-9-]{3,10}$/.test(chargeId)) errors.chargeId = 'Choose the fee to refund.';
+  if (!PAY_METHODS.includes(v.method)) errors.method = 'Choose how the money is returned.';
+  if (!validDate(v.date)) errors.date = 'Enter the date.'; else if (v.date > today) errors.date = 'The date cannot be in the future.';
+  const reason = typeof v.reason === 'string' ? v.reason.trim().replace(/\s+/g, ' ').slice(0, 200) : ''; if (reason.length < 5) errors.reason = 'Write the reason (at least 5 characters). It is kept in the audit trail.';
+  const reference = typeof v.reference === 'string' ? v.reference.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  const key = typeof v.idempotencyKey === 'string' ? v.idempotencyKey.trim() : ''; if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) errors.idempotencyKey = 'Missing request key. Reload and try again.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { amountPaise, source, studentId: v.studentId, chargeId: source === 'fee' ? chargeId : '', method: v.method, date: v.date, reason, reference, idempotencyKey: key } };
+}
+// Money paid for one fee goes back: what was paid and what is billed both fall by the same amount, so the balance stays as it was.
+function refundCharge(charge, amountPaise) {
+  if (amountPaise > (charge.paidPaise || 0)) return { error: 'Only ' + ((charge.paidPaise || 0) / 100) + ' rupees were paid for this fee, so no more than that can be refunded.' };
+  return { amountPaise: charge.amountPaise - amountPaise, paidPaise: charge.paidPaise - amountPaise, balancePaise: charge.balancePaise, refundedPaise: (charge.refundedPaise || 0) + amountPaise };
+}
+const FINANCE_ACTIONS = /^(payment-|charge-|fee-plan-|salary-|expense-|income-|category-|template-|recurring-|refund-|reminder-)/;
 // --- finance rules end ---
 
 // --- coaching rules begin (coaching extras: teachers, subjects, timetable, exams, notices, logo; pure code) ---
@@ -2552,7 +2572,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
     tx.create(ctx.doc('receipts/' + receiptNo), { paymentId, studentId, studentName: student.data().name, guardianName: student.data().guardianName, className: student.data().className, institutionName: inst.data().name,
       amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, batchName, studentCode: studentId, payableBeforePaise: owedBefore, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' },
       lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })).concat(adv > 0 ? [{ label: 'Advance credit', amountPaise: adv }] : []), balanceAfterPaise: Math.max(0, owedBefore - (p.amountPaise - adv)), status: 'posted', createdAt: now });
-    tx.update(ctx.ref, { 'counters.receipt': n });
+    tx.update(ctx.ref, { 'counters.receipt': n }); audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo, amountPaise: p.amountPaise });
     return { duplicate: false, paymentId, receiptNo };
   });
 });
@@ -2572,6 +2592,7 @@ exports.tuitionPaymentReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 },
     let advance = sSnap.exists ? (sSnap.data().advancePaise || 0) : 0;
     if (x.kind === 'advance-use') advance += x.amountPaise;
     else if ((x.advancePaise || 0) > 0) { if (advance < x.advancePaise) throw new HttpsError('failed-precondition', 'Part of this payment was kept as advance credit and has since been used. Reverse the later credit use first.'); advance -= x.advancePaise; }
+    x.allocations.forEach((a, i) => { if (charges[i].exists && charges[i].data().paidPaise < a.amountPaise) throw new HttpsError('failed-precondition', 'A refund was made against this fee. Reverse the refund first (Payments tab, Refunds).'); });
     x.allocations.forEach((a, i) => { const c = charges[i]; if (c.exists) tx.update(c.ref, { paidPaise: Math.max(0, c.data().paidPaise - a.amountPaise), balancePaise: c.data().balancePaise + a.amountPaise }); });
     const now = Timestamp.now();
     if (sSnap.exists) { const last = others.docs.filter((d) => d.id !== paymentId && d.data().status === 'posted' && d.data().kind !== 'advance-use').map((d) => d.data().paidOn).sort().pop() || ''; tx.update(sRef, { advancePaise: advance, lastPaidOn: last }); }
@@ -2767,7 +2788,7 @@ exports.coachingStudentLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   if (!s.exists) throw new HttpsError('not-found', 'Unknown student.');
   const st = s.data(); const batch = st.batchId ? await ctx.doc('batches/' + st.batchId).get() : null;
   const charges = cs.docs.map((d) => { const x = d.data(); return { id: d.id, cycle: x.cycle, kind: x.kind, title: x.title || '', dueDate: x.dueDate, originalAmountPaise: x.originalAmountPaise ?? x.amountPaise, discountPaise: x.discountPaise || 0, waivedPaise: x.waivedPaise || 0,
-    amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, status: chargeStatus(x, today, grace) }; }).sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id < b.id ? -1 : 1));
+    amountPaise: x.amountPaise, refundedPaise: x.refundedPaise || 0, paidPaise: x.paidPaise, balancePaise: x.balancePaise, status: chargeStatus(x, today, grace) }; }).sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id < b.id ? -1 : 1));
   const payments = ps.docs.map((d) => { const x = d.data(); return { id: d.id, receiptNo: x.receiptNo || '', paidOn: x.paidOn, amountPaise: x.amountPaise, method: x.method, kind: x.kind || '', reference: x.reference || '', status: x.status, note: x.note || '', advancePaise: x.advancePaise || 0, reverseReason: x.reverseReason || '' }; })
     .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.id < b.id ? 1 : -1));
   const total = (k) => charges.reduce((t, c) => t + c[k], 0); const cash = payments.filter((p) => p.status === 'posted' && p.kind !== 'advance-use');
@@ -2983,11 +3004,11 @@ exports.coachingRecurringRun = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 const PERIOD_CAP = 4000;
 async function financeParts(ctx, from, to) {
   const q = (coll, field) => ctx.col(coll).where(field, '>=', from).where(field, '<=', to).limit(PERIOD_CAP).get();
-  const [p, s, e, i] = await Promise.all([q('payments', 'paidOn'), q('salaryPayments', 'paidOn'), q('expenses', 'date'), q('incomes', 'date')]);
+  const [p, s, e, i, rf] = await Promise.all([q('payments', 'paidOn'), q('salaryPayments', 'paidOn'), q('expenses', 'date'), q('incomes', 'date'), q('refunds', 'date')]);
   const live = (snap, dateKey) => snap.docs.filter((d) => d.data().status === 'posted').map((d) => ({ id: d.id, ...d.data(), date: d.data()[dateKey] }));
-  return { truncated: [p, s, e, i].some((x) => x.size >= PERIOD_CAP),
-    fees: live(p, 'paidOn').filter((x) => x.kind !== 'advance-use'), salaries: live(s, 'paidOn'), expenses: live(e, 'date'), incomes: live(i, 'date'),
-    reversed: [p, s, e, i].reduce((a, x) => a + x.docs.filter((d) => d.data().status === 'reversed').length, 0) };
+  return { truncated: [p, s, e, i, rf].some((x) => x.size >= PERIOD_CAP),
+    fees: live(p, 'paidOn').filter((x) => x.kind !== 'advance-use'), salaries: live(s, 'paidOn'), expenses: live(e, 'date'), incomes: live(i, 'date'), refunds: live(rf, 'date'),
+    reversed: [p, s, e, i, rf].reduce((a, x) => a + x.docs.filter((d) => d.data().status === 'reversed').length, 0) };
 }
 // Month by month (up to 24 months): fees collected, other income, salaries and expenses paid, the cash surplus, and the category breakdowns.
 exports.coachingFinanceSeries = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -3003,15 +3024,64 @@ exports.coachingDayBook = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   const to = validDate(data.to) ? data.to : today; const from = validDate(data.from) ? data.from : to.slice(0, 8) + '01'; if (from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.');
   if (Date.parse(to) - Date.parse(from) > 93 * 86400000) throw new HttpsError('invalid-argument', 'Choose a period of up to 3 months.');
   const parts = await financeParts(ctx, from, to);
-  const items = [...parts.fees.map((x) => ({ ...x, type: 'fee' })), ...parts.incomes.map((x) => ({ ...x, type: 'income' })), ...parts.salaries.map((x) => ({ ...x, type: 'salary' })), ...parts.expenses.map((x) => ({ ...x, type: 'expense' }))];
+  const items = [...parts.fees.map((x) => ({ ...x, type: 'fee' })), ...parts.incomes.map((x) => ({ ...x, type: 'income' })), ...parts.salaries.map((x) => ({ ...x, type: 'salary' })), ...parts.expenses.map((x) => ({ ...x, type: 'expense' })), ...parts.refunds.map((x) => ({ ...x, type: 'refund' }))];
   const book = dayBook(items); const out = { from, to, ...book, truncated: parts.truncated, reversedCount: parts.reversed };
   if (from === to) {
     const [st, tc] = await Promise.all([ctx.col('students').limit(600).get(), ctx.col('teachers').limit(60).get()]); const sn = {}; st.docs.forEach((d) => { sn[d.id] = d.data().name; }); const tn = {}; tc.docs.forEach((d) => { tn[d.id] = d.data().name; });
-    out.entries = items.map((x) => ({ id: x.id, type: x.type, direction: x.type === 'fee' || x.type === 'income' ? 'in' : 'out', method: x.method, amountPaise: x.amountPaise, label: x.type === 'fee' ? (sn[x.studentId] || 'Student') : x.type === 'salary' ? (tn[x.teacherId] || 'Teacher') : x.title || x.category,
-      detail: x.type === 'fee' ? x.receiptNo || '' : x.type === 'salary' ? x.receiptNo || '' : x.category + (x.party ? ' · ' + x.party : ''), reference: x.reference || '', createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0 }))
+    out.entries = items.map((x) => ({ id: x.id, type: x.type, direction: x.type === 'fee' || x.type === 'income' ? 'in' : 'out', method: x.method, amountPaise: x.amountPaise, label: x.type === 'fee' || x.type === 'refund' ? (sn[x.studentId] || 'Student') : x.type === 'salary' ? (tn[x.teacherId] || 'Teacher') : x.title || x.category,
+      detail: x.type === 'refund' ? (x.source === 'advance' ? 'Advance credit returned' : 'Fee refunded') : x.type === 'fee' ? x.receiptNo || '' : x.type === 'salary' ? x.receiptNo || '' : x.category + (x.party ? ' · ' + x.party : ''), reference: x.reference || '', createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0 }))
       .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
   }
   return out;
+});
+
+// ---- Fees & Finance Phase 4: refunds, audit history, reminders. Owner only. ----
+exports.coachingRefund = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const checked = checkRefund(data); if (!checked.ok) throw invalid(checked); const r = checked.clean; const id = idFrom(ctx, 'RF', 'refund:' + r.idempotencyKey); const ref = ctx.doc('refunds/' + id);
+  return db.runTransaction(async (tx) => {
+    const [dup, st, ch] = await Promise.all([tx.get(ref), tx.get(ctx.doc('students/' + r.studentId)), r.source === 'fee' ? tx.get(ctx.doc('feeCharges/' + r.chargeId)) : Promise.resolve(null)]);
+    if (dup.exists) return { duplicate: true, id }; if (!st.exists) throw new HttpsError('not-found', 'Unknown student.'); const now = Timestamp.now();
+    if (r.source === 'advance') { const adv = st.data().advancePaise || 0; if (r.amountPaise > adv) throw new HttpsError('failed-precondition', 'This student has only ' + (adv / 100) + ' rupees of advance credit.'); tx.update(st.ref, { advancePaise: adv - r.amountPaise }); }
+    else { if (!ch.exists || ch.data().studentId !== r.studentId) throw new HttpsError('not-found', 'Unknown fee.'); const x = refundCharge(ch.data(), r.amountPaise); if (x.error) throw new HttpsError('failed-precondition', x.error); tx.update(ch.ref, { amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, refundedPaise: x.refundedPaise }); }
+    const { idempotencyKey, ...rest } = r; tx.create(ref, { ...rest, studentName: st.data().name, status: 'posted', recordedBy: ctx.uid, createdAt: now });
+    audit(tx, ctx, 'refund-paid', { refundId: id, studentId: r.studentId, source: r.source, chargeId: r.chargeId, amountPaise: r.amountPaise, reason: r.reason }); return { duplicate: false, id };
+  });
+});
+exports.coachingRefundReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const id = text(data.id, 40); const reason = text(data.reason, 200);
+  if (!/^RF-[A-F0-9]{20}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown refund.'); if (reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason for the reversal (at least 5 characters).');
+  const ref = ctx.doc('refunds/' + id);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref); if (!d.exists) throw new HttpsError('not-found', 'Unknown refund.'); if (d.data().status !== 'posted') throw new HttpsError('failed-precondition', 'This refund is already reversed.'); const x = d.data();
+    if (x.source === 'advance') { const st = await tx.get(ctx.doc('students/' + x.studentId)); if (st.exists) tx.update(st.ref, { advancePaise: (st.data().advancePaise || 0) + x.amountPaise }); }
+    else { const c = await tx.get(ctx.doc('feeCharges/' + x.chargeId)); if (c.exists) tx.update(c.ref, { amountPaise: c.data().amountPaise + x.amountPaise, paidPaise: c.data().paidPaise + x.amountPaise, refundedPaise: Math.max(0, (c.data().refundedPaise || 0) - x.amountPaise) }); }
+    tx.update(ref, { status: 'reversed', reverseReason: reason, reversedAt: Timestamp.now(), reversedBy: ctx.uid }); audit(tx, ctx, 'refund-reversed', { refundId: id, studentId: x.studentId, amountPaise: x.amountPaise, reason });
+  });
+  return { ok: true };
+});
+exports.coachingRefundList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const { from, to } = dateRange(data);
+  const s = await ctx.col('refunds').where('date', '>=', from).where('date', '<=', to).limit(400).get();
+  const items = s.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: x.studentName || '', source: x.source, chargeId: x.chargeId || '', amountPaise: x.amountPaise, method: x.method, date: x.date, reference: x.reference || '', reason: x.reason, status: x.status, reverseReason: x.reverseReason || '' }; }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
+  return { from, to, items, totalPaise: items.filter((i) => i.status === 'posted').reduce((a, i) => a + i.amountPaise, 0) };
+});
+// Every money action with who did it, when and why. Read only. Newest first.
+exports.coachingAuditList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const t = todayIST(); const to = validDate(data.to) ? data.to : t; const from = validDate(data.from) ? data.from : addDays(to, -30);
+  if (from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.'); if (Date.parse(to) - Date.parse(from) > 366 * 86400000) throw new HttpsError('invalid-argument', 'Choose a period of up to one year.');
+  const lo = Timestamp.fromMillis(Date.parse(from + 'T00:00:00+05:30')); const hi = Timestamp.fromMillis(Date.parse(to + 'T23:59:59.999+05:30'));
+  const [snap, st, tc] = await Promise.all([ctx.col('audit').where('at', '>=', lo).where('at', '<=', hi).limit(1500).get(), ctx.col('students').limit(600).get(), ctx.col('teachers').limit(60).get()]);
+  const sn = {}; st.docs.forEach((d) => { sn[d.id] = d.data().name; }); const tn = {}; tc.docs.forEach((d) => { tn[d.id] = d.data().name; });
+  const items = snap.docs.filter((d) => FINANCE_ACTIONS.test(String(d.data().action || ''))).map((d) => { const x = d.data(); return { id: d.id, at: x.at.toMillis(), action: x.action, by: x.actor === ctx.uid ? 'You' : 'Owner account', who: x.studentId ? sn[x.studentId] || '' : x.teacherId ? tn[x.teacherId] || '' : '', amountPaise: x.amountPaise === undefined ? null : x.amountPaise, reason: x.reason || '', ref: x.receiptNo || x.paymentId || x.refundId || x.chargeId || x.id || x.name || x.cycle || '' }; }).sort((a, b) => b.at - a.at);
+  return { from, to, items, truncated: snap.size >= 1500 };
+});
+// The owner sent a reminder by WhatsApp (the app opens WhatsApp; the owner presses send). This only keeps a record of it.
+exports.coachingReminderMark = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const studentId = text(data.studentId, 30); const tone = ['friendly', 'overdue', 'final'].includes(data.tone) ? data.tone : 'friendly';
+  if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Unknown student.'); const ref = ctx.doc('students/' + studentId);
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown student.'); tx.update(ref, { lastReminderOn: todayIST(), reminderCount: (s.data().reminderCount || 0) + 1 }); audit(tx, ctx, 'reminder-sent', { studentId, tone }); });
+  return { ok: true };
 });
 
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {

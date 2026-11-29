@@ -4,7 +4,7 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-18';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-17';
-import { mountFees } from './fees-ui.mjs?v=fx-3';
+import { mountFees } from './fees-ui.mjs?v=fx-4';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
