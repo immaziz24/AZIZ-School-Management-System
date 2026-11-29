@@ -7,7 +7,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_NAME = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 const ALL_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance'];
 
-import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-3';
+import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-4';
 
 // A PDF that holds one JPEG picture per page (made in the browser, nothing is sent anywhere). pages: [{ jpeg, w, h }]
 export function pdfFromJpegs(pages, pageW = 595.28, pageH = 841.89) {
@@ -66,12 +66,11 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');
     const hideBox = h('input', { type: 'checkbox' });
-    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { if (items.filter((x) => x.status !== 'inactive').length >= 10) { window.alert('A coaching centre can have up to 10 teachers. Switch one off first.'); return; } form(null); } }, 'Add teacher')),
-      h('p', { class: 'hint' }, 'Teachers here are records only: they do not log in, so no password or login email is needed. You can add up to 10 teachers.'),
+    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('span', { class: 'hint', style: 'align-self:center' }, items.filter((x) => x.status !== 'inactive').length + ' / 10 teachers'), h('button', { class: 'gold', type: 'button', onclick: () => { if (items.filter((x) => x.status !== 'inactive').length >= 10) { window.alert('A coaching centre can have up to 10 teachers. Switch one off first.'); return; } form(null); } }, 'Add teacher')),
       h('label', { class: 'chk' }, hideBox, 'Hide mobile and email in downloaded cards and PDFs (for public sharing)'),
       table(['Name', 'Email', 'Mobile', 'Qualification', 'Subjects', 'Classes', 'Batches', 'Status', ''], items.map((t) => h('tr', {}, h('td', {}, t.name), h('td', {}, t.email || '-'), h('td', {}, t.mobile || '-'), h('td', {}, [t.highestQualification ? t.highestQualification + (t.qualificationSubject ? ' in ' + t.qualificationSubject : '') : '', t.bed ? 'B.Ed' : '', t.deled ? 'D.El.Ed' : ''].filter(Boolean).join(', ') || '-'), h('td', {}, t.subjects.length > 4 ? t.subjects.length + ' subjects' : t.subjects.join(', ')), h('td', {}, (t.classes || []).join(', ') || '-'), h('td', {}, t.batches.map((x) => x.name).join(', ') || '-'),
         h('td', {}, t.status === 'inactive' ? 'Switched off' : 'Active'),
-        h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(t) }, 'Edit'), h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, hideBox.checked) }, 'Download PDF'), h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, hideBox.checked) }, 'Download Card'), h('button', { type: 'button', onclick: (e) => download(t, 'uhd', e.currentTarget, hideBox.checked) }, 'Download Ultra HD Card'), h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherStatus', { teacherId: t.id, status: t.status === 'inactive' ? 'active' : 'inactive' }); draw(); } catch (e) { window.alert(failText(e)); } } }, t.status === 'inactive' ? 'Switch on' : 'Switch off')))), 'No teachers yet. Add your first teacher.'));
+        h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(t) }, 'Edit'), h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, hideBox.checked) }, 'Download PDF'), h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, hideBox.checked) }, 'Download Card'), h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherStatus', { teacherId: t.id, status: t.status === 'inactive' ? 'active' : 'inactive' }); draw(); } catch (e) { window.alert(failText(e)); } } }, t.status === 'inactive' ? 'Switch on' : 'Switch off')))), 'No teachers yet. Add your first teacher.'));
     // Prepares a chosen picture: a full-size master (long edge at most 1600 px, never enlarged, one compression pass from the original, camera rotation honoured)
     // for the card and PDF, and a small thumbnail for lists and previews. Nothing is blurred or stretched.
     const readPicture = async (file) => {
@@ -97,7 +96,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     const getLogo = async () => { if (logoCache === undefined) { try { logoCache = (await api('institutionLogoGet')).dataUrl || ''; } catch (e) { logoCache = ''; } } return logoCache; };
     const jpegBytes = (cv, q) => { const bin = atob(cv.toDataURL('image/jpeg', q).split(',')[1]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };
     const tick = () => new Promise((res) => setTimeout(res, 30));
-    const photoOf = (t) => (t.hasPhoto ? api('coachingTeacherPhotoGet', { teacherId: t.id }).then((r) => r.dataUrl || '').catch(() => '') : Promise.resolve(''));
+    const photoMemo = {};
+    const photoOf = (t) => { if (!t.hasPhoto) return Promise.resolve(''); const k = t.id + ':' + (t.photoW || 0) + 'x' + (t.photoH || 0) + ':' + (t.updatedAt || ''); if (!photoMemo[k]) photoMemo[k] = api('coachingTeacherPhotoGet', { teacherId: t.id }).then((r) => r.dataUrl || '').catch(() => { delete photoMemo[k]; return ''; }); return photoMemo[k]; };
     const download = async (t, kind, btn, hideContact) => {
       if (btn.disabled) return; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…'; await tick();
       try {
@@ -107,8 +107,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
         if (kind === 'pdf') { const pages = await paintTeacherPdfPages({ ...base, scale: 2 }); const parts = [];
           for (const cv of pages) { await tick(); parts.push({ jpeg: jpegBytes(cv, 0.93), w: cv.width, h: cv.height }); cv.width = 1; }
           saveBlob(new Blob([pdfFromJpegs(parts, 595.28, 841.89)], { type: 'application/pdf' }), stem + '-profile.pdf'); }
-        else { const cv = await paintTeacherCard({ ...base, scale: kind === 'uhd' ? 2 : 1 }); await tick();
-          await new Promise((res, rej) => cv.toBlob((b) => { if (!b) { rej(new Error('empty')); return; } saveBlob(b, stem + (kind === 'uhd' ? '-profile-card-ultra-hd.png' : '-profile-card.png')); res(); }, 'image/png')); cv.width = 1; }
+        else { const cv = await paintTeacherCard({ ...base, scale: 1 }); await tick();
+          await new Promise((res, rej) => cv.toBlob((b) => { if (!b) { rej(new Error('empty')); return; } saveBlob(b, stem + '-profile-card.png'); res(); }, 'image/png')); cv.width = 1; }
       } catch (e) { window.alert('Could not make the file (' + ((e && e.message) || 'unknown problem') + '). Please try again.'); }
       btn.disabled = false; btn.textContent = label;
     };

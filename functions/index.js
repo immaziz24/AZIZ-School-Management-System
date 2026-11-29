@@ -2457,9 +2457,9 @@ exports.tuitionDashboard = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 // Coaching dashboard extras: team size and a quick look at every active batch.
 async function coachingDashboardExtra(ctx) {
   if (ctx.inst.type !== 'coaching') return {};
-  const [teachers, batches, students] = await Promise.all([ctx.col('teachers').where('status', '==', 'active').limit(100).get(), ctx.col('batches').where('status', '==', 'active').limit(100).get(), ctx.col('students').where('status', '==', 'active').limit(600).get()]);
+  const [teachers, batches, students] = await Promise.all([ctx.col('teachers').limit(60).get(), ctx.col('batches').where('status', '==', 'active').limit(100).get(), ctx.col('students').where('status', '==', 'active').limit(600).get()]);
   const counts = {}; students.docs.forEach((d) => { const b = d.data().batchId; if (b) counts[b] = (counts[b] || 0) + 1; });
-  return { teachers: teachers.size, batchOverview: batches.docs.map((d) => ({ id: d.id, name: d.data().name, className: d.data().className, students: counts[d.id] || 0, teachers: (d.data().teacherIds || []).length })).sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  return { teachers: teachers.docs.filter((d) => d.data().status !== 'inactive').length, maxTeachers: MAX_COACHING_TEACHERS, batchOverview: batches.docs.map((d) => ({ id: d.id, name: d.data().name, className: d.data().className, students: counts[d.id] || 0, teachers: (d.data().teacherIds || []).length })).sort((a, b) => (a.name < b.name ? -1 : 1)) };
 }
 exports.tuitionReport = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};

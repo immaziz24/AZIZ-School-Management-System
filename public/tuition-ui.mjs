@@ -56,7 +56,7 @@ export function mountTuition(args) {
       const d = await api('tuitionDashboard');
       box.replaceChildren(h('p', { style: 'color:var(--mut)' }, monthLabel(d.cycle)),
         h('div', { class: 'grid' },
-          card('Active students', d.activeStudents + ' / ' + (d.limits.activeStudents ?? 0)), card('Batches', d.batches + ' / ' + (d.limits.batches ?? 0)),
+          card('Active students', d.activeStudents + ' / ' + (d.limits.activeStudents ?? 0)), card('Batches', d.batches + ' / ' + (d.limits.batches ?? 0)), d.maxTeachers ? card('Teachers', (d.teachers ?? 0) + ' / ' + d.maxTeachers) : null,
           card('Expected this month', money(d.expectedPaise)), card('Collected this month', money(d.collectedPaise)), card('Total pending', money(d.pendingPaise)), card('Overdue charges', String(d.overdueCount))),
         h('h2', {}, 'Quick actions'), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => go('Students', 'add') }, 'Add student'),
           h('button', { type: 'button', onclick: () => go('Fees') }, 'Record payment'), h('button', { type: 'button', onclick: () => go('Attendance') }, 'Mark attendance')));

@@ -188,7 +188,7 @@ test('teacher A4 PDF: luxury pages, empty fields left out, long lists flow onto 
 });
 test('teacher card: preview and downloads are wired, the file is allowed by the web server, and no outside service is used', () => {
   const ui = read('public/coaching-ui.mjs'); const card = read('public/teacher-card.mjs');
-  for (const w of ['const qualBox', 'const QUALS', 'const getLogo', 'const jpegBytes', 'const download = ', 'const prepPhoto', 'const saveBlob', 'const fileBase', 'Download PDF', 'Download Card', 'Download Ultra HD Card', '-profile-card.png', '-profile-card-ultra-hd.png', 'Preparing', 'Hide mobile and email', 'thumbUrl', 'createImageBitmap', '1600', 'imageSmoothingQuality', "'coachingTeacherPhotoGet'", "'institutionLogoGet'"]) assert.ok(ui.includes(w), w);
+  for (const w of ['const qualBox', 'const QUALS', 'const getLogo', 'const jpegBytes', 'const download = ', 'const prepPhoto', 'const saveBlob', 'const fileBase', 'Download PDF', 'Download Card', '-profile-card.png', 'Preparing', 'Hide mobile and email', 'thumbUrl', 'createImageBitmap', '1600', 'imageSmoothingQuality', "'coachingTeacherPhotoGet'", "'institutionLogoGet'"]) assert.ok(ui.includes(w), w);
   assert.match(ui, /teacher-card\.mjs\?v=tcd-\d+/); assert.match(read('.htaccess'), /teacher-card\\\.mjs/);
   assert.ok(!/https?:\/\//.test(card.replace(/azizschoolmanagementsystem\.com/g, '')), 'no outside address in the card code'); assert.ok(!/innerHTML/.test(card));
 });
