@@ -69,5 +69,5 @@ test('screens: Salaries, Expenses and Other Income are real tabs, not placeholde
   assert.match(fees, /import \{ accountsTab \} from '\.\/accounts-ui\.mjs/); assert.match(fees, /'Salaries', 'Expenses', 'Other Income'/); assert.doesNotMatch(fees, /const expenses = async/);
   for (const fn of ['coachingSalaryOverview', 'coachingSalaryLedger', 'coachingSalaryPay', 'coachingSalaryReverse', 'coachingSalaryReceipt', 'coachingSalaryAdjust', 'coachingSalarySet', 'coachingExpenseList', 'coachingExpenseAdd', 'coachingExpenseReverse', 'coachingIncomeList', 'coachingIncomeAdd', 'coachingIncomeReverse', 'coachingCategorySave', 'coachingTemplateSave', 'coachingTemplateStatus', 'coachingRecurringRun']) assert.ok(acc.includes("'" + fn + "'"), fn + ' is not used by the screen');
   assert.match(acc, /idempotencyKey/); assert.match(acc, /SALARY RECEIPT/); assert.match(acc, /Powered by AZIZ School Management System/);
-  assert.match(read('public/institution.mjs'), /Ledger\|Overview\)\$/, 'Overview reads must be cached like other reads');
+  assert.match(read('public/institution.mjs'), /Ledger\|Overview\|Series\|Book\)\$/, 'Overview reads must be cached like other reads');
 });

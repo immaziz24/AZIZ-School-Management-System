@@ -1829,6 +1829,36 @@ function sumByCategory(items) {
   const m = new Map(); for (const i of items) { const e = m.get(i.category) || { category: i.category, amountPaise: 0, count: 0 }; e.amountPaise += i.amountPaise; e.count += 1; m.set(i.category, e); }
   return [...m.values()].sort((a, b) => b.amountPaise - a.amountPaise || (a.category < b.category ? -1 : 1));
 }
+// ---- Fees & Finance Phase 3: daily register, monthly comparison, yearly summary. Pure code. Cash basis: money actually received and paid. ----
+const fyStartYear = (date) => { const y = Number(String(date).slice(0, 4)); const m = Number(String(date).slice(5, 7)); return m >= 4 ? y : y - 1; };
+const fyCycles = (sy) => Array.from({ length: 12 }, (_, i) => { const m = 4 + i; return m <= 12 ? sy + '-' + String(m).padStart(2, '0') : (sy + 1) + '-' + String(m - 12).padStart(2, '0'); });
+const fyLabel = (sy) => 'FY ' + sy + '-' + String(sy + 1).slice(2);
+function cyclesBetween(from, to, max = 24) { const out = []; if (!CYCLE_OK.test(String(from)) || !CYCLE_OK.test(String(to))) return out; let c = from; while (c <= to && out.length < max) { out.push(c); c = nextCycle(c); } return out; }
+const pctChange = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null);
+// One row per month: fees collected, other income, salaries and expenses paid. Reversed entries are left out by the caller.
+function foldSeries(cycles, parts) {
+  const rows = cycles.map((c) => ({ cycle: c, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0 })); const idx = new Map(cycles.map((c, i) => [c, i]));
+  const add = (list, key) => { for (const x of list || []) { const i = idx.get(String(x.date).slice(0, 7)); if (i !== undefined) rows[i][key] += x.amountPaise; } };
+  add(parts.fees, 'feesPaise'); add(parts.incomes, 'otherIncomePaise'); add(parts.salaries, 'salariesPaise'); add(parts.expenses, 'expensesPaise');
+  for (const r of rows) { r.incomePaise = r.feesPaise + r.otherIncomePaise; r.outPaise = r.salariesPaise + r.expensesPaise; r.surplusPaise = r.incomePaise - r.outPaise; }
+  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, incomePaise: 0, outPaise: 0, surplusPaise: 0 }; for (const r of rows) for (const k of Object.keys(totals)) totals[k] += r[k];
+  return { rows, totals };
+}
+const COMPARE_KEYS = ['feesPaise', 'otherIncomePaise', 'incomePaise', 'salariesPaise', 'expensesPaise', 'outPaise', 'surplusPaise'];
+function compareRows(now, before) { return COMPARE_KEYS.map((key) => ({ key, nowPaise: now[key] || 0, beforePaise: before[key] || 0, changePaise: (now[key] || 0) - (before[key] || 0), pct: pctChange(now[key] || 0, before[key] || 0) })); }
+// Day book: every day with activity, money in (fees + other income) and money out (salaries + expenses), and the same by payment method.
+function dayBook(items) {
+  const days = new Map();
+  for (const x of items) {
+    const d = days.get(x.date) || { date: x.date, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, methods: {} }; days.set(x.date, d);
+    const key = { fee: 'feesPaise', income: 'otherIncomePaise', salary: 'salariesPaise', expense: 'expensesPaise' }[x.type]; if (!key) continue; d[key] += x.amountPaise;
+    const m = d.methods[x.method] || { inPaise: 0, outPaise: 0 }; d.methods[x.method] = m; if (x.type === 'fee' || x.type === 'income') m.inPaise += x.amountPaise; else m.outPaise += x.amountPaise;
+  }
+  const out = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const d of out) { d.inPaise = d.feesPaise + d.otherIncomePaise; d.outPaise = d.salariesPaise + d.expensesPaise; d.netPaise = d.inPaise - d.outPaise; }
+  const totals = { feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, inPaise: 0, outPaise: 0, netPaise: 0 }; for (const d of out) for (const k of Object.keys(totals)) totals[k] += d[k];
+  return { days: out, totals };
+}
 // --- finance rules end ---
 
 // --- coaching rules begin (coaching extras: teachers, subjects, timetable, exams, notices, logo; pure code) ---
@@ -2947,6 +2977,41 @@ exports.coachingRecurringRun = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   }
   if (posted) await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'recurring-posted', count: posted, at: Timestamp.now() });
   return { posted };
+});
+
+// ---- Fees & Finance Phase 3: money-in and money-out reports (owner only, read only). Cash basis. ----
+const PERIOD_CAP = 4000;
+async function financeParts(ctx, from, to) {
+  const q = (coll, field) => ctx.col(coll).where(field, '>=', from).where(field, '<=', to).limit(PERIOD_CAP).get();
+  const [p, s, e, i] = await Promise.all([q('payments', 'paidOn'), q('salaryPayments', 'paidOn'), q('expenses', 'date'), q('incomes', 'date')]);
+  const live = (snap, dateKey) => snap.docs.filter((d) => d.data().status === 'posted').map((d) => ({ id: d.id, ...d.data(), date: d.data()[dateKey] }));
+  return { truncated: [p, s, e, i].some((x) => x.size >= PERIOD_CAP),
+    fees: live(p, 'paidOn').filter((x) => x.kind !== 'advance-use'), salaries: live(s, 'paidOn'), expenses: live(e, 'date'), incomes: live(i, 'date'),
+    reversed: [p, s, e, i].reduce((a, x) => a + x.docs.filter((d) => d.data().status === 'reversed').length, 0) };
+}
+// Month by month (up to 24 months): fees collected, other income, salaries and expenses paid, the cash surplus, and the category breakdowns.
+exports.coachingFinanceSeries = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const cycles = cyclesBetween(String(data.from || ''), String(data.to || ''), 24); if (!cycles.length) throw new HttpsError('invalid-argument', 'Choose the first and last month.');
+  const parts = await financeParts(ctx, cycles[0] + '-01', cycles[cycles.length - 1] + '-31'); const f = foldSeries(cycles, parts); const byMethod = {};
+  for (const x of parts.fees) byMethod[x.method] = (byMethod[x.method] || 0) + x.amountPaise;
+  return { from: cycles[0], to: cycles[cycles.length - 1], rows: f.rows, totals: f.totals, expenseByCategory: sumByCategory(parts.expenses), incomeByCategory: sumByCategory(parts.incomes), feesByMethod: byMethod, truncated: parts.truncated, reversedCount: parts.reversed };
+});
+// The register: one row for each day with activity. With a single date it also lists every entry of that day.
+exports.coachingDayBook = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const to = validDate(data.to) ? data.to : today; const from = validDate(data.from) ? data.from : to.slice(0, 8) + '01'; if (from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.');
+  if (Date.parse(to) - Date.parse(from) > 93 * 86400000) throw new HttpsError('invalid-argument', 'Choose a period of up to 3 months.');
+  const parts = await financeParts(ctx, from, to);
+  const items = [...parts.fees.map((x) => ({ ...x, type: 'fee' })), ...parts.incomes.map((x) => ({ ...x, type: 'income' })), ...parts.salaries.map((x) => ({ ...x, type: 'salary' })), ...parts.expenses.map((x) => ({ ...x, type: 'expense' }))];
+  const book = dayBook(items); const out = { from, to, ...book, truncated: parts.truncated, reversedCount: parts.reversed };
+  if (from === to) {
+    const [st, tc] = await Promise.all([ctx.col('students').limit(600).get(), ctx.col('teachers').limit(60).get()]); const sn = {}; st.docs.forEach((d) => { sn[d.id] = d.data().name; }); const tn = {}; tc.docs.forEach((d) => { tn[d.id] = d.data().name; });
+    out.entries = items.map((x) => ({ id: x.id, type: x.type, direction: x.type === 'fee' || x.type === 'income' ? 'in' : 'out', method: x.method, amountPaise: x.amountPaise, label: x.type === 'fee' ? (sn[x.studentId] || 'Student') : x.type === 'salary' ? (tn[x.teacherId] || 'Teacher') : x.title || x.category,
+      detail: x.type === 'fee' ? x.receiptNo || '' : x.type === 'salary' ? x.receiptNo || '' : x.category + (x.party ? ' · ' + x.party : ''), reference: x.reference || '', createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0 }))
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  }
+  return out;
 });
 
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
