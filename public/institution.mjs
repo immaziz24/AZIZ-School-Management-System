@@ -4,14 +4,14 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-18';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-17';
-import { mountFees } from './fees-ui.mjs?v=fx-1';
+import { mountFees } from './fees-ui.mjs?v=fx-2';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
 const fns = getFunctions(app, 'asia-south1');
 // Speed (Batch 120/121). 1) All calls go through one always-awake server function (institutionApi), so no screen waits for a cold start. 2) Read results are kept for 45 seconds, so
 // going back to a screen is instant; any save, payment or other change clears the kept results so nothing stale is shown after your own edit.
-const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Ledger)$|^tuition(Fees|Payments)$/;
+const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Ledger|Overview)$|^tuition(Fees|Payments)$/;
 const kept = new Map(); const KEEP_MS = 45000;
 const gateway = httpsCallable(fns, 'institutionApi');
 const rawCall = async (name, data) => (await gateway({ fn: name, args: data || {} })).data;
