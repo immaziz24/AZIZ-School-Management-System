@@ -3,6 +3,8 @@
 import { pdfFromJpegs } from './coaching-ui.mjs?v=tc-17';
 import { accountsTab } from './accounts-ui.mjs?v=ac-1';
 import { insightTab } from './insight-ui.mjs?v=in-1';
+import { controlsTab, reportCentre, refundsPanel, refundForm, accessCard, openReminder } from './controls-ui.mjs?v=ct-1';
+import { xlsxBlob } from './reports-ui.mjs?v=rp-1';
 
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -13,11 +15,11 @@ const shiftMonth = (c, n) => { const [y, m] = c.split('-').map(Number); return n
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque'], ['other', 'Other']];
 const methodName = (m) => (m === 'advance' ? 'Advance credit' : (METHODS.find((x) => x[0] === m) || [0, m || ''])[1]);
-const TABS = ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Daily Register', 'Salaries', 'Expenses', 'Other Income', 'Profit & Loss', 'Reports', 'Fee Settings'];
+const TABS = ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Daily Register', 'Salaries', 'Expenses', 'Other Income', 'Profit & Loss', 'Reminders', 'Reports', 'Audit History', 'Fee Settings'];
 const STATUS = { paid: ['Paid', 'paid'], partial: ['Partially paid', 'partial'], unpaid: ['Unpaid', 'partial'], overdue: ['Overdue', 'overdue'], waived: ['Waived', 'paid'], none: ['No charge', 'archived'] };
 const kindLabel = (c) => (c.kind === 'monthly' ? monthLabel(c.cycle) : c.kind === 'admission' ? 'Admission fee' : c.kind === 'opening' ? 'Opening balance' : c.title || (c.kind === 'exam' ? 'Examination fee' : 'Other fee'));
 const pctChange = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null);
-const compareRows = (a, b) => ['feesPaise', 'otherIncomePaise', 'incomePaise', 'salariesPaise', 'expensesPaise', 'outPaise', 'surplusPaise'].map((key) => ({ key, nowPaise: a[key] || 0, beforePaise: b[key] || 0, changePaise: (a[key] || 0) - (b[key] || 0), pct: pctChange(a[key] || 0, b[key] || 0) }));
+const compareRows = (a, b) => ['feesPaise', 'otherIncomePaise', 'incomePaise', 'salariesPaise', 'expensesPaise', 'refundsPaise', 'outPaise', 'surplusPaise'].map((key) => ({ key, nowPaise: a[key] || 0, beforePaise: b[key] || 0, changePaise: (a[key] || 0) - (b[key] || 0), pct: pctChange(a[key] || 0, b[key] || 0) }));
 const S = { tenant: '', tab: 'Overview', cycle: today().slice(0, 7), cls: '', q: '', filter: 'all', sort: 'name', mode: 'cards', stClass: '', ledger: '', from: today().slice(0, 8) + '01', to: today(), pq: '', pm: '', ps: 'all', data: null };
 
 // ---------- receipt drawing (own canvas, nothing leaves the browser) ----------
@@ -109,6 +111,7 @@ export function mountFees({ inst, call, h, body, go }) {
     try {
       if (S.ledger) await ledger(out, S.ledger);
       else if (['Salaries', 'Expenses', 'Other Income'].includes(S.tab)) await accountsTab(kit, S.tab, out);
+      else if (['Reminders', 'Audit History'].includes(S.tab)) await controlsTab(kit, S.tab, out);
       else if (['Daily Register', 'Profit & Loss'].includes(S.tab)) await insightTab(kit, S.tab, out);
       else await ({ 'Overview': overview, 'Class-wise Fees': classWise, 'Student Fees': studentFees, 'Payments': payments, 'Reports': reports, 'Fee Settings': feeSettings })[S.tab](out);
     } catch (e) { put(out, h('p', { class: 'err' }, failText(e))); }
@@ -136,12 +139,7 @@ export function mountFees({ inst, call, h, body, go }) {
   const openReceipt = (no) => showReceipt(no).catch((e) => window.alert(failText(e)));
 
   // ---------- WhatsApp reminder (the owner confirms and sends it; nothing is sent automatically) ----------
-  const remind = (row) => {
-    const digits = String(row.guardianMobile || '').replace(/\D/g, ''); const num = digits.length === 10 ? '91' + digits : digits; const owe = (row.balancePaise || 0) + (row.prevDuePaise || 0);
-    const lead = row.status === 'partial' ? 'We have received a part payment. A balance is still pending.' : row.overdue ? 'The fee below is now overdue.' : 'This is a friendly reminder about the fee below.';
-    const text = 'Dear Parent,\n\n' + lead + '\nFrom: ' + centre + '\n\nStudent: ' + row.name + '\nClass: ' + row.className + '\nBilling Month: ' + monthLabel(S.cycle) + '\nOutstanding Fees: ' + money(owe) + '\nDue Date: ' + (row.nextDue ? dmy(row.nextDue) : 'as soon as possible') + '\n\nKindly clear the outstanding fees at your convenience.\n\nThank you,\n' + centre + '\n\nPowered by AZIZ School Management System.';
-    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
-  };
+  const remind = (row) => openReminder(kit, { ...row, studentId: row.studentId || '' }, () => { S.data = null; });
 
   // ---------- student table (used by Class details and Student Fees) ----------
   const FILTERS = [['all', 'All'], ['paid', 'Paid'], ['partial', 'Partial'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue']];
@@ -217,8 +215,8 @@ export function mountFees({ inst, call, h, body, go }) {
     const L = await api('coachingStudentLedger', { studentId }); const s = L.student; const t = L.totals; const open = L.charges.filter((c) => c.balancePaise > 0);
     const back = h('button', { type: 'button', onclick: () => { S.ledger = ''; S.pay = null; run(); } }, '← Back');
     const header = h('div', { class: 'fx-panel' }, h('div', { class: 'fx-row' }, h('div', {}, h('h2', { style: 'margin:.1rem 0' }, s.name), h('small', {}, s.id + ' · ' + s.className + (s.batchName ? ' · ' + s.batchName : '') + ' · ' + (s.status === 'active' ? 'Active' : s.status))),
-      h('div', { class: 'row-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { S.pay = { open: true }; ledger(out, studentId); } }, 'Record payment'), h('button', { type: 'button', onclick: () => feeForm(out, L) }, 'Add exam / other fee'),
-      open.length ? h('button', { type: 'button', disabled: !s.guardianMobile, onclick: () => remind({ name: s.name, className: s.className, guardianMobile: s.guardianMobile, balancePaise: t.outstandingPaise, prevDuePaise: 0, nextDue: t.nextDue, status: 'unpaid', overdue: open.some((c) => c.status === 'overdue') }) }, 'WhatsApp reminder') : null)),
+      h('div', { class: 'row-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { S.pay = { open: true }; ledger(out, studentId); } }, 'Record payment'), h('button', { type: 'button', onclick: () => feeForm(out, L) }, 'Add exam / other fee'), (t.advancePaise > 0 || L.charges.some((c) => c.paidPaise > 0)) ? h('button', { type: 'button', onclick: () => refundForm(kit, out, L, () => ledger(out, studentId)) }, 'Refund') : null,
+      open.length ? h('button', { type: 'button', disabled: !s.guardianMobile, onclick: () => remind({ studentId: s.id, lastReminderOn: s.lastReminderOn, reminderCount: s.reminderCount, guardianName: s.guardianName, name: s.name, className: s.className, guardianMobile: s.guardianMobile, balancePaise: t.outstandingPaise, prevDuePaise: 0, nextDue: t.nextDue, status: 'unpaid', overdue: open.some((c) => c.status === 'overdue') }) }, 'WhatsApp reminder') : null)),
       h('p', { class: 'hint' }, 'Guardian: ' + (s.guardianName || '—') + ' · ' + (s.guardianMobile || 'no mobile') + ' · Joined ' + dmy(s.joiningDate) + (s.joiningTime ? ' at ' + s.joiningTime : '')));
     const stats = h('div', { class: 'grid fx-grid' }, card('Agreed monthly fee', money(s.monthlyFeePaise), '', s.monthlyDiscountPaise ? 'Discount ' + money(s.monthlyDiscountPaise) + ' a month' : 'Due on day ' + s.dueDay), card('Lifetime billed', money(t.billedPaise), '', t.discountPaise || t.waivedPaise ? 'Discounts ' + money(t.discountPaise) + ' · waived ' + money(t.waivedPaise) : ''), card('Lifetime paid', money(t.paidPaise), 'good'),
       card('Outstanding', money(t.outstandingPaise), t.outstandingPaise ? 'bad' : 'good'), card('Advance credit', money(t.advancePaise), 'info'), card('Last payment', t.lastPaidOn ? dmy(t.lastPaidOn) : '—'), card('Next due date', t.outstandingPaise && t.nextDue ? dmy(t.nextDue) : '—'));
@@ -292,7 +290,8 @@ export function mountFees({ inst, call, h, body, go }) {
     const search = inp('pq', 'search', S.pq, { placeholder: 'Search student, receipt or reference' }); search.addEventListener('input', () => { S.pq = search.value.trim().toLowerCase(); paint(); });
     const method = sel('pm', [['', 'All methods'], ...METHODS, ['advance', 'Advance credit']], S.pm); method.addEventListener('change', () => { S.pm = method.value; paint(); });
     const status = sel('ps', [['all', 'All statuses'], ['posted', 'Posted'], ['reversed', 'Reversed']], S.ps); status.addEventListener('change', () => { S.ps = status.value; paint(); });
-    put(out, h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), search, method, status), list); paint();
+    put(out, h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), search, method, status), list, h('div', { id: 'fx-refunds' }, loading())); paint();
+    refundsPanel(kit, S.from, S.to).then((el) => put(out.querySelector('#fx-refunds'), el)).catch((e) => put(out.querySelector('#fx-refunds'), h('p', { class: 'err' }, failText(e))));
   }
 
   // ---------- later phases (nothing is faked) ----------
@@ -306,7 +305,7 @@ export function mountFees({ inst, call, h, body, go }) {
     put(out, monthBar(), h('div', { class: 'grid fx-grid' }, card('Billed', money(d.totals.billedPaise)), card('Cash received', money(r.receiptsPaise), 'good'), card('Outstanding at month end', money(r.outstandingPaise), 'warn'), card('Earlier arrears', money(r.arrearsPaise), 'bad')),
       h('h2', {}, 'Download for ' + monthLabel(S.cycle)), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => pay().catch((e) => window.alert(failText(e))) }, 'Payments (CSV)'), h('button', { type: 'button', onclick: klass }, 'Class-wise collection (CSV)'),
         h('button', { type: 'button', disabled: !owing.length, onclick: () => dl('outstanding-fees-' + S.cycle + '.csv', exportRows(owing)) }, 'Outstanding fees (CSV)'), h('button', { type: 'button', onclick: () => dl('student-fees-' + S.cycle + '.csv', exportRows(d.rows)) }, 'All students (CSV)')),
-      h('p', { class: 'hint' }, 'Premium PDF reports and the financial statements arrive in Phase 4. These files open in Excel and Google Sheets.'));
+      h('p', { class: 'hint' }, 'These CSV files open in Excel and Google Sheets.'), reportCentre(kit));
   }
 
   // ---------- Fee Settings ----------
@@ -322,9 +321,9 @@ export function mountFees({ inst, call, h, body, go }) {
         const dd = Number(due.value); const gg = Number(grace.value); if (!Number.isInteger(dd) || dd < 1 || dd > 28) { say(msg, 'The due day must be from 1 to 28.'); return; } if (!Number.isInteger(gg) || gg < 0 || gg > 15) { say(msg, 'Grace days must be from 0 to 15.'); return; }
         say(msg, 'Saving.'); try { await api('institutionProfileSave', { values: { classFees: next, defaultDueDay: dd, feeGraceDays: gg } }); Object.assign(profile, { classFees: next, defaultDueDay: dd, feeGraceDays: gg }); S.data = null; say(msg, 'Saved.', true); } catch (er) { say(msg, failText(er)); } } }, 'Save fee settings'),
       h('button', { type: 'button', onclick: () => feeForm(out, null, classes) }, 'Add exam or other fee for a class')));
-    put(out, f);
+    put(out, f, accessCard(kit));
   }
-  const kit = { tenantId, api, h, put, field, inp, sel, card, table, say, failText, money, rupees, dmy, monthLabel, newKey, METHODS, methodName, today, dl, csv, run, S, bar, monthBar, ist, safe, blobOf, saveBlob, receiptPdf, printCanvas, loadImage, SERIF, SANS, shiftMonth, compareRows };
+  const kit = { load, pill, kindLabel, centre, profile, pdfFromJpegs, tenantId, api, h, put, field, inp, sel, card, table, say, failText, money, rupees, dmy, monthLabel, newKey, METHODS, methodName, today, dl, csv, run, S, bar, monthBar, ist, safe, blobOf, saveBlob, receiptPdf, printCanvas, loadImage, SERIF, SANS, shiftMonth, compareRows };
   draw();
   return true;
 }
