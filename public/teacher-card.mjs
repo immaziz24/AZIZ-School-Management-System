@@ -38,7 +38,6 @@ function goldText(g, y, px, x0, x1) { const gr = g.createLinearGradient(x0, y - 
 // A softly blurred library: wooden shelves, leather spines with gold tooling, a few leaning books and warm bokeh. Drawn the same way for every teacher.
 function drawLibrary(g, x0, y0, w, h, seed) {
   g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip(); g.fillStyle = '#150706'; g.fillRect(x0, y0, w, h);
-  const blur = 'filter' in g; if (blur) g.filter = 'blur(5px)';
   const rand = rng(seed); const shelfH = 200; const tones = ['#6E1823', '#4F1119', '#7A4A1C', '#3A1A12', '#8A6A2A', '#5C2417', '#2B2A3A', '#3F5239', '#7B2D26', '#44200F'];
   for (let r = 0; r * shelfH < h + shelfH; r++) {
     const baseY = y0 + (r + 1) * shelfH - 20; const back = g.createLinearGradient(0, baseY - shelfH, 0, baseY); back.addColorStop(0, '#2A0F0C'); back.addColorStop(1, '#170807'); g.fillStyle = back; g.fillRect(x0, baseY - shelfH + 14, w, shelfH - 14);
@@ -58,7 +57,6 @@ function drawLibrary(g, x0, y0, w, h, seed) {
     g.fillStyle = 'rgba(255,214,150,0.25)'; g.fillRect(x0, baseY, w, 2);
     const sh = g.createLinearGradient(0, baseY + 22, 0, baseY + 60); sh.addColorStop(0, 'rgba(0,0,0,0.55)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.fillRect(x0, baseY + 22, w, 38);
   }
-  if (blur) g.filter = 'none';
   // Warm out-of-focus lights
   g.globalCompositeOperation = 'lighter'; const br = rng(seed + 11);
   for (let i = 0; i < 9; i++) { const cx = x0 + br() * w; const cy = y0 + br() * h * 0.7; const r = 26 + br() * 46; const bk = g.createRadialGradient(cx, cy, 0, cx, cy, r); bk.addColorStop(0, 'rgba(255,200,120,0.20)'); bk.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = bk; g.fillRect(cx - r, cy - r, r * 2, r * 2); }
@@ -66,7 +64,9 @@ function drawLibrary(g, x0, y0, w, h, seed) {
 }
 
 // The library is blurred anyway, so it is drawn once at normal size and stretched: the same look, and the 3840 x 2160 card is made quickly.
-function libraryLayer(g, x, y, w, h, seed) { const cv = makeCanvas(w, h); const lg = cv.getContext('2d'); drawLibrary(lg, 0, 0, w, h, seed); if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'medium'; g.drawImage(cv, x, y, w, h); }
+// It is drawn small and softened with ONE blur: blurring every book separately made the download take over a minute.
+function libraryLayer(g, x, y, w, h, seed) { const k = 0.5; const cv = makeCanvas(Math.round(w * k), Math.round(h * k)); const lg = cv.getContext('2d'); lg.scale(k, k); drawLibrary(lg, 0, 0, w, h, seed);
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high'; g.drawImage(cv, x, y, w, h); g.restore(); }
 
 function drawCardBackground(g) {
   const W = CARD_W; const H = CARD_H;
