@@ -232,9 +232,10 @@ export async function paintTeacherCard({ teacher, centreName, photo, logo, scale
 // ------------------------------------------------------------ The A4 portfolio PDF (one canvas per page; scale 2 = 300 dpi)
 function pageBase(g, first) {
   const bg = g.createLinearGradient(0, 0, 0, PAGE_H); bg.addColorStop(0, C.burg); bg.addColorStop(0.5, '#33070C'); bg.addColorStop(1, C.maroon); g.fillStyle = bg; g.fillRect(0, 0, PAGE_W, PAGE_H);
-  if (first) { libraryLayer(g, 0, 0, PAGE_W, 660, 21); const fade = g.createLinearGradient(0, 380, 0, 700); fade.addColorStop(0, 'rgba(51,7,12,0)'); fade.addColorStop(1, 'rgba(51,7,12,1)'); g.fillStyle = fade; g.fillRect(0, 380, PAGE_W, 330);
-    const lr = g.createLinearGradient(0, 0, 820, 0); lr.addColorStop(0, 'rgba(36,6,8,0.94)'); lr.addColorStop(1, 'rgba(36,6,8,0.1)'); g.fillStyle = lr; g.fillRect(0, 0, 900, 660);
-    const glow = g.createRadialGradient(960, 330, 30, 960, 330, 520); glow.addColorStop(0, 'rgba(255,214,140,0.35)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = glow; g.fillRect(0, 0, PAGE_W, 700); }
+  if (first) { // a smooth, plain header: warm light behind the photo and a few thin gold curves, no bookshelf
+    const top = g.createLinearGradient(0, 0, 0, 700); top.addColorStop(0, 'rgba(120,24,38,0.75)'); top.addColorStop(1, 'rgba(51,7,12,0)'); g.fillStyle = top; g.fillRect(0, 0, PAGE_W, 700);
+    const glow = g.createRadialGradient(960, 400, 30, 960, 400, 560); glow.addColorStop(0, 'rgba(255,214,140,0.30)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = glow; g.fillRect(0, 0, PAGE_W, PAGE_H);
+    g.save(); g.lineWidth = 1.2; g.strokeStyle = goldGrad(g, 0, 0, PAGE_W, 700); [[0.5, 640], [0.35, 658], [0.2, 676]].forEach(([al, y]) => { g.globalAlpha = al; g.beginPath(); g.moveTo(90, y); g.bezierCurveTo(400, y - 60, 840, y + 60, PAGE_W - 90, y); g.stroke(); }); g.restore(); }
   const vig = g.createRadialGradient(PAGE_W / 2, PAGE_H / 2, 500, PAGE_W / 2, PAGE_H / 2, 1250); vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(18,7,9,0.5)'); g.fillStyle = vig; g.fillRect(0, 0, PAGE_W, PAGE_H);
 }
 function pageFooter(g, n, total, generated) {
