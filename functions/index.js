@@ -1730,6 +1730,107 @@ function classSummary({ students, charges, cycle, today, grace = 0, classFees = 
 }
 // --- tuition rules end ---
 
+// --- finance rules begin (Fees & Finance Phase 2: teacher salaries, expenses, recurring templates, other income; pure code) ---
+const DEFAULT_EXPENSE_CATEGORIES = ['Rent', 'Electricity', 'Internet', 'Stationery', 'Marketing', 'Maintenance', 'Study material', 'Software', 'Miscellaneous'];
+const DEFAULT_INCOME_CATEGORIES = ['Study material', 'Workshop', 'Late fee', 'Donation', 'Hall rent', 'Other'];
+const MAX_CUSTOM_CATEGORIES = 30;
+const prevCycle = (c) => { const [y, m] = String(c).split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); };
+const CYCLE_OK = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
+// A category name the owner types: 2 to 40 characters, letters, numbers and simple punctuation.
+function cleanCategory(name) {
+  const t = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (t.length < 2 || t.length > 40) return { error: 'The category name must be 2 to 40 characters.' };
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} &/().,'-]*$/u.test(t)) return { error: 'Use letters, numbers and simple punctuation only.' };
+  return { name: t };
+}
+// The built-in names first, then the owner's own, with no repeats (upper or lower case makes no difference).
+function categoryList(defaults, custom) {
+  const seen = new Set(); const out = [];
+  for (const n of [...defaults, ...(Array.isArray(custom) ? custom : [])]) { const k = String(n).toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(String(n)); } }
+  return out;
+}
+const pickCategory = (name, allowed) => { const k = String(name || '').trim().toLowerCase(); return (allowed || []).find((a) => a.toLowerCase() === k) || ''; };
+// One expense or one other-income entry. `kind` is 'expense' or 'income'; the date key is `date` in both.
+function checkMoneyEntry(v, kind, allowed, today = todayIST()) {
+  const errors = {}; const amountPaise = rupeesToPaise(v.amount); const c = {};
+  if (amountPaise === null || amountPaise <= 0) errors.amount = 'Enter an amount above zero.';
+  c.category = pickCategory(v.category, allowed); if (!c.category) errors.category = 'Choose a category from the list.';
+  cleanText(v, 'title', 'Title', 0, 80, errors, c); if (!c.title) c.title = c.category;
+  if (!PAY_METHODS.includes(v.method)) errors.method = 'Choose cash, UPI, bank transfer, cheque or other.';
+  if (!validDate(v.date)) errors.date = 'Enter the date.'; else if (v.date > today) errors.date = 'The date cannot be in the future.';
+  cleanText(v, 'party', kind === 'income' ? 'Received from' : 'Paid to', 0, 60, errors, c); cleanText(v, 'reference', 'Reference', 0, 40, errors, c); cleanText(v, 'note', 'Remarks', 0, 100, errors, c);
+  const key = typeof v.idempotencyKey === 'string' ? v.idempotencyKey.trim() : ''; if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) errors.idempotencyKey = 'Missing request key. Reload and try again.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { ...c, amountPaise, method: v.method, date: v.date, idempotencyKey: key } };
+}
+// A recurring expense template: it never posts by itself; the owner confirms "Post due expenses".
+function checkTemplate(v, allowed, today = todayIST()) {
+  const errors = {}; const c = {}; const amountPaise = rupeesToPaise(v.amount);
+  if (amountPaise === null || amountPaise <= 0) errors.amount = 'Enter an amount above zero.';
+  c.category = pickCategory(v.category, allowed); if (!c.category) errors.category = 'Choose a category from the list.';
+  cleanText(v, 'title', 'Title', 2, 80, errors, c); cleanText(v, 'party', 'Paid to', 0, 60, errors, c);
+  const day = Number(v.dayOfMonth); if (!Number.isInteger(day) || day < 1 || day > 28) errors.dayOfMonth = 'The day of the month must be from 1 to 28.';
+  if (!PAY_METHODS.includes(v.method)) errors.method = 'Choose cash, UPI, bank transfer, cheque or other.';
+  const start = v.startCycle ? String(v.startCycle) : cycleOf(today); if (!CYCLE_OK.test(start)) errors.startCycle = 'Choose the first month.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { ...c, amountPaise, dayOfMonth: day, method: v.method, startCycle: start } };
+}
+// Which months of a template are due to be posted today: from its first month (or the month after the last one posted) up to today. At most 12 at a time.
+function templateCycles(t, today = todayIST()) {
+  const cur = cycleOf(today); let c = t.lastPostedCycle ? nextCycle(t.lastPostedCycle) : t.startCycle; if (c < t.startCycle) c = t.startCycle;
+  const out = [];
+  while (c <= cur && out.length < 12) { const date = c + '-' + String(t.dayOfMonth).padStart(2, '0'); if (date > today) break; out.push({ cycle: c, date }); c = nextCycle(c); }
+  return out;
+}
+// The salary of a teacher is a list of {from, paise}; the last entry that starts on or before the month applies. No entry, or 0, means no salary due.
+function salaryFor(plan, cycle) { let p = 0; let found = false; for (const e of (Array.isArray(plan) ? plan : []).slice().sort((a, b) => (a.from < b.from ? -1 : 1))) if (e.from <= cycle) { p = e.paise; found = true; } return found ? p : 0; }
+// The months a teacher's salary is billed: from the first plan month to this month, never more than 24 months back.
+function salaryCycles(plan, today = todayIST(), max = 24) {
+  const list = (Array.isArray(plan) ? plan : []); if (!list.length) return [];
+  const cur = cycleOf(today); let floor = cur; for (let i = 1; i < max; i += 1) floor = prevCycle(floor);
+  let c = list.map((e) => e.from).sort()[0]; if (c < floor) c = floor; const out = [];
+  while (c <= cur) { out.push(c); c = nextCycle(c); } return out;
+}
+function checkSalarySet(v, today = todayIST()) {
+  const errors = {}; const raw = v.monthlySalary === undefined || v.monthlySalary === null ? '' : String(v.monthlySalary).trim(); const paise = raw === '' ? null : rupeesToPaise(raw);
+  if (paise === null) errors.monthlySalary = 'Enter the monthly salary in rupees. Enter 0 to stop billing a salary.';
+  const from = v.fromCycle ? String(v.fromCycle) : cycleOf(today); if (!CYCLE_OK.test(from)) errors.fromCycle = 'Choose the month the salary starts.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { paise, from } };
+}
+// Bonus and deduction on one month. The reason is kept in the audit trail.
+function salaryAmounts(basePaise, bonusPaise, deductionPaise, paidPaise = 0) {
+  const net = basePaise + bonusPaise - deductionPaise;
+  if (net < 0) return { error: 'The deduction is more than the salary for the month.' };
+  if (net < paidPaise) return { error: 'Already paid ' + (paidPaise / 100) + ' rupees. The salary cannot be lower than what is paid; reverse a payment first.' };
+  return { amountPaise: net, balancePaise: net - paidPaise };
+}
+function checkSalaryAdjust(v) {
+  const errors = {}; const money = (x) => { const s = x === undefined || x === null || String(x).trim() === '' ? '0' : String(x); return rupeesToPaise(s); };
+  const bonus = money(v.bonus); const deduction = money(v.deduction);
+  if (bonus === null) errors.bonus = 'Enter the bonus in rupees.'; if (deduction === null) errors.deduction = 'Enter the deduction in rupees.';
+  if (!CYCLE_OK.test(String(v.cycle || ''))) errors.cycle = 'Choose the month.';
+  const reason = typeof v.reason === 'string' ? v.reason.trim().replace(/\s+/g, ' ').slice(0, 200) : ''; if (reason.length < 5) errors.reason = 'Write the reason (at least 5 characters). It is kept in the audit trail.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { bonusPaise: bonus || 0, deductionPaise: deduction || 0, cycle: String(v.cycle || ''), reason } };
+}
+function checkSalaryPayment(v, today = todayIST()) {
+  const base = checkPayment({ ...v, method: v.method }, today); const errors = { ...base.errors };
+  const cycle = v.cycle ? String(v.cycle) : ''; if (cycle && !CYCLE_OK.test(cycle)) errors.cycle = 'Choose a valid month.';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { ...base.clean, cycle } };
+}
+// Pay oldest months first, or only one chosen month. Paying more than is due is refused (record a bonus first).
+function allocateSalary(dues, amountPaise, targetCycle = '') {
+  const open = dues.filter((d) => d.balancePaise > 0 && (!targetCycle || d.cycle === targetCycle)).sort((a, b) => (a.cycle < b.cycle ? -1 : 1));
+  const total = open.reduce((s, d) => s + d.balancePaise, 0);
+  if (!open.length) return { error: targetCycle ? 'That month has nothing left to pay.' : 'There is no salary due for this teacher.' };
+  if (amountPaise > total) return { error: 'The most you can pay now is ' + (total / 100) + ' rupees. To pay more, add a bonus to the month first.' };
+  let left = amountPaise; const allocations = [];
+  for (const d of open) { if (left <= 0) break; const take = Math.min(left, d.balancePaise); allocations.push({ dueId: d.id, cycle: d.cycle, amountPaise: take }); left -= take; }
+  return { allocations };
+}
+function sumByCategory(items) {
+  const m = new Map(); for (const i of items) { const e = m.get(i.category) || { category: i.category, amountPaise: 0, count: 0 }; e.amountPaise += i.amountPaise; e.count += 1; m.set(i.category, e); }
+  return [...m.values()].sort((a, b) => b.amountPaise - a.amountPaise || (a.category < b.category ? -1 : 1));
+}
+// --- finance rules end ---
+
 // --- coaching rules begin (coaching extras: teachers, subjects, timetable, exams, notices, logo; pure code) ---
 const TEACHER_ID = /^TC-[A-Z0-9]{6,20}$/; const SUBJECT_ID = /^SB-[A-Z0-9]{6,20}$/; const SESSION_ID = /^SS-[A-Z0-9]{6,20}$/; const EXAM_ID = /^EX-[A-Z0-9]{6,20}$/; const NOTICE_ID = /^AN-[A-Z0-9]{6,20}$/;
 const MAX_COACHING_TEACHERS = 10; // a coaching centre can have up to 10 teachers on the free plan; teachers are records only, they do not log in
@@ -2647,6 +2748,206 @@ exports.coachingStudentLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 },
       lastPaidOn: cash.length ? cash.map((p) => p.paidOn).sort().pop() : '', nextDue: open.length ? open[0].dueDate : '' }, charges, payments, today };
 });
 function current_(today) { return cycleOf(today); }
+
+// ---- Fees & Finance Phase 2: teacher salaries, expenses, recurring templates, other income. Owner only. ----
+// Money is whole paise. Nothing is deleted: a wrong entry is reversed with a reason, and the audit trail keeps who did it and when.
+const TEACHER_REF = /^TC-[A-Z0-9]{6,20}$/;
+const srNo = (n) => 'SR-' + String(n).padStart(6, '0');
+const idFrom = (ctx, prefix, key) => prefix + '-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + key).digest('hex').slice(0, 20).toUpperCase();
+const dateRange = (data) => { const t = todayIST(); const to = validDate(data.to) ? data.to : t; const from = validDate(data.from) ? data.from : to.slice(0, 8) + '01'; return { from, to }; };
+async function categoriesOf(ctx) {
+  const d = await ctx.doc('config/financeCategories').get(); const x = d.exists ? d.data() : {};
+  return { expense: categoryList(DEFAULT_EXPENSE_CATEGORIES, x.expense), income: categoryList(DEFAULT_INCOME_CATEGORIES, x.income), customExpense: x.expense || [], customIncome: x.income || [] };
+}
+// One due per teacher per month, with a fixed id so opening the screen twice never makes two. A month's amount is fixed when it is created.
+async function ensureSalaryDues(ctx, teacherId, t) {
+  const cycles = salaryCycles(t.salaryPlan, todayIST());
+  await Promise.all(cycles.map(async (cycle) => {
+    const base = salaryFor(t.salaryPlan, cycle); if (base <= 0) return;
+    try { await ctx.doc('salaryDues/' + teacherId + '_' + cycle).create({ teacherId, cycle, basePaise: base, bonusPaise: 0, deductionPaise: 0, amountPaise: base, paidPaise: 0, balancePaise: base, createdAt: Timestamp.now() }); }
+    catch (error) { if (error.code !== 6) throw error; }
+  }));
+}
+exports.coachingCategoryList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireCoaching(request, request.data, ['owner']); const c = await categoriesOf(ctx);
+  return { expense: c.expense, income: c.income, customExpense: c.customExpense, customIncome: c.customIncome, defaultExpense: DEFAULT_EXPENSE_CATEGORIES, defaultIncome: DEFAULT_INCOME_CATEGORIES };
+});
+// Add or remove one of the owner's own categories. The built-in ones stay. Old entries keep the name they were saved with.
+exports.coachingCategorySave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const kind = data.kind === 'income' ? 'income' : data.kind === 'expense' ? 'expense' : ''; if (!kind) throw new HttpsError('invalid-argument', 'Choose expense or income.');
+  const defaults = kind === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES; const ref = ctx.doc('config/financeCategories');
+  return db.runTransaction(async (tx) => {
+    const d = await tx.get(ref); const custom = (d.exists && Array.isArray(d.data()[kind]) ? d.data()[kind] : []).slice();
+    if (data.remove) { const k = String(data.remove).toLowerCase(); const next = custom.filter((n) => n.toLowerCase() !== k); if (next.length === custom.length) throw new HttpsError('failed-precondition', 'Only your own categories can be removed.'); tx.set(ref, { [kind]: next, updatedAt: Timestamp.now() }, { merge: true }); audit(tx, ctx, 'category-removed', { kind, name: String(data.remove).slice(0, 40) }); return { ok: true }; }
+    const c = cleanCategory(data.add); if (c.error) throw new HttpsError('invalid-argument', c.error);
+    if (categoryList(defaults, custom).some((n) => n.toLowerCase() === c.name.toLowerCase())) throw new HttpsError('already-exists', 'That category is already in the list.');
+    if (custom.length >= MAX_CUSTOM_CATEGORIES) throw new HttpsError('resource-exhausted', 'You can add up to ' + MAX_CUSTOM_CATEGORIES + ' categories. Remove one you no longer use.');
+    tx.set(ref, { [kind]: [...custom, c.name], updatedAt: Timestamp.now() }, { merge: true }); audit(tx, ctx, 'category-added', { kind, name: c.name }); return { ok: true, name: c.name };
+  });
+});
+
+// ---------- Teacher salaries ----------
+exports.coachingSalarySet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const teacherId = text(data.teacherId, 30); if (!TEACHER_REF.test(teacherId)) throw new HttpsError('invalid-argument', 'Choose a teacher.');
+  const checked = checkSalarySet(data); if (!checked.ok) throw invalid(checked); const { paise, from } = checked.clean; const ref = ctx.doc('teachers/' + teacherId);
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(ref); if (!t.exists) throw new HttpsError('not-found', 'Unknown teacher.');
+    const plan = (Array.isArray(t.data().salaryPlan) ? t.data().salaryPlan : []).filter((e) => e.from !== from).concat([{ from, paise }]).sort((a, b) => (a.from < b.from ? -1 : 1)).slice(-24);
+    tx.update(ref, { salaryPlan: plan, monthlySalaryPaise: salaryFor(plan, cycleOf(todayIST())) });
+    audit(tx, ctx, 'salary-set', { teacherId, from, amountPaise: paise });
+  });
+  return { ok: true };
+});
+exports.coachingSalaryOverview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const today = todayIST(); const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : cycleOf(today);
+  const ts = await ctx.col('teachers').limit(60).get(); await Promise.all(ts.docs.map((d) => ensureSalaryDues(ctx, d.id, d.data())));
+  const [mon, open, paid] = await Promise.all([ctx.col('salaryDues').where('cycle', '==', cycle).limit(100).get(), ctx.col('salaryDues').where('balancePaise', '>', 0).limit(400).get(), ctx.col('salaryPayments').where('paidOn', '>=', cycle + '-01').where('paidOn', '<=', cycle + '-31').limit(400).get()]);
+  const thisMonth = {}; mon.docs.forEach((d) => { thisMonth[d.data().teacherId] = d.data(); }); const owed = {}; open.docs.forEach((d) => { const x = d.data(); owed[x.teacherId] = (owed[x.teacherId] || 0) + x.balancePaise; });
+  const paidBy = {}; let paidTotal = 0; paid.docs.forEach((d) => { const x = d.data(); if (x.status !== 'posted') return; paidBy[x.teacherId] = (paidBy[x.teacherId] || 0) + x.amountPaise; paidTotal += x.amountPaise; });
+  const items = ts.docs.map((d) => { const t = d.data(); const m = thisMonth[d.id]; const total = owed[d.id] || 0; const monthBalance = m ? m.balancePaise : 0;
+    return { id: d.id, name: t.name, status: t.status || 'active', subjects: t.subjects || [], mobile: t.mobile || '', salaryPaise: salaryFor(t.salaryPlan, cycle), monthPayablePaise: m ? m.amountPaise : 0, monthPaidPaise: m ? m.paidPaise : 0, monthBalancePaise: monthBalance, earlierDuePaise: Math.max(0, total - monthBalance), totalDuePaise: total, paidInMonthPaise: paidBy[d.id] || 0 }; })
+    .filter((x) => x.status !== 'inactive' || x.totalDuePaise > 0 || x.paidInMonthPaise > 0).sort((a, b) => b.totalDuePaise - a.totalDuePaise || (a.name < b.name ? -1 : 1));
+  const sum = (k) => items.reduce((a, x) => a + x[k], 0);
+  return { cycle, items, totals: { payablePaise: sum('monthPayablePaise'), duePaise: sum('totalDuePaise'), paidInMonthPaise: paidTotal, monthlyBillPaise: sum('salaryPaise') } };
+});
+exports.coachingSalaryLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const teacherId = text(data.teacherId, 30); if (!TEACHER_REF.test(teacherId)) throw new HttpsError('invalid-argument', 'Choose a teacher.');
+  const t = await ctx.doc('teachers/' + teacherId).get(); if (!t.exists) throw new HttpsError('not-found', 'Unknown teacher.'); const x = t.data();
+  await ensureSalaryDues(ctx, teacherId, x);
+  const [ds, ps] = await Promise.all([ctx.col('salaryDues').where('teacherId', '==', teacherId).limit(200).get(), ctx.col('salaryPayments').where('teacherId', '==', teacherId).limit(300).get()]);
+  const dues = ds.docs.map((d) => ({ id: d.id, ...d.data(), createdAt: undefined })).sort((a, b) => (a.cycle < b.cycle ? 1 : -1));
+  const payments = ps.docs.map((d) => { const y = d.data(); return { id: d.id, receiptNo: y.receiptNo, paidOn: y.paidOn, amountPaise: y.amountPaise, method: y.method, reference: y.reference || '', note: y.note || '', status: y.status, reverseReason: y.reverseReason || '', cycles: (y.allocations || []).map((a) => a.cycle) }; })
+    .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.id < b.id ? 1 : -1));
+  const tot = (k) => dues.reduce((a, d) => a + d[k], 0); const posted = payments.filter((p) => p.status === 'posted');
+  return { teacher: { id: teacherId, name: x.name, mobile: x.mobile || '', subjects: x.subjects || [], status: x.status || 'active', salaryPaise: salaryFor(x.salaryPlan, cycleOf(todayIST())), plan: (x.salaryPlan || []).slice().sort((a, b) => (a.from < b.from ? 1 : -1)) },
+    totals: { billedPaise: tot('amountPaise'), paidPaise: tot('paidPaise'), duePaise: tot('balancePaise'), bonusPaise: tot('bonusPaise'), deductionPaise: tot('deductionPaise'), lastPaidOn: posted.length ? posted.map((p) => p.paidOn).sort().pop() : '' }, dues, payments };
+});
+exports.coachingSalaryAdjust = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const teacherId = text(data.teacherId, 30); if (!TEACHER_REF.test(teacherId)) throw new HttpsError('invalid-argument', 'Choose a teacher.');
+  const checked = checkSalaryAdjust(data); if (!checked.ok) throw invalid(checked); const a = checked.clean; const ref = ctx.doc('salaryDues/' + teacherId + '_' + a.cycle);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref); if (!d.exists) throw new HttpsError('not-found', 'No salary is billed for that month.');
+    const r = salaryAmounts(d.data().basePaise, a.bonusPaise, a.deductionPaise, d.data().paidPaise); if (r.error) throw new HttpsError('failed-precondition', r.error);
+    tx.update(ref, { bonusPaise: a.bonusPaise, deductionPaise: a.deductionPaise, amountPaise: r.amountPaise, balancePaise: r.balancePaise });
+    audit(tx, ctx, 'salary-adjusted', { teacherId, cycle: a.cycle, bonusPaise: a.bonusPaise, deductionPaise: a.deductionPaise, from: d.data().amountPaise, to: r.amountPaise, reason: a.reason });
+  });
+  return { ok: true };
+});
+exports.coachingSalaryPay = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const teacherId = text(data.teacherId, 30); if (!TEACHER_REF.test(teacherId)) throw new HttpsError('invalid-argument', 'Choose a teacher.');
+  const checked = checkSalaryPayment(data); if (!checked.ok) throw invalid(checked); const p = checked.clean;
+  const t = await ctx.doc('teachers/' + teacherId).get(); if (!t.exists) throw new HttpsError('not-found', 'Unknown teacher.');
+  await ensureSalaryDues(ctx, teacherId, t.data());
+  const paymentId = idFrom(ctx, 'SP', 'salary:' + p.idempotencyKey); const payRef = ctx.doc('salaryPayments/' + paymentId);
+  return db.runTransaction(async (tx) => {
+    const [inst, pay, ds] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.col('salaryDues').where('teacherId', '==', teacherId).limit(200))]);
+    if (pay.exists) return { duplicate: true, paymentId, receiptNo: pay.data().receiptNo };
+    const dues = ds.docs.map((d) => ({ id: d.id, ...d.data() })); const alloc = allocateSalary(dues, p.amountPaise, p.cycle); if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
+    const byId = Object.fromEntries(dues.map((d) => [d.id, d])); const n = ((inst.data().counters || {}).salaryReceipt || 0) + 1; const receiptNo = srNo(n); const now = Timestamp.now(); const prof = inst.data().profile || {};
+    const dueBefore = dues.reduce((s, d) => s + d.balancePaise, 0);
+    for (const a of alloc.allocations) { const d = byId[a.dueId]; tx.update(ctx.doc('salaryDues/' + a.dueId), { paidPaise: d.paidPaise + a.amountPaise, balancePaise: d.balancePaise - a.amountPaise }); }
+    tx.create(payRef, { teacherId, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, allocations: alloc.allocations, receiptNo, status: 'posted', recordedBy: ctx.uid, createdAt: now });
+    tx.create(ctx.doc('salaryReceipts/' + receiptNo), { paymentId, teacherId, teacherName: t.data().name, teacherMobile: t.data().mobile || '', subjects: t.data().subjects || [], institutionName: inst.data().name, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference,
+      lines: alloc.allocations.map((a) => ({ cycle: a.cycle, amountPaise: a.amountPaise })), payableBeforePaise: dueBefore, balanceAfterPaise: dueBefore - p.amountPaise, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' }, status: 'posted', createdAt: now });
+    tx.update(ctx.ref, { 'counters.salaryReceipt': n }); audit(tx, ctx, 'salary-paid', { teacherId, paymentId, receiptNo, amountPaise: p.amountPaise });
+    return { duplicate: false, paymentId, receiptNo };
+  });
+});
+exports.coachingSalaryReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const paymentId = text(data.paymentId, 40); const reason = text(data.reason, 200);
+  if (!/^SP-[A-F0-9]{20}$/.test(paymentId)) throw new HttpsError('invalid-argument', 'Unknown payment.'); if (reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason for the reversal (at least 5 characters).');
+  const ref = ctx.doc('salaryPayments/' + paymentId);
+  await db.runTransaction(async (tx) => {
+    const pay = await tx.get(ref); if (!pay.exists) throw new HttpsError('not-found', 'Unknown payment.'); if (pay.data().status !== 'posted') throw new HttpsError('failed-precondition', 'This payment is already reversed.');
+    const x = pay.data(); const dues = await Promise.all(x.allocations.map((a) => tx.get(ctx.doc('salaryDues/' + a.dueId)))); const now = Timestamp.now();
+    x.allocations.forEach((a, i) => { if (dues[i].exists) tx.update(dues[i].ref, { paidPaise: dues[i].data().paidPaise - a.amountPaise, balancePaise: dues[i].data().balancePaise + a.amountPaise }); });
+    tx.update(ref, { status: 'reversed', reverseReason: reason, reversedAt: now, reversedBy: ctx.uid }); tx.update(ctx.doc('salaryReceipts/' + x.receiptNo), { status: 'reversed' });
+    audit(tx, ctx, 'salary-reversed', { paymentId, receiptNo: x.receiptNo, teacherId: x.teacherId, amountPaise: x.amountPaise, reason });
+  });
+  return { ok: true };
+});
+exports.coachingSalaryReceipt = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireCoaching(request, request.data, ['owner']); const no = text((request.data || {}).receiptNo, 20);
+  if (!/^SR-[0-9]{6,}$/.test(no)) throw new HttpsError('invalid-argument', 'Unknown receipt.');
+  const [r, logo] = await Promise.all([ctx.doc('salaryReceipts/' + no).get(), ctx.doc('config/logo').get()]); if (!r.exists) throw new HttpsError('not-found', 'Unknown receipt.');
+  return { receiptNo: no, ...r.data(), createdAt: r.data().createdAt.toMillis(), logo: logo.exists ? logo.data().dataUrl : '' };
+});
+
+// ---------- Expenses, recurring templates, other income ----------
+const entryOut = (d) => { const x = d.data(); return { id: d.id, category: x.category, title: x.title, amountPaise: x.amountPaise, date: x.date, method: x.method, party: x.party || '', reference: x.reference || '', note: x.note || '', status: x.status, recurring: !!x.templateId, reverseReason: x.reverseReason || '' }; };
+async function listEntries(ctx, coll, data) {
+  const { from, to } = dateRange(data); const s = await ctx.col(coll).where('date', '>=', from).where('date', '<=', to).limit(600).get();
+  const items = s.docs.map(entryOut).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1)); const live = items.filter((i) => i.status === 'posted');
+  return { from, to, items, byCategory: sumByCategory(live), totalPaise: live.reduce((a, i) => a + i.amountPaise, 0), count: live.length };
+}
+async function addEntry(ctx, data, coll, kind, prefix) {
+  const cats = await categoriesOf(ctx); const checked = checkMoneyEntry(data, kind, cats[kind]); if (!checked.ok) throw invalid(checked); const c = checked.clean;
+  const id = idFrom(ctx, prefix, kind + ':' + c.idempotencyKey); const ref = ctx.doc(coll + '/' + id);
+  return db.runTransaction(async (tx) => {
+    const d = await tx.get(ref); if (d.exists) return { duplicate: true, id };
+    const { idempotencyKey, ...rest } = c; tx.create(ref, { ...rest, status: 'posted', recordedBy: ctx.uid, createdAt: Timestamp.now() }); audit(tx, ctx, kind + '-added', { id, category: c.category, amountPaise: c.amountPaise, date: c.date });
+    return { duplicate: false, id };
+  });
+}
+async function reverseEntry(ctx, data, coll, kind, idPattern) {
+  const id = text(data.id, 80); const reason = text(data.reason, 200); if (!idPattern.test(id)) throw new HttpsError('invalid-argument', 'Unknown entry.'); if (reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason for the reversal (at least 5 characters).');
+  const ref = ctx.doc(coll + '/' + id);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref); if (!d.exists) throw new HttpsError('not-found', 'Unknown entry.'); if (d.data().status !== 'posted') throw new HttpsError('failed-precondition', 'This entry is already reversed.');
+    tx.update(ref, { status: 'reversed', reverseReason: reason, reversedAt: Timestamp.now(), reversedBy: ctx.uid }); audit(tx, ctx, kind + '-reversed', { id, amountPaise: d.data().amountPaise, reason });
+  });
+  return { ok: true };
+}
+const tplOut = (d, today) => { const x = d.data(); const due = x.status === 'active' ? templateCycles(x, today) : []; return { id: d.id, category: x.category, title: x.title, amountPaise: x.amountPaise, dayOfMonth: x.dayOfMonth, method: x.method, party: x.party || '', startCycle: x.startCycle, lastPostedCycle: x.lastPostedCycle || '', status: x.status, due }; };
+exports.coachingExpenseList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const [r, cats, ts] = await Promise.all([listEntries(ctx, 'expenses', data), categoriesOf(ctx), ctx.col('expenseTemplates').limit(60).get()]);
+  const templates = ts.docs.map((d) => tplOut(d, today)).sort((a, b) => (a.title < b.title ? -1 : 1)); const pending = templates.reduce((a, t) => a + t.due.length, 0);
+  return { ...r, categories: cats.expense, customCategories: cats.customExpense, templates, pendingCount: pending, pendingPaise: templates.reduce((a, t) => a + t.due.length * t.amountPaise, 0) };
+});
+exports.coachingExpenseAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireCoaching(request, data, ['owner']), data, 'expenses', 'expense', 'XP'); });
+exports.coachingExpenseReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireCoaching(request, data, ['owner']), data, 'expenses', 'expense', /^(XP-[A-F0-9]{20}|RX-RT-[A-Z0-9]{6,20}_[0-9]{4}-[0-9]{2})$/); });
+exports.coachingIncomeList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const [r, cats] = await Promise.all([listEntries(ctx, 'incomes', data), categoriesOf(ctx)]);
+  return { ...r, categories: cats.income, customCategories: cats.customIncome };
+});
+exports.coachingIncomeAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireCoaching(request, data, ['owner']), data, 'incomes', 'income', 'IN'); });
+exports.coachingIncomeReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireCoaching(request, data, ['owner']), data, 'incomes', 'income', /^IN-[A-F0-9]{20}$/); });
+exports.coachingTemplateSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const cats = await categoriesOf(ctx);
+  const editing = text(data.templateId, 30); if (editing && !/^RT-[A-Z0-9]{6,20}$/.test(editing)) throw new HttpsError('invalid-argument', 'Unknown template.');
+  const checked = checkTemplate(data.values || {}, cats.expense); if (!checked.ok) throw invalid(checked); const now = Timestamp.now();
+  if (editing) { const ref = ctx.doc('expenseTemplates/' + editing); const d = await ref.get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown template.'); await ref.update({ ...checked.clean, updatedAt: now }); await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-edited', templateId: editing, at: now }); return { templateId: editing }; }
+  const all = await ctx.col('expenseTemplates').limit(60).get(); if (all.size >= 40) throw new HttpsError('resource-exhausted', 'You can keep up to 40 recurring templates. Pause or edit one you already have.');
+  const templateId = newRecordId('RT'); await ctx.doc('expenseTemplates/' + templateId).create({ ...checked.clean, status: 'active', lastPostedCycle: '', createdAt: now, createdBy: ctx.uid });
+  await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-added', templateId, amountPaise: checked.clean.amountPaise, at: now }); return { templateId };
+});
+exports.coachingTemplateStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const id = text(data.templateId, 30); const status = data.status === 'paused' ? 'paused' : data.status === 'active' ? 'active' : '';
+  if (!/^RT-[A-Z0-9]{6,20}$/.test(id) || !status) throw new HttpsError('invalid-argument', 'Unknown template.'); const ref = ctx.doc('expenseTemplates/' + id); const d = await ref.get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown template.');
+  await ref.update({ status, updatedAt: Timestamp.now() }); await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-' + status, templateId: id, at: Timestamp.now() }); return { ok: true };
+});
+// Posts every due month of every active template. One expense per template per month with a fixed id, so pressing the button twice never doubles anything.
+exports.coachingRecurringRun = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST(); const ts = await ctx.col('expenseTemplates').where('status', '==', 'active').limit(60).get(); let posted = 0;
+  for (const d of ts.docs) {
+    const t = d.data(); const due = templateCycles(t, today); if (!due.length) continue;
+    for (const c of due) {
+      try { await ctx.doc('expenses/RX-' + d.id + '_' + c.cycle).create({ category: t.category, title: t.title, amountPaise: t.amountPaise, date: c.date, method: t.method, party: t.party || '', reference: '', note: 'Recurring', templateId: d.id, cycle: c.cycle, status: 'posted', recordedBy: ctx.uid, createdAt: Timestamp.now() }); posted += 1; }
+      catch (error) { if (error.code !== 6) throw error; }
+    }
+    await d.ref.update({ lastPostedCycle: due[due.length - 1].cycle });
+  }
+  if (posted) await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'recurring-posted', count: posted, at: Timestamp.now() });
+  return { posted };
+});
 
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};

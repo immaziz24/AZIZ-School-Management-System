@@ -1,6 +1,7 @@
 // Fees & Finance for a coaching centre (owner only): Overview, Class-wise Fees, Student Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
 // Every number comes from the server (coachingFeesByClass, coachingStudentLedger, tuitionPayments, tuitionReport). This file only draws screens.
 import { pdfFromJpegs } from './coaching-ui.mjs?v=tc-17';
+import { accountsTab } from './accounts-ui.mjs?v=ac-1';
 
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -11,7 +12,7 @@ const shiftMonth = (c, n) => { const [y, m] = c.split('-').map(Number); return n
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque'], ['other', 'Other']];
 const methodName = (m) => (m === 'advance' ? 'Advance credit' : (METHODS.find((x) => x[0] === m) || [0, m || ''])[1]);
-const TABS = ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Expenses', 'Profit & Loss', 'Reports', 'Fee Settings'];
+const TABS = ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Salaries', 'Expenses', 'Other Income', 'Profit & Loss', 'Reports', 'Fee Settings'];
 const STATUS = { paid: ['Paid', 'paid'], partial: ['Partially paid', 'partial'], unpaid: ['Unpaid', 'partial'], overdue: ['Overdue', 'overdue'], waived: ['Waived', 'paid'], none: ['No charge', 'archived'] };
 const kindLabel = (c) => (c.kind === 'monthly' ? monthLabel(c.cycle) : c.kind === 'admission' ? 'Admission fee' : c.kind === 'opening' ? 'Opening balance' : c.title || (c.kind === 'exam' ? 'Examination fee' : 'Other fee'));
 const S = { tenant: '', tab: 'Overview', cycle: today().slice(0, 7), cls: '', q: '', filter: 'all', sort: 'name', mode: 'cards', stClass: '', ledger: '', from: today().slice(0, 8) + '01', to: today(), pq: '', pm: '', ps: 'all', data: null };
@@ -104,7 +105,8 @@ export function mountFees({ inst, call, h, body, go }) {
     const out = content;
     try {
       if (S.ledger) await ledger(out, S.ledger);
-      else await ({ 'Overview': overview, 'Class-wise Fees': classWise, 'Student Fees': studentFees, 'Payments': payments, 'Expenses': expenses, 'Profit & Loss': profitLoss, 'Reports': reports, 'Fee Settings': feeSettings })[S.tab](out);
+      else if (['Salaries', 'Expenses', 'Other Income'].includes(S.tab)) await accountsTab(kit, S.tab, out);
+      else await ({ 'Overview': overview, 'Class-wise Fees': classWise, 'Student Fees': studentFees, 'Payments': payments, 'Profit & Loss': profitLoss, 'Reports': reports, 'Fee Settings': feeSettings })[S.tab](out);
     } catch (e) { put(out, h('p', { class: 'err' }, failText(e))); }
   };
   const load = async (force) => { if (force || !S.data || S.data.cycle !== S.cycle) S.data = await api('coachingFeesByClass', { cycle: S.cycle }); return S.data; };
@@ -291,7 +293,6 @@ export function mountFees({ inst, call, h, body, go }) {
 
   // ---------- later phases (nothing is faked) ----------
   const later = (out, title, phase, items) => put(out, h('div', { class: 'fx-panel' }, h('h2', { style: 'margin-top:0' }, title), h('p', {}, 'This section is built in ' + phase + '. Nothing is shown here until real records exist, so no figure is ever made up.'), h('ul', { class: 'fx-list' }, items.map((x) => h('li', {}, x)))));
-  const expenses = async (out) => later(out, 'Expenses and teacher salaries', 'Phase 2', ['Teacher salary ledger with partial payments and receipts', 'Rent, electricity and other expenses with custom categories', 'Recurring expense templates', 'Other income such as study material or workshops']);
   const profitLoss = async (out) => later(out, 'Profit & Loss', 'Phase 3', ['Cash surplus: cash received minus cash expenses paid', 'Estimated operating profit, clearly labelled as an estimate', 'Monthly, yearly and financial-year views (1 April to 31 March)']);
 
   // ---------- Reports ----------
@@ -320,6 +321,7 @@ export function mountFees({ inst, call, h, body, go }) {
       h('button', { type: 'button', onclick: () => feeForm(out, null, classes) }, 'Add exam or other fee for a class')));
     put(out, f);
   }
+  const kit = { tenantId, api, h, put, field, inp, sel, card, table, say, failText, money, rupees, dmy, monthLabel, newKey, METHODS, methodName, today, dl, csv, run, S, bar, monthBar, ist, safe, blobOf, saveBlob, receiptPdf, printCanvas, loadImage, SERIF, SANS };
   draw();
   return true;
 }
