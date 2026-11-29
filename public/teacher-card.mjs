@@ -235,12 +235,11 @@ function pageBase(g, first) {
   if (first) { // a smooth, plain header: warm light behind the photo and a few thin gold curves, no bookshelf
     const top = g.createLinearGradient(0, 0, 0, 700); top.addColorStop(0, 'rgba(120,24,38,0.75)'); top.addColorStop(1, 'rgba(51,7,12,0)'); g.fillStyle = top; g.fillRect(0, 0, PAGE_W, 700);
     const glow = g.createRadialGradient(960, 400, 30, 960, 400, 560); glow.addColorStop(0, 'rgba(255,214,140,0.30)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = glow; g.fillRect(0, 0, PAGE_W, PAGE_H);
-    g.save(); g.lineWidth = 1.2; g.strokeStyle = goldGrad(g, 0, 0, PAGE_W, 700); [[0.5, 640], [0.35, 658], [0.2, 676]].forEach(([al, y]) => { g.globalAlpha = al; g.beginPath(); g.moveTo(90, y); g.bezierCurveTo(400, y - 60, 840, y + 60, PAGE_W - 90, y); g.stroke(); }); g.restore(); }
+  }
   const vig = g.createRadialGradient(PAGE_W / 2, PAGE_H / 2, 500, PAGE_W / 2, PAGE_H / 2, 1250); vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(18,7,9,0.5)'); g.fillStyle = vig; g.fillRect(0, 0, PAGE_W, PAGE_H);
 }
 function pageFooter(g, n, total, generated) {
-  g.save(); g.strokeStyle = goldGrad(g, 90, 0, PAGE_W - 90, 0); g.lineWidth = 1.4; g.beginPath(); g.moveTo(90, PAGE_H - 120); g.lineTo(PAGE_W - 90, PAGE_H - 120); g.stroke(); g.fillStyle = C.gold; g.translate(PAGE_W / 2, PAGE_H - 120); g.rotate(Math.PI / 4); g.fillRect(-5, -5, 10, 10); g.restore();
-  g.save(); g.fillStyle = C.champ; g.font = '500 21px ' + SANS; g.fillText('Powered by AZIZ School Management System', 90, PAGE_H - 74); g.globalAlpha = 0.65; g.font = '400 18px ' + SANS; g.fillText('azizschoolmanagementsystem.com', 90, PAGE_H - 46); g.globalAlpha = 0.85; g.textAlign = 'right'; g.font = '400 18px ' + SANS; g.fillText('Generated on ' + generated, PAGE_W - 90, PAGE_H - 74); g.fillText('Page ' + n + ' of ' + total, PAGE_W - 90, PAGE_H - 46); g.restore();
+    g.save(); g.fillStyle = C.champ; g.font = '500 21px ' + SANS; g.fillText('Powered by AZIZ School Management System', 90, PAGE_H - 74); g.globalAlpha = 0.65; g.font = '400 18px ' + SANS; g.fillText('azizschoolmanagementsystem.com', 90, PAGE_H - 46); g.globalAlpha = 0.85; g.textAlign = 'right'; g.font = '400 18px ' + SANS; g.fillText('Generated on ' + generated, PAGE_W - 90, PAGE_H - 74); g.fillText('Page ' + n + ' of ' + total, PAGE_W - 90, PAGE_H - 46); g.restore();
 }
 
 // data: { teacher, centreName, photo, logo, scale, hideContact, generated }. Returns an array of page canvases.
@@ -263,31 +262,27 @@ export async function paintTeacherPdfPages({ teacher, centreName, photo, logo, s
   const out = [];
   for (let pi = 0; pi < pages.length; pi++) {
     const cv = makeCanvas(PAGE_W * scale, PAGE_H * scale); const g = cv.getContext('2d'); g.scale(scale, scale); const first = pi === 0; const ls = (px) => { if ('letterSpacing' in g) g.letterSpacing = px + 'px'; };
-    pageBase(g, first); drawCurves(g, PAGE_W, PAGE_H, 0.42, 0.3);
+    pageBase(g, first);
     if (first) {
-      g.save(); g.lineWidth = 1.6; g.strokeStyle = C.gold; rrect(g, MX, 96, 276, 56, 28); g.fillStyle = 'rgba(18,7,9,0.55)'; g.fill(); g.stroke(); icon(g, 'cap', MX + 18, 107, 34, C.gold); g.fillStyle = C.champ; g.font = '600 23px ' + SANS; ls(1.4); g.textBaseline = 'middle'; g.fillText('Teacher Profile', MX + 62, 125); ls(0); g.restore(); g.textBaseline = 'alphabetic';
+      g.save(); g.fillStyle = C.champ; g.font = '600 23px ' + SANS; ls(1.4); g.textBaseline = 'middle'; g.fillText('TEACHER PROFILE', MX, 125); ls(0); g.restore(); g.textBaseline = 'alphabetic';
       const fw = 340; const fh = 430; const fx = PAGE_W - MX - fw; const fy = 200;
       g.save(); g.shadowColor = 'rgba(0,0,0,0.65)'; g.shadowBlur = 36; g.shadowOffsetY = 12; archPath(g, fx, fy, fw, fh); g.fillStyle = '#1A0507'; g.fill(); g.restore();
       g.save(); archPath(g, fx, fy, fw, fh); g.clip(); if (pimg && pimg.width) drawPhoto(g, pimg, fx, fy, fw, fh); else monogram(g, name, fx, fy, fw, fh); g.restore();
-      g.save(); archPath(g, fx, fy, fw, fh); g.lineWidth = 3.5; g.strokeStyle = goldGrad(g, fx, fy, fx + fw, fy + fh); g.stroke(); g.restore();
-      if (limg && limg.width && limg.height) { const k = Math.min(190 / limg.width, 70 / limg.height); const lw = limg.width * k; const lh = limg.height * k; g.save(); g.fillStyle = 'rgba(255,244,223,0.96)'; rrect(g, PAGE_W - MX - lw - 20, 84, lw + 20, lh + 16, 10); g.fill(); g.drawImage(limg, PAGE_W - MX - lw - 10, 92, lw, lh); g.restore(); }
+            if (limg && limg.width && limg.height) { const k = Math.min(190 / limg.width, 70 / limg.height); const lw = limg.width * k; const lh = limg.height * k; g.save(); g.fillStyle = 'rgba(255,244,223,0.96)'; rrect(g, PAGE_W - MX - lw - 20, 84, lw + 20, lh + 16, 10); g.fill(); g.drawImage(limg, PAGE_W - MX - lw - 10, 92, lw, lh); g.restore(); }
       const NW = fx - MX - 40; let y = 290; let px = fitSingle(g, name, SERIF, '700', '', NW, 84, 46); g.font = '700 ' + px + 'px ' + SERIF; let lines = [name];
       if (g.measureText(name).width > NW) { px = 46; g.font = '700 ' + px + 'px ' + SERIF; lines = wrapLines(g, name, NW, 3); y = 270; }
       g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 12; g.shadowOffsetY = 4; lines.forEach((ln, i) => { g.font = '700 ' + px + 'px ' + SERIF; const by = y + i * px * 1.08; g.fillStyle = goldText(g, by, px, MX, MX + g.measureText(ln).width); g.fillText(ln, MX, by); }); g.restore();
-      y += (lines.length - 1) * px * 1.08 + 30; g.save(); g.strokeStyle = goldGrad(g, MX, 0, MX + 320, 0); g.lineWidth = 1.4; g.beginPath(); g.moveTo(MX, y); g.lineTo(MX + 300, y); g.stroke(); g.fillStyle = C.gold; g.translate(MX + 318, y); g.rotate(Math.PI / 4); g.fillRect(-4.5, -4.5, 9, 9); g.restore();
+      y += (lines.length - 1) * px * 1.08 + 30;
       const des = designationOf(t); y += 56; if (des) { g.font = 'italic 500 ' + fitSingle(g, des, SERIF, '500', 'italic', NW, 36, 26) + 'px ' + SERIF; g.fillStyle = C.champ; g.fillText(des, MX, y); y += 14; }
-      if (centre) { y += 30; let cpx = 27; g.font = '600 27px ' + SANS; ls(2); if (g.measureText(centre.toUpperCase()).width > NW - 50) cpx = 23; g.font = '600 ' + cpx + 'px ' + SANS; const cl = wrapLines(g, centre.toUpperCase(), NW - 50, 3); icon(g, 'school', MX, y - 26, 32, C.gold); g.fillStyle = C.ivory; cl.forEach((ln, i) => g.fillText(ln, MX + 46, y + i * (cpx + 8))); ls(0); }
+      if (centre) { y += 30; let cpx = 27; g.font = '600 27px ' + SANS; ls(2); if (g.measureText(centre.toUpperCase()).width > NW - 50) cpx = 23; g.font = '600 ' + cpx + 'px ' + SANS; const cl = wrapLines(g, centre.toUpperCase(), NW - 50, 3); g.fillStyle = C.ivory; cl.forEach((ln, i) => g.fillText(ln, MX, y + i * (cpx + 8))); ls(0); }
     } else {
       g.fillStyle = goldText(g, 110, 40, MX, MX + 400); g.font = '700 40px ' + SERIF; g.fillText(name, MX, 108); g.fillStyle = C.champ; g.font = '500 20px ' + SANS; ls(1.6); g.fillText(centre.toUpperCase(), MX, 146); ls(0);
-      g.strokeStyle = goldGrad(g, MX, 0, PAGE_W - MX, 0); g.lineWidth = 1.2; g.beginPath(); g.moveTo(MX, 168); g.lineTo(PAGE_W - MX, 168); g.stroke();
     }
     for (const { s, y } of pages[pi].list) {
-      icon(g, s.icon, MX, y + 2, 34, s.quiet ? 'rgba(242,214,154,0.65)' : C.gold); g.fillStyle = s.quiet ? 'rgba(242,214,154,0.7)' : C.gold; g.font = '600 ' + (s.quiet ? 21 : 26) + 'px ' + SANS; ls(2.4); g.fillText(s.title.toUpperCase(), MX + 48, y + 28); const tw = g.measureText(s.title.toUpperCase()).width; ls(0);
-      g.strokeStyle = 'rgba(212,175,55,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(MX + 48 + tw + 20, y + 20); g.lineTo(PAGE_W - MX, y + 20); g.stroke();
+      g.fillStyle = s.quiet ? 'rgba(242,214,154,0.7)' : C.gold; g.font = '600 ' + (s.quiet ? 21 : 26) + 'px ' + SANS; ls(2.4); g.fillText(s.title.toUpperCase(), MX, y + 28); ls(0);
       let ry = y + 68;
       s.rows.forEach((row, ri) => { row.forEach((it, ci) => { const x = MX + ci * (COLW + GAPX);
-        if (!s.quiet) { g.save(); g.strokeStyle = C.gold; g.lineWidth = 1.3; g.beginPath(); g.arc(x + 26, ry + 22, 26, 0, Math.PI * 2); g.fillStyle = 'rgba(18,7,9,0.5)'; g.fill(); g.stroke(); g.restore(); icon(g, it.icon, x + 13, ry + 9, 26, C.gold); }
-        const tx = x + (s.quiet ? 0 : 76); g.fillStyle = s.quiet ? 'rgba(242,214,154,0.7)' : C.gold; g.font = '600 ' + s.lf + 'px ' + SANS; ls(1.6); g.fillText(it.label.toUpperCase(), tx, ry + 12); ls(0);
+        const tx = x; g.fillStyle = s.quiet ? 'rgba(242,214,154,0.7)' : C.gold; g.font = '600 ' + s.lf + 'px ' + SANS; ls(1.6); g.fillText(it.label.toUpperCase(), tx, ry + 12); ls(0);
         g.fillStyle = s.quiet ? 'rgba(255,244,223,0.82)' : C.ivory; g.font = '500 ' + s.vf + 'px ' + SANS; it.lines.forEach((ln, li) => g.fillText(ln, tx, ry + (s.quiet ? 40 : 46) + li * (s.vf + 9))); }); ry += s.rh[ri]; });
     }
     pageFooter(g, pi + 1, pages.length, when); out.push(cv);
