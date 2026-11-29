@@ -7,13 +7,13 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const t1 = src.match(/\/\/ --- tuition rules begin[\s\S]*?\/\/ --- tuition rules end ---/); const t2 = src.match(/\/\/ --- coaching rules begin[\s\S]*?\/\/ --- coaching rules end ---/);
 assert.ok(t1 && t2, 'rule blocks are missing');
-const lib = new Function(t1[0] + '\n' + t2[0] + '\n; return { checkTeacher, checkSubject, checkSession, findSessionConflicts, checkExam, checkMarks, checkNotice, checkLogo, checkPhoto, toMinutes };')();
+const lib = new Function(t1[0] + '\n' + t2[0] + '\n; return { MAX_COACHING_TEACHERS, checkTeacher, checkSubject, checkSession, findSessionConflicts, checkExam, checkMarks, checkNotice, checkLogo, checkPhoto, toMinutes };')();
 const bodyOf = (name) => { const i = src.indexOf('exports.' + name + ' = '); assert.ok(i > 0, name + ' missing'); const j = src.indexOf('\nexports.', i + 10); return src.slice(i, j > 0 ? j : undefined); };
 
 test('teacher: name, a real email and optional mobile; subjects are kept', () => {
   const ok = lib.checkTeacher({ name: 'Rina Das', email: ' Rina@Example.com ', mobile: '+91 98300 12345', subjects: ['Mathematics', 'Physics'] });
   assert.equal(ok.ok, true); assert.equal(ok.clean.email, 'rina@example.com'); assert.deepEqual(ok.clean.subjects, ['Mathematics', 'Physics']);
-  assert.ok(lib.checkTeacher({ name: 'R', email: 'x@y.in' }).errors.name); assert.ok(lib.checkTeacher({ name: 'Rina', email: 'nope' }).errors.email); assert.ok(lib.checkTeacher({ name: 'Rina', email: 'a@b.in', mobile: 'abc' }).errors.mobile);
+  assert.equal(lib.checkTeacher({ name: 'Rina Das' }).ok, true, 'email and mobile are optional: teachers do not log in'); assert.equal(lib.checkTeacher({ name: 'Rina Das' }).clean.email, ''); assert.ok(lib.checkTeacher({ name: 'R', email: 'x@y.in' }).errors.name); assert.ok(lib.checkTeacher({ name: 'Rina', email: 'nope' }).errors.email); assert.ok(lib.checkTeacher({ name: 'Rina', email: 'a@b.in', mobile: 'abc' }).errors.mobile);
 });
 
 test('subject: needs a name and keeps an upper-case code', () => {
@@ -79,10 +79,10 @@ test('a teacher reaches only assigned batches, and never sees fees', () => {
   assert.match(bodyOf('resolveMyInstitutions'), /role === 'owner' \?/);
 });
 
-test('teacher invites: email must be verified, one login per email, limits counted, no client-chosen role', () => {
+test('teachers have no login: no invite is created, at most 10 teachers, the old invite acceptance stays safe', () => {
   const a = bodyOf('acceptTeacherInvite'); assert.match(a, /email_verified !== true/); assert.match(a, /runTransaction/); assert.match(a, /role: 'teacher'/); assert.match(a, /status !== 'pending'/); assert.doesNotMatch(a, /request\.data/);
-  const s = bodyOf('coachingTeacherSave'); assert.match(s, /resource-exhausted/); assert.match(s, /already-exists/); assert.match(s, /extraTeachers/);
-  assert.match(bodyOf('coachingTeacherStatus'), /extraTeachers/); assert.match(bodyOf('coachingAssign'), /Choose up to 10 teachers/);
+  const s = bodyOf('coachingTeacherSave'); assert.equal(lib.MAX_COACHING_TEACHERS, 10); assert.match(s, /resource-exhausted/); assert.match(s, /MAX_COACHING_TEACHERS/); assert.match(s, /runTransaction/); assert.doesNotMatch(s, /teacherInvites|inviteRef|already-exists|status: 'invited'/);
+  assert.match(bodyOf('coachingTeacherStatus'), /MAX_COACHING_TEACHERS/); assert.match(bodyOf('coachingAssign'), /Choose up to 10 teachers/);
 });
 
 test('the marks save stays inside the exam batch and the maximum cannot change after marks exist', () => {
@@ -188,7 +188,7 @@ test('teacher A4 PDF: luxury pages, empty fields left out, long lists flow onto 
 });
 test('teacher card: preview and downloads are wired, the file is allowed by the web server, and no outside service is used', () => {
   const ui = read('public/coaching-ui.mjs'); const card = read('public/teacher-card.mjs');
-  for (const w of ['Preview Profile Card', 'Download Standard PNG', 'Download Ultra HD PNG', 'Download JPG', 'Preview PDF', 'Download A4 PDF', 'Close preview', 'Hide mobile and email', 'thumbUrl', 'createImageBitmap', '1600', 'imageSmoothingQuality', "'coachingTeacherPhotoGet'", "'institutionLogoGet'"]) assert.ok(ui.includes(w), w);
+  for (const w of ['Download PDF', 'Download Card', 'Download Ultra HD Card', '-profile-card.png', '-profile-card-ultra-hd.png', 'Preparing', 'Hide mobile and email', 'thumbUrl', 'createImageBitmap', '1600', 'imageSmoothingQuality', "'coachingTeacherPhotoGet'", "'institutionLogoGet'"]) assert.ok(ui.includes(w), w);
   assert.match(ui, /teacher-card\.mjs\?v=tcd-\d+/); assert.match(read('.htaccess'), /teacher-card\\\.mjs/);
   assert.ok(!/https?:\/\//.test(card.replace(/azizschoolmanagementsystem\.com/g, '')), 'no outside address in the card code'); assert.ok(!/innerHTML/.test(card));
 });

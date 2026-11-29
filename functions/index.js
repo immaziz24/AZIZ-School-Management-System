@@ -1662,12 +1662,13 @@ function checkAttendanceEntries(entries, date, today = todayIST()) {
 
 // --- coaching rules begin (coaching extras: teachers, subjects, timetable, exams, notices, logo; pure code) ---
 const TEACHER_ID = /^TC-[A-Z0-9]{6,20}$/; const SUBJECT_ID = /^SB-[A-Z0-9]{6,20}$/; const SESSION_ID = /^SS-[A-Z0-9]{6,20}$/; const EXAM_ID = /^EX-[A-Z0-9]{6,20}$/; const NOTICE_ID = /^AN-[A-Z0-9]{6,20}$/;
+const MAX_COACHING_TEACHERS = 10; // a coaching centre can have up to 10 teachers on the free plan; teachers are records only, they do not log in
 const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/; const PHONE_OK = /^\+?[0-9][0-9 -]{6,17}$/;
 function checkTeacher(v) {
   const errors = {}; const c = {};
   cleanText(v, 'name', 'Teacher name', 2, 80, errors, c); cleanText(v, 'notes', 'Notes', 0, 200, errors, c);
   const email = typeof v.email === 'string' ? v.email.trim().toLowerCase() : '';
-  if (!MAIL.test(email) || email.length > 120) errors.email = 'Enter a valid email address. The teacher logs in with it.'; c.email = email.slice(0, 120);
+  if (email && (!MAIL.test(email) || email.length > 120)) errors.email = 'Enter a valid email address, or leave it empty.'; c.email = MAIL.test(email) ? email.slice(0, 120) : '';
   const mobile = typeof v.mobile === 'string' ? v.mobile.trim() : '';
   if (mobile && !PHONE_OK.test(mobile)) errors.mobile = 'Mobile must be a valid number.'; c.mobile = mobile.slice(0, 20);
   c.subjects = subjectList(v);
@@ -2512,45 +2513,30 @@ exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const editing = text(data.teacherId, 30); if (editing && !TEACHER_ID.test(editing)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
   const values = { ...(data.values || {}) };
-  if (editing) { const old = await ctx.doc('teachers/' + editing).get(); if (!old.exists) throw new HttpsError('not-found', 'Unknown teacher.'); values.email = old.data().email; }
+  if (editing) { const old = await ctx.doc('teachers/' + editing).get(); if (!old.exists) throw new HttpsError('not-found', 'Unknown teacher.'); }
   const checked = checkTeacher(values); if (!checked.ok) throw invalid(checked);
-  if (checked.clean.email === String(ctx.inst.ownerEmail || '').toLowerCase()) throw new HttpsError('invalid-argument', 'That is your own email. Use the email address the teacher will log in with.', { errors: { email: 'That is your own email. Use the teacher\'s email.' } });
   const now = Timestamp.now();
-  if (editing) { const { email, ...rest } = checked.clean; await ctx.doc('teachers/' + editing).update({ ...rest, nameLower: rest.name.toLowerCase(), updatedAt: now }); return { teacherId: editing }; }
-  const teacherId = newRecordId('TC'); const inviteRef = db.doc('teacherInvites/' + inviteIdFor(checked.clean.email));
+  if (editing) { await ctx.doc('teachers/' + editing).update({ ...checked.clean, nameLower: checked.clean.name.toLowerCase(), updatedAt: now }); return { teacherId: editing }; }
+  const teacherId = newRecordId('TC');
   await db.runTransaction(async (tx) => {
-    const [inst, inv] = await Promise.all([tx.get(ctx.ref), tx.get(inviteRef)]);
-    const limit = (inst.data().limits || {}).extraTeachers || 0;
-    if (((inst.data().usage || {}).extraTeachers || 0) + 1 > limit) throw new HttpsError('resource-exhausted', 'You have reached the free limit of ' + limit + ' teachers. Remove a teacher first.');
-    if (inv.exists && inv.data().status !== 'cancelled') throw new HttpsError('already-exists', 'That email is already used for a teacher account.', { errors: { email: 'That email is already used for a teacher account.' } });
-    tx.create(ctx.doc('teachers/' + teacherId), { ...checked.clean, nameLower: checked.clean.name.toLowerCase(), status: 'invited', createdAt: now, createdBy: ctx.uid });
-    if (inv.exists) tx.update(inviteRef, { tenantId: ctx.tenantId, teacherId, status: 'pending', updatedAt: now });
-    else tx.create(inviteRef, { tenantId: ctx.tenantId, teacherId, email: checked.clean.email, status: 'pending', createdAt: now });
-    tx.update(ctx.ref, { 'usage.extraTeachers': FieldValue.increment(1) });
-    audit(tx, ctx, 'teacher-invited', { teacherId });
+    const all = await tx.get(ctx.col('teachers').limit(60));
+    if (all.docs.filter((d) => d.data().status !== 'inactive').length >= MAX_COACHING_TEACHERS) throw new HttpsError('resource-exhausted', 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch one off first.');
+    tx.create(ctx.doc('teachers/' + teacherId), { ...checked.clean, nameLower: checked.clean.name.toLowerCase(), status: 'active', createdAt: now, createdBy: ctx.uid });
+    audit(tx, ctx, 'teacher-added', { teacherId });
   });
   return { teacherId };
 });
 
-// Switch a teacher off (login stops, records stay) or back on. An invite that was never used is cancelled.
+// Switch a teacher off or back on. Teachers are records only (they do not log in), so this only hides them from assignment lists and frees a place in the limit of 10.
 exports.coachingTeacherStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const teacherId = text(data.teacherId, 30); if (!TEACHER_ID.test(teacherId)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
-  const want = data.status === 'active' ? 'active' : 'inactive';
-  const ref = ctx.doc('teachers/' + teacherId);
+  const want = data.status === 'active' ? 'active' : 'inactive'; const ref = ctx.doc('teachers/' + teacherId);
   await db.runTransaction(async (tx) => {
-    const [t, inst] = await Promise.all([tx.get(ref), tx.get(ctx.ref)]); if (!t.exists) throw new HttpsError('not-found', 'Unknown teacher.');
-    const d = t.data(); const wasOn = d.status !== 'inactive'; const now = Timestamp.now();
-    const inviteRef = db.doc('teacherInvites/' + inviteIdFor(d.email)); const memRef = d.uid ? db.doc('memberships/' + d.uid + '_' + ctx.tenantId) : null;
-    if (want === 'inactive' && wasOn) {
-      tx.update(ref, { status: 'inactive', updatedAt: now }); tx.update(ctx.ref, { 'usage.extraTeachers': FieldValue.increment(-1) });
-      if (memRef) tx.update(memRef, { status: 'inactive' }); else tx.update(inviteRef, { status: 'cancelled', updatedAt: now });
-    } else if (want === 'active' && !wasOn) {
-      const limit = (inst.data().limits || {}).extraTeachers || 0; if (((inst.data().usage || {}).extraTeachers || 0) + 1 > limit) throw new HttpsError('resource-exhausted', 'You have reached the free limit of ' + limit + ' teachers.');
-      if (!memRef) throw new HttpsError('failed-precondition', 'This invite was cancelled. Add the teacher again.');
-      tx.update(ref, { status: 'active', updatedAt: now }); tx.update(ctx.ref, { 'usage.extraTeachers': FieldValue.increment(1) }); tx.update(memRef, { status: 'active' });
-    }
-    audit(tx, ctx, 'teacher-' + want, { teacherId });
+    const [t, all] = await Promise.all([tx.get(ref), tx.get(ctx.col('teachers').limit(60))]); if (!t.exists) throw new HttpsError('not-found', 'Unknown teacher.');
+    const wasOn = t.data().status !== 'inactive';
+    if (want === 'active' && !wasOn && all.docs.filter((d) => d.data().status !== 'inactive').length >= MAX_COACHING_TEACHERS) throw new HttpsError('resource-exhausted', 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch another one off first.');
+    tx.update(ref, { status: want, updatedAt: Timestamp.now() }); audit(tx, ctx, 'teacher-' + want, { teacherId });
   });
   return { ok: true };
 });

@@ -7,7 +7,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_NAME = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 const ALL_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance'];
 
-import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-2';
+import { paintTeacherCard, paintTeacherPdfPages } from './teacher-card.mjs?v=tcd-3';
 
 // A PDF that holds one JPEG picture per page (made in the browser, nothing is sent anywhere). pages: [{ jpeg, w, h }]
 export function pdfFromJpegs(pages, pageW = 595.28, pageH = 841.89) {
@@ -65,11 +65,13 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');
-    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => form(null) }, 'Add teacher')),
-      h('p', { class: 'hint' }, 'A teacher logs in at azizschoolmanagementsystem.com/coaching with the email you enter here: "Teacher? Create your login".'),
-      table(['Name', 'Email', 'Mobile', 'Qualification', 'Subjects', 'Classes', 'Batches', 'Status', ''], items.map((t) => h('tr', {}, h('td', {}, t.name), h('td', {}, t.email), h('td', {}, t.mobile || ''), h('td', {}, [t.highestQualification ? t.highestQualification + (t.qualificationSubject ? ' in ' + t.qualificationSubject : '') : '', t.bed ? 'B.Ed' : '', t.deled ? 'D.El.Ed' : ''].filter(Boolean).join(', ') || '-'), h('td', {}, t.subjects.length > 4 ? t.subjects.length + ' subjects' : t.subjects.join(', ')), h('td', {}, (t.classes || []).join(', ') || '-'), h('td', {}, t.batches.map((x) => x.name).join(', ') || '-'),
-        h('td', {}, t.status === 'invited' ? 'Invited' : t.status === 'active' ? 'Active' : 'Switched off'),
-        h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(t) }, 'Edit'), h('button', { type: 'button', onclick: () => openCard(t, 'pdf') }, 'PDF'), h('button', { type: 'button', onclick: () => openCard(t, 'card') }, 'Card image'), h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherStatus', { teacherId: t.id, status: t.status === 'inactive' ? 'active' : 'inactive' }); draw(); } catch (e) { window.alert(failText(e)); } } }, t.status === 'inactive' ? 'Switch on' : t.status === 'invited' ? 'Cancel invite' : 'Switch off')))), 'No teachers yet. Add your first teacher.'));
+    const hideBox = h('input', { type: 'checkbox' });
+    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { if (items.filter((x) => x.status !== 'inactive').length >= 10) { window.alert('A coaching centre can have up to 10 teachers. Switch one off first.'); return; } form(null); } }, 'Add teacher')),
+      h('p', { class: 'hint' }, 'Teachers here are records only: they do not log in, so no password or login email is needed. You can add up to 10 teachers.'),
+      h('label', { class: 'chk' }, hideBox, 'Hide mobile and email in downloaded cards and PDFs (for public sharing)'),
+      table(['Name', 'Email', 'Mobile', 'Qualification', 'Subjects', 'Classes', 'Batches', 'Status', ''], items.map((t) => h('tr', {}, h('td', {}, t.name), h('td', {}, t.email || '-'), h('td', {}, t.mobile || '-'), h('td', {}, [t.highestQualification ? t.highestQualification + (t.qualificationSubject ? ' in ' + t.qualificationSubject : '') : '', t.bed ? 'B.Ed' : '', t.deled ? 'D.El.Ed' : ''].filter(Boolean).join(', ') || '-'), h('td', {}, t.subjects.length > 4 ? t.subjects.length + ' subjects' : t.subjects.join(', ')), h('td', {}, (t.classes || []).join(', ') || '-'), h('td', {}, t.batches.map((x) => x.name).join(', ') || '-'),
+        h('td', {}, t.status === 'inactive' ? 'Switched off' : 'Active'),
+        h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(t) }, 'Edit'), h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, hideBox.checked) }, 'Download PDF'), h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, hideBox.checked) }, 'Download Card'), h('button', { type: 'button', onclick: (e) => download(t, 'uhd', e.currentTarget, hideBox.checked) }, 'Download Ultra HD Card'), h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherStatus', { teacherId: t.id, status: t.status === 'inactive' ? 'active' : 'inactive' }); draw(); } catch (e) { window.alert(failText(e)); } } }, t.status === 'inactive' ? 'Switch on' : 'Switch off')))), 'No teachers yet. Add your first teacher.'));
     // Prepares a chosen picture: a full-size master (long edge at most 1600 px, never enlarged, one compression pass from the original, camera rotation honoured)
     // for the card and PDF, and a small thumbnail for lists and previews. Nothing is blurred or stretched.
     const readPicture = async (file) => {
@@ -90,42 +92,23 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     };
     const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
     const fileBase = (t) => (t.name || 'teacher').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-profile';
-    // The profile card window. The card (16:9) and the A4 PDF are drawn in the browser from the saved teacher, the centre name and logo, and the full-size photo.
-    let logoCache;
-    const getLogo = async () => { if (logoCache === undefined) { try { logoCache = (await api('institutionLogoGet')).dataUrl || ''; } catch (e) { logoCache = ''; } } return logoCache; };
+    // Downloads start straight away: nothing opens, the button just says "Preparing" while the file is drawn in the browser.
     const jpegBytes = (cv, q) => { const bin = atob(cv.toDataURL('image/jpeg', q).split(',')[1]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };
-    const openCard = async (t, startView) => {
-      const ov = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Teacher profile card', style: 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:.8rem;overflow:auto' });
-      const panel = h('div', { style: 'background:#0D1424;border:1px solid #293346;border-radius:1rem;padding:1rem;width:min(1100px,96vw);max-height:96vh;overflow:auto' });
-      const status = h('p', { class: 'hint', role: 'status' }, 'Preparing the card.'); const stage = h('div', { style: 'width:100%;background:#240608;border-radius:.6rem;overflow:auto' });
-      const hide = h('input', { type: 'checkbox', id: 'card-hide' }); const cache = {}; let busy = false; let view = startView === 'pdf' ? 'pdf' : 'card';
-      const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); }; const onKey = (e) => { if (e.key === 'Escape') close(); };
-      const data = { teacher: t, centreName: inst.name || (inst.profile && inst.profile.name) || '' };
-      const ck = (kind, scale) => kind + ':' + scale + ':' + (hide.checked ? 'x' : 'a');
-      const makeCard = async (scale) => { const k = ck('c', scale); if (!cache[k]) cache[k] = await paintTeacherCard({ ...data, scale, hideContact: hide.checked }); return cache[k]; };
-      const makePdf = async (scale) => { const k = ck('p', scale); if (!cache[k]) cache[k] = await paintTeacherPdfPages({ ...data, scale, hideContact: hide.checked }); return cache[k]; };
-      const fit = (cv) => { cv.style.width = '100%'; cv.style.height = 'auto'; cv.style.display = 'block'; return cv; };
-      const show = async (v) => { if (busy) return; busy = true; view = v; status.textContent = 'Preparing the preview.';
-        try { if (v === 'card') { stage.style.aspectRatio = '16/9'; stage.style.maxHeight = ''; stage.replaceChildren(fit(await makeCard(1))); status.textContent = 'This is how the card will look. Choose a format to download.'; }
-          else { const pages = await makePdf(1); stage.style.aspectRatio = 'auto'; stage.style.maxHeight = '68vh'; stage.replaceChildren(...pages.map((cv) => { const d = h('div', { style: 'margin:0 0 .6rem' }); d.append(fit(cv)); return d; })); status.textContent = 'This is how the A4 PDF will look (' + pages.length + (pages.length === 1 ? ' page' : ' pages') + ').'; } }
-        catch (e) { status.textContent = 'Could not make the preview. Close this window and try again.'; } busy = false; };
-      const out = async (kind) => { if (busy) return; busy = true; status.textContent = 'Preparing the download.';
-        try { const base = fileBase(t).replace(/-profile$/, '-card');
-          if (kind === 'png') { const cv = await makeCard(1); cv.toBlob((b) => saveBlob(b, base + '-1920x1080.png'), 'image/png'); }
-          else if (kind === 'uhd') { const k = ck('c', 2); const cv = await makeCard(2); cv.toBlob((b) => { saveBlob(b, base + '-ultra-hd-3840x2160.png'); delete cache[k]; }, 'image/png'); }
-          else if (kind === 'jpg') { const k = ck('c', 2); const cv = await makeCard(2); cv.toBlob((b) => { saveBlob(b, base + '-3840x2160.jpg'); delete cache[k]; }, 'image/jpeg', 0.94); }
-          else { const k = ck('p', 2); const pages = await makePdf(2); saveBlob(new Blob([pdfFromJpegs(pages.map((cv) => ({ jpeg: jpegBytes(cv, 0.93), w: cv.width, h: cv.height })), 595.28, 841.89)], { type: 'application/pdf' }), fileBase(t) + '-A4.pdf'); delete cache[k]; }
-          status.textContent = 'Downloaded.'; } catch (e) { status.textContent = 'Could not make the file. Try again.'; } busy = false; };
-      const btn = (label, fn, gold) => h('button', { type: 'button', ...(gold ? { class: 'gold' } : {}), onclick: fn }, label);
-      hide.addEventListener('change', () => { show(view); });
-      panel.append(h('h2', { style: 'margin:.2rem 0 .6rem' }, 'Teacher profile card'), stage, status,
-        h('div', { class: 'actions', style: 'flex-wrap:wrap;align-items:center' }, btn('Preview Profile Card', () => show('card')), btn('Preview PDF', () => show('pdf'))),
-        h('div', { class: 'actions', style: 'flex-wrap:wrap;align-items:center' }, btn('Download Standard PNG', () => out('png'), true), btn('Download Ultra HD PNG', () => out('uhd')), btn('Download JPG', () => out('jpg')), btn('Download A4 PDF', () => out('pdf'), true)),
-        h('div', { class: 'actions', style: 'flex-wrap:wrap;align-items:center' }, h('label', { class: 'chk', for: 'card-hide' }, hide, 'Hide mobile and email (for public sharing)'), btn('Close preview', close)));
-      ov.append(panel); ov.addEventListener('click', (e) => { if (e.target === ov) close(); }); document.addEventListener('keydown', onKey); document.body.append(ov);
-      try { const [ph, lg] = await Promise.all([t.hasPhoto ? api('coachingTeacherPhotoGet', { teacherId: t.id }).then((r) => r.dataUrl || '').catch(() => '') : '', getLogo()]); data.photo = ph; data.logo = lg; }
-      catch (e) { /* the card is drawn without a photo or logo */ }
-      await show(view);
+    const tick = () => new Promise((res) => setTimeout(res, 30));
+    const photoOf = (t) => (t.hasPhoto ? api('coachingTeacherPhotoGet', { teacherId: t.id }).then((r) => r.dataUrl || '').catch(() => '') : Promise.resolve(''));
+    const download = async (t, kind, btn, hideContact) => {
+      if (btn.disabled) return; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…'; await tick();
+      try {
+        const [photo, logo] = await Promise.all([photoOf(t), getLogo()]); await tick();
+        const base = { teacher: t, centreName: inst.name || (inst.profile && inst.profile.name) || '', photo, logo, hideContact: !!hideContact };
+        const stem = fileBase(t).replace(/-profile$/, '');
+        if (kind === 'pdf') { const pages = await paintTeacherPdfPages({ ...base, scale: 2 }); const parts = [];
+          for (const cv of pages) { await tick(); parts.push({ jpeg: jpegBytes(cv, 0.93), w: cv.width, h: cv.height }); cv.width = 1; }
+          saveBlob(new Blob([pdfFromJpegs(parts, 595.28, 841.89)], { type: 'application/pdf' }), stem + '-profile.pdf'); }
+        else { const cv = await paintTeacherCard({ ...base, scale: kind === 'uhd' ? 2 : 1 }); await tick();
+          await new Promise((res, rej) => cv.toBlob((b) => { if (!b) { rej(new Error('empty')); return; } saveBlob(b, stem + (kind === 'uhd' ? '-profile-card-ultra-hd.png' : '-profile-card.png')); res(); }, 'image/png')); cv.width = 1; }
+      } catch (e) { window.alert('Could not make the file. Please try again.'); }
+      btn.disabled = false; btn.textContent = label;
     };
     const form = (t) => {
       const photoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'Teacher photo' }); const photoPrev = h('div', {});
@@ -144,8 +127,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
           draw(); } catch (er) { showErrors(f, fieldErrors(er)); say(msg, failText(er)); } } },
         h('h2', {}, t ? 'Edit teacher' : 'Add teacher'),
         field('Teacher name', inp('name', 'text', t?.name, { maxlength: 80 }), 'name'),
-        field('Login email', inp('email', 'email', t?.email, { maxlength: 120, ...(t ? { disabled: true } : {}) }), 'email'),
-        field('Mobile (optional)', inp('mobile', 'tel', t?.mobile), 'mobile'),
+        field('Email (optional, for the teacher profile)', inp('email', 'email', t?.email, { maxlength: 120 }), 'email'),
+        field('Mobile number (optional)', inp('mobile', 'tel', t?.mobile), 'mobile'),
         h('h3', {}, 'Profile photo'), photoPrev, photoNote, photoFile, h('p', { class: 'hint' }, 'PNG, JPEG or WebP. Upload the original photo. It is kept sharp (up to 1600 px) and a small copy is made for lists.'),
         t && t.hasPhoto ? h('div', { class: 'actions' }, h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherPhotoSave', { teacherId: t.id, remove: true }); t.hasPhoto = false; showPhoto(''); } catch (er) { window.alert(failText(er)); } } }, 'Remove photo')) : null,
         h('h3', {}, 'Qualifications'),
@@ -159,7 +142,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
         h('fieldset', { 'data-field': 'subjects' }, h('legend', {}, 'Subjects this teacher teaches'), h('div', { class: 'checks' }, [...new Set([...ALL_SUBJECTS, ...(t?.subjects || [])])].map((o) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name: 'subjects[]', value: o, checked: (t?.subjects || []).includes(o) ? true : undefined }), o))),
           h('input', { type: 'text', name: 'subjectsOther', maxlength: 120, placeholder: 'Other subjects, separated by commas', 'aria-label': 'Other subjects' }), h('span', { class: 'ferr', 'data-err': 'subjects' })),
         field('Notes (optional)', inp('notes', 'text', t?.notes, { maxlength: 200 }), 'notes'),
-        h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save teacher'), t ? h('button', { type: 'button', onclick: () => openCard(t, 'pdf') }, 'Download PDF') : null, t ? h('button', { type: 'button', onclick: () => openCard(t) }, 'Card image') : null, h('button', { type: 'button', onclick: draw }, 'Cancel')));
+        h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save teacher'), t ? h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, false) }, 'Download PDF') : null, t ? h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, false) }, 'Download Card') : null, h('button', { type: 'button', onclick: draw }, 'Cancel')));
       box.replaceChildren(f);
     };
     const assignClasses = (teachersList) => {

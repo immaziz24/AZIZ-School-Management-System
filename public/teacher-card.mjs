@@ -65,10 +65,13 @@ function drawLibrary(g, x0, y0, w, h, seed) {
   g.globalCompositeOperation = 'source-over'; g.restore();
 }
 
+// The library is blurred anyway, so it is drawn once at normal size and stretched: the same look, and the 3840 x 2160 card is made quickly.
+function libraryLayer(g, x, y, w, h, seed) { const cv = makeCanvas(w, h); const lg = cv.getContext('2d'); drawLibrary(lg, 0, 0, w, h, seed); if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'medium'; g.drawImage(cv, x, y, w, h); }
+
 function drawCardBackground(g) {
   const W = CARD_W; const H = CARD_H;
   const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, C.rich); bg.addColorStop(0.45, C.burg); bg.addColorStop(1, C.maroon); g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  drawLibrary(g, 900, 0, W - 900, H, 7);
+  libraryLayer(g, 900, 0, W - 900, H, 7);
   const glow = g.createRadialGradient(1540, 420, 40, 1540, 420, 700); glow.addColorStop(0, 'rgba(255,214,140,0.42)'); glow.addColorStop(0.5, 'rgba(212,120,60,0.14)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
   const fade = g.createLinearGradient(820, 0, 1400, 0); fade.addColorStop(0, 'rgba(36,6,8,0.97)'); fade.addColorStop(1, 'rgba(36,6,8,0)'); g.fillStyle = fade; g.fillRect(0, 0, 1420, H);
   const vig = g.createRadialGradient(W / 2, H / 2, 420, W / 2, H / 2, 1200); vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(18,7,9,0.62)'); g.fillStyle = vig; g.fillRect(0, 0, W, H);
@@ -100,7 +103,6 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export function sinceText(d) { const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(d || '')); return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : ''; }
 const has = (v) => typeof v === 'string' && v.trim() !== '' && v.trim() !== 'undefined' && v.trim() !== 'null';
 const yearsText = (y) => (y !== null && y !== undefined && y !== '' && Number.isFinite(Number(y)) && Number(y) >= 0 ? Number(y) + (Number(y) === 1 ? ' year' : ' years') : '');
-const statusText = (s) => (s === 'invited' ? 'Invited (login not created yet)' : s === 'active' ? 'Active' : s === 'inactive' ? 'Switched off' : '');
 
 // The information rows on the card, in order. A row with nothing to show is left out. hideContact removes mobile and email for public sharing.
 export function cardRows(t, opts = {}) {
@@ -127,7 +129,7 @@ export function pdfSections(t, opts = {}) {
     { title: 'Teaching Assignments', icon: 'room', items: [['room', 'Assigned Classes', list(t.classes)], ['school', 'Assigned Batches', batches], ['cal', 'Joined Coaching Centre', sinceText(t.joiningDate)]] },
   ];
   if (!opts.hideContact) defs.push({ title: 'Contact Information', icon: 'phone', items: [['phone', 'Mobile', has(t.mobile) ? t.mobile.trim() : ''], ['mail', 'Email', has(t.email) ? t.email.trim() : ''], ['pin', 'Address', has(t.address) ? t.address.trim() : '']] });
-  defs.push({ title: 'Administrative Information', icon: 'id', quiet: true, items: [['id', 'Teacher ID', has(t.id) ? t.id : ''], ['id', 'Account Status', statusText(t.status)], ['cal', 'Joined', sinceText(t.joiningDate)], ['note', 'Notes', has(t.notes) ? t.notes.trim() : '']] });
+  defs.push({ title: 'Administrative Information', icon: 'id', quiet: true, items: [['id', 'Teacher ID', has(t.id) ? t.id : ''], ['cal', 'Joined', sinceText(t.joiningDate)], ['note', 'Notes', has(t.notes) ? t.notes.trim() : '']] });
   return defs.map((d) => ({ ...d, items: d.items.filter((i) => i[2]).map(([ic, label, value]) => ({ icon: ic, label, value })) })).filter((d) => d.items.length);
 }
 
@@ -230,7 +232,7 @@ export async function paintTeacherCard({ teacher, centreName, photo, logo, scale
 // ------------------------------------------------------------ The A4 portfolio PDF (one canvas per page; scale 2 = 300 dpi)
 function pageBase(g, first) {
   const bg = g.createLinearGradient(0, 0, 0, PAGE_H); bg.addColorStop(0, C.burg); bg.addColorStop(0.5, '#33070C'); bg.addColorStop(1, C.maroon); g.fillStyle = bg; g.fillRect(0, 0, PAGE_W, PAGE_H);
-  if (first) { drawLibrary(g, 0, 0, PAGE_W, 660, 21); const fade = g.createLinearGradient(0, 380, 0, 700); fade.addColorStop(0, 'rgba(51,7,12,0)'); fade.addColorStop(1, 'rgba(51,7,12,1)'); g.fillStyle = fade; g.fillRect(0, 380, PAGE_W, 330);
+  if (first) { libraryLayer(g, 0, 0, PAGE_W, 660, 21); const fade = g.createLinearGradient(0, 380, 0, 700); fade.addColorStop(0, 'rgba(51,7,12,0)'); fade.addColorStop(1, 'rgba(51,7,12,1)'); g.fillStyle = fade; g.fillRect(0, 380, PAGE_W, 330);
     const lr = g.createLinearGradient(0, 0, 820, 0); lr.addColorStop(0, 'rgba(36,6,8,0.94)'); lr.addColorStop(1, 'rgba(36,6,8,0.1)'); g.fillStyle = lr; g.fillRect(0, 0, 900, 660);
     const glow = g.createRadialGradient(960, 330, 30, 960, 330, 520); glow.addColorStop(0, 'rgba(255,214,140,0.35)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = glow; g.fillRect(0, 0, PAGE_W, 700); }
   const vig = g.createRadialGradient(PAGE_W / 2, PAGE_H / 2, 500, PAGE_W / 2, PAGE_H / 2, 1250); vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(18,7,9,0.5)'); g.fillStyle = vig; g.fillRect(0, 0, PAGE_W, PAGE_H);
