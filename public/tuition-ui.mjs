@@ -1,7 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
 import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-8';
-import { icon } from './obsidian-icons.mjs?v=ob-1';
+import { icon } from './obsidian-icons.mjs?v=ob-2';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const rupees = (p) => (Number(p || 0) / 100).toFixed(2).replace(/\.00$/, '');
@@ -69,28 +69,29 @@ export function mountTuition(args) {
   // Obsidian Signature Edition (tuition only): the same six numbers and three quick actions, laid out as a 3 x 2 grid.
   // Every value comes from tuitionDashboard exactly as before; the bars under students and batches are drawn from the same counts and limits.
   function obsidianDashboard(box, d) {
-    const meta = body.querySelector('.ob-meta');
-    const month = h('span', { class: 'ob-chip' }, icon('calendar', 14), h('span', {}, monthLabel(d.cycle)));
-    if (meta) meta.append(month); else box.append(h('p', { class: 'ob-meta' }, month));
+    const head = body.querySelector('.ob-pagehead');
+    const month = h('div', { class: 'ob-month' }, icon('calendar', 16), h('span', {}, monthLabel(d.cycle)));
+    if (head) { head.classList.add('dash'); head.append(month); } else box.append(month);
+    const mon = monthLabel(d.cycle);
     const metric = (label, ico, value, opts = {}) => {
-      const c = h('div', { class: 'ob-metric' + (opts.tone ? ' ' + opts.tone : '') }, h('div', { class: 'ob-mhead' }, h('small', {}, label), icon(ico, 18)));
+      const c = h('div', { class: 'ob-metric' + (opts.tone ? ' ' + opts.tone : '') }, h('div', { class: 'ob-mhead' }, icon(ico, 16), h('small', {}, label)));
       if (opts.limit !== undefined) {
         const used = Number(value) || 0; const lim = Number(opts.limit) || 0; const pct = lim > 0 ? Math.min(100, Math.round((used / lim) * 100)) : 0;
         c.append(h('b', { class: 'ob-val' }, String(used), h('span', { class: 'ob-of' }, ' / ' + lim)),
           h('div', { class: 'ob-cap' + (pct >= 90 ? ' full' : ''), role: 'progressbar', 'aria-label': label + ' used', 'aria-valuemin': '0', 'aria-valuemax': String(lim), 'aria-valuenow': String(used) }, h('i', { style: 'width:' + pct + '%' })),
           h('em', {}, lim > 0 ? (lim - used > 0 ? (lim - used) + ' more allowed on the Free plan' : 'Free plan limit reached') : ''));
-      } else c.append(h('b', { class: 'ob-val' }, value));
+      } else c.append(h('b', { class: 'ob-val' }, value), h('em', {}, opts.note || ''));
       return c;
     };
     box.replaceChildren(
       h('div', { class: 'ob-metrics' },
         metric('Active students', 'users', d.activeStudents, { limit: d.limits.activeStudents ?? 0 }),
         metric('Batches', 'layers', d.batches, { limit: d.limits.batches ?? 0 }),
-        metric('Expected this month', 'receipt', money(d.expectedPaise)),
-        metric('Collected this month', 'trendUp', money(d.collectedPaise), { tone: d.collectedPaise > 0 ? 'good' : '' }),
-        metric('Total pending', 'hourglass', money(d.pendingPaise), { tone: d.pendingPaise > 0 ? 'warn' : '' }),
-        metric('Overdue charges', 'alert', String(d.overdueCount), { tone: d.overdueCount > 0 ? 'bad' : '' })),
-      h('section', { class: 'ob-quick', 'aria-labelledby': 'ob-qa' }, h('h2', { id: 'ob-qa' }, 'Quick actions'), h('div', { class: 'actions' },
+        metric('Expected this month', 'receipt', money(d.expectedPaise), { note: 'Fees due for ' + mon }),
+        metric('Collected this month', 'trendUp', money(d.collectedPaise), { tone: d.collectedPaise > 0 ? 'good' : '', note: d.collectedPaise > 0 ? 'Received in ' + mon : 'Nothing received yet this month' }),
+        metric('Total pending', 'hourglass', money(d.pendingPaise), { tone: d.pendingPaise > 0 ? 'warn' : '', note: d.pendingPaise > 0 ? 'Still to collect' : 'Nothing pending' }),
+        metric('Overdue charges', 'alert', String(d.overdueCount), { tone: d.overdueCount > 0 ? 'bad' : '', note: d.overdueCount > 0 ? 'Past their due date' : 'No overdue charges' })),
+      h('section', { class: 'ob-quick', 'aria-labelledby': 'ob-qa' }, h('div', {}, h('h2', { id: 'ob-qa' }, 'Quick actions'), h('p', {}, 'Common tasks, one click away')), h('div', { class: 'actions' },
         h('button', { class: 'gold', type: 'button', onclick: () => go('Students', 'add') }, icon('userPlus', 16), h('span', {}, 'Add student')),
         h('button', { type: 'button', onclick: () => go('Fees') }, icon('wallet', 16), h('span', {}, 'Record payment')),
         h('button', { type: 'button', onclick: () => go('Attendance') }, icon('calendarCheck', 16), h('span', {}, 'Mark attendance')))));
