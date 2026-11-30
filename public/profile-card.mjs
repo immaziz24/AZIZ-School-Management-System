@@ -22,13 +22,20 @@ export const SIZES = {
   portrait: { w: 1080, h: 1350, label: 'Portrait 4:5', note: '1080 × 1350' },
   story: { w: 1080, h: 1920, label: 'Story 9:16', note: '1080 × 1920' },
   landscape: { w: 1920, h: 1080, label: 'Landscape 16:9', note: '1920 × 1080' },
+  l32: { w: 1800, h: 1200, label: 'Landscape 3:2', note: '1800 × 1200', poster: true },
+  l43: { w: 1600, h: 1200, label: 'Landscape 4:3', note: '1600 × 1200', poster: true },
+  banner: { w: 2000, h: 1000, label: 'Banner 2:1', note: '2000 × 1000', poster: true },
   a4: { w: 2480, h: 3508, label: 'A4 portrait', note: '2480 × 3508' },
   a4l: { w: 3508, h: 2480, label: 'A4 landscape', note: '3508 × 2480' },
 };
 export const DEFAULT_DESIGN = {
   theme: 'obsidian', font: 'cormorant', bg: '', accent: '', text: '', portraitSize: 0.43, portraitX: 0, portraitY: 0, align: 'left', border: 'fine', shadow: true, tagline: '',
   qrTarget: 'website', size: 'portrait', bgRemove: true, posterZoom: 1, posterX: 0, posterY: 0,
-  show: { logo: true, contact: true, email: false, qual: true, exp: true, subjects: true, classes: true, board: true, medium: true, achievements: true, services: true, bio: true, address: true, admission: true, qr: false },
+  // V2 designer (posters and business cards); empty means the template's own choice
+  headFont: '', bodyFont: '', nameScale: 1, centreScale: 1, infoScale: 1, phoneScale: 1, portraitScale: 1, spacing: 1, cropMode: 'auto', logoPos: 'auto', footer: '',
+  cardPhoto: true, bleed: false, marks: false,
+  show: { logo: true, contact: true, email: false, qual: true, exp: true, subjects: true, classes: true, board: true, medium: true, achievements: true, services: true, bio: true, address: true, admission: true, qr: false,
+    name: true, centre: true, designation: true, whatsapp: true, website: true, timings: true },
 };
 export const designOf = (d) => {
   const x = d && typeof d === 'object' ? d : {};
@@ -96,17 +103,17 @@ export function buildCardModel(profile, studio) {
   const services = list(p.services).length ? list(p.services) : (pf.teachingMode ? [pf.teachingMode.charAt(0).toUpperCase() + pf.teachingMode.slice(1) + ' tuition'] : []);
   const days = list(p.days); const hours = clean(p.hours);
   const award = [clean(p.achievements), clean(p.awards)].filter(Boolean).join('\n');
-  const phone = clean(c.phone) || clean(p.mobile) || clean(pf.mobile); const wa = clean(p.whatsapp) || clean(c.whatsapp);
+  const phone = clean(c.phone) || clean(p.mobile) || clean(pf.mobile); const wa = s.whatsapp === false ? '' : clean(p.whatsapp) || clean(c.whatsapp);
   const loc1 = [clean(c.landmark), clean(c.address)].filter(Boolean).join(', ') || (!clean(c.address) ? clean(pf.locality) : '');
   const loc2 = [clean(c.city), clean(c.district), clean(c.state)].filter(Boolean).join(', ') + (clean(c.pin) ? ' – ' + clean(c.pin) : '');
   const target = d.qrTarget; const qrText = !s.qr ? '' : target === 'whatsapp' ? waLink(wa || phone) : target === 'maps' ? clean(c.mapsUrl) : clean(c.website);
   let qrOk = false; if (qrText) { try { qrMatrix(qrText); qrOk = true; } catch { qrOk = false; } }
   return {
-    name, designation: clean(p.designation), centre, tagline: clean(d.tagline) || clean(c.tagline), est: clean(c.estYear) ? 'Est. ' + clean(c.estYear) : '',
+    name, showName: s.name !== false, designation: s.designation === false ? '' : clean(p.designation), centre: s.centre === false ? '' : centre, centreName: centre, tagline: clean(d.tagline) || clean(c.tagline), est: clean(c.estYear) ? 'Est. ' + clean(c.estYear) : '',
     quals, exp, subjects: s.subjects ? subj : [], classes: s.classes ? compactClasses(cls) : '', boards: s.board ? list(p.boards) : [], medium: s.medium ? list(p.medium) : [],
     award: s.achievements ? award : '', services: s.achievements || s.services ? (s.services ? services : []) : [], schedule: s.services ? [days.length ? days.join(', ') : '', hours].filter(Boolean).join(' · ') : '',
     bio: s.bio ? clean(p.bio) : '', admission: s.admission ? (clean(p.admission) || clean(c.admission)) : '', phone: s.contact ? phone : '', whatsapp: s.contact ? wa : '', email: s.email ? clean(p.publicEmail) : '',
-    loc1: s.address ? loc1 : '', loc2: s.address ? loc2 : '', timings: s.services ? clean(c.timings) : '', qrText: qrOk ? qrText : '', qrTooLong: !!qrText && !qrOk, logo: !!s.logo,
+    loc1: s.address ? loc1 : '', loc2: s.address ? loc2 : '', timings: s.services && s.timings !== false ? clean(c.timings) : '', website: s.website !== false ? clean(c.website) : '', newBatch: s.admission ? clean(c.newBatch) : '', qrText: qrOk ? qrText : '', qrTooLong: !!qrText && !qrOk, logo: !!s.logo,
   };
 }
 export const needsBengali = (m) => hasBengali(Object.values(m).filter((v) => typeof v === 'string').join(' ') + (m.subjects || []).join(' ') + (m.quals || []).join(' '));
