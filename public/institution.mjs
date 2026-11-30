@@ -4,7 +4,7 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-18';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-17';
-import { mountFees } from './fees-ui.mjs?v=fx-4';
+import { mountFees } from './fees-ui.mjs?v=fx-5';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -32,7 +32,7 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const NAV = {
   tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings'],
-  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings'],
   teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'],
 };
 const CHECKLIST = {
@@ -121,7 +121,7 @@ function render(mode) {
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });
-  const finance = inst.type === 'coaching' && !isTeacher && args.section === 'Fees';
+  const finance = inst.type === 'coaching' && !isTeacher && (args.section === 'Fees' || args.section === 'Expenses');
   const handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
   if (handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
