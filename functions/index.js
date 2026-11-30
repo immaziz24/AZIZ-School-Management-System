@@ -2026,6 +2026,76 @@ function intelClassBatch({ classNames, students, batches, teachers, classFees, f
       expectedPaise: f.billedPaise || 0, collectedPaise: f.collectedPaise || 0, pendingPaise: f.pendingPaise || 0, efficiency: f.efficiency === undefined ? null : f.efficiency, attendancePct: att(attBatch[b.id]), examAvgPct: avg(exBatch[b.id]) }; });
   return { classes, batches: bRows };
 }
+// ---- Phase 3: attendance, academics, teachers and operations ----
+const intelQuant = (sorted, q) => { if (!sorted.length) return null; const p = (sorted.length - 1) * q; const lo = Math.floor(p); const hi = Math.ceil(p); return Math.round((sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo)) * 10) / 10; };
+const intelRate = (p, l, a) => (p + l + a > 0 ? Math.round(((p + l) / (p + l + a)) * 1000) / 10 : null);
+// Attendance. Only marked records count; an unmarked day is never an absence. Approved leave ("excused") is shown separately and left out of the rate.
+function intelAttendance({ records, students, events, from, to, buckets }) {
+  const evOf = new Map(); for (const e of [...events].sort((a, b) => (a.date < b.date ? -1 : 1))) (evOf.get(e.studentId) || evOf.set(e.studentId, []).get(e.studentId)).push(e);
+  const sOf = new Map(students.map((s) => [s.id, s])); const seen = new Set(); const kept = [];
+  for (const r of records) { const k = r.date + '|' + r.batchId + '|' + r.studentId; if (seen.has(k)) continue; seen.add(k); const s = sOf.get(r.studentId); if (!s || r.date < from || r.date > to) continue; if (intelStatusAt(s, evOf.get(s.id) || [], r.date) === false) continue; if (!['present', 'absent', 'late', 'excused'].includes(r.status)) continue; kept.push(r); }
+  const tot = { present: 0, absent: 0, late: 0, excused: 0 }; const by = (keyf) => { const m = new Map(); for (const r of kept) { const k = keyf(r); if (!k) continue; const e = m.get(k) || m.set(k, { present: 0, absent: 0, late: 0, excused: 0 }).get(k); e[r.status]++; } return m; };
+  for (const r of kept) tot[r.status]++;
+  const wd = (d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d + 'T00:00:00Z').getUTCDay()];
+  const withRate = (m) => [...m.entries()].map(([key, c]) => ({ key, ...c, marked: c.present + c.absent + c.late + c.excused, ratePct: intelRate(c.present, c.late, c.absent) }));
+  const byDate = withRate(by((r) => r.date)).sort((a, b) => (a.key < b.key ? -1 : 1)); const byClass = withRate(by((r) => (sOf.get(r.studentId) || {}).className)).sort((a, b) => (a.key < b.key ? -1 : 1)); const byBatch = withRate(by((r) => r.batchId));
+  const heat = {}; for (const r of kept) { const cn = (sOf.get(r.studentId) || {}).className || 'Unknown'; const e = ((heat[cn] = heat[cn] || {})[wd(r.date)] = (heat[cn] || {})[wd(r.date)] || { p: 0, l: 0, a: 0 }); if (r.status === 'present') e.p++; else if (r.status === 'late') e.l++; else if (r.status === 'absent') e.a++; }
+  const heatRows = Object.entries(heat).map(([className, days]) => ({ className, days: Object.fromEntries(Object.entries(days).map(([d, c]) => [d, intelRate(c.p, c.l, c.a)])) }));
+  const trend = (buckets || []).map((b) => { const c = { present: 0, absent: 0, late: 0, excused: 0 }; for (const r of kept) if (r.date >= b.from && r.date <= b.to) c[r.status]++; return { key: b.key, from: b.from, to: b.to, ...c, ratePct: intelRate(c.present, c.late, c.absent) }; });
+  // Per student: absences, and the longest and the current run of absences over the days the student was marked.
+  const perStudent = new Map(); for (const r of [...kept].sort((a, b) => (a.date < b.date ? -1 : 1))) { const e = perStudent.get(r.studentId) || perStudent.set(r.studentId, { present: 0, absent: 0, late: 0, excused: 0, run: 0, maxRun: 0, lastAbsent: '' }).get(r.studentId); e[r.status]++;
+    if (r.status === 'absent') { e.run++; e.maxRun = Math.max(e.maxRun, e.run); e.lastAbsent = r.date; } else if (r.status !== 'excused') e.run = 0; }
+  const studentsOut = [...perStudent.entries()].map(([id, e]) => { const s = sOf.get(id); return { id, name: s.name, className: s.className, batchId: s.batchId, present: e.present, absent: e.absent, late: e.late, excused: e.excused, marked: e.present + e.absent + e.late + e.excused, ratePct: intelRate(e.present, e.late, e.absent), maxStreak: e.maxRun, currentStreak: e.run, lastAbsent: e.lastAbsent }; })
+    .sort((a, b) => b.absent - a.absent || b.currentStreak - a.currentStreak).slice(0, 400);
+  return { totals: { ...tot, marked: kept.length, ratePct: intelRate(tot.present, tot.late, tot.absent), days: new Set(kept.map((r) => r.date)).size }, byDate, byClass, byBatch, heat: heatRows, trend, students: studentsOut };
+}
+// Examinations. Marks become a percentage of each exam's own maximum. A pass needs a pass mark on the exam; without one the exam is left out of pass and fail.
+function intelAcademic({ exams, marks, students, batches, today }) {
+  const batchOf = Object.fromEntries(batches.map((b) => [b.id, b])); const sOf = new Map(students.map((s) => [s.id, s])); const byExam = new Map(); for (const m of marks) (byExam.get(m.examId) || byExam.set(m.examId, []).get(m.examId)).push(m);
+  let pass = 0, fail = 0, noPass = 0; const subj = {}; const cls = {}; const stu = {}; const pcts = []; const examRows = [];
+  for (const e of [...exams].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const list = byExam.get(e.id) || []; const entered = list.filter((m) => typeof m.marks === 'number'); const absent = list.length - entered.length; const b = batchOf[e.batchId] || {}; const sub = e.subject || 'General'; const cn = b.className || 'Unknown'; let ep = 0, ef = 0, sum = 0;
+    for (const m of entered) { const p = Math.round((m.marks / e.maxMarks) * 1000) / 10; pcts.push(p); sum += p; (subj[sub] = subj[sub] || []).push(p); (cls[cn] = cls[cn] || []).push(p); const t = stu[m.studentId] || (stu[m.studentId] = { s: 0, n: 0, first: null, last: null, list: [] }); t.s += p; t.n++; t.list.push({ date: e.date, p });
+      if (e.passMarks > 0) { if (m.marks >= e.passMarks) ep++; else ef++; } }
+    if (e.passMarks > 0) { pass += ep; fail += ef; } else noPass += entered.length;
+    examRows.push({ id: e.id, name: e.name, date: e.date, subject: e.subject || '', className: cn, batchName: b.name || '', maxMarks: e.maxMarks, passMarks: e.passMarks > 0 ? e.passMarks : null, entered: entered.length, absent, avgPct: entered.length ? Math.round((sum / entered.length) * 10) / 10 : null, passed: e.passMarks > 0 ? ep : null, failed: e.passMarks > 0 ? ef : null, marksEntered: list.length > 0 });
+  }
+  const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null); const box = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? { min: s[0], q1: intelQuant(s, 0.25), median: intelQuant(s, 0.5), q3: intelQuant(s, 0.75), max: s[s.length - 1], n: s.length } : null; };
+  const bins = Array.from({ length: 10 }, (_, i) => ({ from: i * 10, to: i === 9 ? 100 : i * 10 + 9.9, count: 0 })); for (const p of pcts) bins[Math.min(9, Math.floor(p / 10))].count++;
+  const studentsOut = Object.entries(stu).map(([id, t]) => { const s = sOf.get(id) || {}; return { id, name: s.name || 'Student', className: s.className || '', avgPct: Math.round((t.s / t.n) * 10) / 10, exams: t.n, status: s.status || '' }; }).sort((a, b) => b.avgPct - a.avgPct);
+  const done = exams.filter((e) => e.date <= today).length; const months = {}; for (const r of examRows) if (r.avgPct !== null) (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r.avgPct);
+  return { exams: { total: exams.length, held: done, upcoming: exams.filter((e) => e.date > today).length, withMarks: examRows.filter((r) => r.entered > 0).length }, avgPct: avg(pcts), pass, fail, passPct: pass + fail ? Math.round((pass / (pass + fail)) * 1000) / 10 : null, failPct: pass + fail ? Math.round((fail / (pass + fail)) * 1000) / 10 : null, resultsWithoutPassMark: noPass,
+    subjects: Object.entries(subj).map(([name, a]) => ({ name, avgPct: avg(a), n: a.length, box: box(a) })).sort((a, b) => b.avgPct - a.avgPct), classes: Object.entries(cls).map(([name, a]) => ({ name, avgPct: avg(a), n: a.length })).sort((a, b) => b.avgPct - a.avgPct),
+    histogram: bins, students: studentsOut.slice(0, 600), examRows: examRows.slice(-120), trend: Object.entries(months).sort().map(([k, a]) => ({ key: k, avgPct: avg(a) })) };
+}
+// One report per teacher. A weekly timetable slot is a schedule, not proof a class happened: a class counts as "held" only where the batch has attendance marked on that date.
+function intelTeachers({ teachers, batches, sessions, marked, students, dues, payments, from, to, today }) {
+  const days = []; const end = to < today ? to : today; for (let d = from; d <= end; d = addDays(d, 1)) days.push(d);
+  const wd = (d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d + 'T00:00:00Z').getUTCDay()]; const hours = (s) => Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60);
+  const act = students.filter((s) => s.status === 'active');
+  return teachers.map((t) => { const bl = batches.filter((b) => (b.teacherIds || []).includes(t.id) && b.status !== 'inactive'); const ss = sessions.filter((s) => s.teacherId === t.id);
+    let sched = 0, held = 0, notRec = 0, hSched = 0, hHeld = 0; for (const d of days) for (const s of ss) { if (s.weekday !== wd(d)) continue; sched++; hSched += hours(s); if (marked.has(s.batchId + '|' + d)) { held++; hHeld += hours(s); } else notRec++; }
+    const batchIds = new Set([...bl.map((b) => b.id), ...ss.map((s) => s.batchId)]); const stu = act.filter((s) => batchIds.has(s.batchId)).length; const td = dues.filter((d) => d.teacherId === t.id); const tp = payments.filter((p) => p.teacherId === t.id && p.status === 'posted');
+    return { id: t.id, name: t.name, status: t.status || 'active', mobile: t.mobile || '', subjects: t.subjects || [], classes: [...new Set([...(t.classes || []), ...bl.map((b) => b.className)])], batches: bl.map((b) => b.name),
+      weeklySlots: ss.length, weeklyHours: Math.round(ss.reduce((a, s) => a + hours(s), 0) * 10) / 10, scheduledClasses: sched, heldClasses: held, notRecordedClasses: notRec, scheduledHours: Math.round(hSched * 10) / 10, confirmedHours: Math.round(hHeld * 10) / 10, students: stu,
+      salaryPayablePaise: td.reduce((a, d) => a + (d.amountPaise || 0), 0), salaryPaidPaise: td.reduce((a, d) => a + (d.paidPaise || 0), 0), salaryPendingPaise: td.reduce((a, d) => a + (d.balancePaise || 0), 0),
+      history: tp.sort((a, b) => (a.paidOn < b.paidOn ? 1 : -1)).slice(0, 12).map((p) => ({ paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, receiptNo: p.receiptNo || '' })) }; });
+}
+// Today, conflicts, gaps and plan usage.
+function intelOperations({ sessions, batches, teachers, exams, today, nowMin, markedToday, conflictsOf, limits, usage, teacherLimit, activeTeachers }) {
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(today + 'T00:00:00Z').getUTCDay()]; const bName = Object.fromEntries(batches.map((b) => [b.id, b.name])); const tName = Object.fromEntries(teachers.map((t) => [t.id, t.name]));
+  const todayList = sessions.filter((s) => s.weekday === wd).sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime)).map((s) => { const held = markedToday.has(s.batchId); const over = toMinutes(s.endTime) <= nowMin; const on = toMinutes(s.startTime) <= nowMin && nowMin < toMinutes(s.endTime);
+    return { id: s.id, batchName: bName[s.batchId] || '', teacherName: tName[s.teacherId] || '', subject: s.subject || '', room: s.room || '', startTime: s.startTime, endTime: s.endTime, state: held ? 'held' : over ? 'not-recorded' : on ? 'ongoing' : 'upcoming' }; });
+  const confl = []; const seen = new Set(); for (const s of sessions) for (const c of conflictsOf(s, sessions)) { const k = [s.id, c.sessionId].sort().join('|') + c.type; if (seen.has(k)) continue; seen.add(k); const o = sessions.find((x) => x.id === c.sessionId) || {};
+    confl.push({ type: c.type, weekday: s.weekday, a: (bName[s.batchId] || '') + ' ' + s.startTime + '–' + s.endTime, b: (bName[o.batchId] || '') + ' ' + o.startTime + '–' + o.endTime, who: c.type === 'teacher' ? tName[s.teacherId] || '' : s.room || '' }); }
+  const activeBatches = batches.filter((b) => b.status !== 'inactive'); const scheduledBatch = new Set(sessions.map((s) => s.batchId)); const busyTeachers = new Set([...sessions.map((s) => s.teacherId), ...activeBatches.flatMap((b) => b.teacherIds || [])]);
+  const LABEL = { activeStudents: 'Active students', batches: 'Batches', extraTeachers: 'Extra teachers', storageBytes: 'Storage' }; const rows = [];
+  for (const k of Object.keys(limits || {})) { if (!(k in (usage || {})) || !(limits[k] > 0)) continue; const pctv = Math.round(((usage[k] || 0) / limits[k]) * 1000) / 10; rows.push({ key: k, label: LABEL[k] || k, used: usage[k] || 0, limit: limits[k], pct: pctv, level: pctv >= 100 ? 100 : pctv >= 90 ? 90 : pctv >= 80 ? 80 : 0 }); }
+  if (teacherLimit > 0) { const pctv = Math.round((activeTeachers / teacherLimit) * 1000) / 10; rows.push({ key: 'teachers', label: 'Teachers', used: activeTeachers, limit: teacherLimit, pct: pctv, level: pctv >= 100 ? 100 : pctv >= 90 ? 90 : pctv >= 80 ? 80 : 0 }); }
+  return { today, weekday: wd, todayList, heldToday: todayList.filter((x) => x.state === 'held').length, conflicts: confl, upcomingExams: exams.filter((e) => e.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 10),
+    unassignedBatches: activeBatches.filter((b) => !(b.teacherIds || []).length).map((b) => ({ id: b.id, name: b.name, className: b.className })), unscheduledBatches: activeBatches.filter((b) => !scheduledBatch.has(b.id)).map((b) => ({ id: b.id, name: b.name, className: b.className })),
+    unassignedTeachers: teachers.filter((t) => t.status !== 'inactive' && !busyTeachers.has(t.id)).map((t) => ({ id: t.id, name: t.name })), usage: rows };
+}
 // --- intelligence rules end ---
 
 
@@ -2095,6 +2165,7 @@ function checkExam(v) {
   c.batchId = String(v.batchId || '').trim(); if (!/^BT-[A-Z0-9]{6,20}$/.test(c.batchId)) errors.batchId = 'Choose a batch.';
   if (!validDate(v.date)) errors.date = 'Enter the exam date.'; c.date = String(v.date || '');
   const max = Number(v.maxMarks); if (!Number.isInteger(max) || max < 1 || max > 1000) errors.maxMarks = 'Maximum marks must be a whole number from 1 to 1000.'; c.maxMarks = Number.isInteger(max) ? max : 0;
+  { const raw = v.passMarks === '' || v.passMarks == null ? 0 : Number(v.passMarks); if (!Number.isFinite(raw) || raw < 0 || raw > c.maxMarks) errors.passMarks = 'The pass mark must be from 0 to the maximum marks, or empty.'; c.passMarks = Number.isFinite(raw) && raw >= 0 && raw <= c.maxMarks ? raw : 0; }
   return { ok: Object.keys(errors).length === 0, errors, clean: c };
 }
 // Marks must be between 0 and the exam maximum. A blank mark means absent.
@@ -3309,6 +3380,54 @@ exports.coachingClassIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 1
   const capRows = result.batches.filter((x) => x.capacity); const capTotal = capRows.reduce((a, x) => a + x.capacity, 0); const capUsed = capRows.reduce((a, x) => a + x.students, 0);
   return { period: { from: c.from, to: c.to }, today, generatedAt: Date.now(), ...result, subscription: { batchesUsed: used, batchLimit: limits.batches || 0 }, classroom: { batchesWithCapacity: capRows.length, seats: capTotal, seated: capUsed, utilisationPct: capTotal ? Math.round((capUsed / capTotal) * 1000) / 10 : null },
     truncated: chSnap.size >= PERIOD_CAP || attSnap.size >= 5000 || markTrunc };
+});
+// AZIZ Intelligence Phase 3: teachers, attendance, academics, operations. Owner only, read only.
+const ATT_CAP = 12000;
+const loadAttendance = (ctx, from, to) => ctx.col('attendance').where('date', '>=', from).where('date', '<=', to).limit(ATT_CAP).get();
+async function loadMarks(ctx, exams) { const marks = []; let cut = false; for (let i = 0; i < exams.length && marks.length < PERIOD_CAP * 1.5; i += 10) { const snap = await ctx.col('marks').where('examId', 'in', exams.slice(i, i + 10).map((e) => e.id)).limit(PERIOD_CAP).get(); snap.docs.forEach((d) => marks.push(d.data())); if (snap.size >= PERIOD_CAP) cut = true; } return { marks, cut }; }
+const periodOut = (c, grain) => ({ from: c.from, to: c.to, prevFrom: c.prevFrom, prevTo: c.prevTo, grain });
+exports.coachingTeacherIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean; const b = intelBuckets(c.from, c.to, c.grain);
+  const [tSnap, bSnap, sSnap, stSnap, attSnap, dueSnap, paySnap] = await Promise.all([ctx.col('teachers').limit(60).get(), ctx.col('batches').limit(100).get(), ctx.col('sessions').limit(300).get(), ctx.col('students').limit(1000).get(), loadAttendance(ctx, c.from, c.to),
+    ctx.col('salaryDues').where('cycle', '>=', c.from.slice(0, 7)).where('cycle', '<=', c.to.slice(0, 7)).limit(2000).get(), ctx.col('salaryPayments').where('paidOn', '>=', c.from).where('paidOn', '<=', c.to).limit(PERIOD_CAP).get()]);
+  const marked = new Set(attSnap.docs.map((d) => d.data().batchId + '|' + d.data().date));
+  const rows = intelTeachers({ teachers: tSnap.docs.map((d) => ({ id: d.id, ...d.data() })), batches: bSnap.docs.map((d) => ({ id: d.id, ...d.data() })), sessions: sSnap.docs.map((d) => ({ id: d.id, ...d.data() })), marked, students: stSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    dues: dueSnap.docs.map((d) => d.data()), payments: paySnap.docs.map((d) => d.data()), from: c.from, to: c.to, today });
+  const trend = b.buckets.map((k) => { const mine = sSnap.docs.map((d) => d.data()); let hrs = 0; for (let d = k.from > c.from ? k.from : c.from; d <= (k.to < today ? k.to : today) && d <= c.to; d = addDays(d, 1)) for (const s of mine) { const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d + 'T00:00:00Z').getUTCDay()]; if (s.weekday === wd && marked.has(s.batchId + '|' + d)) hrs += Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60); } return { key: k.key, from: k.from, confirmedHours: Math.round(hrs * 10) / 10 }; });
+  return { period: periodOut(c, b.grain), today, generatedAt: Date.now(), teachers: rows, trend, attendanceTracked: false, truncated: attSnap.size >= ATT_CAP || paySnap.size >= PERIOD_CAP };
+});
+exports.coachingAttendanceIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean; const b = intelBuckets(c.from, c.to, c.grain);
+  const [{ students, events, truncated }, attSnap, prevSnap, bSnap] = await Promise.all([loadStudentsAndEvents(ctx), loadAttendance(ctx, c.from, c.to), c.prevFrom ? loadAttendance(ctx, c.prevFrom, c.prevTo) : Promise.resolve(null), ctx.col('batches').limit(100).get()]);
+  const rec = (snap) => snap.docs.map((d) => d.data()); const cur = intelAttendance({ records: rec(attSnap), students, events, from: c.from, to: c.to, buckets: b.buckets });
+  const prev = prevSnap ? intelAttendance({ records: rec(prevSnap), students, events, from: c.prevFrom, to: c.prevTo, buckets: [] }).totals : null;
+  const bName = Object.fromEntries(bSnap.docs.map((d) => [d.id, d.data().name])); const bClass = Object.fromEntries(bSnap.docs.map((d) => [d.id, d.data().className]));
+  return { period: periodOut(c, b.grain), today, generatedAt: Date.now(), current: { ...cur, byBatch: cur.byBatch.map((x) => ({ ...x, name: bName[x.key] || 'Batch', className: bClass[x.key] || '' })), students: cur.students.map((s) => ({ ...s, batchName: bName[s.batchId] || '' })) }, previous: prev, teacherAttendanceTracked: false, truncated: truncated || attSnap.size >= ATT_CAP };
+});
+exports.coachingAcademicIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean;
+  const [exSnap, upSnap, bSnap, { students, events }, attSnap] = await Promise.all([ctx.col('exams').where('date', '>=', c.from).where('date', '<=', c.to).limit(300).get(), ctx.col('exams').where('date', '>=', today).limit(100).get(), ctx.col('batches').limit(100).get(), loadStudentsAndEvents(ctx), loadAttendance(ctx, c.from, c.to)]);
+  const exams = exSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const { marks, cut } = await loadMarks(ctx, exams); const batches = bSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const r = intelAcademic({ exams, marks, students, batches, today }); const upcoming = upSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b2) => (a.date < b2.date ? -1 : 1)); const bName = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+  const att = intelAttendance({ records: attSnap.docs.map((d) => d.data()), students, events, from: c.from, to: c.to, buckets: [] }); const attOf = Object.fromEntries(att.students.map((s) => [s.id, s.ratePct]));
+  return { period: { from: c.from, to: c.to }, today, generatedAt: Date.now(), ...r, exams: { ...r.exams, upcoming: upcoming.length }, upcomingList: upcoming.slice(0, 10).map((e) => ({ id: e.id, name: e.name, date: e.date, subject: e.subject || '', batchName: bName[e.batchId] || '' })),
+    students: r.students.map((s) => ({ ...s, attendancePct: attOf[s.id] === undefined ? null : attOf[s.id] })), truncated: cut || attSnap.size >= ATT_CAP || exSnap.size >= 300 };
+});
+exports.coachingOperationsIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); const nowMin = toMinutes(hm.replace('24:', '00:'));
+  const [sSnap, bSnap, tSnap, eSnap, stSnap, attSnap, pSnap, xSnap] = await Promise.all([ctx.col('sessions').limit(300).get(), ctx.col('batches').limit(100).get(), ctx.col('teachers').limit(60).get(), ctx.col('exams').where('date', '>=', today).limit(100).get(), ctx.col('students').limit(1000).get(),
+    ctx.col('attendance').where('date', '==', today).limit(3000).get(), ctx.col('payments').orderBy('createdAt', 'desc').limit(20).get(), ctx.col('expenses').orderBy('date', 'desc').limit(15).get()]);
+  const batches = bSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const teachers = tSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const sessions = sSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const students = stSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const exams = eSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const bName = Object.fromEntries(batches.map((b) => [b.id, b.name])); const nameOf = Object.fromEntries(students.map((s) => [s.id, s.name]));
+  const ops = intelOperations({ sessions, batches, teachers, exams: exams.map((e) => ({ ...e, batchName: bName[e.batchId] || '' })), today, nowMin, markedToday: new Set(attSnap.docs.map((d) => d.data().batchId)), conflictsOf: (s, all) => findSessionConflicts(s, all, s.id), limits: ctx.inst.limits || {}, usage: ctx.inst.usage || {}, teacherLimit: MAX_COACHING_TEACHERS, activeTeachers: teachers.filter((t) => t.status !== 'inactive').length });
+  return { ...ops, generatedAt: Date.now(), upcomingExams: ops.upcomingExams.map((e) => ({ id: e.id, name: e.name, date: e.date, subject: e.subject || '', batchName: e.batchName })),
+    recentAdmissions: [...students].filter((s) => s.joiningDate).sort((a, b) => (a.joiningDate < b.joiningDate ? 1 : -1)).slice(0, 8).map((s) => ({ id: s.id, name: s.name, className: s.className, joiningDate: s.joiningDate })),
+    recentPayments: pSnap.docs.filter((d) => d.data().status === 'posted' && d.data().kind !== 'advance-use').slice(0, 8).map((d) => ({ id: d.id, studentName: nameOf[d.data().studentId] || '', amountPaise: d.data().amountPaise, method: d.data().method, paidOn: d.data().paidOn })),
+    recentExpenses: xSnap.docs.filter((d) => d.data().status === 'posted').slice(0, 8).map((d) => ({ id: d.id, category: d.data().category, title: d.data().title || d.data().note || '', amountPaise: d.data().amountPaise, date: d.data().date })) };
 });
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};

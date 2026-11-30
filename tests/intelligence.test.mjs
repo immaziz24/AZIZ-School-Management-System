@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const grab = (n) => { const m = src.match(new RegExp('// --- ' + n + ' rules begin[\\s\\S]*?// --- ' + n + ' rules end ---')); assert.ok(m, n); return m[0]; };
-const lib = new Function(grab('tuition') + grab('finance') + grab('intelligence') + '\n; return { checkIntelPeriod, intelBuckets, intelFees, intelOwed, intelPeriodMetrics, intelTrend, intelClasses, intelForecast, chargeKindOf, intelStudents, intelClassBatch, intelStatusAt, checkBatch, checkStudent };')();
+const lib = new Function(grab('tuition') + grab('finance') + grab('intelligence') + grab('coaching') + '\n; return { checkIntelPeriod, intelBuckets, intelFees, intelOwed, intelPeriodMetrics, intelTrend, intelClasses, intelForecast, chargeKindOf, intelStudents, intelClassBatch, intelStatusAt, checkBatch, checkStudent, checkExam, intelAttendance, intelAcademic, intelTeachers, intelOperations };')();
 const ui = await import('../public/intelligence-ui.mjs');
 const TODAY = '2026-11-30';
 const S = (id, cls, join, status = 'active', extra = {}) => ({ id, name: id, className: cls, batchId: 'B1', joiningDate: join, status, gender: '', ...extra });
@@ -115,4 +115,43 @@ test('optional seats and gender are validated and stored', () => {
 test('server: student and class intelligence are owner only and read only', () => {
   for (const n of ['coachingStudentIntelligence', 'coachingClassIntelligence']) { const i = src.indexOf('exports.' + n + ' = '); assert.ok(i > 0, n); const j = src.indexOf('\nexports.', i + 10); const body = src.slice(i, j); assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(body, /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)/); }
   assert.match(read('public/intelligence-ui.mjs'), /coachingStudentIntelligence/); assert.match(read('public/intelligence-ui.mjs'), /coachingClassIntelligence/);
+});
+
+const A = (date, studentId, status, batchId = 'B1') => ({ date, studentId, status, batchId });
+test('attendance: unmarked days are not absences, leave is separate, duplicates and out-of-roll days are ignored', () => {
+  const st = [S('ST-A', 'Class 5', '2026-01-01'), S('ST-B', 'Class 5', '2026-11-10')];
+  const rec = [A('2026-11-02', 'ST-A', 'present'), A('2026-11-03', 'ST-A', 'absent'), A('2026-11-04', 'ST-A', 'absent'), A('2026-11-05', 'ST-A', 'late'), A('2026-11-05', 'ST-A', 'late'), A('2026-11-06', 'ST-A', 'excused'), A('2026-11-02', 'ST-B', 'absent')];
+  const r = lib.intelAttendance({ records: rec, students: st, events: [], from: '2026-11-01', to: '2026-11-30', buckets: lib.intelBuckets('2026-11-01', '2026-11-30', 'week').buckets });
+  assert.deepEqual([r.totals.present, r.totals.absent, r.totals.late, r.totals.excused], [1, 2, 1, 1]); assert.equal(r.totals.ratePct, 50);
+  const a = r.students.find((x) => x.id === 'ST-A'); assert.equal(a.maxStreak, 2); assert.equal(a.currentStreak, 0); assert.equal(r.students.find((x) => x.id === 'ST-B'), undefined);
+  assert.equal(lib.intelAttendance({ records: [], students: st, events: [], from: '2026-11-01', to: '2026-11-30', buckets: [] }).totals.ratePct, null);
+});
+test('academics: percentages use each exam maximum, pass needs a pass mark, absent is never fail', () => {
+  const ex = [{ id: 'E1', name: 'T1', date: '2026-11-05', subject: 'Maths', batchId: 'B1', maxMarks: 50, passMarks: 20 }, { id: 'E2', name: 'T2', date: '2026-11-20', subject: 'Maths', batchId: 'B1', maxMarks: 100, passMarks: 0 }, { id: 'E3', name: 'T3', date: '2026-12-20', subject: 'Maths', batchId: 'B1', maxMarks: 100 }];
+  const mk = [{ examId: 'E1', studentId: 'ST-A', marks: 40 }, { examId: 'E1', studentId: 'ST-B', marks: 10 }, { examId: 'E1', studentId: 'ST-C', marks: null }, { examId: 'E2', studentId: 'ST-A', marks: 60 }];
+  const r = lib.intelAcademic({ exams: ex, marks: mk, students: [S('ST-A', 'Class 5', '2026-01-01'), S('ST-B', 'Class 5', '2026-01-01'), S('ST-C', 'Class 5', '2026-01-01')], batches: [{ id: 'B1', name: 'M', className: 'Class 5' }], today: '2026-11-30' });
+  assert.equal(r.pass, 1); assert.equal(r.fail, 1); assert.equal(r.passPct, 50); assert.equal(r.resultsWithoutPassMark, 1); assert.equal(r.exams.upcoming, 1); assert.equal(r.exams.held, 2);
+  assert.equal(r.avgPct, 53.3); assert.equal(r.students[0].id, 'ST-A'); assert.equal(r.students[0].avgPct, 70); assert.equal(r.students.find((x) => x.id === 'ST-C'), undefined); assert.equal(r.subjects[0].box.median, 60);
+  assert.equal(lib.checkExam({ name: 'Unit 1', batchId: 'BT-ABCDEF', date: '2026-11-01', maxMarks: 50, passMarks: 60 }).ok, false); assert.equal(lib.checkExam({ name: 'Unit 1', batchId: 'BT-ABCDEF', date: '2026-11-01', maxMarks: 50, passMarks: '' }).clean.passMarks, 0);
+});
+test('teachers: scheduled is not held; held needs attendance marked for the batch that day; salary figures come from salary records', () => {
+  const sessions = [{ id: 'S1', teacherId: 'TC-1', batchId: 'B1', weekday: 'Mon', startTime: '10:00', endTime: '11:30' }];
+  const marked = new Set(['B1|2026-11-02']); // Mondays in November up to the 9th: 2nd and 9th
+  const r = lib.intelTeachers({ teachers: [{ id: 'TC-1', name: 'Rahul Sir', subjects: ['Maths'], classes: [] }], batches: [{ id: 'B1', name: 'Morning', className: 'Class 5', teacherIds: ['TC-1'], status: 'active' }], sessions, marked, students: [S('ST-A', 'Class 5', '2026-01-01', 'active', { batchId: 'B1' })],
+    dues: [{ teacherId: 'TC-1', amountPaise: 100000, paidPaise: 40000, balancePaise: 60000 }], payments: [{ teacherId: 'TC-1', status: 'posted', paidOn: '2026-11-05', amountPaise: 40000, method: 'bank' }, { teacherId: 'TC-1', status: 'reversed', paidOn: '2026-11-06', amountPaise: 9 }], from: '2026-11-01', to: '2026-11-09', today: '2026-11-30' })[0];
+  assert.equal(r.scheduledClasses, 2); assert.equal(r.heldClasses, 1); assert.equal(r.notRecordedClasses, 1); assert.equal(r.scheduledHours, 3); assert.equal(r.confirmedHours, 1.5); assert.equal(r.students, 1);
+  assert.deepEqual([r.salaryPayablePaise, r.salaryPaidPaise, r.salaryPendingPaise], [100000, 40000, 60000]); assert.equal(r.history.length, 1);
+});
+test('operations: today, conflicts, gaps, and plan usage read from the real limits with 80/90/100 warnings', () => {
+  const ss = [{ id: 'S1', teacherId: 'T1', batchId: 'B1', weekday: 'Mon', startTime: '10:00', endTime: '11:00', room: 'R1' }, { id: 'S2', teacherId: 'T1', batchId: 'B2', weekday: 'Mon', startTime: '10:30', endTime: '11:30', room: 'R2' }];
+  const conflictsOf = (s, all) => all.filter((e) => e.id !== s.id && e.weekday === s.weekday && s.startTime < e.endTime && e.startTime < s.endTime && e.teacherId === s.teacherId).map((e) => ({ type: 'teacher', sessionId: e.id }));
+  const r = lib.intelOperations({ sessions: ss, batches: [{ id: 'B1', name: 'A', status: 'active', teacherIds: ['T1'] }, { id: 'B2', name: 'B', status: 'active', teacherIds: [] }, { id: 'B3', name: 'C', status: 'active', teacherIds: [] }], teachers: [{ id: 'T1', name: 'R' }, { id: 'T2', name: 'Idle' }], exams: [{ id: 'E', date: '2026-12-01' }], today: '2026-11-30', nowMin: 600 + 15, markedToday: new Set(), conflictsOf,
+    limits: { activeStudents: 200, batches: 20, owners: 1 }, usage: { activeStudents: 190, batches: 3 }, teacherLimit: 10, activeTeachers: 10 });
+  assert.equal(r.weekday, 'Mon'); assert.equal(r.todayList.length, 2); assert.equal(r.todayList[0].state, 'ongoing'); assert.equal(r.conflicts.length, 1);
+  assert.deepEqual(r.unassignedBatches.map((b) => b.id), ['B2', 'B3']); assert.deepEqual(r.unscheduledBatches.map((b) => b.id), ['B3']); assert.deepEqual(r.unassignedTeachers.map((t) => t.id), ['T2']);
+  const lv = Object.fromEntries(r.usage.map((u) => [u.key, u.level])); assert.equal(lv.activeStudents, 90); assert.equal(lv.batches, 0); assert.equal(lv.teachers, 100); assert.equal(r.usage.find((u) => u.key === 'owners'), undefined);
+});
+test('server: teacher, attendance, academic and operations intelligence are owner only and read only', () => {
+  for (const n of ['coachingTeacherIntelligence', 'coachingAttendanceIntelligence', 'coachingAcademicIntelligence', 'coachingOperationsIntelligence']) { const i = src.indexOf('exports.' + n + ' = '); assert.ok(i > 0, n); const j = src.indexOf('\nexports.', i + 10); const body = src.slice(i, j); assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(body, /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)/); assert.match(read('public/intelligence-ui.mjs'), new RegExp(n)); }
+  assert.match(read('public/coaching-ui.mjs'), /passMarks/);
 });

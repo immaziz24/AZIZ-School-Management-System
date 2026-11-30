@@ -252,6 +252,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
         field('Batch', x ? h('select', { name: 'batchId' }, h('option', { value: x.batchId }, x.batchName)) : sel('batchId', bo, '', 'Choose a batch'), 'batchId'),
         field('Subject (optional)', inp('subject', 'text', x?.subject, { maxlength: 40 }), 'subject'), field('Exam date', inp('date', 'date', x?.date || today()), 'date'),
         field('Maximum marks', inp('maxMarks', 'number', x?.maxMarks ?? 100, { min: 1, max: 1000 }), 'maxMarks'),
+        field('Pass mark (optional)', inp('passMarks', 'number', x?.passMarks || '', { min: 0, max: 1000, step: 'any', placeholder: 'For example 35' }), 'passMarks'),
+        h('p', { class: 'hint' }, 'Pass and fail figures in analytics use this mark. Leave it empty if you do not want pass and fail counted for this exam.'),
         h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save exam'), h('button', { type: 'button', onclick: draw }, 'Cancel')));
       box.replaceChildren(f);
     };
