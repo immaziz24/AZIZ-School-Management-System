@@ -1,6 +1,6 @@
 // AZIZ Tuition profile studio (Settings > Centre Profile): professional profile, centre details, photograph and logo, card designer, live preview and downloads.
 // One server call loads everything and one saves everything. The card is drawn in the browser by profile-card.mjs, so the preview and the downloads are the same picture.
-import { THEMES, FONT_PAIRS, SIZES, DEFAULT_DESIGN, designOf, buildCardModel, drawCard, ensureFonts, coverRect, paletteOf, contrastOf } from './profile-card.mjs';
+import { THEMES, FONT_PAIRS, SIZES, DEFAULT_DESIGN, designOf, buildCardModel, drawCard, ensureFonts, coverRect, paletteOf, contrastOf } from './profile-card.mjs?v=pc-2';
 
 const CLASS_OPTIONS = ['Nursery', 'KG 1', 'KG 2', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'College / University'];
 const SUBJECT_OPTIONS = ['English', 'Bengali', 'Hindi', 'Urdu', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Physics', 'Chemistry', 'Biology', 'Social Science', 'History', 'Geography', 'Economics', 'Accountancy', 'Computer Science'];
@@ -376,7 +376,10 @@ export function mountProfileStudio(env) {
     h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'), h('span', { class: 'ps-status' }, h('i', { class: 'ps-dot' }), h('span', {}, 'No changes yet'))),
     h('p', { class: 'ps-msg ps-savemsg', role: 'status' })));
 
-  const nav = () => h('nav', { class: 'ps-nav', 'aria-label': 'Profile sections' }, ...[['Professional Profile', 'ps-pro'], ['Tuition Centre', 'ps-centre'], ['Photo & Logo', 'ps-photo'], ['Card Designer', 'ps-design'], ['Preview & Download', 'ps-preview']].map(([l, id]) => h('button', { type: 'button', onclick: () => { const t = $('#' + id); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
+  // Section tabs: the tab of the section being read is marked (aria-current), by click and while scrolling.
+  const setTab = (id) => { for (const b of root.querySelectorAll('.ps-nav button')) { if (b.dataset.target === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); } };
+  const nav = () => h('nav', { class: 'ps-nav', 'aria-label': 'Profile sections' }, ...[['Professional Profile', 'ps-pro'], ['Tuition Centre', 'ps-centre'], ['Photo & Logo', 'ps-photo'], ['Card Designer', 'ps-design'], ['Preview & Download', 'ps-preview']].map(([l, id], i) => h('button', { type: 'button', 'data-target': id, 'aria-current': i === 0 ? 'true' : undefined, onclick: () => { setTab(id); const t = $('#' + id); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
+  const spy = () => { if (typeof IntersectionObserver !== 'function') return; const io = new IntersectionObserver((ents) => { for (const e of ents) if (e.isIntersecting) setTab(e.target.id); }, { rootMargin: '-140px 0px -60% 0px' }); for (const id of ['ps-pro', 'ps-centre', 'ps-photo', 'ps-design']) { const t = root.querySelector('#' + id); if (t) io.observe(t); } };
 
   // --- load ---
   const build = async () => {
@@ -390,7 +393,7 @@ export function mountProfileStudio(env) {
     await setImgs(); ST.ready = true;
     root.replaceChildren(h('div', { class: 'ps-top' }, h('div', {}, h('h2', {}, 'Centre profile'), h('p', { class: 'hint', style: 'margin:0' }, 'Your professional profile and personal branding card.'))), nav(),
       h('div', { class: 'ps-grid' }, h('div', { class: 'ps-main' }, sectionPro(), sectionCentre(), sectionPhoto(), sectionDesign(), h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'))), sidePanel()));
-    syncColors(); paintThumbs(); schedule(); renderThumbs(); status();
+    syncColors(); paintThumbs(); schedule(); renderThumbs(); status(); spy();
   };
   build();
   root.__studio = { state: ST, saveAll, renderFull, download, schedule, takePhoto, takeLogo };

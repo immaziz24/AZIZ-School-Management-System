@@ -2,11 +2,11 @@
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { mountTuition } from './tuition-ui.mjs?v=tc-23';
+import { mountTuition } from './tuition-ui.mjs?v=tc-24';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
-import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-2';
+import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-3';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -125,7 +125,7 @@ function render(mode) {
   if (obs) {
     // One page header for every screen: title, then (on the dashboard) the plan line as small badges. The words are the same as before.
     const head = h('div', { class: 'ob-pagehead' }, title); body.append(head);
-    if (current === 'Dashboard') head.append(h('div', { class: 'ob-meta' }, h('span', { class: 'ob-chip' }, 'Tuition'), h('span', { class: 'ob-chip gold' }, 'Free plan'), h('span', { class: 'ob-chip' }, 'AZIZ branding on receipts')));
+    if (current === 'Dashboard') head.append(h('div', { class: 'ob-meta' }, h('span', { class: 'ob-plan' }, h('i', { 'aria-hidden': 'true' }), 'Free plan'), h('span', { class: 'ob-subline' }, h('span', {}, 'Tuition'), h('span', { class: 'ob-sep', 'aria-hidden': 'true' }), h('span', {}, 'AZIZ branding on receipts'))));
   } else {
     body.append(title);
     if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));

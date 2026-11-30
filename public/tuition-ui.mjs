@@ -1,7 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-8';
-import { icon } from './obsidian-icons.mjs?v=ob-2';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-9';
+import { icon } from './obsidian-icons.mjs?v=ob-3';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const rupees = (p) => (Number(p || 0) / 100).toFixed(2).replace(/\.00$/, '');
@@ -13,6 +13,7 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const GROUPS = [['All subjects', null], ['Science group', ['Mathematics', 'Science', 'Physical Science', 'Life Science', 'Physics', 'Chemistry', 'Biology', 'Computer Science']],
   ['Arts group', ['English', 'Bengali', 'Hindi', 'History', 'Geography', 'Civics', 'Sanskrit', 'Social Science']], ['Commerce group', ['Accountancy', 'Commerce', 'Economics', 'Mathematics', 'English']]];
 const subjectsOf = (r) => (Array.isArray(r?.subjects) && r.subjects.length ? r.subjects : String(r?.subject || '').split(',').map((x) => x.trim()).filter(Boolean));
+const plural = (n, one, many = one + 's') => n + ' ' + (Number(n) === 1 ? one : many);
 const subjectSummary = (r) => { const l = subjectsOf(r); return l.length > 4 ? l.length + ' subjects' : l.join(', '); };
 const STATUS_LABEL = { paid: 'Paid', unpaid: 'Unpaid', overdue: 'Overdue' };
 const statusText = (x) => (x.status !== 'paid' && x.paidPaise > 0 ? 'Partial' + (x.status === 'overdue' ? ' · Overdue' : '') : STATUS_LABEL[x.status]);
@@ -24,7 +25,7 @@ export function mountTuition(args) {
   body.addEventListener('click', (e) => { const t = e.target; if (t && t.matches && t.matches('input[type=date],input[type=time],input[type=month]')) { try { t.showPicker(); } catch { /* the browser opens it itself */ } } });
   const api = (name, data) => call(name, { tenantId, ...(data || {}) });
   const profile = inst.profile || {};
-  const isTeacher = inst.role === 'teacher'; const isCoaching = inst.type === 'coaching';
+  const isTeacher = inst.role === 'teacher'; const isCoaching = inst.type === 'coaching'; const obsUI = !isCoaching && !isTeacher;
   const say = (el, text, ok) => { el.textContent = text; el.style.color = ok ? '#8fe0a5' : ''; };
   const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
   const fieldErrors = (e) => (e && e.details && e.details.errors) || {};
@@ -33,7 +34,14 @@ export function mountTuition(args) {
   const inp = (name, type = 'text', value = '', extra = {}) => h('input', { name, type, value: value ?? '', ...extra });
   const sel = (name, options, value = '', blank = '') => h('select', { name }, blank ? h('option', { value: '' }, blank) : null, options.map((o) => (typeof o === 'string' ? h('option', { value: o, selected: o === value ? true : undefined }, o) : h('option', { value: o.value, selected: o.value === value ? true : undefined }, o.label))));
   const showErrors = (form, errs) => { form.querySelectorAll('[data-err]').forEach((n) => { n.textContent = errs[n.dataset.err] || ''; }); };
-  const table = (head, rows, empty) => (rows.length ? h('div', { class: 'tbl' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))), h('tbody', {}, rows))) : h('p', { class: 'empty' }, empty));
+  // An unlabeled last column holds row buttons, so it is headed 'Actions'. Money columns get class 'num' so amounts line up on the right.
+  const MONEYCOL = /^(Amount|Paid|Balance|Fee \/ month|Monthly fee|Due after this|Earlier due|Total to collect|Cash|UPI|Bank transfer)$/;
+  const table = (head, rows, empty) => {
+    if (!rows.length) return h('p', { class: 'empty' }, empty);
+    const nums = !obsUI ? [] : head.map((x, i) => (MONEYCOL.test(x) ? i : -1)).filter((i) => i >= 0);
+    for (const r of rows) for (const i of nums) { const c = r && r.children && r.children[i]; if (c && c.classList) c.classList.add('num'); }
+    return h('div', { class: 'tbl' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: (x === '' ? 'th-act' : '') + (nums.includes(i) ? ' num' : '') || undefined }, x === '' && obsUI ? 'Actions' : x)))), h('tbody', {}, rows)));
+  };
   const confirmBox = (message, onYes) => { if (window.confirm(message)) onYes(); };
 
   // ---------- Receipt ----------
@@ -184,10 +192,11 @@ export function mountTuition(args) {
       const q = inp('q', 'search', state.q, { placeholder: 'Search name, guardian or mobile', 'aria-label': 'Search students' });
       q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = q.value; state.page = 1; draw(); } });
       const filt = (name, options, blank) => { const s = sel(name, options, state[name], blank); s.addEventListener('change', () => { state[name] = s.value; state.page = 1; draw(); }); return s; };
-      box.replaceChildren(h('div', { class: 'toolbar' }, q, h('button', { type: 'button', onclick: () => { state.q = q.value; state.page = 1; draw(); } }, 'Search'),
+      const grp = (cls, ...kids) => (obsUI ? [h('div', { class: cls }, ...kids)] : kids);
+      box.replaceChildren(h('div', { class: 'toolbar' + (obsUI ? ' ob-stoolbar' : '') }, ...grp('ob-search', q, h('button', { type: 'button', onclick: () => { state.q = q.value; state.page = 1; draw(); } }, 'Search')), ...grp('ob-filters',
         filt('status', [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'archived', label: 'Archived' }, { value: 'all', label: 'All' }]),
-        filt('className', profile.classes || [], 'All classes'), filt('batchId', bl.map((b) => ({ value: b.id, label: b.name })), 'All batches'),
-        h('button', { class: 'gold', type: 'button', onclick: () => form(null) }, 'Add student')), list, ...datalists());
+        filt('className', profile.classes || [], 'All classes'), filt('batchId', bl.map((b) => ({ value: b.id, label: b.name })), 'All batches')),
+        h('button', { class: 'gold' + (obsUI ? ' ob-primary' : ''), type: 'button', onclick: () => form(null) }, 'Add student')), list, ...datalists());
       try {
         const r = await api('tuitionStudentList', state); const bname = Object.fromEntries(bl.map((b) => [b.id, b.name]));
         list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
@@ -195,8 +204,8 @@ export function mountTuition(args) {
           h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => ledger(s) }, 'History'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null, s.status === 'active' ? h('button', { type: 'button', onclick: () => change(s, 'inactive') }, 'Pause') : null,
             s.status !== 'active' ? h('button', { type: 'button', onclick: () => change(s, 'active') }, 'Activate') : null, s.status !== 'archived' ? h('button', { type: 'button', class: 'danger', onclick: () => change(s, 'archived') }, 'Archive') : null))),
           'No students match. Try another search or add a student.'),
-          r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + r.total + ' students'),
-            h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { style: 'color:var(--mut)' }, r.total + ' students'));
+          r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + plural(r.total, 'student')),
+            h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { class: 'ob-count', style: 'color:var(--mut)' }, plural(r.total, 'student')));
       } catch (e) { list.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     const change = (s, to) => {
@@ -368,7 +377,7 @@ export function mountTuition(args) {
         r.items.length ? h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: async () => {
           const entries = r.items.filter((i) => picks[i.studentId]).map((i) => ({ studentId: i.studentId, status: picks[i.studentId] }));
           if (entries.length !== r.items.length) { say(msg, 'Mark every student before saving.'); return; }
-          say(msg, 'Saving.'); try { const s = await api('tuitionAttendanceMark', { batchId: state.batchId, date: state.date, entries }); say(msg, 'Saved ' + s.saved + ' students' + (s.corrected ? ' (' + s.corrected + ' corrected, kept in the audit trail).' : '.'), true); } catch (e) { say(msg, failText(e)); } } }, 'Save attendance')) : null);
+          say(msg, 'Saving.'); try { const s = await api('tuitionAttendanceMark', { batchId: state.batchId, date: state.date, entries }); say(msg, 'Saved ' + plural(s.saved, 'student') + (s.corrected ? ' (' + s.corrected + ' corrected, kept in the audit trail).' : '.'), true); } catch (e) { say(msg, failText(e)); } } }, 'Save attendance')) : null);
     };
     const history = async (out) => {
       const from = inp('from', 'date', state.from); const to = inp('to', 'date', state.to, { max: today() });
@@ -376,7 +385,7 @@ export function mountTuition(args) {
       const pick = sel('studentId', roster.map((x) => ({ value: x.studentId, label: x.name })), state.studentId || '', 'All students'); pick.addEventListener('change', () => { state.studentId = pick.value; draw(); });
       const r = await api('tuitionAttendanceHistory', { batchId: state.batchId, studentId: state.studentId || '', from: state.from, to: state.to });
       const apply = () => { if (from.value && to.value) { state.from = from.value; state.to = to.value; draw(); } };
-      out.replaceChildren(h('div', { class: 'toolbar' }, batchSel(), pick, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, r.days + ' class days')),
+      out.replaceChildren(h('div', { class: 'toolbar' }, batchSel(), pick, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, plural(r.days, 'class day'))),
         state.studentId ? table(['Date', 'Status'], r.items.map((x) => h('tr', {}, h('td', {}, dmy(x.date)), h('td', {}, h('span', { class: 'pill ' + (x.status === 'present' ? 'active' : x.status === 'absent' ? 'overdue' : 'unpaid') }, x.status)))), 'No attendance was marked for this student in this period.') : null,
         table(['Student', 'Present', 'Absent', 'Late', 'Excused'], r.students.map((s) => h('tr', {}, h('td', {}, s.name), h('td', {}, String(s.present)), h('td', {}, String(s.absent)), h('td', {}, String(s.late)), h('td', {}, String(s.excused)))), 'No attendance was marked in this period.'));
     };

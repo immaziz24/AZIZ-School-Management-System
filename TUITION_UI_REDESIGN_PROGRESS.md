@@ -92,7 +92,48 @@ Updated 30 Nov 2026. Scope: tuition portal only (body.t-obs). Coaching portal ch
 | 77 | L | Shadow system | Tested (local) | Shadows only on drawers and receipt |
 | 78 | L | Unified icon library | Tested (local) | One outline set, no emoji |
 | 79 | L | Consistent page headers | Tested (local) | Same title block on all 7 pages |
-| 80 | L | Final quality and performance | In progress | Local checks done; waiting for your live check (fonts, real data, phone) |
+| 80 | L | Final quality and performance | In progress | Local checks done again after Phase 7; waiting for your live check |
+
+## Phase 7 — finishing refinements (81–110)
+Status words: "Tested (local)" = checked in the local browser harness with test data; "Live check" = needs the owner to look on the real site.
+
+| # | Stage | Refinement | Status | Notes |
+|---|---|---|---|---|
+| 81 | 7A | Distinctive AZIZ brand | Tested (local) | Gold monogram tile, serif spaced wordmark, TUITION after a hairline (no boxed chip) |
+| 82 | 7A | Ambient background lighting | Tested (local) | Four very faint CSS gradients (navy, charcoal, a trace of champagne); no circles or glow |
+| 83 | 7A | Surface depth | Tested (local) | Header, sidebar, cards, toolbars and tables each have their own tone and a soft border |
+| 84 | 7A | Sidebar composition | Tested (local) | 42px items, 18px icons at one stroke, Settings set apart by a hairline; same 7 items |
+| 85 | 7A | Active navigation | Tested (local) | Tinted gradient, thin gold border, gold bar inside the item (no longer clipped at the edge) |
+| 86 | 7A | Header button hierarchy | Tested (local) | Home = quiet text button; Sign out = outlined; icon-only on phones |
+| 87 | 7B | Dashboard heading | Tested (local) | Centre name (still from the account) in large serif, details underneath |
+| 88 | 7B | Plan and month metadata | Tested (local) | One small FREE PLAN badge + "Tuition · AZIZ branding on receipts" text; month on the right under "Current month" |
+| 89 | 7B | Equal card heights | Tested (local) | One grid with equal rows; 3 columns desktop, 2 tablet, 1–2 phone |
+| 90 | 7B | Card proportions | Tested (local) | Label left, icon right, value, caption line |
+| 91 | 7B | Financial typography | Tested (local) | Tabular numbers; green only for money received; zero pending/overdue stay neutral |
+| 92 | 7B | Metric icon containers | Tested (local) | 32px soft square with a thin border in the card's colour |
+| 93 | 7B | Capacity bars | Tested (local) | Same real numbers (25 / 10); 5px track; nothing shown at 0 |
+| 94 | 7B | Quick actions balance | Tested (local) | Title left, the same 3 buttons as equal-width columns; stacked on phones |
+| 95 | 7C | Student toolbar | Tested (local) | Search grows; filters compact; all 6 controls kept |
+| 96 | 7C | Add student on the right | Tested (local) | Right on desktop, full width on phones |
+| 97 | 7C | Table alignment | Tested (local) | "Actions" heading on unlabeled button columns (tuition only); money columns right-aligned |
+| 98 | 7C | Row action buttons | Tested (local) | Same buttons and confirmations; Archive/Reverse muted red; fixed the action cell that broke the row line |
+| 99 | 7C | Singular / plural | Tested (local) | "1 student", "1 class day", "Saved 1 student" |
+| 100 | 7D | Settings proportions | Tested (local) | Settings menu 204px; form + preview side by side only when the content area is wide enough (container query), otherwise stacked |
+| 101 | 7D | Segmented profile tabs | Tested (local) | One sticky segmented bar; the tab of the section you are reading is highlighted |
+| 102 | 7D | Compact form | Tested (local) | Two-column fields where they fit; same fields |
+| 103 | 7D | Preview proportions | Tested (local) | Framed stage; size buttons as a compact grid; preview and export use the same drawing code |
+| 104 | 7D | Portrait beside details | Tested (local) | Root cause: Portrait/Story/A4 sizes put the photo above the text in the card drawing code. Now: centre name on top, photo one side (~43%), details the other side, contact across the bottom. Left/right setting kept. Initials stay inside the photo box |
+| 105 | 7D | Fewer decorative borders | Tested (local) | One fine border, no corner diamonds, no second frame round the photo, plain fading rules |
+| 106 | 7D | Editorial card typography | Tested (local) | Existing font pairs; name largest; labels bigger with less letter-spacing |
+| 107 | 7D | Card readability | Tested (local) | All 6 themes and 5 sizes rendered; nothing clipped; Story size uses larger text |
+| 108 | 7E | Consistent density | Tested (local) | All 7 pages and settings screens checked with the same layer |
+| 109 | 7E | Cross-device check | Tested (local) | 1440, 1280, 1024, 768, 430, 390, 360: no page-level sideways scroll; tables scroll inside their box |
+| 110 | 7E | Final regression audit | In progress | 45 local tests pass (3 others need files not in my copy); live check by owner pending |
+
+### Phase 7 count
+- Original 80: 77 tested, 09/10 checked live earlier, 67 implemented (browser pop-ups can't be styled), 80 in progress.
+- Phase 7: 29 tested locally, 110 in progress.
+- Overall (tested ÷ 110): 108 / 110 = 98%. Not 100% until the live check is done.
 
 ## Known limits
 1. The browser's own confirm and prompt pop-ups (Archive, Reverse) cannot be restyled without changing behaviour, so they were left as they are.
