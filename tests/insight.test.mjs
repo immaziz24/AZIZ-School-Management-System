@@ -39,5 +39,5 @@ test('screens: Daily Register and Profit & Loss are real tabs with monthly and y
   const fees = read('public/fees-ui.mjs'); const ui = read('public/insight-ui.mjs');
   assert.match(fees, /import \{ insightTab \} from '\.\/insight-ui\.mjs/); assert.match(fees, /'Daily Register'/); assert.doesNotMatch(fees, /const profitLoss = async/);
   for (const w of ['coachingDayBook', 'coachingFinanceSeries', 'Monthly comparison', 'Yearly summary', 'Cash basis', 'April']) assert.ok(ui.includes(w), w);
-  assert.match(read('public/institution.mjs'), /Series\|Book\)\$/);
+  assert.match(read('public/institution.mjs'), /Series\|Book(?:\|Intelligence)?\)\$/);
 });

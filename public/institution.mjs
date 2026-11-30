@@ -4,6 +4,7 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-18';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-17';
+import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-1';
 import { mountFees } from './fees-ui.mjs?v=fx-5';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
@@ -11,7 +12,7 @@ const auth = getAuth(app);
 const fns = getFunctions(app, 'asia-south1');
 // Speed (Batch 120/121). 1) All calls go through one always-awake server function (institutionApi), so no screen waits for a cold start. 2) Read results are kept for 45 seconds, so
 // going back to a screen is instant; any save, payment or other change clears the kept results so nothing stale is shown after your own edit.
-const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Ledger|Overview|Series|Book)$|^tuition(Fees|Payments)$/;
+const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Ledger|Overview|Series|Book|Intelligence)$|^tuition(Fees|Payments)$/;
 const kept = new Map(); const KEEP_MS = 45000;
 const gateway = httpsCallable(fns, 'institutionApi');
 const rawCall = async (name, data) => (await gateway({ fn: name, args: data || {} })).data;
@@ -122,8 +123,16 @@ function render(mode) {
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });
   const finance = inst.type === 'coaching' && !isTeacher && (args.section === 'Fees' || args.section === 'Expenses');
-  const handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
-  if (handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
+  // The owner of a coaching centre sees AZIZ Intelligence on the Dashboard; the earlier dashboard stays below it, folded away.
+  const intel = inst.type === 'coaching' && !isTeacher && args.section === 'Dashboard' && !mode;
+  let handled;
+  if (intel) {
+    let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
+    mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });
+    const old = h('details', { class: 'iq-old', style: 'margin-top:1rem' }, h('summary', { style: 'cursor:pointer;color:var(--mut)' }, 'Classic dashboard (setup checklist and today)')); const box = h('div', {}); old.append(box); body.append(old);
+    const a2 = { ...args, body: box }; handled = (mountCoaching(a2) || mountTuition(a2)); if (handled) coachingExtras(a2);
+  } else handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
+  if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
   const bar = h('header', { class: 'bar' }, h('div', { class: 'brand' }, h('i', {}, 'A'), h('span', {}, 'AZIZ'), h('span', { class: 'tag' }, inst.type)),
     h('div', { style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' },

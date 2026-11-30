@@ -1880,6 +1880,101 @@ function refundCharge(charge, amountPaise) {
 }
 const FINANCE_ACTIONS = /^(payment-|charge-|fee-plan-|salary-|expense-|income-|category-|template-|recurring-|refund-|reminder-)/;
 // --- finance rules end ---
+// --- intelligence rules begin (AZIZ Intelligence Phase 1: financial analytics; pure code, integer paise) ---
+const INTEL_MAX_DAYS = 1830; const INTEL_MAX_BUCKETS = 400;
+const intelMonday = (date) => { const d = new Date(date + 'T00:00:00Z'); return addDays(date, -((d.getUTCDay() + 6) % 7)); };
+const intelBucketKey = (date, grain) => (grain === 'month' ? String(date).slice(0, 7) : grain === 'week' ? intelMonday(date) : date);
+// A period and (optionally) the one it is compared with. Dates are IST calendar dates.
+function checkIntelPeriod(v, today = todayIST()) {
+  const errors = {}; const from = v.from; const to = v.to;
+  if (!validDate(from) || !validDate(to)) errors.period = 'Choose a start and an end date.';
+  else if (from > to) errors.period = 'The start date must not be after the end date.';
+  else if (from < '2000-01-01' || daysBetween(to, from) > INTEL_MAX_DAYS) errors.period = 'Choose a period of up to 5 years.';
+  let prevFrom = ''; let prevTo = '';
+  if (v.prevFrom || v.prevTo) { if (!validDate(v.prevFrom) || !validDate(v.prevTo) || v.prevFrom > v.prevTo || daysBetween(v.prevTo, v.prevFrom) > INTEL_MAX_DAYS) errors.compare = 'The comparison period is not valid.'; else { prevFrom = v.prevFrom; prevTo = v.prevTo; } }
+  const grain = INTEL_GRAINS_OK.includes(v.grain) ? v.grain : 'month';
+  return { ok: Object.keys(errors).length === 0, errors, clean: { from, to, prevFrom, prevTo, grain, className: cleanTextValue(v.className, 40), method: PAY_METHODS.includes(v.method) ? v.method : '', category: cleanTextValue(v.category, 40), today } };
+}
+const INTEL_GRAINS_OK = ['day', 'week', 'month'];
+const cleanTextValue = (x, max) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+// Buckets for a trend chart. Too many buckets are made coarser (day to week to month) so a chart stays readable.
+function intelBuckets(from, to, grain) {
+  const make = (g) => { const out = []; let d = g === 'month' ? from.slice(0, 7) + '-01' : g === 'week' ? intelMonday(from) : from;
+    while (d <= to && out.length <= INTEL_MAX_BUCKETS + 1) { const key = intelBucketKey(d, g); const end = g === 'month' ? addDays(nextCycle(key) + '-01', -1) : g === 'week' ? addDays(d, 6) : d;
+      out.push({ key, from: d < from ? from : d, to: end > to ? to : end }); d = addDays(end, 1); } return out; };
+  let g = INTEL_GRAINS_OK.includes(grain) ? grain : 'month'; let b = make(g);
+  if (b.length > INTEL_MAX_BUCKETS && g === 'day') { g = 'week'; b = make(g); } if (b.length > INTEL_MAX_BUCKETS && g === 'week') { g = 'month'; b = make(g); }
+  return { grain: g, buckets: b };
+}
+const chargeKindOf = (id, nonMonthly) => (/_OPEN$/.test(id) ? 'opening' : /_ADM$/.test(id) ? 'admission' : /_\d{4}-\d{2}$/.test(id) ? 'monthly' : ((nonMonthly || {})[id] || 'other'));
+const intelNet = (c) => c.amountPaise || 0; const intelPaid = (c) => Math.min(c.paidPaise || 0, c.amountPaise || 0);
+const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+// Fees billed in the period (by due date). Efficiency is what has been paid against exactly these charges divided by their net amount.
+function intelFees(charges, today, grace) {
+  const byStudent = new Map(); const kinds = {}; const status = { paid: 0, unpaid: 0, overdue: 0, waived: 0 }; let billed = 0, original = 0, discount = 0, waived = 0, paid = 0, balance = 0, overdueAmount = 0;
+  for (const c of charges) { const net = intelNet(c); const p = intelPaid(c); const bal = net - p; billed += net; original += c.originalAmountPaise || net; discount += c.discountPaise || 0; waived += c.waivedPaise || 0; paid += p; balance += bal;
+    const st = chargeStatus(c, today, grace); status[st] = (status[st] || 0) + 1; if (st === 'overdue') overdueAmount += bal;
+    const k = c.kind || 'monthly'; const e = kinds[k] || (kinds[k] = { billedPaise: 0, paidPaise: 0, count: 0 }); e.billedPaise += net; e.paidPaise += p; e.count += 1;
+    const s = byStudent.get(c.studentId) || { net: 0, paid: 0, overdue: false }; s.net += net; s.paid += p; if (st === 'overdue') s.overdue = true; byStudent.set(c.studentId, s); }
+  const students = { billed: byStudent.size, paid: 0, partial: 0, unpaid: 0, overdue: 0 };
+  for (const s of byStudent.values()) { if (s.net - s.paid <= 0) students.paid++; else if (s.paid > 0) students.partial++; else students.unpaid++; if (s.overdue) students.overdue++; }
+  return { billedPaise: billed, originalPaise: original, discountPaise: discount, waivedPaise: waived, allocatedPaise: paid, outstandingPaise: balance, overduePaise: overdueAmount, efficiency: pct(paid, billed), charges: { count: charges.length, ...status }, students, byKind: kinds };
+}
+// Everything still owed today, by how late it is.
+function intelOwed(open, today, grace, from) {
+  const ageing = { current: 0, d30: 0, d60: 0, d90: 0, d90p: 0 }; const people = new Set(); const late = new Set(); let total = 0, overdueAmount = 0, overdueCount = 0, before = 0;
+  for (const c of open) { const bal = intelNet(c) - intelPaid(c); if (bal <= 0) continue; total += bal; people.add(c.studentId); ageing[ageingBucket(addDays(c.dueDate, Math.max(0, grace | 0)), today)] += bal; if (c.dueDate < from) before += bal;
+    if (chargeStatus(c, today, grace) === 'overdue') { overdueAmount += bal; overdueCount++; late.add(c.studentId); } }
+  return { totalPaise: total, students: people.size, overduePaise: overdueAmount, overdueCharges: overdueCount, overdueStudents: late.size, previousPeriodPaise: before, ageing };
+}
+const EXPENSE_GROUPS = { rent: ['Rent'], utilities: ['Electricity', 'Internet', 'Water'], marketing: ['Marketing'], admin: ['Stationery', 'Software', 'Administrative', 'Printing'] };
+function intelExpenses(expenses) {
+  const groups = { rent: 0, utilities: 0, marketing: 0, admin: 0, other: 0 }; let recurring = 0, oneTime = 0, total = 0;
+  for (const x of expenses) { total += x.amountPaise; const g = Object.keys(EXPENSE_GROUPS).find((k) => EXPENSE_GROUPS[k].includes(x.category)) || 'other'; groups[g] += x.amountPaise; if (x.recurring || x.templateId) recurring += x.amountPaise; else oneTime += x.amountPaise; }
+  return { totalPaise: total, groups, recurringPaise: recurring, oneTimePaise: oneTime, byCategory: sumByCategory(expenses) };
+}
+// All the numbers of one period. parts hold cash records; charges hold fees due in the period; dues hold teacher salary months in the period.
+function intelPeriodMetrics({ parts, charges, dues, nonMonthly, today, grace }) {
+  const fees = intelFees(charges, today, grace); const cashFees = parts.fees.reduce((a, x) => a + x.amountPaise, 0); const advance = parts.fees.reduce((a, x) => a + (x.advancePaise || 0), 0);
+  const income = parts.incomes.reduce((a, x) => a + x.amountPaise, 0); const salaries = parts.salaries.reduce((a, x) => a + x.amountPaise, 0); const refunds = parts.refunds.reduce((a, x) => a + x.amountPaise, 0);
+  const exp = intelExpenses(parts.expenses); const accrued = dues.reduce((a, d) => a + (d.amountPaise || 0), 0); const dueBalance = dues.reduce((a, d) => a + (d.balancePaise || 0), 0);
+  const bySource = { tuition: 0, admission: 0, other: 0, opening: 0 }; const byMethod = {};
+  for (const p of parts.fees) { byMethod[p.method] = (byMethod[p.method] || 0) + p.amountPaise; for (const a of p.allocations || []) { const k = chargeKindOf(a.chargeId, nonMonthly); const key = k === 'monthly' ? 'tuition' : k === 'admission' ? 'admission' : k === 'opening' ? 'opening' : 'other'; bySource[key] += a.amountPaise; } }
+  const cashIn = cashFees + income; const cashOut = salaries + exp.totalPaise + refunds;
+  const incurred = accrued + exp.totalPaise; const billedRevenue = fees.billedPaise + income; const profit = billedRevenue - incurred - refunds;
+  const pop = fees.students.billed;
+  return { fees, cash: { feesReceivedPaise: cashFees, advanceReceivedPaise: advance, feesAppliedPaise: cashFees - advance, otherIncomePaise: income, salariesPaidPaise: salaries, expensesPaidPaise: exp.totalPaise, refundsPaise: refunds, inPaise: cashIn, outPaise: cashOut, netPaise: cashIn - cashOut, byMethod, receipts: parts.fees.length },
+    revenue: { billedRevenuePaise: billedRevenue, bySource, perStudentBilledPaise: pop ? Math.round(fees.billedPaise / pop) : null, perStudentCashPaise: pop ? Math.round(cashFees / pop) : null },
+    expense: { ...exp, salariesPaidPaise: salaries, salariesAccruedPaise: accrued, salariesPayableInPeriodPaise: dueBalance, incurredPaise: incurred, perStudentPaise: pop ? Math.round(incurred / pop) : null },
+    profit: { operatingProfitPaise: profit, marginPct: billedRevenue > 0 ? Math.round((profit / billedRevenue) * 1000) / 10 : null, breakEvenPaise: incurred + refunds, coveragePct: incurred + refunds > 0 ? Math.round((billedRevenue / (incurred + refunds)) * 1000) / 10 : null, perStudentPaise: pop ? Math.round(profit / pop) : null, netCashPaise: cashIn - cashOut, students: pop } };
+}
+// One row per bucket for the trend charts.
+function intelTrend(buckets, grain, parts, charges, dues = []) {
+  const rows = buckets.map((b) => ({ key: b.key, from: b.from, to: b.to, feesPaise: 0, otherIncomePaise: 0, salariesPaise: 0, expensesPaise: 0, refundsPaise: 0, billedPaise: 0, allocatedPaise: 0, accruedPaise: 0 })); const at = new Map(rows.map((r) => [r.key, r]));
+  const add = (list, dateKey, field, amt) => { for (const x of list) { const r = at.get(intelBucketKey(x[dateKey], grain)); if (r) r[field] += amt(x); } };
+  add(parts.fees, 'date', 'feesPaise', (x) => x.amountPaise); add(parts.incomes, 'date', 'otherIncomePaise', (x) => x.amountPaise); add(parts.salaries, 'date', 'salariesPaise', (x) => x.amountPaise); add(parts.expenses, 'date', 'expensesPaise', (x) => x.amountPaise); add(parts.refunds, 'date', 'refundsPaise', (x) => x.amountPaise);
+  add(charges, 'dueDate', 'billedPaise', (x) => x.amountPaise || 0); add(charges, 'dueDate', 'allocatedPaise', (x) => Math.min(x.paidPaise || 0, x.amountPaise || 0));
+  // A teacher's monthly salary is spread over the days of its month, so a week or a day gets its fair share.
+  for (const d of dues) { const dim = new Date(Date.UTC(Number(d.cycle.slice(0, 4)), Number(d.cycle.slice(5, 7)), 0)).getUTCDate(); for (const r of rows) { const a = r.from > d.cycle + '-01' ? r.from : d.cycle + '-01'; const e = d.cycle + '-' + String(dim).padStart(2, '0'); const z = r.to < e ? r.to : e; if (a <= z) r.accruedPaise += Math.round((d.amountPaise || 0) * (daysBetween(z, a) + 1) / dim); } }
+  return rows.map((r) => ({ ...r, inPaise: r.feesPaise + r.otherIncomePaise, outPaise: r.salariesPaise + r.expensesPaise + r.refundsPaise, netPaise: r.feesPaise + r.otherIncomePaise - r.salariesPaise - r.expensesPaise - r.refundsPaise,
+    profitPaise: r.billedPaise + r.otherIncomePaise - r.accruedPaise - r.expensesPaise - r.refundsPaise }));
+}
+// Class by class: billed, paid against those charges, still owed, and how many students are paid, part paid or unpaid.
+function intelClasses(charges, classOf, today, grace) {
+  const by = new Map(); for (const c of charges) { const k = classOf[c.studentId] || 'Unknown'; (by.get(k) || by.set(k, []).get(k)).push(c); }
+  return [...by.entries()].map(([className, list]) => { const f = intelFees(list, today, grace); return { className, students: f.students.billed, billedPaise: f.billedPaise, collectedPaise: f.allocatedPaise, pendingPaise: f.outstandingPaise, overduePaise: f.overduePaise, efficiency: f.efficiency, paid: f.students.paid, partial: f.students.partial, unpaid: f.students.unpaid }; }).sort((a, b) => b.billedPaise - a.billedPaise || (a.className < b.className ? -1 : 1));
+}
+// Next month: what the current fee plans will bill, and an estimate of what usually gets paid. Needs at least two closed months of history.
+function intelForecast(students, recent, today) {
+  const next = nextCycle(cycleOf(today)); let expected = 0, count = 0;
+  for (const s of students) { if (s.status !== 'active') continue; if ((s.feeStartCycle || s.joiningCycle || '0000-00') > next) continue; const pl = planFor(s.feePlan, next, s); const amt = (pl.monthlyFeePaise || 0) - (s.monthlyDiscountPaise || 0); if (amt > 0) { expected += amt; count++; } }
+  const effs = recent.filter((m) => m.efficiency !== null); const enough = effs.length >= 2; const eff = enough ? effs.reduce((a, m) => a + m.efficiency, 0) / effs.length : null;
+  const outs = recent.filter((m) => m.outPaise > 0); const avgOut = outs.length >= 2 ? Math.round(outs.reduce((a, m) => a + m.outPaise, 0) / outs.length) : null;
+  const projectedIn = eff === null ? null : Math.round(expected * eff / 100);
+  return { cycle: next, students: count, expectedBillingPaise: expected, historicMonths: effs.length, collectionRatePct: eff === null ? null : Math.round(eff * 10) / 10, projectedCollectionPaise: projectedIn, projectedOutPaise: avgOut, projectedSurplusPaise: projectedIn !== null && avgOut !== null ? projectedIn - avgOut : null, isEstimate: true };
+}
+// --- intelligence rules end ---
+
 
 // --- coaching rules begin (coaching extras: teachers, subjects, timetable, exams, notices, logo; pure code) ---
 const TEACHER_ID = /^TC-[A-Z0-9]{6,20}$/; const SUBJECT_ID = /^SB-[A-Z0-9]{6,20}$/; const SESSION_ID = /^SS-[A-Z0-9]{6,20}$/; const EXAM_ID = /^EX-[A-Z0-9]{6,20}$/; const NOTICE_ID = /^AN-[A-Z0-9]{6,20}$/;
@@ -3082,6 +3177,49 @@ exports.coachingReminderMark = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
   if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Unknown student.'); const ref = ctx.doc('students/' + studentId);
   await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown student.'); tx.update(ref, { lastReminderOn: todayIST(), reminderCount: (s.data().reminderCount || 0) + 1 }); audit(tx, ctx, 'reminder-sent', { studentId, tone }); });
   return { ok: true };
+});
+
+// AZIZ Intelligence, Phase 1: financial analytics for a period, with an optional comparison period. Owner only, read only.
+// Every figure comes from the real fee charges, payments, salary, expense, income and refund records, so it always agrees with Fees & Finance.
+exports.coachingIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean; const grace = graceOf(ctx);
+  const [stSnap, openSnap, nmSnap, openDueSnap, recentSnap] = await Promise.all([ctx.col('students').limit(1000).get(), ctx.col('feeCharges').where('balancePaise', '>', 0).limit(PERIOD_CAP).get(),
+    ctx.col('feeCharges').where('kind', '!=', 'monthly').limit(PERIOD_CAP).get(), ctx.col('salaryDues').where('balancePaise', '>', 0).limit(1000).get(), ctx.col('payments').orderBy('createdAt', 'desc').limit(12).get()]);
+  const students = stSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const classOf = Object.fromEntries(students.map((s) => [s.id, s.className])); const nameOf = Object.fromEntries(students.map((s) => [s.id, s.name]));
+  const inClass = (x) => !c.className || classOf[x.studentId] === c.className; const okMethod = (x) => !c.method || x.method === c.method; const okCat = (x) => !c.category || x.category === c.category;
+  const nonMonthly = Object.fromEntries(nmSnap.docs.map((d) => [d.id, d.data().kind || 'other']));
+  const days = (cycle) => new Date(Date.UTC(Number(cycle.slice(0, 4)), Number(cycle.slice(5, 7)), 0)).getUTCDate();
+  // Salary months that touch the period. A month only partly inside the period counts for the days inside it.
+  const dueShare = (d, from, to) => { const first = d.cycle + '-01'; const last = d.cycle + '-' + String(days(d.cycle)).padStart(2, '0'); const a = from > first ? from : first; const b = to < last ? to : last; if (a > b) return null; const ratio = (daysBetween(b, a) + 1) / days(d.cycle); return { ...d, amountPaise: Math.round((d.amountPaise || 0) * ratio), balancePaise: Math.round((d.balancePaise || 0) * ratio) }; };
+  const load = async (from, to) => {
+    const q = (coll, field, a, b) => ctx.col(coll).where(field, '>=', a).where(field, '<=', b).limit(PERIOD_CAP).get();
+    const [parts, chSnap, dueSnap] = await Promise.all([financeParts(ctx, from, to), q('feeCharges', 'dueDate', from, to), ctx.col('salaryDues').where('cycle', '>=', from.slice(0, 7)).where('cycle', '<=', to.slice(0, 7)).limit(2000).get()]);
+    const filtered = { fees: parts.fees.filter((x) => inClass(x) && okMethod(x)), salaries: parts.salaries.filter(okMethod), expenses: parts.expenses.filter((x) => okMethod(x) && okCat(x)), incomes: parts.incomes.filter((x) => okMethod(x) && okCat(x)), refunds: parts.refunds.filter((x) => inClass(x) && okMethod(x)) };
+    const charges = chSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(inClass); const dues = dueSnap.docs.map((d) => dueShare(d.data(), from, to)).filter(Boolean);
+    return { parts: filtered, charges, dues, rawDues: dueSnap.docs.map((d) => d.data()), truncated: parts.truncated || chSnap.size >= PERIOD_CAP, metrics: intelPeriodMetrics({ parts: filtered, charges, dues, nonMonthly, today, grace }) };
+  };
+  const cur = await load(c.from, c.to); const prev = c.prevFrom ? await load(c.prevFrom, c.prevTo) : null;
+  const b = intelBuckets(c.from, c.to, c.grain); const trend = intelTrend(b.buckets, b.grain, cur.parts, cur.charges, cur.rawDues);
+  const trendPrev = prev ? intelTrend(intelBuckets(c.prevFrom, c.prevTo, b.grain).buckets, b.grain, prev.parts, prev.charges, prev.rawDues) : null;
+  const open = openSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(inClass); const owed = intelOwed(open, today, grace, c.from);
+  const active = students.filter((s) => s.status === 'active' && (!c.className || s.className === c.className)); const advance = active.reduce((a, s) => a + (s.advancePaise || 0), 0);
+  const salaryOwed = openDueSnap.docs.reduce((a, d) => a + (d.data().balancePaise || 0), 0);
+  // Forecast: the three closed months before this one.
+  const last3 = []; { let m = cycleOf(today); for (let i = 0; i < 3; i++) { m = prevCycle(m); last3.unshift(m); } }
+  const [hCh, hParts] = await Promise.all([ctx.col('feeCharges').where('cycle', 'in', last3).limit(PERIOD_CAP).get(), financeParts(ctx, last3[0] + '-01', last3[2] + '-31')]);
+  const hist = foldSeries(last3, hParts).rows; const hCharges = hCh.docs.map((d) => d.data()).filter(inClass);
+  const recent = last3.map((cy) => ({ efficiency: intelFees(hCharges.filter((x) => x.cycle === cy && (x.kind || 'monthly') === 'monthly'), today, grace).efficiency, outPaise: (hist.find((r) => r.cycle === cy) || {}).outPaise || 0 }));
+  const forecast = intelForecast(students.filter((s) => !c.className || s.className === c.className), recent, today);
+  let lifetime = null; if (data.lifetime === true) { const all = await financeParts(ctx, '2000-01-01', today); const fi = all.fees.filter(inClass).reduce((a, x) => a + x.amountPaise, 0); const inc = all.incomes.reduce((a, x) => a + x.amountPaise, 0); const out = all.salaries.reduce((a, x) => a + x.amountPaise, 0) + all.expenses.reduce((a, x) => a + x.amountPaise, 0) + all.refunds.filter(inClass).reduce((a, x) => a + x.amountPaise, 0); lifetime = { receivedPaise: fi + inc, paidOutPaise: out, netCashPaise: fi + inc - out, truncated: all.truncated }; }
+  const u = ctx.inst.usage || {}; const lim = ctx.inst.limits || {}; const tSnap = await ctx.col('teachers').limit(60).get(); const teachersActive = tSnap.docs.filter((d) => d.data().status !== 'inactive').length; const subSnap = await ctx.col('subjects').limit(80).get(); const subjectsActive = subSnap.docs.filter((d) => d.data().status === 'active').length;
+  const tName = Object.fromEntries(tSnap.docs.map((d) => [d.id, d.data().name])); const byT = new Map(); for (const x of cur.parts.salaries) byT.set(x.teacherId, (byT.get(x.teacherId) || 0) + x.amountPaise);
+  const salaryByTeacher = [...byT.entries()].map(([id, paidPaise]) => ({ teacherId: id, name: tName[id] || 'Teacher', paidPaise })).sort((a, b) => b.paidPaise - a.paidPaise);
+  return { period: { from: c.from, to: c.to, prevFrom: c.prevFrom, prevTo: c.prevTo, grain: b.grain }, today, generatedAt: Date.now(), filters: { className: c.className, method: c.method, category: c.category },
+    current: cur.metrics, previous: prev ? prev.metrics : null, trend, trendPrev, classes: intelClasses(cur.charges, classOf, today, grace), owed: { ...owed, advanceHeldPaise: advance, salaryOwedPaise: salaryOwed }, forecast, lifetime, salaryByTeacher,
+    centre: { activeStudents: active.length, students: u.activeStudents || 0, teachers: teachersActive, subjects: subjectsActive, batches: u.batches || 0, limits: lim },
+    recentPayments: recentSnap.docs.filter((d) => d.data().status === 'posted' && d.data().kind !== 'advance-use').slice(0, 8).map((d) => ({ id: d.id, studentName: nameOf[d.data().studentId] || '', amountPaise: d.data().amountPaise, method: d.data().method, paidOn: d.data().paidOn, receiptNo: d.data().receiptNo || '' })),
+    truncated: cur.truncated || (prev ? prev.truncated : false) };
 });
 
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
