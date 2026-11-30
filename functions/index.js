@@ -3940,6 +3940,110 @@ exports.coachingTeacherHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
     notices: n.docs.map((d) => ({ id: d.id, title: d.data().title, body: d.data().body, pinned: d.data().pinned === true, createdAt: d.data().createdAt.toMillis() })).sort((a, c) => (a.pinned === c.pinned ? c.createdAt - a.createdAt : a.pinned ? -1 : 1)).slice(0, 5) };
 });
 
+// --- studio rules begin (Tuition profile studio: pure code, no database access) ---
+// The teacher's professional profile, centre details, card design and photograph. One record per tuition centre, so every teacher has their
+// own settings. Everything is checked here again; nothing from the browser is trusted. The registered account email is never part of this record.
+const STUDIO_THEMES = ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum'];
+const STUDIO_FONTS = ['cormorant', 'playfair', 'cinzel', 'baskerville'];
+const STUDIO_SIZES = ['square', 'portrait', 'story', 'landscape', 'a4'];
+const STUDIO_ADMISSION = ['', 'Admissions open', 'Limited seats', 'Waiting list', 'Admissions closed'];
+const STUDIO_SERVICES = ['Offline tuition', 'Online tuition', 'Hybrid tuition', 'Home tuition', 'Individual tuition', 'Group tuition'];
+const STUDIO_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const STUDIO_SHOW = ['logo', 'contact', 'email', 'qual', 'exp', 'subjects', 'classes', 'board', 'medium', 'achievements', 'services', 'bio', 'address', 'admission', 'qr'];
+const STUDIO_URL = /^https?:\/\/[^\s<>"']{3,280}$/i;
+const STUDIO_HEX = /^#[0-9a-fA-F]{6}$/;
+const STUDIO_PHOTO_MAX = 700 * 1024;
+const STUDIO_LOGO_MAX = 200 * 1024;
+function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
+  const v = values && typeof values === 'object' ? values : {};
+  const errors = {};
+  const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  const pro = obj(v.pro); const centre = obj(v.centre); const design = obj(v.design); const crop = obj(v.photoCrop);
+  const str = (o, key, max) => String(typeof o[key] === 'string' ? o[key] : '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, max);
+  const one = (o, key, max) => str(o, key, max).replace(/\s*\n+\s*/g, ' ');
+  const phone = (o, key, where) => { const t = one(o, key, 20); if (t && !INST_PHONE.test(t)) errors[where + '.' + key] = 'Enter a valid phone number, for example +91 98300 12345.'; return t; };
+  const url = (o, key, where, handle) => { const t = one(o, key, 300); if (!t) return ''; if (handle && /^@[A-Za-z0-9._]{1,30}$/.test(t)) return t; if (!STUDIO_URL.test(t)) errors[where + '.' + key] = 'Enter a web address that starts with https://'; return STUDIO_URL.test(t) || (handle && /^@/.test(t)) ? t : ''; };
+  const allow = (o, key, allowed, where) => { const t = one(o, key, 40); if (t && !allowed.includes(t)) { errors[where + '.' + key] = 'Choose one of the listed options.'; return ''; } return t; };
+  const pick = (o, key, allowed, max) => listOf(o[key], max, 40).filter((x) => allowed.includes(x));
+  const p = {
+    name: one(pro, 'name', 80), designation: one(pro, 'designation', 80), mobile: phone(pro, 'mobile', 'pro'), whatsapp: phone(pro, 'whatsapp', 'pro'), publicEmail: one(pro, 'publicEmail', 120).toLowerCase(),
+    bio: str(pro, 'bio', 500), qualification: one(pro, 'qualification', 100), extraQuals: str(pro, 'extraQuals', 200), university: one(pro, 'university', 100), certifications: str(pro, 'certifications', 200),
+    experienceYears: null, subjects: listOf(pro.subjects, 30, 40), specialization: one(pro, 'specialization', 100), classes: listOf(pro.classes, 25, 40), boards: listOf(pro.boards, 10, 30), medium: listOf(pro.medium, 8, 30),
+    methodology: str(pro, 'methodology', 300), achievements: str(pro, 'achievements', 300), awards: str(pro, 'awards', 200), services: pick(pro, 'services', STUDIO_SERVICES, 6), days: pick(pro, 'days', STUDIO_DAYS, 7),
+    hours: one(pro, 'hours', 60), admission: allow(pro, 'admission', STUDIO_ADMISSION, 'pro'),
+  };
+  if (p.name.length < 2) errors['pro.name'] = 'Enter the teacher\'s full name.';
+  if (p.publicEmail && (!INST_EMAIL.test(p.publicEmail) || p.publicEmail.length > 120)) errors['pro.publicEmail'] = 'Enter a valid email address.';
+  if (pro.experienceYears !== '' && pro.experienceYears != null) { const n = Number(pro.experienceYears); if (!Number.isInteger(n) || n < 0 || n > 70) errors['pro.experienceYears'] = 'Years of experience must be a whole number from 0 to 70.'; else p.experienceYears = n; }
+  const yr = centre.estYear === '' || centre.estYear == null ? null : Number(centre.estYear);
+  if (yr !== null && (!Number.isInteger(yr) || yr < 1900 || yr > nowYear)) errors['centre.estYear'] = 'Enter a year from 1900 to ' + nowYear + '.';
+  const pin = one(centre, 'pin', 10); if (pin && !/^[1-9][0-9]{5}$/.test(pin)) errors['centre.pin'] = 'Enter a six-digit PIN code.';
+  const c = {
+    name: one(centre, 'name', 100), tagline: one(centre, 'tagline', 100), estYear: yr !== null && Number.isInteger(yr) ? yr : null, address: one(centre, 'address', 160), landmark: one(centre, 'landmark', 80),
+    city: one(centre, 'city', 60), district: one(centre, 'district', 60), state: one(centre, 'state', 60), pin: /^[1-9][0-9]{5}$/.test(pin) ? pin : '', mapsUrl: url(centre, 'mapsUrl', 'centre'),
+    phone: phone(centre, 'phone', 'centre'), whatsapp: phone(centre, 'whatsapp', 'centre'), website: url(centre, 'website', 'centre'), facebook: url(centre, 'facebook', 'centre'), instagram: url(centre, 'instagram', 'centre', true),
+    youtube: url(centre, 'youtube', 'centre'), admission: allow(centre, 'admission', STUDIO_ADMISSION, 'centre'), classes: listOf(centre.classes, 25, 40), subjects: listOf(centre.subjects, 30, 40), timings: one(centre, 'timings', 160),
+  };
+  const hex = (key) => { const t = one(design, key, 9); if (t && !STUDIO_HEX.test(t)) { errors['design.' + key] = 'Use a colour like #D5B775.'; return ''; } return t.toUpperCase(); };
+  const num = (key, lo, hi, dflt, whole) => { const n = Number(design[key]); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, whole ? Math.round(n) : Math.round(n * 100) / 100)) : dflt; };
+  const oneOf = (key, allowed, dflt) => (allowed.includes(design[key]) ? design[key] : dflt);
+  const showIn = obj(design.show); const show = {};
+  for (const k of STUDIO_SHOW) show[k] = typeof showIn[k] === 'boolean' ? showIn[k] : (k === 'email' || k === 'qr' ? false : true);
+  const d = {
+    theme: oneOf('theme', STUDIO_THEMES, 'obsidian'), font: oneOf('font', STUDIO_FONTS, 'cormorant'), bg: hex('bg'), accent: hex('accent'), text: hex('text'), portraitSize: num('portraitSize', 0.36, 0.5, 0.43, false),
+    portraitX: num('portraitX', -50, 50, 0, true), portraitY: num('portraitY', -50, 50, 0, true), align: oneOf('align', ['left', 'right'], 'left'), border: oneOf('border', ['none', 'fine', 'double'], 'fine'),
+    shadow: design.shadow !== false, tagline: one(design, 'tagline', 100), qrTarget: oneOf('qrTarget', ['website', 'whatsapp', 'maps'], 'website'), size: oneOf('size', STUDIO_SIZES, 'portrait'), show,
+  };
+  const zoom = Number(crop.z); const cx = Number(crop.cx); const cy = Number(crop.cy);
+  const photoCrop = { z: Number.isFinite(zoom) ? Math.min(4, Math.max(1, Math.round(zoom * 100) / 100)) : 1, cx: Number.isFinite(cx) ? Math.min(1, Math.max(0, Math.round(cx * 1000) / 1000)) : 0.5, cy: Number.isFinite(cy) ? Math.min(1, Math.max(0, Math.round(cy * 1000) / 1000)) : 0.5, shape: crop.shape === 'square' ? 'square' : 'portrait' };
+  return { ok: Object.keys(errors).length === 0, errors, clean: { pro: p, centre: c, design: d, photoCrop } };
+}
+// A picture sent as a data URL: real PNG, JPEG or WebP bytes, within the size limit.
+function checkStudioImage(dataUrl, maxBytes, label) {
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) return { error: 'Choose a JPG, PNG or WebP picture for the ' + label + '.' };
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 100) return { error: 'That ' + label + ' file looks empty.' };
+  if (buf.length > maxBytes) return { error: 'The ' + label + ' is too large after optimising (limit ' + Math.round(maxBytes / 1024) + ' KB). Try a smaller picture.' };
+  const head = buf.subarray(0, 12);
+  const okMagic = m[1] === 'png' ? head.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) : m[1] === 'jpeg' ? head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) : (head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WEBP');
+  if (!okMagic) return { error: 'That file is not a real ' + m[1].toUpperCase() + ' picture.' };
+  return { ok: true, mime: 'image/' + m[1], bytes: buf.length, dataUrl: String(dataUrl) };
+}
+// --- studio rules end ---
+
+// Tuition profile studio. Owner only, tuition accounts only, and the tenant is taken from the caller's own membership record.
+exports.institutionStudioGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireMember(request, request.data, ['owner']);
+  if (ctx.inst.type !== 'tuition') throw new HttpsError('failed-precondition', 'The profile studio is for tuition accounts.');
+  const [s, ph, lg] = await Promise.all([ctx.doc('config/studio').get(), ctx.doc('config/studioPhoto').get(), ctx.doc('config/studioLogo').get()]);
+  const d = s.exists ? s.data() : {};
+  return { exists: s.exists, pro: d.pro || {}, centre: d.centre || {}, design: d.design || {}, photoCrop: d.photoCrop || null,
+    photo: ph.exists ? { dataUrl: ph.data().dataUrl, bytes: ph.data().bytes } : null, logo: lg.exists ? { dataUrl: lg.data().dataUrl, bytes: lg.data().bytes } : null,
+    updatedAt: d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0 };
+});
+exports.institutionStudioSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireMember(request, data, ['owner']);
+  if (ctx.inst.type !== 'tuition') throw new HttpsError('failed-precondition', 'The profile studio is for tuition accounts.');
+  const checked = checkStudio(data.values);
+  if (!checked.ok) throw invalid(checked);
+  // Everything is checked before anything is written, so a bad upload never replaces the picture that is already saved.
+  const photoIn = data.photo && typeof data.photo === 'object' ? data.photo : {}; const logoIn = data.logo && typeof data.logo === 'object' ? data.logo : {};
+  let photo = null; let logo = null;
+  if (photoIn.dataUrl) { photo = checkStudioImage(photoIn.dataUrl, STUDIO_PHOTO_MAX, 'photograph'); if (photo.error) throw new HttpsError('invalid-argument', photo.error, { errors: { photo: photo.error } }); }
+  if (logoIn.dataUrl) { logo = checkStudioImage(logoIn.dataUrl, STUDIO_LOGO_MAX, 'logo'); if (logo.error) throw new HttpsError('invalid-argument', logo.error, { errors: { logo: logo.error } }); }
+  const now = Timestamp.now(); const batch = db.batch();
+  const photoRef = ctx.doc('config/studioPhoto'); const logoRef = ctx.doc('config/studioLogo');
+  if (photo) batch.set(photoRef, { dataUrl: photo.dataUrl, mime: photo.mime, bytes: photo.bytes, updatedAt: now, by: ctx.uid });
+  else if (photoIn.remove === true) batch.delete(photoRef);
+  if (logo) batch.set(logoRef, { dataUrl: logo.dataUrl, mime: logo.mime, bytes: logo.bytes, updatedAt: now, by: ctx.uid });
+  else if (logoIn.remove === true) batch.delete(logoRef);
+  batch.set(ctx.doc('config/studio'), { ...checked.clean, updatedAt: now, by: ctx.uid });
+  await batch.commit();
+  return { ok: true, updatedAt: now.toMillis(), photoBytes: photo ? photo.bytes : null, logoBytes: logo ? logo.bytes : null };
+});
+
 // Centre logo for receipts: a small picture kept with the centre record.
 exports.institutionLogoSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'logo');
