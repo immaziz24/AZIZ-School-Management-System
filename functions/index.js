@@ -3943,9 +3943,9 @@ exports.coachingTeacherHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
 // --- studio rules begin (Tuition profile studio: pure code, no database access) ---
 // The teacher's professional profile, centre details, card design and photograph. One record per tuition centre, so every teacher has their
 // own settings. Everything is checked here again; nothing from the browser is trusted. The registered account email is never part of this record.
-const STUDIO_THEMES = ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum'];
+const STUDIO_THEMES = ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum', 'imperial', 'signature', 'royal'];
 const STUDIO_FONTS = ['cormorant', 'playfair', 'cinzel', 'baskerville'];
-const STUDIO_SIZES = ['square', 'portrait', 'story', 'landscape', 'a4'];
+const STUDIO_SIZES = ['square', 'portrait34', 'portrait', 'story', 'landscape', 'a4', 'a4l'];
 const STUDIO_ADMISSION = ['', 'Admissions open', 'Limited seats', 'Waiting list', 'Admissions closed'];
 const STUDIO_SERVICES = ['Offline tuition', 'Online tuition', 'Hybrid tuition', 'Home tuition', 'Individual tuition', 'Group tuition'];
 const STUDIO_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -3993,6 +3993,8 @@ function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
     theme: oneOf('theme', STUDIO_THEMES, 'obsidian'), font: oneOf('font', STUDIO_FONTS, 'cormorant'), bg: hex('bg'), accent: hex('accent'), text: hex('text'), portraitSize: num('portraitSize', 0.36, 0.5, 0.43, false),
     portraitX: num('portraitX', -50, 50, 0, true), portraitY: num('portraitY', -50, 50, 0, true), align: oneOf('align', ['left', 'right'], 'left'), border: oneOf('border', ['none', 'fine', 'double'], 'fine'),
     shadow: design.shadow !== false, tagline: one(design, 'tagline', 100), qrTarget: oneOf('qrTarget', ['website', 'whatsapp', 'maps'], 'website'), size: oneOf('size', STUDIO_SIZES, 'portrait'), show,
+    // poster templates: use the background-removed picture, and its zoom and position
+    bgRemove: design.bgRemove !== false, posterZoom: num('posterZoom', 0.6, 2.5, 1, false), posterX: num('posterX', -50, 50, 0, true), posterY: num('posterY', -50, 50, 0, true),
   };
   const zoom = Number(crop.z); const cx = Number(crop.cx); const cy = Number(crop.cy);
   const photoCrop = { z: Number.isFinite(zoom) ? Math.min(4, Math.max(1, Math.round(zoom * 100) / 100)) : 1, cx: Number.isFinite(cx) ? Math.min(1, Math.max(0, Math.round(cx * 1000) / 1000)) : 0.5, cy: Number.isFinite(cy) ? Math.min(1, Math.max(0, Math.round(cy * 1000) / 1000)) : 0.5, shape: crop.shape === 'square' ? 'square' : 'portrait' };
@@ -4016,10 +4018,10 @@ function checkStudioImage(dataUrl, maxBytes, label) {
 exports.institutionStudioGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const ctx = await requireMember(request, request.data, ['owner']);
   if (ctx.inst.type !== 'tuition') throw new HttpsError('failed-precondition', 'The profile studio is for tuition accounts.');
-  const [s, ph, lg] = await Promise.all([ctx.doc('config/studio').get(), ctx.doc('config/studioPhoto').get(), ctx.doc('config/studioLogo').get()]);
+  const [s, ph, lg, co] = await Promise.all([ctx.doc('config/studio').get(), ctx.doc('config/studioPhoto').get(), ctx.doc('config/studioLogo').get(), ctx.doc('config/studioCutout').get()]);
   const d = s.exists ? s.data() : {};
   return { exists: s.exists, pro: d.pro || {}, centre: d.centre || {}, design: d.design || {}, photoCrop: d.photoCrop || null,
-    photo: ph.exists ? { dataUrl: ph.data().dataUrl, bytes: ph.data().bytes } : null, logo: lg.exists ? { dataUrl: lg.data().dataUrl, bytes: lg.data().bytes } : null,
+    photo: ph.exists ? { dataUrl: ph.data().dataUrl, bytes: ph.data().bytes } : null, logo: lg.exists ? { dataUrl: lg.data().dataUrl, bytes: lg.data().bytes } : null, cutout: co.exists ? { dataUrl: co.data().dataUrl, bytes: co.data().bytes } : null,
     updatedAt: d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0 };
 });
 exports.institutionStudioSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -4030,18 +4032,24 @@ exports.institutionStudioSave = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   if (!checked.ok) throw invalid(checked);
   // Everything is checked before anything is written, so a bad upload never replaces the picture that is already saved.
   const photoIn = data.photo && typeof data.photo === 'object' ? data.photo : {}; const logoIn = data.logo && typeof data.logo === 'object' ? data.logo : {};
-  let photo = null; let logo = null;
+  const cutIn = data.cutout && typeof data.cutout === 'object' ? data.cutout : {};
+  let photo = null; let logo = null; let cutout = null;
   if (photoIn.dataUrl) { photo = checkStudioImage(photoIn.dataUrl, STUDIO_PHOTO_MAX, 'photograph'); if (photo.error) throw new HttpsError('invalid-argument', photo.error, { errors: { photo: photo.error } }); }
+  if (cutIn.dataUrl) { cutout = checkStudioImage(cutIn.dataUrl, STUDIO_PHOTO_MAX, 'background-removed photograph'); if (cutout.error) throw new HttpsError('invalid-argument', cutout.error, { errors: { photo: cutout.error } }); }
   if (logoIn.dataUrl) { logo = checkStudioImage(logoIn.dataUrl, STUDIO_LOGO_MAX, 'logo'); if (logo.error) throw new HttpsError('invalid-argument', logo.error, { errors: { logo: logo.error } }); }
   const now = Timestamp.now(); const batch = db.batch();
   const photoRef = ctx.doc('config/studioPhoto'); const logoRef = ctx.doc('config/studioLogo');
   if (photo) batch.set(photoRef, { dataUrl: photo.dataUrl, mime: photo.mime, bytes: photo.bytes, updatedAt: now, by: ctx.uid });
   else if (photoIn.remove === true) batch.delete(photoRef);
+  // The background-removed copy belongs to the photograph: a new or removed photograph drops the old copy.
+  const cutRef = ctx.doc('config/studioCutout');
+  if (cutout) batch.set(cutRef, { dataUrl: cutout.dataUrl, mime: cutout.mime, bytes: cutout.bytes, updatedAt: now, by: ctx.uid });
+  else if (photo || photoIn.remove === true || cutIn.remove === true) batch.delete(cutRef);
   if (logo) batch.set(logoRef, { dataUrl: logo.dataUrl, mime: logo.mime, bytes: logo.bytes, updatedAt: now, by: ctx.uid });
   else if (logoIn.remove === true) batch.delete(logoRef);
   batch.set(ctx.doc('config/studio'), { ...checked.clean, updatedAt: now, by: ctx.uid });
   await batch.commit();
-  return { ok: true, updatedAt: now.toMillis(), photoBytes: photo ? photo.bytes : null, logoBytes: logo ? logo.bytes : null };
+  return { ok: true, updatedAt: now.toMillis(), photoBytes: photo ? photo.bytes : null, cutoutBytes: cutout ? cutout.bytes : null, logoBytes: logo ? logo.bytes : null };
 });
 
 // Centre logo for receipts: a small picture kept with the centre record.

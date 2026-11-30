@@ -35,13 +35,26 @@ test('design values come from an allowlist and are clamped', () => {
   assert.equal(r.clean.design.theme, 'obsidian'); assert.equal(r.clean.design.font, 'cormorant'); assert.equal(r.clean.design.size, 'portrait');
   assert.equal(r.clean.design.portraitSize, 0.5); assert.equal(r.clean.design.portraitX, 50); assert.equal(r.clean.design.align, 'left'); assert.equal(r.clean.design.border, 'fine'); assert.equal(r.clean.design.accent, '#D5B775');
 });
-test('the six themes and five sizes match the agreed list', () => {
-  assert.deepEqual(lib.STUDIO_THEMES, ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum']);
-  assert.deepEqual(Object.keys(card.THEMES), lib.STUDIO_THEMES);
+test('the card themes, poster templates and seven sizes match the agreed list', async () => {
+  const poster = await import('../public/poster.mjs');
+  assert.deepEqual(lib.STUDIO_THEMES, ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum', 'imperial', 'signature', 'royal']);
+  assert.deepEqual([...Object.keys(card.THEMES), ...Object.keys(poster.POSTERS)], lib.STUDIO_THEMES);
   assert.deepEqual(lib.STUDIO_SIZES, Object.keys(card.SIZES));
-  assert.deepEqual(Object.values(card.SIZES).map((s) => s.w + 'x' + s.h), ['1080x1080', '1080x1350', '1080x1920', '1920x1080', '2480x3508']);
+  assert.deepEqual(Object.values(card.SIZES).map((s) => s.w + 'x' + s.h), ['1080x1080', '1080x1440', '1080x1350', '1080x1920', '1920x1080', '2480x3508', '3508x2480']);
+  assert.equal(poster.isPoster('royal'), true); assert.equal(poster.isPoster('obsidian'), false); assert.equal(poster.isPoster('__proto__'), false);
   const exact = { obsidian: ['#080808', '#191919', '#D5B775', '#F5F1E8'], midnight: ['#071222', '#172D4C', '#DFBF7D', '#F4F6FA'], emerald: ['#061C18', '#174638', '#D8BC83', '#F2F5EE'], ivory: ['#F9F5EA', '#E4DAC8', '#80633D', '#24211D'], burgundy: ['#230D18', '#582639', '#E2BD86', '#FFF5ED'], platinum: ['#13151A', '#353A43', '#C8CDD6', '#F4F5F7'] };
   for (const [k, v] of Object.entries(exact)) assert.deepEqual([card.THEMES[k].bg, card.THEMES[k].surface, card.THEMES[k].accent, card.THEMES[k].text], v, k);
+});
+test('poster settings are clamped and background removal is on by default', () => {
+  const r = lib.checkStudio({ pro: { name: 'Rina' }, design: { theme: 'royal', size: 'portrait34', posterZoom: 9, posterX: -900, posterY: 'x' } });
+  assert.equal(r.clean.design.theme, 'royal'); assert.equal(r.clean.design.size, 'portrait34'); assert.equal(r.clean.design.bgRemove, true);
+  assert.equal(r.clean.design.posterZoom, 2.5); assert.equal(r.clean.design.posterX, -50); assert.equal(r.clean.design.posterY, 0);
+  assert.equal(lib.checkStudio({ pro: { name: 'Rina' }, design: { bgRemove: false } }).clean.design.bgRemove, false);
+});
+test('poster content never invents text', async () => {
+  const poster = await import('../public/poster.mjs');
+  const c = poster.posterContent({ name: 'Rina Das', subjects: [], classes: '', phone: '' });
+  assert.equal(c.admission, ''); assert.equal(c.rows.length, 0); assert.equal(c.phone, ''); assert.equal(c.location, '');
 });
 test('visibility switches, lists and crop are cleaned', () => {
   const r = lib.checkStudio({ pro: { name: 'Rina', services: ['Offline tuition', 'Teleport'], days: ['Mon', 'Funday'], subjects: 'Maths, Maths, Physics', admission: 'Admissions open' }, design: { show: { qr: true, contact: false, junk: true } }, photoCrop: { z: 99, cx: -3, cy: 'x', shape: 'square' } });
@@ -90,6 +103,6 @@ test('a crop never stretches the picture or leaves a gap', () => {
 });
 test('the studio is wired into Settings and the host whitelists the new files', () => {
   const ac = read('public/academic-ui.mjs'); assert.match(ac, /profile-studio\.mjs/);
-  const ht = read('.htaccess'); assert.match(ht, /profile-studio\\\.mjs/); assert.match(ht, /profile-card\\\.mjs/);
+  const ht = read('.htaccess'); assert.match(ht, /profile-studio\\\.mjs/); assert.match(ht, /profile-card\\\.mjs/); assert.match(ht, /poster\\\.mjs/); assert.match(ht, /bg-remove\\\.mjs/);
   const ui = read('public/profile-studio.mjs'); for (const w of ['Save Profile', 'Upload Photo', 'Edit Photo', 'Preview Full Screen', 'Download PNG', 'Download JPG', 'Download PDF', 'Share Profile Card', 'Reset Design']) assert.ok(ui.includes(w), w);
 });

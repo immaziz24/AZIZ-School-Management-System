@@ -17,15 +17,17 @@ export const FONT_PAIRS = [
   { id: 'baskerville', name: 'Libre Baskerville + Montserrat', head: 'Libre Baskerville', body: 'Montserrat' },
 ];
 export const SIZES = {
-  square: { w: 1080, h: 1080, label: 'Square post', note: '1080 × 1080' },
-  portrait: { w: 1080, h: 1350, label: 'Portrait post', note: '1080 × 1350' },
-  story: { w: 1080, h: 1920, label: 'Story / Status', note: '1080 × 1920' },
-  landscape: { w: 1920, h: 1080, label: 'Landscape banner', note: '1920 × 1080' },
-  a4: { w: 2480, h: 3508, label: 'A4 poster', note: '2480 × 3508' },
+  square: { w: 1080, h: 1080, label: 'Square 1:1', note: '1080 × 1080' },
+  portrait34: { w: 1080, h: 1440, label: 'Portrait 3:4', note: '1080 × 1440' },
+  portrait: { w: 1080, h: 1350, label: 'Portrait 4:5', note: '1080 × 1350' },
+  story: { w: 1080, h: 1920, label: 'Story 9:16', note: '1080 × 1920' },
+  landscape: { w: 1920, h: 1080, label: 'Landscape 16:9', note: '1920 × 1080' },
+  a4: { w: 2480, h: 3508, label: 'A4 portrait', note: '2480 × 3508' },
+  a4l: { w: 3508, h: 2480, label: 'A4 landscape', note: '3508 × 2480' },
 };
 export const DEFAULT_DESIGN = {
   theme: 'obsidian', font: 'cormorant', bg: '', accent: '', text: '', portraitSize: 0.43, portraitX: 0, portraitY: 0, align: 'left', border: 'fine', shadow: true, tagline: '',
-  qrTarget: 'website', size: 'portrait',
+  qrTarget: 'website', size: 'portrait', bgRemove: true, posterZoom: 1, posterX: 0, posterY: 0,
   show: { logo: true, contact: true, email: false, qual: true, exp: true, subjects: true, classes: true, board: true, medium: true, achievements: true, services: true, bio: true, address: true, admission: true, qr: false },
 };
 export const designOf = (d) => {
