@@ -2,6 +2,7 @@
 // admission preferences, and the compact "assigned subjects" card used in the student form.
 // Principle: configure once, reuse automatically, customise whenever necessary. Everything is kept in the institution profile that is already loaded,
 // so switching classes or opening the student form needs no extra database reads, and saving is one server call that checks the signed-in owner.
+import { mountProfileStudio } from './profile-studio.mjs?v=ps-1';
 export const ALL_CLASSES = ['Nursery', 'KG 1', 'KG 2', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'College / Other'];
 export const ALL_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance'];
 export const PREF_DEFAULTS = { autoAssign: true, allowCustomise: true, showAssigned: true, warnUnconfigured: true, autoDate: true, autoTime: true };
@@ -83,6 +84,7 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   // ---------- A. Centre profile ----------
   function profileSec() {
     const tuition = inst.type === 'tuition';
+    if (tuition) return mountProfileStudio({ inst, profile, api, h, failText, persist, setDirty: (v) => { dirty = v; } });
     const f = h('form', { class: 'scard', novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); const m = f.querySelector('.msg'); say(m, 'Saving.'); const values = Object.fromEntries(new FormData(f).entries());
       try { await persist(values); ok(m, 'Saved.'); } catch (er) { showErrors(f, fieldErrors(er)); say(m, failText(er)); } } },
