@@ -5,7 +5,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
 import { mountTuition } from './tuition-ui.mjs?v=tc-19';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-5';
-import { mountFees } from './fees-ui.mjs?v=fx-6';
+import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
