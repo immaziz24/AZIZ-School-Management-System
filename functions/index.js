@@ -2174,6 +2174,20 @@ function intelInsights(f) {
   if (f.capacity && f.capacity.enough && f.capacity.monthsToFull !== null && f.capacity.monthsToFull > 0 && f.capacity.monthsToFull <= 6) add('capacity-estimate', 'Student limit may be reached in about ' + Math.ceil(f.capacity.monthsToFull) + ' months', 'Estimate: ' + f.capacity.reason, { label: 'Students', value: f.capacity.active + ' / ' + f.capacity.limit }, 'medium', 'Open Settings to see the plan and its limits.', 'Settings');
   return out.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.rule < b.rule ? -1 : 1));
 }
+// ---- Phase 5: monthly summaries and their reconciliation with the live records ----
+const SUMMARY_KEYS = ['feesPaise', 'otherIncomePaise', 'salariesPaise', 'expensesPaise', 'refundsPaise'];
+function intelSummaryOf(parts, cycle) {
+  const row = foldSeries([cycle], parts).rows[0]; const out = { cycle }; for (const k of SUMMARY_KEYS) out[k] = row[k] || 0;
+  out.counts = { fees: parts.fees.filter((x) => String(x.date).slice(0, 7) === cycle).length, incomes: parts.incomes.filter((x) => String(x.date).slice(0, 7) === cycle).length, salaries: parts.salaries.filter((x) => String(x.date).slice(0, 7) === cycle).length, expenses: parts.expenses.filter((x) => String(x.date).slice(0, 7) === cycle).length, refunds: parts.refunds.filter((x) => String(x.date).slice(0, 7) === cycle).length };
+  return out;
+}
+// 'match' when every total and count is equal, 'missing' when nothing is stored, 'differs' otherwise (for example after an old payment was reversed).
+function intelSummaryCompare(live, stored) {
+  if (!stored) return { status: 'missing', diffs: [] }; const diffs = [];
+  for (const k of SUMMARY_KEYS) if ((stored[k] || 0) !== live[k]) diffs.push({ key: k, livePaise: live[k], storedPaise: stored[k] || 0 });
+  for (const k of Object.keys(live.counts)) if (((stored.counts || {})[k] || 0) !== live.counts[k]) diffs.push({ key: 'count-' + k, livePaise: live.counts[k], storedPaise: (stored.counts || {})[k] || 0 });
+  return { status: diffs.length ? 'differs' : 'match', diffs };
+}
 // --- intelligence rules end ---
 
 
@@ -3562,6 +3576,25 @@ exports.coachingInsightUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 },
     const ref = ctx.doc('insightStates/' + key.replace(':', '_')); await ref.set({ key, state, by: ctx.uid, at: Timestamp.now() }); return { ok: true, key, state };
   }
   throw new HttpsError('invalid-argument', 'Unknown request.');
+});
+// AZIZ Intelligence Phase 5: monthly summaries for closed months. The check only reads. The save rebuilds each closed month from the live
+// records on the server (the browser sends nothing but how many months) and writes one document per month with a fixed id, so repeating it is safe.
+const closedMonths = (today, n) => { const out = []; let m = cycleOf(today); for (let i = 0; i < n; i++) { m = prevCycle(m); out.unshift(m); } return out; };
+const monthsAsked = (data) => { const n = Number(data.months === undefined ? 12 : data.months); if (!Number.isInteger(n) || n < 1 || n > 24) throw new HttpsError('invalid-argument', 'Choose 1 to 24 months.'); return n; };
+async function liveSummaries(ctx, cycles) {
+  const out = []; for (let i = 0; i < cycles.length; i += 4) out.push(...await Promise.all(cycles.slice(i, i + 4).map(async (cy) => { const parts = await financeParts(ctx, cy + '-01', cy + '-31'); return { cycle: cy, truncated: parts.truncated, live: intelSummaryOf(parts, cy) }; }))); return out;
+}
+exports.coachingSummaryIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST(); const cycles = closedMonths(today, monthsAsked(data));
+  const [live, snap] = await Promise.all([liveSummaries(ctx, cycles), ctx.col('analyticsSummaries').limit(60).get()]); const stored = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+  const rows = live.map((x) => { const st = stored[x.cycle] || null; const cmp = x.truncated ? { status: 'too-large', diffs: [] } : intelSummaryCompare(x.live, st); return { cycle: x.cycle, live: x.live, storedAt: st && st.generatedAt && st.generatedAt.toMillis ? st.generatedAt.toMillis() : 0, ...cmp }; });
+  return { today, generatedAt: Date.now(), rows, counts: { match: rows.filter((r) => r.status === 'match').length, differs: rows.filter((r) => r.status === 'differs').length, missing: rows.filter((r) => r.status === 'missing').length, tooLarge: rows.filter((r) => r.status === 'too-large').length } };
+});
+exports.coachingSummarySave = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST(); const cycles = closedMonths(today, monthsAsked(data));
+  const live = await liveSummaries(ctx, cycles); let saved = 0; const skipped = [];
+  for (const x of live) { if (x.truncated) { skipped.push(x.cycle); continue; } await ctx.doc('analyticsSummaries/' + x.cycle).set({ ...x.live, generatedAt: Timestamp.now(), by: ctx.uid, version: 1 }); saved++; }
+  return { ok: true, saved, skipped };
 });
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};

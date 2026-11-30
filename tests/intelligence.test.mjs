@@ -82,7 +82,7 @@ test('charts: valid svg, text is escaped, empty data is handled', () => {
   assert.equal(ui.exportName('Revenue', 'November 2026', 'png'), 'AZIZ-Coaching-Revenue-November-2026.png');
 });
 test('dashboard: spreadsheet formula injection is blocked in CSV, wiring and htaccess are in place', () => {
-  const u = read('public/intelligence-ui.mjs'); assert.match(u, /\^\(\[=\+\\-@/); assert.match(u, /Powered by AZIZ School Management System/); assert.match(u, /3840x2160/); assert.match(u, /1080x1920/);
+  const u = read('public/intelligence-ui.mjs'); assert.match(u, /csvCell as xCsvCell/); assert.match(read('public/intelligence-export.mjs'), /\[=\+\\-@/); assert.match(u, /Powered by AZIZ School Management System/); assert.match(u, /3840x2160/); assert.match(u, /1080x1920/);
   const m = read('public/institution.mjs'); assert.match(m, /mountIntelligence/); assert.match(m, /Classic dashboard/);
 });
 
