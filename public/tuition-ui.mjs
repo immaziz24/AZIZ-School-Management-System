@@ -85,7 +85,7 @@ export function mountTuition(args) {
       const classSel = choiceSelect('className', 'classes', b?.className, 'Choose a class');
       const f = h('form', { class: 'formcard', novalidate: true, onsubmit: async (e) => {
         e.preventDefault(); const fd = new FormData(f); const msg = f.querySelector('.msg'); say(msg, 'Saving.');
-        const values = withOther({ name: fd.get('name'), className: fd.get('className'), classNameOther: fd.get('classNameOther'), subjects: [...fd.getAll('subjects[]'), ...String(fd.get('subjectsOther') || '').split(',')].map((x) => x.trim()).filter(Boolean), days: fd.getAll('days'), startTime: fd.get('startTime'), endTime: fd.get('endTime'), fee: fd.get('fee') });
+        const values = withOther({ name: fd.get('name'), className: fd.get('className'), classNameOther: fd.get('classNameOther'), subjects: [...fd.getAll('subjects[]'), ...String(fd.get('subjectsOther') || '').split(',')].map((x) => x.trim()).filter(Boolean), days: fd.getAll('days'), startTime: fd.get('startTime'), endTime: fd.get('endTime'), fee: fd.get('fee'), capacity: fd.get('capacity') });
         try { await api('tuitionBatchSave', { batchId: b ? b.id : '', values }); batchCache = null; draw(); } catch (er) { showErrors(f, fieldErrors(er)); say(msg, failText(er)); } } },
         h('h2', {}, b ? 'Edit batch' : 'New batch'),
         field('Batch name', inp('name', 'text', b?.name, { maxlength: 60, placeholder: 'Class 10 Maths – Morning' }), 'name'),
@@ -94,6 +94,7 @@ export function mountTuition(args) {
         h('fieldset', {}, h('legend', {}, 'Days'), WEEKDAYS.map((d) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name: 'days', value: d, checked: b?.days?.includes(d) ? true : undefined }), d)), h('span', { class: 'ferr', 'data-err': 'days' })),
         h('div', { class: 'two' }, field('Starts', inp('startTime', 'time', b?.startTime), 'startTime'), field('Ends', inp('endTime', 'time', b?.endTime), 'endTime')),
         isCoaching ? field('Monthly fee for this batch (₹, optional)', inp('fee', 'text', b?.feePaise ? rupees(b.feePaise) : '', { inputmode: 'decimal', placeholder: 'For example 1500' }), 'fee') : null,
+        isCoaching ? field('Seats in the classroom (optional)', inp('capacity', 'text', b?.capacity ? String(b.capacity) : '', { inputmode: 'numeric', placeholder: 'For example 30' }), 'capacity') : null,
         isCoaching ? h('p', { class: 'hint' }, 'New students added to this batch get this fee unless you type a different one. Existing students are not changed.') : null,
         h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save batch'), h('button', { type: 'button', onclick: draw }, 'Cancel')));
       box.replaceChildren(f);
@@ -212,6 +213,7 @@ export function mountTuition(args) {
         h('h3', { class: 'fsec' }, 'Academic information'), card,
         h('h3', { class: 'fsec' }, 'Guardian information'),
         h('div', { class: 'two' }, field('Guardian name', inp('guardianName', 'text', s?.guardianName, { maxlength: 80 }), 'guardianName'), field('Guardian mobile', inp('guardianMobile', 'tel', s?.guardianMobile, { placeholder: '+91 98300 12345' }), 'guardianMobile')),
+        isCoaching ? field('Gender (optional)', sel('gender', [{ value: '', label: 'Not recorded' }, { value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'other', label: 'Other' }], s?.gender || ''), 'gender') : null,
         h('div', { class: 'two' }, field('Student mobile (optional)', inp('studentMobile', 'tel', s?.studentMobile), 'studentMobile'), field('Address (optional)', inp('address', 'text', s?.address, { maxlength: 200 }), 'address')),
         h('h3', { class: 'fsec' }, 'Admission information'),
         h('div', { class: 'two' }, field('Joining date', joinBox, 'joiningDate'), field('Joining time (optional)', inp('joiningTime', 'time', s?.joiningTime || (!s && prefs.autoTime ? nowTime() : '')), 'joiningTime')),
