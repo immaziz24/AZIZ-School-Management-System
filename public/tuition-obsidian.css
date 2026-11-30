@@ -455,3 +455,12 @@ body.t-obs .ps-stage canvas{box-shadow:0 18px 40px -18px rgba(0,0,0,.8);max-heig
 }
 body.t-obs .ps-side .ps-seg{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px}
 body.t-obs .ps-side .ps-seg button{height:auto;min-height:44px;padding:6px 8px;line-height:1.25;display:block;text-align:center}
+/* Profile studio tabs: the Preview & Download tab uses the full width — card on the left, sizes and downloads on the right */
+body.t-obs .ps-grid[data-tab=ps-preview]{grid-template-columns:minmax(0,1fr)!important}
+body.t-obs .ps-grid[data-tab=ps-preview] .ps-side{position:static;max-width:1040px;width:100%;justify-self:start}
+@container (min-width:760px){
+  body.t-obs .ps-grid[data-tab=ps-preview] .ps-prev{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(280px,1fr);column-gap:var(--s6);align-items:start}
+  body.t-obs .ps-grid[data-tab=ps-preview] .ps-prev>*{grid-column:2}
+  body.t-obs .ps-grid[data-tab=ps-preview] .ps-prev>.ps-stage{grid-column:1;grid-row:1 / span 12}
+}
+body.t-obs .ps-pager{border-top-color:rgba(255,255,255,.07)}

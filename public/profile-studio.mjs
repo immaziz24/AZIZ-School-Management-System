@@ -77,6 +77,17 @@ const CSS = `
 .ps-crop{display:grid;place-items:center;margin:.5rem 0}.ps-crop canvas{touch-action:none;cursor:grab;border-radius:10px;border:1px solid var(--pl);max-width:100%;background:#000}
 .ps-full{position:fixed;inset:0;background:rgba(0,0,0,.94);z-index:1100;display:grid;place-items:center;padding:1rem}.ps-full canvas{max-width:96vw;max-height:92vh;width:auto;height:auto}
 .ps-full button{position:fixed;top:.8rem;right:.8rem}
+.ps{container-type:inline-size}
+.ps-main>section.ps-card{display:none}.ps-main>section.ps-card.on{display:block;animation:psin .2s ease both}
+@keyframes psin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ps-grid[data-tab=ps-preview]{grid-template-columns:minmax(0,1fr)!important}.ps-grid[data-tab=ps-preview] .ps-main{display:none}
+.ps-grid[data-tab=ps-preview] .ps-side{position:static;width:100%;max-width:760px;justify-self:center}
+@container (max-width:899px){.ps-grid:not([data-tab=ps-preview]) .ps-side{display:none}}
+.ps-nav .ps-num{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:8px;border-radius:50%;border:1px solid currentColor;font-size:.7rem;opacity:.7}
+.ps-nav button{display:inline-flex;align-items:center;justify-content:center}.ps-nav button[aria-current=true] .ps-num{background:#D7B66E;border-color:#D7B66E;color:#16110A;opacity:1}
+.ps-pager{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--pl)}
+.ps-step{font-size:.82rem;color:var(--pm)}
+@media(prefers-reduced-motion:reduce){.ps-main>section.ps-card.on{animation:none}}
 @media(max-width:640px){.ps-range{grid-template-columns:1fr 44px}.ps-range span{grid-column:1/-1}.ps-card{padding:.8rem}}
 `;
 const css = () => { if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || typeof document.head === 'undefined' || document.getElementById('ps-css')) return; const s = document.createElement('style'); s.id = 'ps-css'; s.textContent = CSS; document.head.appendChild(s); };
@@ -192,7 +203,7 @@ export function mountProfileStudio(env) {
     };
     draw(); const add = h('input', { type: 'text', maxlength: 40, placeholder: 'Add your own' }); const addBtn = h('button', { type: 'button', class: 'ps-btn', onclick: () => { const t = add.value.trim(); if (!t) return; if (!Array.isArray(data[key])) data[key] = []; if (!data[key].includes(t)) data[key].push(t); add.value = ''; draw(); mark(); schedule(); } }, 'Add');
     add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); } });
-    wrap.append(h('span', { style: 'font-size:.9rem;color:var(--pm)' }, label), chips, o.custom === false ? null : h('div', { class: 'ps-add' }, add, addBtn), errSpan(scope + '.' + key));
+    wrap.append(h('span', { style: 'font-size:.9rem;color:var(--pm)' }, label), chips, ...(o.custom === false ? [] : [h('div', { class: 'ps-add' }, add, addBtn)]), errSpan(scope + '.' + key));
     return h('div', { class: 'wide', style: 'margin:.4rem 0' }, wrap);
   };
   const dropdown = (scope, key, label, options, blank) => {
@@ -361,7 +372,7 @@ export function mountProfileStudio(env) {
     } catch (er) {
       const errs = (er && er.details && er.details.errors) || {}; const mapped = {}; for (const [k, v] of Object.entries(errs)) mapped[BASIC_MAP[k] || k] = v; applyErrors(mapped); ST.errors._fail = true;
       progress(0, false); say2((failText ? failText(er) : (er && er.message)) || 'Could not save. Your changes are still here. Try again.', 'err');
-      const first = root.querySelector('[data-err]:not(:empty)'); if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const first = root.querySelector('[data-err]:not(:empty)'); const fsec = first && first.closest && first.closest('section.ps-card'); if (fsec && fsec.id) showTab(fsec.id); if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
     } finally { ST.saving = false; for (const b of root.querySelectorAll('[data-save]')) b.disabled = false; status(); }
   }
 
@@ -370,16 +381,27 @@ export function mountProfileStudio(env) {
     h('div', { class: 'ps-stage' }, h('canvas', { role: 'img', 'aria-label': 'Live preview of your profile card' })),
     h('div', { class: 'ps-seg', role: 'group', 'aria-label': 'Card size' }, ...Object.entries(SIZES).map(([k, s]) => h('button', { type: 'button', 'data-size': k, 'aria-pressed': ST.design.size === k ? 'true' : 'false', onclick: () => { ST.design.size = k; mark(); for (const b of root.querySelectorAll('[data-size]')) b.setAttribute('aria-pressed', b.dataset.size === k ? 'true' : 'false'); schedule(); } }, s.label, h('br'), h('small', {}, s.note)))),
     h('p', { class: 'ps-note ps-fitnote' }),
-    h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn', onclick: fullscreen }, 'Preview Full Screen'), h('button', { type: 'button', class: 'ps-btn', onclick: () => { const t = $('#ps-design'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Change Theme')),
+    h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn', onclick: fullscreen }, 'Preview Full Screen'), h('button', { type: 'button', class: 'ps-btn', onclick: () => showTab('ps-design') }, 'Change Theme')),
     h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-export': '1', onclick: () => download('png') }, 'Download PNG'), h('button', { type: 'button', class: 'ps-btn', 'data-export': '1', onclick: () => download('jpg') }, 'Download JPG'), h('button', { type: 'button', class: 'ps-btn', 'data-export': '1', onclick: () => download('pdf') }, 'Download PDF'), h('button', { type: 'button', class: 'ps-btn', 'data-export': '1', onclick: share }, 'Share Profile Card')),
     h('p', { class: 'ps-msg ps-expmsg', role: 'status' }),
     h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'), h('span', { class: 'ps-status' }, h('i', { class: 'ps-dot' }), h('span', {}, 'No changes yet'))),
     h('p', { class: 'ps-msg ps-savemsg', role: 'status' })));
 
-  // Section tabs: the tab of the section being read is marked (aria-current), by click and while scrolling.
-  const setTab = (id) => { for (const b of root.querySelectorAll('.ps-nav button')) { if (b.dataset.target === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); } };
-  const nav = () => h('nav', { class: 'ps-nav', 'aria-label': 'Profile sections' }, ...[['Professional Profile', 'ps-pro'], ['Tuition Centre', 'ps-centre'], ['Photo & Logo', 'ps-photo'], ['Card Designer', 'ps-design'], ['Preview & Download', 'ps-preview']].map(([l, id], i) => h('button', { type: 'button', 'data-target': id, 'aria-current': i === 0 ? 'true' : undefined, onclick: () => { setTab(id); const t = $('#' + id); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
-  const spy = () => { if (typeof IntersectionObserver !== 'function') return; const io = new IntersectionObserver((ents) => { for (const e of ents) if (e.isIntersecting) setTab(e.target.id); }, { rootMargin: '-140px 0px -60% 0px' }); for (const id of ['ps-pro', 'ps-centre', 'ps-photo', 'ps-design']) { const t = root.querySelector('#' + id); if (t) io.observe(t); } };
+  // Section tabs: one section is shown at a time. Back / Next move between them; nothing scrolls the page.
+  const TABS = [['Professional Profile', 'ps-pro'], ['Tuition Centre', 'ps-centre'], ['Photo & Logo', 'ps-photo'], ['Card Designer', 'ps-design'], ['Preview & Download', 'ps-preview']];
+  const showTab = (id) => {
+    ST.tab = id; const grid = root.querySelector('.ps-grid'); if (grid) grid.setAttribute('data-tab', id);
+    for (const b of root.querySelectorAll('.ps-nav button')) { if (b.dataset.target === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+    for (const [, sid] of TABS) { const sec = root.querySelector('#' + sid); if (sec) sec.classList.toggle('on', sid === id); }
+    const navEl = root.querySelector('.ps-nav'); if (navEl && navEl.getBoundingClientRect && navEl.getBoundingClientRect().top < 0 && navEl.scrollIntoView) navEl.scrollIntoView({ block: 'start' });
+    if (id === 'ps-preview') schedule();
+  };
+  const nav = () => h('nav', { class: 'ps-nav', role: 'tablist', 'aria-label': 'Profile sections' }, ...TABS.map(([l, id], i) => h('button', { type: 'button', role: 'tab', 'data-target': id, 'aria-controls': id, 'aria-current': i === 0 ? 'true' : undefined, onclick: () => showTab(id) }, h('span', { class: 'ps-num' }, String(i + 1)), h('span', {}, l))));
+  // Back / Next row at the end of each section.
+  const pager = (id) => { const i = TABS.findIndex((t) => t[1] === id); const prev = TABS[i - 1]; const next = TABS[i + 1];
+    return h('div', { class: 'ps-pager' }, prev ? h('button', { type: 'button', class: 'ps-btn', onclick: () => showTab(prev[1]) }, '← ' + prev[0]) : h('span'), h('span', { class: 'ps-step' }, 'Step ' + (i + 1) + ' of ' + TABS.length),
+      next ? h('button', { type: 'button', class: 'ps-btn gold', onclick: () => showTab(next[1]) }, 'Next: ' + next[0] + ' →') : h('span')); };
+  const withPager = (sec) => { sec.append(pager(sec.id)); return sec; };
 
   // --- load ---
   const build = async () => {
@@ -392,8 +414,8 @@ export function mountProfileStudio(env) {
     if (!(Array.isArray(ST.pro.subjects) && ST.pro.subjects.length) && Array.isArray(profile.subjects)) ST.pro.subjects = [...profile.subjects]; if (!(Array.isArray(ST.pro.classes) && ST.pro.classes.length) && Array.isArray(profile.classes)) ST.pro.classes = [...profile.classes];
     await setImgs(); ST.ready = true;
     root.replaceChildren(h('div', { class: 'ps-top' }, h('div', {}, h('h2', {}, 'Centre profile'), h('p', { class: 'hint', style: 'margin:0' }, 'Your professional profile and personal branding card.'))), nav(),
-      h('div', { class: 'ps-grid' }, h('div', { class: 'ps-main' }, sectionPro(), sectionCentre(), sectionPhoto(), sectionDesign(), h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'))), sidePanel()));
-    syncColors(); paintThumbs(); schedule(); renderThumbs(); status(); spy();
+      h('div', { class: 'ps-grid' }, h('div', { class: 'ps-main' }, withPager(sectionPro()), withPager(sectionCentre()), withPager(sectionPhoto()), withPager(sectionDesign()), h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'))), sidePanel()));
+    syncColors(); paintThumbs(); schedule(); renderThumbs(); status(); showTab(ST.tab || 'ps-pro');
   };
   build();
   root.__studio = { state: ST, saveAll, renderFull, download, schedule, takePhoto, takeLogo };
