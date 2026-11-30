@@ -84,7 +84,9 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   // ---------- A. Centre profile ----------
   function profileSec() {
     const tuition = inst.type === 'tuition';
-    if (tuition) return mountProfileStudio({ inst, profile, api, h, failText, persist, setDirty: (v) => { dirty = v; } });
+    // The studio needs a real browser (window events, canvas). In a test run without one, the plain profile form below is shown instead.
+    const browser = typeof window !== 'undefined' && typeof window.addEventListener === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function';
+    if (tuition && browser) return mountProfileStudio({ inst, profile, api, h, failText, persist, setDirty: (v) => { dirty = v; } });
     const f = h('form', { class: 'scard', novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); const m = f.querySelector('.msg'); say(m, 'Saving.'); const values = Object.fromEntries(new FormData(f).entries());
       try { await persist(values); ok(m, 'Saved.'); } catch (er) { showErrors(f, fieldErrors(er)); say(m, failText(er)); } } },

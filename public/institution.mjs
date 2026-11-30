@@ -2,10 +2,11 @@
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { mountTuition } from './tuition-ui.mjs?v=tc-20';
+import { mountTuition } from './tuition-ui.mjs?v=tc-22';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
+import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -41,6 +42,8 @@ const CHECKLIST = {
   coaching: ['Create a batch', 'Add teachers', 'Invite teachers', 'Add students', 'Configure fees'],
 };
 const pathType = location.pathname.replace(/^\/|\/$/g, '');
+// Obsidian Signature Edition: the tuition portal gets its own look (stylesheet scoped to body.t-obs). It starts loading at once so the first screen is already styled.
+obsidianOn(pathType === 'tuition');
 // The section is kept in the address (for example #Settings), so refreshing the page stays where you were instead of jumping to the dashboard.
 let current = (() => { try { return decodeURIComponent(location.hash.slice(1).split('/')[0]) || 'Dashboard'; } catch { return 'Dashboard'; } })();
 let list = [];
@@ -113,11 +116,20 @@ function render(mode) {
   const isTeacher = inst.role === 'teacher'; const nav = isTeacher ? NAV.teacher : NAV[inst.type];
   if (!nav.includes(current)) current = 'Dashboard';
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
+  const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
   const layout = h('div', { class: 'layout' });
-  const side = h('nav', { class: 'side', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, n === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : n)));
+  const label = (n) => (n === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : n);
+  const side = h('nav', { class: 'side', id: 'side-nav', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, obs ? [icon(NAV_ICONS[n] || 'dashboard', 18), h('span', {}, label(n))] : label(n))));
   const body = h('main', {});
-  body.append(h('h1', {}, current === 'Dashboard' ? inst.name : current === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : current));
-  if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
+  const title = h('h1', {}, current === 'Dashboard' ? inst.name : label(current));
+  if (obs) {
+    // One page header for every screen: title, then (on the dashboard) the plan line as small badges. The words are the same as before.
+    const head = h('div', { class: 'ob-pagehead' }, title); body.append(head);
+    if (current === 'Dashboard') head.append(h('div', { class: 'ob-meta' }, h('span', { class: 'ob-chip' }, 'Tuition'), h('span', { class: 'ob-chip gold' }, 'Free plan'), h('span', { class: 'ob-chip' }, 'AZIZ branding on receipts')));
+  } else {
+    body.append(title);
+    if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
+  }
   const go = (to, mode) => { current = to; render(mode === 'add' ? 'Students+add' : undefined); };
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
@@ -134,11 +146,16 @@ function render(mode) {
   } else handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
   if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
-  const bar = h('header', { class: 'bar' }, h('div', { class: 'brand' }, h('i', {}, 'A'), h('span', {}, 'AZIZ'), h('span', { class: 'tag' }, inst.type)),
-    h('div', { style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' },
+  // On a phone the section menu of the tuition portal opens as a drawer from this button; the seven sections are the same.
+  const shade = obs ? h('div', { class: 'ob-shade', onclick: () => toggleNav(false) }) : null;
+  const toggleNav = (open) => { layout.classList.toggle('nav-open', open); menuBtn?.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open) side.querySelector('button')?.focus(); };
+  const menuBtn = obs ? h('button', { type: 'button', class: 'ob-menu', 'aria-label': 'Open menu', 'aria-controls': 'side-nav', 'aria-expanded': 'false', onclick: () => toggleNav(!layout.classList.contains('nav-open')) }, icon('menu', 20)) : null;
+  if (obs) layout.addEventListener('keydown', (e) => { if (e.key === 'Escape' && layout.classList.contains('nav-open')) { toggleNav(false); menuBtn.focus(); } });
+  const bar = h('header', { class: 'bar' }, h('div', { class: 'brand' }, menuBtn, h('i', {}, 'A'), h('span', { class: 'wordmark' }, 'AZIZ'), h('span', { class: 'tag' }, inst.type)),
+    h('div', { class: 'bar-actions', style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' },
       list.length > 1 ? h('select', { 'aria-label': 'Switch institution', onchange: (e) => { chosen = Number(e.target.value); current = 'Dashboard'; render(); } }, list.map((x, i) => h('option', { value: i, selected: i === chosen ? true : undefined }, x.name))) : null,
-      h('a', { class: 'btn', href: '/' }, 'Home'), h('button', { type: 'button', onclick: () => signOut(auth) }, 'Sign out')));
-  layout.append(side, body);
+      h('a', { class: 'btn', href: '/' }, obs ? icon('home', 16) : null, h('span', {}, 'Home')), h('button', { type: 'button', onclick: () => signOut(auth) }, obs ? icon('logout', 16) : null, h('span', {}, 'Sign out'))));
+  layout.append(side, body); if (shade) layout.append(shade);
   root.replaceChildren(bar, layout);
 }
 
