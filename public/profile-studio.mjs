@@ -79,7 +79,7 @@ const CSS = `
 .ps-full button{position:fixed;top:.8rem;right:.8rem}
 @media(max-width:640px){.ps-range{grid-template-columns:1fr 44px}.ps-range span{grid-column:1/-1}.ps-card{padding:.8rem}}
 `;
-const css = () => { if (typeof document === 'undefined' || document.getElementById('ps-css')) return; const s = document.createElement('style'); s.id = 'ps-css'; s.textContent = CSS; document.head.appendChild(s); };
+const css = () => { if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || typeof document.head === 'undefined' || document.getElementById('ps-css')) return; const s = document.createElement('style'); s.id = 'ps-css'; s.textContent = CSS; document.head.appendChild(s); };
 
 // ---------- pictures ----------
 export function checkPictureFile(file, maxBytes) {
