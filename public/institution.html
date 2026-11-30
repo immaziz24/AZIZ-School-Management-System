@@ -16,11 +16,11 @@ button,.btn{font:inherit;color:var(--ink);background:transparent;border:1px soli
 button.gold{background:linear-gradient(120deg,#b88a2e,#f3dfa2 50%,#c9a24a);color:#120d02;border:0;font-weight:600}
 button:disabled{opacity:.45;cursor:not-allowed}
 button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
-.layout{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 62px)}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 62px)}
 nav.side{border-right:1px solid var(--line);padding:1rem;background:var(--bg2)}
 nav.side button{display:block;width:100%;text-align:left;border-radius:12px;border:0;margin:.15rem 0}
 nav.side button[aria-current=page]{background:rgba(201,162,74,.16);color:var(--gold2)}
-main{padding:1.5rem;max-width:1100px}
+main{padding:1.5rem;max-width:none;width:100%;min-width:0}
 h1,h2{font-family:'Cormorant Garamond',Georgia,serif;font-weight:600;margin:.2rem 0 .8rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1rem;margin:1rem 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.1rem 1.2rem}
@@ -123,7 +123,7 @@ main.wide{max-width:none}
 .fx .feerow{display:grid;grid-template-columns:minmax(90px,1fr) auto minmax(110px,160px) 1fr;gap:.6rem;align-items:center;margin:.4rem 0}.fx .feerow .rs{color:var(--mut)}.fx .feerow input{margin:0}
 @media(max-width:760px){.fx-two{grid-template-columns:1fr}.fx-grid{grid-template-columns:repeat(2,1fr)}.fx-card b{font-size:1.25rem}.fx .feerow{grid-template-columns:1fr auto 1fr}.fx .feerow small{display:none}.fx-classes{grid-template-columns:1fr}}
 @media print{.fx-modal{position:static}}
-.fx .tbl td{white-space:nowrap}.fx .tbl td:first-child{white-space:normal;min-width:170px}.fx .tbl td:last-child .row-actions{flex-wrap:nowrap}.fx .tbl th{white-space:nowrap}
+.fx .tbl td,.fx .tbl th{white-space:normal;padding:.6rem .5rem}.fx .tbl td:first-child{min-width:150px}.fx .tbl td:last-child .row-actions,.fx .row-actions{flex-wrap:wrap}.fx .tbl .pill{white-space:nowrap}.tbl td,.tbl th{padding:.6rem .55rem}
 </style></head>
 <body><div id="root"></div>
 <script type="module" src="/institution.mjs?v=tc-34"></script></body></html>
