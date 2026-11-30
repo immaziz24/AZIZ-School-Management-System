@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const grab = (n) => { const m = src.match(new RegExp('// --- ' + n + ' rules begin[\\s\\S]*?// --- ' + n + ' rules end ---')); assert.ok(m, n); return m[0]; };
-const lib = new Function(grab('tuition') + grab('finance') + grab('intelligence') + '\n; return { checkIntelPeriod, intelBuckets, intelFees, intelOwed, intelPeriodMetrics, intelTrend, intelClasses, intelForecast, chargeKindOf };')();
+const lib = new Function(grab('tuition') + grab('finance') + grab('intelligence') + '\n; return { checkIntelPeriod, intelBuckets, intelFees, intelOwed, intelPeriodMetrics, intelTrend, intelClasses, intelForecast, chargeKindOf, intelStudents, intelClassBatch, intelStatusAt, checkBatch, checkStudent };')();
 const ui = await import('../public/intelligence-ui.mjs');
 const TODAY = '2026-11-30';
+const S = (id, cls, join, status = 'active', extra = {}) => ({ id, name: id, className: cls, batchId: 'B1', joiningDate: join, status, gender: '', ...extra });
 const ch = (o) => ({ studentId: 'ST-A', kind: 'monthly', dueDate: '2026-11-05', amountPaise: 100000, paidPaise: 0, balancePaise: 100000, ...o });
 const emptyParts = { fees: [], salaries: [], expenses: [], incomes: [], refunds: [] };
 
@@ -83,4 +84,35 @@ test('charts: valid svg, text is escaped, empty data is handled', () => {
 test('dashboard: spreadsheet formula injection is blocked in CSV, wiring and htaccess are in place', () => {
   const u = read('public/intelligence-ui.mjs'); assert.match(u, /\^\(\[=\+\\-@/); assert.match(u, /Powered by AZIZ School Management System/); assert.match(u, /3840x2160/); assert.match(u, /1080x1920/);
   const m = read('public/institution.mjs'); assert.match(m, /mountIntelligence/); assert.match(m, /Classic dashboard/);
+});
+
+test('students: admissions, leavers, retention, dropout, growth are worked out from join dates and logged status changes', () => {
+  const st = [S('ST-A', 'Class 5', '2026-01-10'), S('ST-B', 'Class 5', '2026-01-10', 'inactive'), S('ST-C', 'Class 6', '2026-11-05'), S('ST-D', 'Class 6', '2026-01-12', 'active', { gender: 'female' })];
+  const ev = [{ studentId: 'ST-B', to: 'inactive', from: 'active', date: '2026-11-12', reason: 'moved' }];
+  const r = lib.intelStudents({ students: st, events: ev, from: '2026-11-01', to: '2026-11-30', buckets: lib.intelBuckets('2026-11-01', '2026-11-30', 'month').buckets, today: TODAY, limit: 200 });
+  assert.equal(r.registered, 4); assert.equal(r.active, 3); assert.equal(r.newAdmissions, 1); assert.equal(r.discontinuedInPeriod, 1);
+  assert.equal(r.activeAtStart, 3); assert.equal(r.activeAtEnd, 3); assert.equal(r.retentionPct, 66.7); assert.equal(r.dropoutPct, 33.3); assert.equal(r.growthPct, 0);
+  assert.equal(r.classes['Class 6'], 2); assert.equal(r.gender.female, 1); assert.equal(r.gender.notRecorded, 2); assert.equal(r.capacity.usedPct, 1.5);
+});
+test('students: inactive students without a dated event are left out of rates, never guessed; no history gives N/A', () => {
+  const r = lib.intelStudents({ students: [S('ST-A', 'Class 5', '2026-01-10', 'inactive')], events: [], from: '2026-11-01', to: '2026-11-30', buckets: [], today: TODAY, limit: 0 });
+  assert.equal(r.undatedDiscontinued, 1); assert.equal(r.retentionPct, null); assert.equal(r.growthPct, null); assert.equal(r.avgEnrolmentDays, null);
+  assert.equal(lib.intelStatusAt(S('ST-A', 'x', '2026-01-10'), [{ to: 'active', from: 'inactive', date: '2026-06-01' }], '2026-03-01'), false);
+});
+test('class cards come from the centre settings, never a fixed list; batch utilisation needs seats', () => {
+  const r = lib.intelClassBatch({ classNames: ['Class 5', 'Class 9'], students: [S('ST-A', 'Class 5', '2026-01-01', 'active', { batchId: 'B1' }), S('ST-B', 'Class 5', '2026-01-01', 'active', { batchId: 'B2' })],
+    batches: [{ id: 'B1', name: 'Morning', className: 'Class 5', teacherIds: ['T1'], subjects: ['Maths'], capacity: 4 }, { id: 'B2', name: 'Evening', className: 'Class 5', teacherIds: [], subjects: [] }], teachers: [{ id: 'T1', name: 'Rahul Sir', classes: [] }],
+    classFees: { 'Class 5': 100000 }, feeClasses: [{ className: 'Class 5', billedPaise: 200000, collectedPaise: 100000, pendingPaise: 100000, overduePaise: 0, efficiency: 50, paid: 1, partial: 0, unpaid: 1 }], feeBatches: [],
+    attendance: [{ batchId: 'B1', status: 'present' }, { batchId: 'B1', status: 'absent' }], exams: [{ id: 'E1', batchId: 'B1', maxMarks: 50 }], marks: [{ examId: 'E1', marks: 40 }] });
+  assert.deepEqual(r.classes.map((c) => c.className), ['Class 5', 'Class 9']); assert.equal(r.classes[0].students, 2); assert.equal(r.classes[0].teachers[0], 'Rahul Sir'); assert.equal(r.classes[0].attendancePct, 50); assert.equal(r.classes[0].examAvgPct, 80); assert.equal(r.classes[1].students, 0);
+  assert.equal(r.batches[0].utilisationPct, 25); assert.equal(r.batches[1].utilisationPct, null); assert.equal(r.batches[1].capacity, null);
+});
+test('optional seats and gender are validated and stored', () => {
+  const b = (cap) => lib.checkBatch({ name: 'Morning A', className: 'Class 5', subjects: ['Maths'], days: ['Mon'], startTime: '10:00', endTime: '11:00', fee: '', capacity: cap });
+  assert.equal(b('30').clean.capacity, 30); assert.equal(b('').clean.capacity, 0); assert.equal(b('abc').ok, false); assert.equal(b('501').ok, false);
+  assert.match(src, /gender: c\.gender \|\| ''/); assert.match(read('public/tuition-ui.mjs'), /name: 'capacity'|inp\('capacity'/);
+});
+test('server: student and class intelligence are owner only and read only', () => {
+  for (const n of ['coachingStudentIntelligence', 'coachingClassIntelligence']) { const i = src.indexOf('exports.' + n + ' = '); assert.ok(i > 0, n); const j = src.indexOf('\nexports.', i + 10); const body = src.slice(i, j); assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(body, /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)/); }
+  assert.match(read('public/intelligence-ui.mjs'), /coachingStudentIntelligence/); assert.match(read('public/intelligence-ui.mjs'), /coachingClassIntelligence/);
 });

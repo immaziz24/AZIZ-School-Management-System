@@ -1628,6 +1628,7 @@ function checkStudent(v, today = todayIST()) {
   if (!errors.monthlyDiscount && !errors.monthlyFee && c.monthlyDiscountPaise > c.monthlyFeePaise) errors.monthlyDiscount = 'The discount cannot be more than the monthly fee.';
   const dd = Number(v.dueDay); if (!Number.isInteger(dd) || dd < 1 || dd > 31) errors.dueDay = 'Due day must be from 1 to 31.'; c.dueDay = Number.isInteger(dd) ? dd : 1;
   c.status = v.status === 'inactive' ? 'inactive' : 'active';
+  c.gender = ['male', 'female', 'other'].includes(v.gender) ? v.gender : '';
   return { ok: Object.keys(errors).length === 0, errors, clean: c };
 }
 function checkBatch(v) {
@@ -1639,6 +1640,7 @@ function checkBatch(v) {
   c.startTime = String(v.startTime || ''); c.endTime = String(v.endTime || '');
   if (!validTime(c.startTime)) errors.startTime = 'Enter the start time.'; if (!validTime(c.endTime)) errors.endTime = 'Enter the end time.';
   if (!errors.startTime && !errors.endTime && c.endTime <= c.startTime) errors.endTime = 'The end time must be after the start time.';
+  const capRaw = v.capacity === '' || v.capacity == null ? 0 : Number(v.capacity); if (!Number.isInteger(capRaw) || capRaw < 0 || capRaw > 500) errors.capacity = 'Enter the number of seats as a whole number up to 500, or leave it empty.'; c.capacity = Number.isInteger(capRaw) && capRaw >= 0 && capRaw <= 500 ? capRaw : 0;
   const feeRaw = v.fee === '' || v.fee == null ? '0' : v.fee; const fp = rupeesToPaise(feeRaw); if (fp === null) errors.fee = 'Fee must be an amount in rupees.'; c.feePaise = fp === null ? 0 : fp;
   return { ok: Object.keys(errors).length === 0, errors, clean: c };
 }
@@ -1972,6 +1974,57 @@ function intelForecast(students, recent, today) {
   const outs = recent.filter((m) => m.outPaise > 0); const avgOut = outs.length >= 2 ? Math.round(outs.reduce((a, m) => a + m.outPaise, 0) / outs.length) : null;
   const projectedIn = eff === null ? null : Math.round(expected * eff / 100);
   return { cycle: next, students: count, expectedBillingPaise: expected, historicMonths: effs.length, collectionRatePct: eff === null ? null : Math.round(eff * 10) / 10, projectedCollectionPaise: projectedIn, projectedOutPaise: avgOut, projectedSurplusPaise: projectedIn !== null && avgOut !== null ? projectedIn - avgOut : null, isEstimate: true };
+}
+// ---- Phase 2: students, classes and batches ----
+// Was a student on the roll on a given day? Uses the joining date and the status-change events kept in the audit trail. null = cannot be told (inactive now, no dated event).
+function intelStatusAt(s, events, day) {
+  if (!s.joiningDate || s.joiningDate > day) return false;
+  const mine = (events || []).filter((e) => e.date <= day); if (mine.length) return mine[mine.length - 1].to === 'active';
+  if ((events || []).length) return (events[0].from || 'active') === 'active'; // before the first recorded change the student had the status it moved away from
+  return s.status === 'active' ? true : null;
+}
+function intelStudents({ students, events, from, to, buckets, today, limit }) {
+  const byStudent = new Map(); for (const e of [...events].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) { (byStudent.get(e.studentId) || byStudent.set(e.studentId, []).get(e.studentId)).push(e); }
+  const dayBefore = addDays(from, -1); const start = []; let active = 0, inactive = 0, archived = 0, undated = 0; const classes = {}; const gender = { male: 0, female: 0, other: 0, notRecorded: 0 };
+  let newAdm = 0; const left = []; let durDays = 0, durN = 0;
+  for (const s of students) {
+    const ev = byStudent.get(s.id) || []; if (s.status === 'active') active++; else if (s.status === 'archived') archived++; else inactive++;
+    if (s.status !== 'active' && !ev.length) undated++;
+    if (s.status === 'active') { classes[s.className || 'Unknown'] = (classes[s.className || 'Unknown'] || 0) + 1; gender[['male', 'female', 'other'].includes(s.gender) ? s.gender : 'notRecorded']++; if (s.joiningDate && s.joiningDate <= today) { durDays += daysBetween(today, s.joiningDate); durN++; } }
+    if (s.joiningDate && s.joiningDate >= from && s.joiningDate <= to) newAdm++;
+    const was = intelStatusAt(s, ev, dayBefore); if (was === true) start.push(s);
+    for (const e of ev) if (e.to !== 'active' && e.date >= from && e.date <= to) left.push({ studentId: s.id, date: e.date, to: e.to, reason: e.reason || '' });
+  }
+  const startIds = new Set(start.map((s) => s.id)); const leftFromStart = new Set(left.filter((l) => startIds.has(l.studentId)).map((l) => l.studentId)).size; const leftAll = new Set(left.map((l) => l.studentId)).size;
+  const startCount = start.length; const endCount = students.filter((s) => intelStatusAt(s, byStudent.get(s.id) || [], to) === true).length;
+  const rows = (buckets || []).map((b) => { const dayB = addDays(b.from, -1); const open = students.filter((s) => intelStatusAt(s, byStudent.get(s.id) || [], dayB) === true).length; const close = students.filter((s) => intelStatusAt(s, byStudent.get(s.id) || [], b.to > today ? today : b.to) === true).length;
+    const joined = students.filter((s) => s.joiningDate >= b.from && s.joiningDate <= b.to).length; const gone = new Set(events.filter((e) => e.to !== 'active' && e.date >= b.from && e.date <= b.to).map((e) => e.studentId)).size;
+    return { key: b.key, from: b.from, to: b.to, newAdmissions: joined, discontinued: gone, activeAtStart: open, activeAtEnd: close, retentionPct: open > 0 ? Math.round(((open - Math.min(gone, open)) / open) * 1000) / 10 : null }; });
+  return { registered: students.length, active, inactive, archived, discontinuedNow: inactive + archived, undatedDiscontinued: undated,
+    newAdmissions: newAdm, discontinuedInPeriod: leftAll, activeAtStart: startCount, activeAtEnd: endCount,
+    retentionPct: startCount > 0 ? Math.round(((startCount - leftFromStart) / startCount) * 1000) / 10 : null, dropoutPct: startCount > 0 ? Math.round((leftFromStart / startCount) * 1000) / 10 : null,
+    growthPct: startCount > 0 ? Math.round(((endCount - startCount) / startCount) * 1000) / 10 : null, avgEnrolmentDays: durN ? Math.round(durDays / durN) : null,
+    classes, gender, genderRecorded: gender.male + gender.female + gender.other, trend: rows, left, capacity: { active, limit: limit || 0, usedPct: limit > 0 ? Math.round((active / limit) * 1000) / 10 : null } };
+}
+// One card per class (generated from the centre's own class list) and one row per batch.
+function intelClassBatch({ classNames, students, batches, teachers, classFees, feeClasses, feeBatches, attendance, exams, marks }) {
+  const active = students.filter((s) => s.status === 'active'); const tName = Object.fromEntries(teachers.map((t) => [t.id, t.name]));
+  const attBy = (key) => { const m = {}; for (const a of attendance) { const k = key(a); if (!k) continue; const e = m[k] || (m[k] = { p: 0, t: 0 }); e.t++; if (a.status === 'present' || a.status === 'late') e.p++; } return m; };
+  const batchOfId = Object.fromEntries(batches.map((b) => [b.id, b])); const attBatch = attBy((a) => a.batchId); const attClass = attBy((a) => (batchOfId[a.batchId] || {}).className);
+  const examOf = Object.fromEntries(exams.map((e) => [e.id, e])); const exBatch = {}; const exClass = {};
+  for (const m of marks) { const e = examOf[m.examId]; if (!e || !(e.maxMarks > 0) || typeof m.marks !== 'number') continue; const pctv = (m.marks / e.maxMarks) * 100; const b = exBatch[e.batchId] || (exBatch[e.batchId] = { s: 0, n: 0 }); b.s += pctv; b.n++; const c = exClass[(batchOfId[e.batchId] || {}).className] || (exClass[(batchOfId[e.batchId] || {}).className] = { s: 0, n: 0 }); c.s += pctv; c.n++; }
+  const avg = (x) => (x && x.n ? Math.round((x.s / x.n) * 10) / 10 : null); const att = (x) => (x && x.t ? Math.round((x.p / x.t) * 1000) / 10 : null);
+  const names = [...classNames]; for (const s of active) if (s.className && !names.includes(s.className)) names.push(s.className); for (const b of batches) if (b.className && !names.includes(b.className)) names.push(b.className);
+  const fc = Object.fromEntries(feeClasses.map((c) => [c.className, c])); const fb = Object.fromEntries(feeBatches.map((c) => [c.className, c]));
+  const classes = names.map((name) => { const bl = batches.filter((b) => b.className === name && b.status !== 'inactive'); const tIds = new Set(); for (const b of bl) for (const id of b.teacherIds || []) tIds.add(id); for (const t of teachers) if ((t.classes || []).includes(name) && t.status !== 'inactive') tIds.add(t.id);
+    const subjects = new Set(); for (const b of bl) for (const x of b.subjects || []) subjects.add(x); const f = fc[name] || {};
+    return { className: name, configured: classNames.includes(name), students: active.filter((s) => s.className === name).length, batches: bl.map((b) => ({ id: b.id, name: b.name })), teachers: [...tIds].map((id) => tName[id] || 'Teacher'), subjects: [...subjects],
+      monthlyFeePaise: (classFees || {})[name] || 0, expectedPaise: f.billedPaise || 0, collectedPaise: f.collectedPaise || 0, pendingPaise: f.pendingPaise || 0, overduePaise: f.overduePaise || 0, efficiency: f.efficiency === undefined ? null : f.efficiency,
+      paid: f.paid || 0, partial: f.partial || 0, unpaid: f.unpaid || 0, attendancePct: att(attClass[name]), examAvgPct: avg(exClass[name]) }; });
+  const bRows = batches.filter((b) => b.status !== 'inactive').map((b) => { const f = fb[b.id] || {}; const n = active.filter((s) => s.batchId === b.id).length; const cap = b.capacity > 0 ? b.capacity : null;
+    return { id: b.id, name: b.name, className: b.className, subjects: b.subjects || [], teachers: (b.teacherIds || []).map((id) => tName[id] || 'Teacher'), students: n, capacity: cap, utilisationPct: cap ? Math.round((n / cap) * 1000) / 10 : null, feePaise: b.feePaise || 0,
+      expectedPaise: f.billedPaise || 0, collectedPaise: f.collectedPaise || 0, pendingPaise: f.pendingPaise || 0, efficiency: f.efficiency === undefined ? null : f.efficiency, attendancePct: att(attBatch[b.id]), examAvgPct: avg(exBatch[b.id]) }; });
+  return { classes, batches: bRows };
 }
 // --- intelligence rules end ---
 
@@ -2462,7 +2515,7 @@ const invalid = (checked) => new HttpsError('invalid-argument', Object.values(ch
 const STUDENT_ID = /^ST-[A-Z0-9]{6,20}$/;
 const BATCH_ID = /^BT-[A-Z0-9]{6,20}$/;
 const CYCLE = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
-const studentFields = (c, now) => ({ name: c.name, nameLower: c.name.toLowerCase(), className: c.className, schoolName: c.schoolName, guardianName: c.guardianName, guardianMobile: c.guardianMobile,
+const studentFields = (c, now) => ({ gender: c.gender || '', name: c.name, nameLower: c.name.toLowerCase(), className: c.className, schoolName: c.schoolName, guardianName: c.guardianName, guardianMobile: c.guardianMobile,
   studentMobile: c.studentMobile, address: c.address, subject: c.subject, subjects: c.subjects, batchId: c.batchId, joiningDate: c.joiningDate, joiningTime: c.joiningTime, joiningCycle: cycleOf(c.joiningDate), feeStartCycle: c.feeStartCycle || cycleOf(c.joiningDate),
   monthlyFeePaise: c.monthlyFeePaise, monthlyDiscountPaise: c.monthlyDiscountPaise || 0, dueDay: c.dueDay, admissionFeePaise: c.admissionFeePaise, openingBalancePaise: c.openingBalancePaise, notes: c.notes, updatedAt: now });
 
@@ -2554,7 +2607,7 @@ exports.tuitionStudentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
   let rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => (!cls || s.className === cls) && (!batchId || s.batchId === batchId) && (!q || s.nameLower.includes(q) || String(s.guardianMobile).includes(q) || s.guardianName.toLowerCase().includes(q)));
   rows.sort((a, b) => (a.nameLower < b.nameLower ? -1 : 1));
   const size = 25; const total = rows.length; const pages = Math.max(1, Math.ceil(total / size)); const page = Math.min(Math.max(1, Math.floor(Number(data.page)) || 1), pages);
-  rows = rows.slice((page - 1) * size, page * size).map((s) => ({ id: s.id, name: s.name, className: s.className, schoolName: s.schoolName, guardianName: s.guardianName, guardianMobile: s.guardianMobile, studentMobile: s.studentMobile,
+  rows = rows.slice((page - 1) * size, page * size).map((s) => ({ id: s.id, gender: s.gender || '', name: s.name, className: s.className, schoolName: s.schoolName, guardianName: s.guardianName, guardianMobile: s.guardianMobile, studentMobile: s.studentMobile,
     address: s.address, subject: s.subject, subjects: s.subjects || [], batchId: s.batchId, joiningDate: s.joiningDate, joiningTime: s.joiningTime, monthlyFeePaise: s.monthlyFeePaise, dueDay: s.dueDay, admissionFeePaise: s.admissionFeePaise,
     openingBalancePaise: s.openingBalancePaise, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, feePlan: s.feePlan || [], status: s.status, notes: s.notes }));
   return { items: rows, total, page, pages };
@@ -3222,6 +3275,41 @@ exports.coachingIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 },
     truncated: cur.truncated || (prev ? prev.truncated : false) };
 });
 
+
+// AZIZ Intelligence Phase 2: students, and classes and batches. Owner only, read only.
+const IST_DAY = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(ms));
+async function loadStudentsAndEvents(ctx) {
+  const [stSnap, evSnap] = await Promise.all([ctx.col('students').limit(1000).get(), ctx.col('audit').where('action', 'in', ['student-inactive', 'student-archived', 'student-active']).limit(2000).get()]);
+  const students = stSnap.docs.map((d) => { const x = d.data(); return { id: d.id, name: x.name || '', className: x.className || '', batchId: x.batchId || '', status: x.status || 'active', joiningDate: x.joiningDate || '', gender: x.gender || '' }; });
+  const events = evSnap.docs.map((d) => { const x = d.data(); return { studentId: x.studentId, to: String(x.action).replace('student-', ''), from: x.from || '', reason: x.reason || '', date: x.at && x.at.toMillis ? IST_DAY(x.at.toMillis()) : '' }; }).filter((e) => e.studentId && e.date);
+  return { students, events, truncated: stSnap.size >= 1000 || evSnap.size >= 2000 };
+}
+exports.coachingStudentIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean;
+  const { students, events, truncated } = await loadStudentsAndEvents(ctx); const limit = (ctx.inst.limits || {}).activeStudents || 0;
+  const b = intelBuckets(c.from, c.to, c.grain); const current = intelStudents({ students, events, from: c.from, to: c.to, buckets: b.buckets, today, limit });
+  const previous = c.prevFrom ? intelStudents({ students, events, from: c.prevFrom, to: c.prevTo, buckets: [], today, limit }) : null;
+  const rows = students.map((s) => ({ id: s.id, name: s.name, className: s.className, batchId: s.batchId, status: s.status, joiningDate: s.joiningDate, gender: s.gender }));
+  const nameOf = Object.fromEntries(students.map((s) => [s.id, s.name])); const classOfS = Object.fromEntries(students.map((s) => [s.id, s.className]));
+  return { period: { from: c.from, to: c.to, prevFrom: c.prevFrom, prevTo: c.prevTo, grain: b.grain }, today, generatedAt: Date.now(), current: { ...current, left: current.left.map((l) => ({ ...l, name: nameOf[l.studentId] || '', className: classOfS[l.studentId] || '' })) }, previous: previous && { ...previous, left: undefined, trend: undefined }, students: rows, truncated };
+});
+exports.coachingClassIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const checked = checkIntelPeriod(data, today); if (!checked.ok) throw invalid(checked); const c = checked.clean; const grace = graceOf(ctx);
+  const [stSnap, bSnap, tSnap, chSnap, attSnap, exSnap] = await Promise.all([ctx.col('students').limit(1000).get(), ctx.col('batches').limit(100).get(), ctx.col('teachers').limit(60).get(),
+    ctx.col('feeCharges').where('dueDate', '>=', c.from).where('dueDate', '<=', c.to).limit(PERIOD_CAP).get(), ctx.col('attendance').where('date', '>=', c.from).where('date', '<=', c.to).limit(5000).get(), ctx.col('exams').where('date', '>=', c.from).where('date', '<=', c.to).limit(200).get()]);
+  const students = stSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const batches = bSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const teachers = tSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const exams = exSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const marks = []; let markTrunc = false;
+  for (let i = 0; i < exams.length && marks.length < PERIOD_CAP; i += 10) { const snap = await ctx.col('marks').where('examId', 'in', exams.slice(i, i + 10).map((e) => e.id)).limit(PERIOD_CAP).get(); snap.docs.forEach((d) => marks.push(d.data())); if (snap.size >= PERIOD_CAP) markTrunc = true; }
+  const charges = chSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const classOf = Object.fromEntries(students.map((s) => [s.id, s.className])); const batchOf = Object.fromEntries(students.map((s) => [s.id, s.batchId || 'none']));
+  const feeClasses = intelClasses(charges, classOf, today, grace); const feeBatches = intelClasses(charges, batchOf, today, grace).map((r) => ({ ...r, className: r.className }));
+  const profile = ctx.inst.profile || {}; const result = intelClassBatch({ classNames: Array.isArray(profile.classes) ? profile.classes : [], students, batches, teachers, classFees: profile.classFees || {}, feeClasses, feeBatches, attendance: attSnap.docs.map((d) => d.data()), exams, marks });
+  const used = (ctx.inst.usage || {}).batches || batches.filter((b) => b.status !== 'inactive').length; const limits = ctx.inst.limits || {};
+  const capRows = result.batches.filter((x) => x.capacity); const capTotal = capRows.reduce((a, x) => a + x.capacity, 0); const capUsed = capRows.reduce((a, x) => a + x.students, 0);
+  return { period: { from: c.from, to: c.to }, today, generatedAt: Date.now(), ...result, subscription: { batchesUsed: used, batchLimit: limits.batches || 0 }, classroom: { batchesWithCapacity: capRows.length, seats: capTotal, seated: capUsed, utilisationPct: capTotal ? Math.round((capUsed / capTotal) * 1000) / 10 : null },
+    truncated: chSnap.size >= PERIOD_CAP || attSnap.size >= 5000 || markTrunc };
+});
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};
   const ctx = await requireInstitution(request, data);
