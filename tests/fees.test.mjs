@@ -96,7 +96,7 @@ test('server: new functions exist, are owner-only coaching, use transactions and
 
 const ui = read('public/fees-ui.mjs'); const inst = read('public/institution.mjs');
 test('screens: Fees & Finance has the eight tabs, class cards, ledger, search and filters, and every number comes from the server', () => {
-  for (const t of ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Expenses', 'Profit & Loss', 'Reports', 'Fee Settings']) assert.ok(ui.includes("'" + t + "'"), t);
+  for (const t of ['Overview', 'Class-wise Fees', 'Payments', 'Expenses', 'Profit & Loss', 'Reports', 'Fee Settings']) assert.ok(ui.includes("'" + t + "'"), t);
   for (const s of ['coachingFeesByClass', 'coachingStudentLedger', 'coachingChargeRelief', 'coachingChargeAdd', 'tuitionPaymentRecord', 'tuitionPaymentReverse', 'View details', 'Search name, ID or mobile', 'Highest due', 'Outstanding fees by age', 'Collection efficiency', 'Advance credit']) assert.ok(ui.includes(s), s);
   assert.doesNotMatch(ui, /Math\.random\(\)\s*\*|faker|dummy|sample data/i, 'no invented numbers');
   assert.match(ui, /Nothing is shown here until real records exist/);

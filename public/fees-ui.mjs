@@ -1,4 +1,4 @@
-// Fees & Finance for a coaching centre (owner only): Overview, Class-wise Fees, Student Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
+// Fees & Finance for a coaching centre (owner only): Overview, Class-wise Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
 // Every number comes from the server (coachingFeesByClass, coachingStudentLedger, tuitionPayments, tuitionReport). This file only draws screens.
 import { pdfFromJpegs } from './coaching-ui.mjs?v=tc-17';
 import { accountsTab } from './accounts-ui.mjs?v=ac-1';
@@ -15,7 +15,7 @@ const shiftMonth = (c, n) => { const [y, m] = c.split('-').map(Number); return n
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque'], ['other', 'Other']];
 const methodName = (m) => (m === 'advance' ? 'Advance credit' : (METHODS.find((x) => x[0] === m) || [0, m || ''])[1]);
-const TABS = ['Overview', 'Class-wise Fees', 'Student Fees', 'Payments', 'Daily Register', 'Salaries', 'Expenses', 'Other Income', 'Profit & Loss', 'Reminders', 'Reports', 'Audit History', 'Fee Settings'];
+const TABS = ['Overview', 'Class-wise Fees', 'Payments', 'Daily Register', 'Salaries', 'Expenses', 'Other Income', 'Profit & Loss', 'Reminders', 'Reports', 'Audit History', 'Fee Settings'];
 const STATUS = { paid: ['Paid', 'paid'], partial: ['Partially paid', 'partial'], unpaid: ['Unpaid', 'partial'], overdue: ['Overdue', 'overdue'], waived: ['Waived', 'paid'], none: ['No charge', 'archived'] };
 const kindLabel = (c) => (c.kind === 'monthly' ? monthLabel(c.cycle) : c.kind === 'admission' ? 'Admission fee' : c.kind === 'opening' ? 'Opening balance' : c.title || (c.kind === 'exam' ? 'Examination fee' : 'Other fee'));
 const pctChange = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null);
@@ -181,7 +181,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
         h('div', { class: 'fx-panel' }, h('h3', {}, 'Outstanding fees by age'), agTotal ? [['Not yet due', ag.current, 'info'], ['1–30 days overdue', ag.d30, 'warn'], ['31–60 days', ag.d60, 'warn'], ['61–90 days', ag.d90, 'bad'], ['Over 90 days', ag.d90p, 'bad']].map(([l, v, tone]) => h('div', { class: 'fx-line' }, h('span', {}, l), h('b', {}, money(v)), bar(agTotal ? Math.round(v * 100 / agTotal) : 0, tone))) : h('p', { class: 'empty' }, 'Nothing outstanding.')),
         h('div', { class: 'fx-panel' }, h('h3', {}, 'Received by method in ' + monthLabel(S.cycle)), r.receiptsPaise ? METHODS.map(([k, l]) => (r.byMethod[k] ? h('div', { class: 'fx-line' }, h('span', {}, l), h('b', {}, money(r.byMethod[k])), bar(Math.round(r.byMethod[k] * 100 / r.receiptsPaise), 'info')) : null)) : h('p', { class: 'empty' }, 'No payments received in this month.'))),
       h('div', { class: 'fx-panel' }, h('h3', {}, 'Class-wise collection'), d.classes.some((c) => c.billedPaise) ? d.classes.filter((c) => c.billedPaise).map((c) => h('div', { class: 'fx-line' }, h('span', {}, c.className), h('b', {}, money(c.collectedPaise) + ' of ' + money(c.billedPaise)), bar(c.percent, c.percent >= 80 ? 'good' : c.percent >= 40 ? 'warn' : 'bad'))) : h('p', { class: 'empty' }, 'Nothing billed in this month.')),
-      h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { S.tab = 'Student Fees'; draw(); } }, 'Record payment'), h('button', { type: 'button', onclick: () => { S.tab = 'Class-wise Fees'; draw(); } }, 'Class-wise fees'), h('button', { type: 'button', onclick: () => { S.tab = 'Reports'; draw(); } }, 'Reports')),
+      h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => { S.tab = 'Class-wise Fees'; S.cls = ''; draw(); } }, 'Record payment'), h('button', { type: 'button', onclick: () => { S.tab = 'Class-wise Fees'; draw(); } }, 'Class-wise fees'), h('button', { type: 'button', onclick: () => { S.tab = 'Reports'; draw(); } }, 'Reports')),
       h('p', { class: 'hint' }, 'Teacher salaries, other expenses and profit arrive in the next phases. Until they are recorded nothing is estimated here, so no figure on this page is a guess.'));
   }
 
@@ -191,7 +191,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
     if (S.cls) {
       const c = d.classes.find((x) => x.className === S.cls) || { className: S.cls, students: 0, billedPaise: 0, collectedPaise: 0, pendingPaise: 0, prevDuePaise: 0, percent: 0 };
       const paint = () => { const rows = keep(d.rows.filter((r) => r.className === S.cls)); put(list, filterBar(rows, paint), rowTable(rows)); }; const list = h('div', {});
-      put(out, monthBar(), h('div', { class: 'crumb' }, h('button', { type: 'button', onclick: () => { S.cls = ''; run(); } }, '← All classes'), h('b', {}, S.cls + ' · ' + c.students + ' students · ' + monthLabel(S.cycle))),
+      put(out, monthBar(h('button', { type: 'button', onclick: () => dl('student-fees-' + S.cls.replace(/[^A-Za-z0-9]+/g, '-') + '-' + S.cycle + '.csv', exportRows(keep(d.rows.filter((r) => r.className === S.cls)))) }, 'Download list (CSV)')), h('div', { class: 'crumb' }, h('button', { type: 'button', onclick: () => { S.cls = ''; run(); } }, '← All classes'), h('b', {}, S.cls + ' · ' + c.students + ' students · ' + monthLabel(S.cycle))),
         h('div', { class: 'grid fx-grid' }, card('Billed', money(c.billedPaise)), card('Collected', money(c.collectedPaise), 'good'), card('Pending', money(c.pendingPaise), 'warn'), card('Earlier dues', money(c.prevDuePaise), 'bad')), bar(c.percent, 'good'), list); paint(); return;
     }
     const view = h('span', { class: 'seg' }, [['cards', 'Cards'], ['table', 'Table']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': S.mode === k ? 'true' : 'false', onclick: () => { S.mode = k; run(); } }, l)));
@@ -203,7 +203,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
       h('button', { class: 'gold', type: 'button', onclick: () => open(c.className) }, 'View details'))));
     const tbl = table(['Class', 'Students', 'Monthly fee', 'Billed', 'Collected', 'Pending', 'Earlier dues', 'Paid', 'Partial', 'Unpaid', 'Overdue', 'Collection', ''], d.classes.map((c) => h('tr', {}, h('td', {}, h('b', {}, c.className)), h('td', {}, String(c.students)), h('td', {}, c.classFeePaise ? money(c.classFeePaise) : '—'), h('td', {}, money(c.billedPaise)), h('td', {}, money(c.collectedPaise)), h('td', {}, money(c.pendingPaise)), h('td', {}, money(c.prevDuePaise)),
       h('td', {}, String(c.paid)), h('td', {}, String(c.partial)), h('td', {}, String(c.unpaid)), h('td', {}, String(c.overdue)), h('td', {}, c.percent + '%'), h('td', {}, h('button', { type: 'button', onclick: () => open(c.className) }, 'Details')))), 'No classes yet.');
-    put(out, monthBar(view), d.classes.length ? (S.mode === 'cards' ? cards : tbl) : h('p', { class: 'empty' }, 'No classes yet. Choose your classes in Settings → Academic Setup, then set their fees in Fee Settings.'));
+    put(out, monthBar([view, h('button', { type: 'button', onclick: () => dl('student-fees-all-classes-' + S.cycle + '.csv', exportRows(d.rows)) }, 'Download list (CSV)')]), d.classes.length ? (S.mode === 'cards' ? cards : tbl) : h('p', { class: 'empty' }, 'No classes yet. Choose your classes in Settings → Academic Setup, then set their fees in Fee Settings.'));
     try { const b = await api('coachingFeesByBatch', { cycle: S.cycle }); if (b.items.length) out.append(h('h2', {}, 'By batch'), table(['Batch', 'Students', 'Batch fee', 'Billed', 'Collected', 'Pending'], b.items.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, String(x.students)), h('td', {}, x.feePaise ? money(x.feePaise) : '—'), h('td', {}, money(x.billedPaise)), h('td', {}, money(x.collectedPaise)), h('td', {}, money(x.pendingPaise)))), '')); } catch { /* the batch table is optional */ }
   }
 
