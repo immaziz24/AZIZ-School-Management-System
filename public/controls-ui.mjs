@@ -45,7 +45,7 @@ function parts(kit, out) {
   // ---------- Reminders ----------
   async function reminders() {
     const d = await load(); const owing = d.rows.filter((r) => r.balancePaise + r.prevDuePaise > 0); const st = (kit.R = kit.R || { f: 'overdue', cls: '', q: '' });
-    const classes = [...new Set(owing.map((r) => r.className))].sort(); const list = h('div', {});
+    const classes = [...new Set(owing.map((r) => r.className))].sort((x, y) => String(x).localeCompare(String(y), 'en', { numeric: true })); const list = h('div', {});
     const f = sel('f', [['overdue', 'Overdue'], ['all', 'Everyone who owes'], ['never', 'Never reminded'], ['nomobile', 'No mobile number']], st.f); const c = sel('cls', [['', 'All classes'], ...classes.map((x) => [x, x])], st.cls); const q = inp('q', 'search', st.q, { placeholder: 'Search student or guardian' });
     const paint = () => { const rows = owing.filter((r) => (!st.cls || r.className === st.cls) && (!st.q || (r.name + ' ' + r.guardianName + ' ' + r.guardianMobile).toLowerCase().includes(st.q)) && (st.f === 'all' || (st.f === 'overdue' && r.overdue) || (st.f === 'never' && !r.lastReminderOn) || (st.f === 'nomobile' && !r.guardianMobile))).sort((a, b) => (b.balancePaise + b.prevDuePaise) - (a.balancePaise + a.prevDuePaise));
       const total = rows.reduce((a, r) => a + r.balancePaise + r.prevDuePaise, 0);
@@ -98,7 +98,7 @@ function parts(kit, out) {
       const d = await api('coachingFeesByClass', { cycle: p.cycle }); const tt = d.totals;
       if (type === 'classes') return { title: 'Class-wise fee collection', subtitle: label(p.cycle), summary: [S1('Billed', tt.billedPaise), S1('Collected', tt.collectedPaise, 'good'), S1('Pending', tt.pendingPaise, 'bad')],
         parts: [T('Classes', [{ h: 'Class', v: (x) => x.className }, { h: 'Students', n: 1, v: (x) => x.students }, { h: 'Billed', m: 1, v: (x) => x.billedPaise }, { h: 'Collected', m: 1, v: (x) => x.collectedPaise }, { h: 'Pending', m: 1, v: (x) => x.pendingPaise }, { h: 'Earlier dues', m: 1, v: (x) => x.prevDuePaise }, { h: 'Overdue', n: 1, v: (x) => x.overdue }, { h: 'Collection', n: 1, v: (x) => x.percent + '%' }], d.classes)] };
-      const rows = d.rows.filter((r) => r.balancePaise + r.prevDuePaise > 0).sort((a, b) => (a.className < b.className ? -1 : a.className > b.className ? 1 : b.balancePaise + b.prevDuePaise - (a.balancePaise + a.prevDuePaise)));
+      const rows = d.rows.filter((r) => r.balancePaise + r.prevDuePaise > 0).sort((a, b) => (String(a.className).localeCompare(String(b.className), 'en', { numeric: true }) || b.balancePaise + b.prevDuePaise - (a.balancePaise + a.prevDuePaise)));
       return { title: 'Outstanding fees', subtitle: label(p.cycle), summary: [S1('Students who owe', 0), ['Students who owe', String(rows.length), 'bad'], S1('Total outstanding', rows.reduce((a, r) => a + r.balancePaise + r.prevDuePaise, 0), 'bad')].slice(1),
         parts: [T('Students', [{ h: 'Student', v: (x) => x.name }, { h: 'Class', v: (x) => x.className }, { h: 'Guardian', v: (x) => x.guardianName }, { h: 'Mobile', v: (x) => x.guardianMobile }, { h: 'This month', m: 1, v: (x) => x.balancePaise }, { h: 'Earlier', m: 1, v: (x) => x.prevDuePaise }, { h: 'Total owed', m: 1, v: (x) => x.balancePaise + x.prevDuePaise }, { h: 'Due date', v: (x) => (x.nextDue ? dmy(x.nextDue) : '') }], rows)] };
     }

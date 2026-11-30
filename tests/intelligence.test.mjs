@@ -157,7 +157,7 @@ test('server: teacher, attendance, academic and operations intelligence are owne
 });
 
 // ---- Phase 4: smart insights and forecasts ----
-const lib4 = new Function(grab('tuition') + grab('finance') + grab('intelligence') + grab('coaching') + '\n; return { checkInsightSettings, intelCapacityForecast, intelAbsentStudents, intelAttendanceShift, intelExamAlerts, intelAgeingStudents, intelRetentionList, intelInsights, INSIGHT_DEFAULTS };')();
+const lib4 = new Function(grab('tuition') + grab('finance') + grab('intelligence') + grab('coaching') + '\n; return { checkInsightSettings, intelCapacityForecast, intelAbsentStudents, intelAttendanceShift, intelExamAlerts, intelAgeingStudents, intelRetentionList, intelInsights, intelForecast, intelClassesWithoutTeacher, intelFollowUps, intelHistorySeries, INSIGHT_DEFAULTS };')();
 const F4 = (o = {}) => ({ today: '2026-11-30', settings: { ...lib4.INSIGHT_DEFAULTS }, collectionPct: 90, collectionBilled: 100000, dues: [], out: [], salary: { count: 0, totalPaise: 0, overdueCount: 0 }, classesWithoutTeacher: [], emptyBatches: [], attendance: { enough: false }, absentCount: 0, examAlerts: [], conflictCount: 0, cash: { inPaise: 0, outPaise: 0 }, forecast: null, usage: [], fullBatches: [], capacity: null, ...o });
 test('phase 4: settings are validated and defaulted', () => {
   assert.equal(lib4.checkInsightSettings({}).clean.collectionTargetPct, 85);
@@ -169,7 +169,7 @@ test('phase 4: each rule fires with title, explanation, metric, priority, action
   const all = lib4.intelInsights(F4({ collectionPct: 40, dues: [{ cycle: '2026-09', unpaidPaise: 100000 }, { cycle: '2026-10', unpaidPaise: 150000 }], out: [{ cycle: '2026-09', outPaise: 100000 }, { cycle: '2026-10', outPaise: 150000 }], salary: { count: 2, totalPaise: 5000000, overdueCount: 1 },
     classesWithoutTeacher: ['Class 7'], emptyBatches: [{ id: 'B1', name: 'Eve' }], attendance: { enough: true, recentRate: 70, priorRate: 85, dropPts: 15 }, absentCount: 4, examAlerts: [{ examId: 'E1', name: 'Unit 1', passRatePct: 20, graded: 30 }], conflictCount: 2, cash: { inPaise: 1000, outPaise: 9000 },
     forecast: { projectedSurplusPaise: -500000, projectedCollectionPaise: 100000, projectedOutPaise: 600000, historicMonths: 3 }, usage: [{ key: 'activeStudents', label: 'Active students', used: 240, limit: 250, pct: 96 }], fullBatches: [{ id: 'B2', name: 'Morning', capacity: 20, students: 19 }], capacity: { enough: true, monthsToFull: 3, reason: 'x', active: 240, limit: 250 } }));
-  const rules = all.map((i) => i.rule); for (const r of ['collection-low', 'dues-rising', 'expenses-up', 'salary-pending', 'class-no-teacher-Class 7', 'batch-empty', 'attendance-down', 'repeat-absence', 'exam-E1', 'timetable-conflict', 'cash-out-over-in', 'forecast-short', 'capacity-activeStudents', 'batch-full-B2', 'capacity-estimate']) assert.ok(rules.includes(r), r);
+  const rules = all.map((i) => i.rule); for (const r of ['collection-low', 'dues-rising', 'expenses-up', 'salary-pending', 'classes-no-teacher', 'batch-empty', 'attendance-down', 'repeat-absence', 'exams-low-pass', 'timetable-conflict', 'cash-out-over-in', 'forecast-short', 'limits-near', 'batches-full', 'capacity-estimate']) assert.ok(rules.includes(r), r);
   for (const i of all) { assert.ok(i.title && i.explanation && i.metric.label && i.metric.value && i.action && i.link && i.date === '2026-11-30'); assert.match(i.priority, /^(high|medium|low)$/); assert.match(i.key, /:2026-11$/); }
   assert.equal(all[0].priority, 'high'); assert.ok(all.findIndex((i) => i.priority === 'low') > all.findIndex((i) => i.priority === 'medium'));
 });
@@ -216,6 +216,31 @@ test('server: insights callable is owner only and read only; the update callable
   assert.match(ub, /INSIGHT_KEY\.test/);
 });
 test('ui: smart insights page is wired with dismiss, resolve, settings and links', () => {
-  const u = read('public/intelligence-ui.mjs'); assert.match(u, /coachingInsightsIntelligence/); assert.match(u, /coachingInsightUpdate/); assert.match(u, /'Smart Insights'/); assert.match(u, /Mark resolved/); assert.match(u, /Dismiss/); assert.match(u, /Save settings/); assert.match(u, /\(estimate\)/);
+  const u = read('public/intelligence-ui.mjs') + read('public/intelligence-insights.mjs'); assert.match(u, /coachingInsightsIntelligence/); assert.match(u, /coachingInsightUpdate/); assert.match(u, /'Smart Insights'/); assert.match(u, /Mark resolved/); assert.match(u, /Dismiss/); assert.match(u, /Save settings/); assert.match(u, /estimate/i);
   assert.ok(ui.PAGES.includes('Smart Insights'));
+});
+test('redesign: forecast counts active students from fee plans, never double counts existing charges, and says N/A without history', () => {
+  const st = [{ id: 'A', status: 'active', feePlan: { type: 'monthly', amountPaise: 100000 }, monthlyFeePaise: 100000, joiningCycle: '2026-01' }, { id: 'B', status: 'inactive', monthlyFeePaise: 50000 }];
+  const r = lib4.intelForecast(st, [{ efficiency: 80, outPaise: 10000 }, { efficiency: 90, outPaise: 20000 }], '2026-11-30', { A: 90000 });
+  assert.equal(r.cycle, '2026-12'); assert.equal(r.expectedBillingPaise, 90000); assert.equal(r.students, 1);
+  assert.equal(r.projectedCollectionPaise, Math.round(90000 * 0.85)); assert.equal(r.projectedOutPaise, 15000);
+  const none = lib4.intelForecast(st, [{ efficiency: 80, outPaise: 10000 }], '2026-11-30', {}); assert.equal(none.projectedCollectionPaise, null); assert.equal(none.projectedOutPaise, null); assert.equal(none.projectedSurplusPaise, null);
+});
+test('redesign: a class has a teacher when any authoritative record says so', () => {
+  const students = [{ id: 's1', status: 'active', className: 'Class 5' }, { id: 's2', status: 'active', className: 'Class 6' }, { id: 's3', status: 'active', className: 'Class 7' }];
+  const batches = [{ id: 'b5', className: 'Class 5', teacherIds: ['t1'] }, { id: 'b6', className: 'Class 6', teacherIds: [] }, { id: 'b7', className: 'Class 7', teacherIds: [] }];
+  const teachers = [{ id: 't1', status: 'active', classes: [] }, { id: 't2', status: 'active', classes: ['Class 7'] }];
+  const sessions = [{ id: 'x', batchId: 'b6', teacherId: 't1' }];
+  assert.deepEqual(lib4.intelClassesWithoutTeacher({ students, batches, sessions, teachers }), []);
+  assert.deepEqual(lib4.intelClassesWithoutTeacher({ students, batches, sessions: [], teachers: [{ id: 't1', status: 'active', classes: [] }] }), ['Class 6', 'Class 7']);
+});
+test('redesign: unique-student follow-ups group several charges into one row', () => {
+  const students = [{ id: 'S1', name: 'Asha', className: 'Class 7', batchId: 'B1', status: 'active' }]; const open = [{ id: 'c1', studentId: 'S1', cycle: '2026-08', dueDate: '2026-08-10', balancePaise: 100000 }, { id: 'c2', studentId: 'S1', cycle: '2026-09', dueDate: '2026-09-10', balancePaise: 100000 }];
+  const rows = lib4.intelFollowUps({ students, batches: [{ id: 'B1', name: 'Morning' }], open: open.map((c) => ({ ...c, amountPaise: c.balancePaise, paidPaise: 0 })), absent: [], lastPay: { S1: '2026-07-01' }, today: '2026-11-30', grace: 0, settings: { ...lib4.INSIGHT_DEFAULTS } });
+  assert.equal(rows.length, 1); assert.equal(rows[0].studentId, 'S1'); assert.equal(rows[0].unpaidCharges, 2); assert.equal(rows[0].outstandingPaise, 200000); assert.equal(rows[0].oldestDue, '2026-08-10'); assert.equal(rows[0].batchName, 'Morning');
+});
+test('redesign: layout has no width cap, one export dialog, grouped navigation and a batch filter', () => {
+  const ui = read('public/intelligence-ui.mjs'); const kit = read('public/intelligence-kit.mjs');
+  assert.match(ui, /classList\.add\('wide'\)/); assert.doesNotMatch(kit, /\.iq\{[^}]*max-width:1100px/); assert.match(ui, /NAV_GROUPS/); assert.match(ui, /Export Report/); assert.match(ui, /openExport/); assert.match(ui, /batchId/); assert.match(ui, /Include student names/);
+  assert.doesNotMatch(ui, /reportBar|filterBar/);
 });

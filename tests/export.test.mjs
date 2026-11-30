@@ -45,13 +45,13 @@ test('security: every intelligence and summary callable is owner only, stays ins
     assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/, n); assert.doesNotMatch(body, /\bdb\.(collection|doc|collectionGroup)\(/, n + ' must use only its own tenant');
     const writes = /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)|tx\.(set|update|delete)/.test(body);
     if (/Intelligence$/.test(n)) assert.equal(writes, false, n + ' must be read only'); }
-  const save = src.indexOf('exports.coachingSummarySave = '); const sb = src.slice(save, src.indexOf('\nexports.', save + 10)); assert.deepEqual([...sb.matchAll(/ctx\.doc\('([^'/]+)/g)].map((m) => m[1]), ['analyticsSummaries']); assert.doesNotMatch(sb, /data\.(cycles|values|summary)/);
+  const save = src.indexOf('exports.coachingSummarySave = '); const sb = src.slice(save, src.indexOf('\nexports.', save + 10)); assert.deepEqual([...sb.matchAll(/ctx\.doc\('([^'/]+)/g)].map((m) => m[1]), ['config', 'analyticsSummaries']); assert.ok(sb.includes("ctx.doc('config/summaryMeta')")); assert.match(sb, /resource-exhausted/); assert.doesNotMatch(sb, /data\.(cycles|values|summary)/);
 });
 test('hosting: every module the intelligence screens import is allowed by the web server rules', () => {
-  const rules = read('.htaccess'); for (const f of ['intelligence-ui', 'intelligence-export']) assert.ok(rules.includes(f + '\\.mjs'), f);
+  const rules = read('.htaccess'); for (const f of ['intelligence-ui', 'intelligence-export', 'intelligence-kit', 'intelligence-insights']) assert.ok(rules.includes(f + '\\.mjs'), f);
   const ui = read('public/intelligence-ui.mjs'); assert.match(ui, /from '\.\/intelligence-export\.mjs\?v=/); assert.ok(read('public/intelligence-export.mjs').length > 1000);
 });
 test('ui: every download is a real button wired to a real maker, and the full report visits every page', () => {
-  const ui = read('public/intelligence-ui.mjs'); for (const w of ['dashboardPng', 'buildPdf', 'buildXlsx', 'csvText', 'zipStore', 'collectAll', 'Full HD', 'Ultra HD', 'coachingSummarySave', 'coachingSummaryIntelligence']) assert.ok(ui.includes(w), w);
+  const ui = read('public/intelligence-ui.mjs') + read('public/intelligence-insights.mjs') + read('public/intelligence-kit.mjs'); for (const w of ['dashboardPng', 'buildPdf', 'buildXlsx', 'csvText', 'zipStore', 'collectAll', 'Full HD', 'Ultra HD', 'coachingSummarySave', 'coachingSummaryIntelligence']) assert.ok(ui.includes(w), w);
   assert.match(ui, /for \(let i = 0; i < PAGES\.length; i\+\+\)/); assert.match(ui, /aria-live/); assert.match(ui, /focus-visible/);
 });

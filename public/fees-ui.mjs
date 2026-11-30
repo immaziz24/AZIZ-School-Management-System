@@ -107,7 +107,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
   const root = h('div', { class: 'fx' }); body.append(root);
   let content;
   const draw = () => {
-    put(root, h('div', { class: 'fx-tabs', role: 'tablist' }, tabs.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; draw(); } }, t))), content = h('div', {}, loading()));
+    put(root, h('div', { class: 'fx-tabs', role: 'tablist', style: 'display:flex;flex-wrap:wrap;overflow:visible;gap:.45rem' }, tabs.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; draw(); } }, t))), content = h('div', {}, loading()));
     run();
   };
   const run = async () => {
@@ -120,7 +120,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
       else await ({ 'Overview': overview, 'Class-wise Fees': classWise, 'Student Fees': studentFees, 'Payments': payments, 'Reports': reports, 'Fee Settings': feeSettings })[S.tab](out);
     } catch (e) { put(out, h('p', { class: 'err' }, failText(e))); }
   };
-  const load = async (force) => { if (force || !S.data || S.data.cycle !== S.cycle) S.data = await api('coachingFeesByClass', { cycle: S.cycle }); return S.data; };
+  const load = async (force) => { if (force || !S.data || S.data.cycle !== S.cycle) S.data = await api('coachingFeesByClass', { cycle: S.cycle }); if (S.data && Array.isArray(S.data.classes)) S.data.classes.sort((x, y) => String(x.className).localeCompare(String(y.className), 'en', { numeric: true })); return S.data; };
   const monthBar = (extra) => { const m = inp('cycle', 'month', S.cycle); m.addEventListener('change', () => { if (m.value) { S.cycle = m.value; S.data = null; run(); } });
     return h('div', { class: 'toolbar' }, h('button', { type: 'button', 'aria-label': 'Previous month', onclick: () => { S.cycle = shiftMonth(S.cycle, -1); S.data = null; run(); } }, '‹'), h('label', {}, 'Billing month', m), h('button', { type: 'button', 'aria-label': 'Next month', onclick: () => { S.cycle = shiftMonth(S.cycle, 1); S.data = null; run(); } }, '›'), extra || null); };
 
@@ -149,7 +149,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
   const FILTERS = [['all', 'All'], ['paid', 'Paid'], ['partial', 'Partial'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue']];
   const SORTS = [['name', 'Name'], ['due', 'Highest due'], ['class', 'Class']];
   const keep = (rows) => rows.filter((r) => (!S.q || (r.name + ' ' + r.studentId + ' ' + r.guardianMobile).toLowerCase().includes(S.q)) && (S.filter === 'all' || (S.filter === 'overdue' ? r.overdue : S.filter === 'paid' ? r.status === 'paid' || r.status === 'waived' : r.status === S.filter)))
-    .sort((a, b) => (S.sort === 'due' ? (b.balancePaise + b.prevDuePaise) - (a.balancePaise + a.prevDuePaise) : S.sort === 'class' ? (a.className + a.name < b.className + b.name ? -1 : 1) : (a.name < b.name ? -1 : 1)));
+    .sort((a, b) => (S.sort === 'due' ? (b.balancePaise + b.prevDuePaise) - (a.balancePaise + a.prevDuePaise) : S.sort === 'class' ? (String(a.className).localeCompare(String(b.className), 'en', { numeric: true }) || String(a.name).localeCompare(String(b.name))) : (a.name < b.name ? -1 : 1)));
   const filterBar = (rows, repaint, withClass, classes) => {
     const search = inp('q', 'search', S.q, { placeholder: 'Search name, ID or mobile', 'aria-label': 'Search students' }); search.addEventListener('input', () => { S.q = search.value.trim().toLowerCase(); repaint(); });
     const sort = sel('sort', SORTS, S.sort); sort.setAttribute('aria-label', 'Sort'); sort.addEventListener('change', () => { S.sort = sort.value; repaint(); });
@@ -209,7 +209,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
 
   // ---------- Student Fees ----------
   async function studentFees(out) {
-    const d = await load(); const classes = [...new Set(d.rows.map((r) => r.className))].sort(); const list = h('div', {});
+    const d = await load(); const classes = [...new Set(d.rows.map((r) => r.className))].sort((x, y) => String(x).localeCompare(String(y), 'en', { numeric: true })); const list = h('div', {});
     const paint = () => { const rows = keep(d.rows.filter((r) => !S.stClass || r.className === S.stClass)); put(list, filterBar(rows, paint, true, classes), rowTable(rows), h('p', { class: 'hint' }, rows.length + ' of ' + d.rows.length + ' students')); };
     put(out, monthBar(h('button', { type: 'button', onclick: () => dl('student-fees-' + S.cycle + '.csv', exportRows(keep(d.rows))) }, 'Download list (CSV)')), list); paint();
   }
