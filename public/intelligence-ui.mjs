@@ -1,4 +1,5 @@
 // AZIZ Intelligence, Phase 1: financial analytics for the owner of a coaching centre.
+import { buildPdf, buildXlsx, csvText, zipStore, csvCell as xCsvCell } from './intelligence-export.mjs?v=iq-1';
 // Every number comes from the owner-only coachingIntelligence callable. Nothing is invented here: when the server has too little data it sends null and this page shows "N/A".
 const NS = 'http://www.w3.org/2000/svg';
 const GOLD = '#D8B45F'; const GOLD2 = '#EACB80'; const POS = '#35C98D'; const NEG = '#EF6464'; const WARN = '#F2AD55'; const INFO = '#60A5FA'; const VIOLET = '#A78BFA';
@@ -64,7 +65,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // Change against the comparison period. Returns null when there is nothing to compare with.
 export function change(cur, prev) { if (cur === null || cur === undefined || prev === null || prev === undefined) return null; if (prev === 0) return cur === 0 ? { pct: 0, dir: 0 } : { pct: null, dir: cur > 0 ? 1 : -1 }; return { pct: Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10, dir: cur > prev ? 1 : cur < prev ? -1 : 0 }; }
 const axisMax = (v) => { if (v <= 0) return 100; const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
-const csvCell = (v) => '"' + String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@\t\r])/, "'$1") + '"';
+const csvCell = xCsvCell;
 const rupeeCsv = (p) => (p === null || p === undefined ? '' : (p / 100).toFixed(2));
 
 // ---------- SVG charts. Each returns an SVG string so the same picture can be shown on screen and exported as a PNG in either theme. ----------
@@ -163,6 +164,7 @@ export function svgScatter(t, { points, xLabel, yLabel }) {
 
 // ---------- exporting ----------
 const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const SHEET_ABBR = { 'Executive Overview': 'Overview', 'Smart Insights': 'Insights', 'Classes & Batches': 'Classes', 'Fees & Collections': 'Fees', 'Profit & Cash Flow': 'Profit', Attendance: 'Attend', Academics: 'Academics', Operations: 'Ops' };
 const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const exportName = (report, period, ext) => 'AZIZ-Coaching-' + fileSafe(report) + '-' + fileSafe(period) + '.' + ext;
 // A chart as a finished picture: centre name and report title at the top, the chart in the middle, the AZIZ line at the bottom.
@@ -182,6 +184,28 @@ export async function chartPng({ svgFor, title, centre, period, size = '1920x108
 }
 
 // ---------- page styling, added once ----------
+
+// ---------- whole-page pictures and PDF chart pictures ----------
+const svgSize = (svg) => { const m = /viewBox="0 0 (\d+) (\d+)"/.exec(svg); return m ? [Number(m[1]), Number(m[2])] : [900, 340]; };
+const loadSvg = (svg) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('A chart picture could not be made.')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+async function toJpeg(svgFor) {
+  const svg = svgFor(THEMES.light); const [w, h] = svgSize(svg); const img = await loadSvg(svg); const k = 2; const cv = document.createElement('canvas'); cv.width = w * k; cv.height = h * k; const g = cv.getContext('2d'); g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.92)); return { data: new Uint8Array(await blob.arrayBuffer()), w, h, pw: cv.width, ph: cv.height };
+}
+// The whole page as one tall picture: header, key figures and every chart. Full HD is 1920 wide, Ultra HD is 3840 wide.
+export async function dashboardPng({ centre, title, period, filters, kpis, items, width = 1920, theme = 'dark' }) {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready; const t = THEMES[theme] || THEMES.dark; const charts = items.filter((i) => i.svgFor); const card = theme === 'dark' ? '#1B2740' : '#F4F1E8';
+  const imgs = []; for (const c of charts) { const svg = c.svgFor(t); const [sw, sh] = svgSize(svg); imgs.push({ c, img: await loadSvg(svg), sw, sh }); }
+  const per = 4; const kw = (1800 - 20 * (per - 1)) / per; const kRows = Math.ceil(kpis.length / per); let H = 170 + kRows * 130 + (kRows ? 20 : 0); const cw = 890; const rowsY = [];
+  for (let i = 0; i < imgs.length; i += 2) { const pair = imgs.slice(i, i + 2); const hh = Math.max(...pair.map((p) => 56 + p.sh * (cw / p.sw))) + 24; rowsY.push({ y: H, hh, pair }); H += hh; } H += 90;
+  const maxPx = 15000; const s = Math.min(width / 1920, maxPx / H); const cv = document.createElement('canvas'); cv.width = Math.round(1920 * s); cv.height = Math.round(H * s); const g = cv.getContext('2d'); g.scale(s, s);
+  const F = (px, wt = 400) => wt + ' ' + px + 'px Inter,Segoe UI,Arial,sans-serif'; g.fillStyle = t.bg; g.fillRect(0, 0, 1920, H); g.textBaseline = 'alphabetic';
+  g.fillStyle = theme === 'dark' ? GOLD : '#8A6A1C'; g.font = F(44, 700); g.fillText(centre, 60, 80); g.fillStyle = t.text; g.font = F(32, 600); g.fillText(title, 60, 128); g.fillStyle = t.mut; g.font = F(24); g.textAlign = 'right'; g.fillText(period, 1860, 128); if (filters) g.fillText(filters, 1860, 80); g.textAlign = 'left';
+  kpis.forEach((k, i) => { const x = 60 + (i % per) * (kw + 20); const y = 170 + Math.floor(i / per) * 130; g.fillStyle = card; g.fillRect(x, y, kw, 110); g.fillStyle = t.mut; g.font = F(20); g.fillText(String(k.name).slice(0, 36), x + 18, y + 34); g.fillStyle = t.text; g.font = F(36, 700); g.fillText(String(k.value).slice(0, 18), x + 18, y + 76); if (k.sub) { g.fillStyle = t.mut; g.font = F(17); g.fillText(String(k.sub).slice(0, 46), x + 18, y + 100); } });
+  for (const r of rowsY) r.pair.forEach((p, j) => { const x = 60 + j * (cw + 20); g.fillStyle = card; g.fillRect(x, r.y, cw, r.hh - 16); g.fillStyle = t.text; g.font = F(26, 600); g.fillText(p.c.title, x + 20, r.y + 40); g.drawImage(p.img, x + 10, r.y + 52, cw - 20, p.sh * ((cw - 20) / p.sw)); });
+  g.fillStyle = t.mut; g.font = F(20); g.textAlign = 'center'; g.fillText('Powered by AZIZ School Management System · azizschoolmanagementsystem.com', 960, H - 36);
+  return new Promise((res) => cv.toBlob(res, 'image/png'));
+}
 function addStyle() {
   if (document.getElementById('iq-style')) return; const s = document.createElement('style'); s.id = 'iq-style';
   s.textContent = '.iq{--iq-bg:#080D17;--iq-card:#131C2C;--iq-line:#243049;--iq-gold:' + GOLD + ';--iq-mut:#94A3B8;color:#F5F7FA}.iq *{box-sizing:border-box}'
@@ -189,7 +213,7 @@ function addStyle() {
     + '.iq button{cursor:pointer;background:#0D1424;color:#F5F7FA;border:1px solid var(--iq-line);border-radius:8px;padding:.45rem .7rem;font:inherit}.iq button:hover{border-color:var(--iq-gold)}.iq button.gold{background:linear-gradient(135deg,' + GOLD + ',' + GOLD2 + ');color:#1a1405;border-color:transparent;font-weight:600}.iq button[aria-pressed=true],.iq button[aria-current=true]{border-color:var(--iq-gold);color:' + GOLD2 + '}'
     + '.iq-sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:0 0 1rem}.iq-plabel{color:' + GOLD2 + ';font-weight:600;align-self:center;padding:0 .4rem}'
     + '.iq-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:.7rem;margin-bottom:1rem}.iq-kpi{background:var(--iq-card);border:1px solid var(--iq-line);border-radius:14px;padding:.8rem .9rem;display:grid;gap:.15rem;text-align:left;width:100%}.iq-kpi small{color:var(--iq-mut);font-size:.74rem}.iq-kpi b{font-size:1.28rem;color:#F5F7FA}.iq-kpi em{font-style:normal;font-size:.74rem;color:var(--iq-mut)}.iq-kpi .up{color:' + POS + '}.iq-kpi .down{color:' + NEG + '}.iq-kpi.pos b{color:' + POS + '}.iq-kpi.neg b{color:' + NEG + '}.iq-kpi.warn b{color:' + WARN + '}'
-    + '.iq-ins p{line-height:1.45}.iq-pill{font-size:.72rem;border:1px solid currentColor;border-radius:99px;padding:.05rem .5rem}.iq-actions li{margin:.4rem 0}.iq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:.9rem;margin-bottom:1rem}.iq-card{background:var(--iq-card);border:1px solid var(--iq-line);border-radius:14px;padding:.8rem;min-width:0}.iq-card:fullscreen{padding:1.2rem;overflow:auto;background:var(--iq-bg)}.iq-card h3{margin:0;font-size:.95rem}.iq-card p.note{margin:.2rem 0 .5rem;color:var(--iq-mut);font-size:.78rem}.iq-tools{display:flex;gap:.3rem;flex-wrap:wrap;margin:.3rem 0 .5rem}.iq-tools button,.iq-tools select{font-size:.74rem;padding:.25rem .5rem;background:#0D1424;color:#F5F7FA;border:1px solid var(--iq-line);border-radius:7px}.iq-card svg{width:100%;height:auto;border-radius:10px;display:block}'
+    + '.iq-ins p{line-height:1.45}.iq-pill{font-size:.72rem;border:1px solid currentColor;border-radius:99px;padding:.05rem .5rem}.iq-actions li{margin:.4rem 0}.iq-report{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:0 0 .9rem;padding:.55rem .75rem;border:1px solid var(--iq-line);border-radius:12px;background:var(--iq-card)}.iq-report b{font-size:.78rem;color:var(--iq-mut)}.iq-report .sp{flex:1}.iq button:focus-visible,.iq select:focus-visible,.iq input:focus-visible{outline:2px solid #EACB80;outline-offset:2px}.iq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:.9rem;margin-bottom:1rem}.iq-card{background:var(--iq-card);border:1px solid var(--iq-line);border-radius:14px;padding:.8rem;min-width:0}.iq-card:fullscreen{padding:1.2rem;overflow:auto;background:var(--iq-bg)}.iq-card h3{margin:0;font-size:.95rem}.iq-card p.note{margin:.2rem 0 .5rem;color:var(--iq-mut);font-size:.78rem}.iq-tools{display:flex;gap:.3rem;flex-wrap:wrap;margin:.3rem 0 .5rem}.iq-tools button,.iq-tools select{font-size:.74rem;padding:.25rem .5rem;background:#0D1424;color:#F5F7FA;border:1px solid var(--iq-line);border-radius:7px}.iq-card svg{width:100%;height:auto;border-radius:10px;display:block}'
     + '.iq-table{overflow:auto;max-height:340px}.iq-table table{border-collapse:collapse;width:100%;font-size:.8rem}.iq-table th,.iq-table td{padding:.35rem .5rem;border-bottom:1px solid var(--iq-line);text-align:left;white-space:nowrap}.iq-table th{color:var(--iq-mut);font-weight:600;position:sticky;top:0;background:var(--iq-card)}.iq-table td.n,.iq-table th.n{text-align:right}'
     + '.iq-skel{height:90px;border-radius:14px;background:linear-gradient(90deg,#131C2C,#1b2740,#131C2C);background-size:200% 100%;animation:iqs 1.2s infinite}@keyframes iqs{to{background-position:-200% 0}}.iq-err{background:#2a1418;border:1px solid #5b2229;border-radius:12px;padding:.8rem;margin:.5rem 0}.iq-warn{background:#2a2112;border:1px solid #5b4722;border-radius:12px;padding:.6rem .8rem;margin:.5rem 0;font-size:.84rem}'
     + '.iq-drill{background:var(--iq-card);border:1px solid var(--iq-gold);border-radius:14px;padding:.8rem;margin-bottom:1rem}.iq-drill h3{margin:0 0 .4rem;font-size:.95rem;color:' + GOLD2 + '}.iq-quick{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.iq-sec{margin:1.2rem 0 .5rem;font-size:1.02rem;color:' + GOLD2 + '}'
@@ -208,15 +232,17 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
   const put = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   const range = () => rangeFor(STATE.type, STATE.anchor, STATE.custom);
   const label = () => periodLabel(STATE.type, range());
-  let content; let drill; const charts = [];
+  let content; let drill; const charts = []; let REG = { on: false, kpis: [], items: [], sec: '' };
 
   // --- building blocks ---
   const kpi = (name, value, { cmp, tone, sub, good = 'up', onClick } = {}) => {
+    if (REG.on) REG.kpis.push({ name, value: String(value), sub: sub || '' });
     let tag = null; if (cmp) { const c = cmp; if (c.pct === null) tag = h('em', { class: c.dir > 0 === (good === 'up') ? 'up' : 'down' }, (c.dir > 0 ? '▲' : '▼') + ' new'); else if (c.dir === 0) tag = h('em', {}, '● no change'); else tag = h('em', { class: (c.dir > 0) === (good === 'up') ? 'up' : 'down' }, (c.dir > 0 ? '▲ ' : '▼ ') + Math.abs(c.pct) + '%'); }
     return h(onClick ? 'button' : 'div', { class: 'iq-kpi' + (tone ? ' ' + tone : ''), type: onClick ? 'button' : undefined, onclick: onClick, title: onClick ? 'Click for the detail' : undefined }, h('small', {}, name), h('b', {}, value), tag, sub ? h('em', {}, sub) : null);
   };
   // A chart with its tools: table view, PNG in four sizes (dark or light), CSV, full screen.
   const chart = ({ title, note, svgFor, head, rows, report, drill: onDrill }) => {
+    if (REG.on) REG.items.push({ title, note: note || '', svgFor, head, rows: rows.map((r) => r.map((c) => (c && c.textContent !== undefined ? c.textContent : c))), report });
     const box = h('div', { class: 'iq-card' }); const view = h('div', {}); let asTable = false; const sizeSel = h('select', { 'aria-label': 'Picture size' }, Object.keys(SIZES).map((k) => h('option', { value: k }, k.replace('x', ' × ')))); const themeSel = h('select', { 'aria-label': 'Picture theme' }, h('option', { value: 'dark' }, 'Dark'), h('option', { value: 'light' }, 'Light'));
     const msg = h('small', { style: 'color:var(--iq-mut)' });
     const draw = () => { if (asTable) put(view, h('div', { class: 'iq-table' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: i ? 'n' : '' }, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: i ? 'n' : '' }, c)))))))); else { const d = h('div', {}); d.innerHTML = svgFor(THEMES.dark); if (onDrill) d.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-drill]'); if (t) onDrill(t.getAttribute('data-drill')); }); put(view, d); } };
@@ -228,8 +254,9 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
     draw(); return box;
   };
   const show = (title, el) => { put(drill, h('div', { class: 'iq-drill' }, h('h3', {}, title), el, h('button', { type: 'button', style: 'margin-top:.6rem', onclick: () => put(drill) }, 'Close'))); drill.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-  const tableEl = (head, rows) => (rows.length ? h('div', { class: 'iq-table' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: i ? 'n' : '' }, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: i ? 'n' : '' }, c))))))) : h('p', { style: 'color:var(--iq-mut)' }, 'Nothing to show for this period.'));
-  const sec = (t) => h('h2', { class: 'iq-sec' }, t);
+  const tableEl = (head, rows) => { if (REG.on && rows.length) REG.items.push({ title: REG.sec || STATE.page, note: '', head, rows: rows.map((r) => r.map((c) => (c && c.textContent !== undefined ? c.textContent : c))) }); return tableRaw(head, rows); };
+  const tableRaw = (head, rows) => (rows.length ? h('div', { class: 'iq-table' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: i ? 'n' : '' }, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: i ? 'n' : '' }, c))))))) : h('p', { style: 'color:var(--iq-mut)' }, 'Nothing to show for this period.'));
+  const sec = (t) => { REG.sec = t; return h('h2', { class: 'iq-sec' }, t); };
 
   // --- the data ---
   const query = () => { const r = range(); const cmpR = compareRange(STATE.type, r, STATE.compare); return { tenantId, from: r.from, to: r.to, prevFrom: cmpR.prevFrom, prevTo: cmpR.prevTo, grain: grainFor(r), className: STATE.className, method: STATE.method, lifetime: STATE.type === 'all' || STATE.page === 'Profit & Cash Flow' }; };
@@ -428,6 +455,10 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
     const sFields = [['collectionTargetPct', 'Fee collection target (%)'], ['capacityWarnPct', 'Capacity warning at (%)'], ['absentTimes', 'Repeated absence: times'], ['absentWindowDays', 'Repeated absence: within days'], ['attendanceDropPts', 'Attendance drop (points)'], ['expenseRisePct', 'Spending rise (%)'], ['dueRisePct', 'Unpaid fees rise (%)'], ['passRateMinPct', 'Exam pass rate attention (%)'], ['overdueDays', 'Fees unpaid for (days)']];
     const inputs = Object.fromEntries(sFields.map(([k]) => [k, h('input', { type: 'number', name: k, value: String(d.settings[k]), min: String(d.limits[k][0]), max: String(d.limits[k][1]), step: '1', inputmode: 'numeric' })])); const smsg = h('small', { style: 'color:var(--iq-mut)' });
     const save = async () => { const values = Object.fromEntries(sFields.map(([k]) => [k, Number(inputs[k].value)])); smsg.textContent = 'Saving.'; try { await call('coachingInsightUpdate', { tenantId, kind: 'settings', values }); STATE.cache = null; draw(true); } catch (e) { smsg.textContent = (e && e.message ? String(e.message).replace(/^.*?: /, '') : 'Could not save.'); } };
+    const summaryOut = h('div', { role: 'status', 'aria-live': 'polite' }); const STAT = { match: ['Matches', POS], differs: ['Differs: refresh it', WARN], missing: ['Not saved yet', INFO], 'too-large': ['Too many records to check', NEG] };
+    const checkSummaries = async (save) => { put(summaryOut, h('small', { style: 'color:var(--iq-mut)' }, save ? 'Saving the summaries.' : 'Checking.')); try { if (save) await call('coachingSummarySave', { tenantId, months: 12 }); const r = await call('coachingSummaryIntelligence', { tenantId, months: 12, _t: Date.now() });
+      put(summaryOut, h('p', { class: 'note' }, r.counts.match + ' match · ' + r.counts.differs + ' differ · ' + r.counts.missing + ' not saved yet' + (r.counts.tooLarge ? ' · ' + r.counts.tooLarge + ' too large' : '') + (save ? '. Saved.' : '.')),
+        tableEl(['Month', 'Fees received', 'Other income', 'Salaries paid', 'Expenses', 'Refunds', 'Summary'], r.rows.map((x) => [x.cycle, money(x.live.feesPaise), money(x.live.otherIncomePaise), money(x.live.salariesPaise), money(x.live.expensesPaise), money(x.live.refundsPaise), h('span', { style: 'color:' + STAT[x.status][1] }, STAT[x.status][0])]))); } catch (e) { put(summaryOut, h('div', { class: 'iq-err' }, 'The check could not run. Try again.')); } };
     const cap = d.capacity; const ageItems = [['Not yet due', d.ageing.current, POS], ['1–30 days', d.ageing.d30, WARN], ['31–60 days', d.ageing.d60, WARN], ['61–90 days', d.ageing.d90, NEG], ['Over 90 days', d.ageing.d90p, NEG]].map(([name, value, color]) => ({ name, value, color }));
     return [
       d.truncated ? h('div', { class: 'iq-warn' }, 'Some records are more than can be read at once, so a few figures may be partly incomplete.') : null,
@@ -443,6 +474,7 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
       h('div', { class: 'iq-grid' }, chart({ title: 'Ageing of unpaid fees', note: 'Total unpaid today: ' + money(d.ageing.totalPaise) + ' from ' + d.ageing.students + ' students.', report: 'Fee-Ageing', svgFor: (t) => svgHBars(t, { items: ageItems }), head: ['Age of dues', 'Amount (₹)'], rows: ageItems.map((a) => [a.name, rupeeCsv(a.value)]) }),
         chart({ title: 'Largest unpaid balances', note: 'Ranked by amount. Days late counts from the oldest unpaid fee.', report: 'Largest-Dues', svgFor: (t) => svgHBars(t, { items: d.ageingStudents.slice(0, 10).map((s) => ({ name: s.name, value: s.balancePaise, color: s.daysLate > 60 ? NEG : WARN })) }), head: ['Rank', 'Student', 'Class', 'Unpaid (₹)', 'Days late'], rows: d.ageingStudents.map((s, i) => [i + 1, s.name, s.className, rupeeCsv(s.balancePaise), s.daysLate]) })),
       sec('Students who may need a follow-up (' + d.retention.length + ')'), h('p', { class: 'note' }, d.retentionNote), tableEl(['Student', 'Class', 'Why it is listed'], d.retention.map((s) => [s.name, s.className, s.reasons.join(' · ')])),
+      sec('Data check: monthly summaries'), h('p', { class: 'note' }, 'Closed months can be saved as small summaries and compared with the live records. A month that differs usually means an old payment or expense was changed afterwards. Saving rebuilds it from the live records.'), h('div', { class: 'iq-tools' }, h('button', { type: 'button', onclick: () => checkSummaries(false) }, 'Check the last 12 months'), h('button', { type: 'button', class: 'gold', onclick: () => checkSummaries(true) }, 'Save or refresh summaries')), summaryOut,
       sec('Alert settings'), h('p', { class: 'note' }, 'Change when alerts appear. These settings are saved for your centre.'),
       h('div', { class: 'iq-filters' }, sFields.map(([k, l]) => h('label', {}, l, inputs[k])), h('button', { type: 'button', class: 'gold', onclick: save }, 'Save settings'), smsg)];
   };
@@ -463,6 +495,33 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
         h('div', { class: 'iq-card' }, h('h3', {}, 'Recent expenses'), tableEl(['Date', 'Category', 'Details', 'Amount'], d.recentExpenses.map((x) => [dmy(x.date), x.category, x.title, money(x.amountPaise)]))))]; };
 
 
+  // --- downloads: this page as PNG, PDF, Excel or CSV, and every page together as PDF or Excel ---
+  const filterText = () => (FN[STATE.page] ? '' : [STATE.className ? 'Class: ' + STATE.className : '', STATE.method ? 'Method: ' + (METHOD_NAMES[STATE.method] || STATE.method) : ''].filter(Boolean).join(' · ') || 'All classes · All methods');
+  const stamp = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }) + ' IST';
+  const snapNow = (title) => ({ centre, title, period: label(), filters: filterText(), generatedAt: stamp(Date.now()), updatedAt: STATE.cache && STATE.cache.generatedAt ? stamp(STATE.cache.generatedAt) : '', kpis: REG.kpis.slice(), items: REG.items.slice() });
+  const kpiRows = (sn, withPage) => sn.kpis.map((k) => (withPage ? [sn.title, k.name, k.value, k.sub] : [k.name, k.value, k.sub]));
+  const sheetsFor = (snaps) => { const out = [{ name: 'Summary', title: [centre, snaps.length > 1 ? 'AZIZ Intelligence - all pages' : snaps[0].title, snaps[0].period, 'Filters: ' + (snaps[0].filters || 'none on this page'), 'Generated ' + snaps[0].generatedAt], head: snaps.length > 1 ? ['Page', 'Measure', 'Value', 'Note'] : ['Measure', 'Value', 'Note'], rows: snaps.flatMap((sn) => kpiRows(sn, snaps.length > 1)) }];
+    for (const sn of snaps) for (const it of sn.items) out.push({ name: (snaps.length > 1 ? (SHEET_ABBR[sn.title] || sn.title) + ' - ' : '') + it.title, title: [centre, it.title, sn.period], head: it.head, rows: it.rows }); return out; };
+  const pdfFor = async (snaps, msg) => { const first = snaps[0]; const sections = []; for (const sn of snaps) { if (snaps.length > 1) sections.push({ title: sn.title + ' - key figures', head: ['Measure', 'Value', 'Note'], rows: kpiRows(sn, false) });
+      for (const it of sn.items) { if (msg) msg.textContent = 'Drawing ' + it.title; sections.push({ title: (snaps.length > 1 ? sn.title + ' - ' : '') + it.title, note: it.note, image: it.svgFor ? await toJpeg(it.svgFor) : null, head: it.head, rows: it.rows }); } }
+    return new Blob([buildPdf({ centre, title: snaps.length > 1 ? 'AZIZ Intelligence - all pages' : first.title, period: first.period, filters: first.filters, generatedAt: first.generatedAt, updatedAt: first.updatedAt, kpis: snaps.length > 1 ? [] : first.kpis, sections })], { type: 'application/pdf' }); };
+  const collectAll = async (msg) => { const keep = REG; const snaps = []; try { for (let i = 0; i < PAGES.length; i++) { const p = PAGES[i]; msg.textContent = 'Reading ' + p + ' (' + (i + 1) + ' of ' + PAGES.length + ')'; const q = query(); const d = await call(FN[p] || 'coachingIntelligence', { ...q, _t: Date.now() }); REG = { on: true, kpis: [], items: [], sec: '' }; try { builders[p](d); } finally { REG.on = false; } const sn = snapNow(p); sn.updatedAt = d.generatedAt ? stamp(d.generatedAt) : ''; snaps.push(sn); } } finally { REG = keep; } return snaps; };
+  const reportBar = () => {
+    const msg = h('small', { role: 'status', 'aria-live': 'polite', style: 'color:var(--iq-mut)' }); const size = h('select', { 'aria-label': 'Picture size' }, h('option', { value: '1920' }, 'Full HD'), h('option', { value: '3840' }, 'Ultra HD')); const theme = h('select', { 'aria-label': 'Picture theme' }, h('option', { value: 'dark' }, 'Dark'), h('option', { value: 'light' }, 'Light (print)'));
+    const name = (ext) => exportName(STATE.page.replace(/[^A-Za-z]+/g, '-'), label(), ext); const ready = () => { if (!REG.kpis.length && !REG.items.length) throw new Error('Wait for the page to finish loading.'); };
+    const run = (fn) => async (ev) => { const b = ev.currentTarget; b.disabled = true; msg.textContent = 'Preparing the file.'; try { await fn(); msg.textContent = 'Downloaded.'; } catch (e) { msg.textContent = e && e.message ? e.message : 'The file could not be made.'; } finally { b.disabled = false; } };
+    const btn = (t, fn, cls) => h('button', { type: 'button', class: cls || '', onclick: run(fn) }, t);
+    return h('div', { class: 'iq-report', role: 'group', 'aria-label': 'Download reports' }, h('b', {}, 'This page'), size, theme,
+      btn('PNG', async () => { ready(); const sn = snapNow(STATE.page); saveBlob(await dashboardPng({ ...sn, width: Number(size.value), theme: theme.value }), name('png')); }),
+      btn('PDF', async () => { ready(); saveBlob(await pdfFor([snapNow(STATE.page)], msg), name('pdf')); }),
+      btn('Excel', async () => { ready(); saveBlob(new Blob([buildXlsx(sheetsFor([snapNow(STATE.page)]))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name('xlsx')); }),
+      btn('CSV', async () => { ready(); const sn = snapNow(STATE.page); const tabs = [{ title: 'Summary', head: ['Measure', 'Value', 'Note'], rows: kpiRows(sn, false) }, ...sn.items].filter((x) => x.rows.length);
+        if (tabs.length === 1) { saveBlob(new Blob([csvText(tabs[0].head, tabs[0].rows)], { type: 'text/csv;charset=utf-8' }), name('csv')); return; }
+        saveBlob(new Blob([zipStore(tabs.map((x, i) => ({ name: String(i + 1).padStart(2, '0') + '-' + fileSafe(x.title) + '.csv', data: csvText(x.head, x.rows) })))], { type: 'application/zip' }), name('zip')); }),
+      h('span', { class: 'sp' }), h('b', {}, 'All pages'),
+      btn('PDF', async () => { const snaps = await collectAll(msg); saveBlob(await pdfFor(snaps, msg), exportName('All-Pages', label(), 'pdf')); }, 'gold'),
+      btn('Excel', async () => { const snaps = await collectAll(msg); saveBlob(new Blob([buildXlsx(sheetsFor(snaps))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), exportName('All-Pages', label(), 'xlsx')); }, 'gold'), msg);
+  };
   // --- controls ---
   const filterBar = () => {
     const r = range(); const sel = (name, opts, val, on) => h('select', { name, onchange: (e) => on(e.target.value) }, opts.map(([v, l]) => h('option', { value: v, selected: v === val ? true : undefined }, l)));
@@ -482,12 +541,14 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
   };
   const subNav = () => h('div', { class: 'iq-sub', role: 'tablist' }, PAGES.map((p) => h('button', { type: 'button', role: 'tab', ...(STATE.page === p ? { 'aria-current': 'true' } : {}), onclick: () => { STATE.page = p; history.replaceState(null, '', '#Dashboard/' + encodeURIComponent(p)); draw(); } }, p)));
 
+  const builders = { Teachers: teachersPage, Attendance: attendancePage, Academics: academicPage, Operations: opsPage, 'Smart Insights': insightsPage, Students: studentsPage, 'Classes & Batches': classesPage, 'Executive Overview': overview, 'Fees & Collections': feesPage, Revenue: revenuePage, Expenses: expensePage, 'Profit & Cash Flow': profitPage };
   const draw = async (force) => {
-    put(root, subNav(), STATE.page === 'Operations' || STATE.page === 'Smart Insights' ? null : filterBar(), drill = h('div', {}), content = h('div', {}, h('div', { class: 'iq-kpis' }, Array.from({ length: 8 }, () => h('div', { class: 'iq-skel' })))));
+    put(root, subNav(), STATE.page === 'Operations' || STATE.page === 'Smart Insights' ? null : filterBar(), reportBar(), drill = h('div', {}), content = h('div', {}, h('div', { class: 'iq-kpis' }, Array.from({ length: 8 }, () => h('div', { class: 'iq-skel' })))));
     const mine = content; try {
       const d = await fetchData(force); if (mine !== content) return;
-      const pages = { Teachers: teachersPage, Attendance: attendancePage, Academics: academicPage, Operations: opsPage, 'Smart Insights': insightsPage, Students: studentsPage, 'Classes & Batches': classesPage, 'Executive Overview': overview, 'Fees & Collections': feesPage, Revenue: revenuePage, Expenses: expensePage, 'Profit & Cash Flow': profitPage };
-      put(mine, !FN[STATE.page] && d.current.fees.students.billed === 0 && d.current.cash.receipts === 0 && d.current.expense.incurredPaise === 0 ? h('p', { style: 'color:var(--iq-mut)' }, 'No fees, payments or expenses were recorded in this period. Choose another period.') : null, pages[STATE.page](d), h('p', { style: 'color:var(--iq-mut);font-size:.75rem' }, 'Updated ' + new Date(d.generatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST · Cash basis for money in and out; billed basis for revenue and profit.'));
+      const pages = builders;
+      REG = { on: true, kpis: [], items: [], sec: '' }; let body_; try { body_ = pages[STATE.page](d); } finally { REG.on = false; }
+      put(mine, !FN[STATE.page] && d.current.fees.students.billed === 0 && d.current.cash.receipts === 0 && d.current.expense.incurredPaise === 0 ? h('p', { style: 'color:var(--iq-mut)' }, 'No fees, payments or expenses were recorded in this period. Choose another period.') : null, body_, h('p', { style: 'color:var(--iq-mut);font-size:.75rem' }, 'Updated ' + new Date(d.generatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST · Cash basis for money in and out; billed basis for revenue and profit.'));
     } catch (e) { if (mine !== content) return; const text = e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'The analytics could not be loaded. Check the internet and try again.'; put(mine, h('div', { class: 'iq-err' }, h('b', {}, 'Could not load analytics. '), text, h('div', { style: 'margin-top:.5rem' }, h('button', { type: 'button', class: 'gold', onclick: () => { STATE.cache = null; draw(true); } }, 'Try again')))); }
   };
   draw(); return true;
