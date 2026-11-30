@@ -1,6 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-7';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-8';
+import { icon } from './obsidian-icons.mjs?v=ob-1';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const rupees = (p) => (Number(p || 0) / 100).toFixed(2).replace(/\.00$/, '');
@@ -27,7 +28,7 @@ export function mountTuition(args) {
   const say = (el, text, ok) => { el.textContent = text; el.style.color = ok ? '#8fe0a5' : ''; };
   const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
   const fieldErrors = (e) => (e && e.details && e.details.errors) || {};
-  const loading = () => h('p', { class: 'empty' }, 'Loading.');
+  const loading = () => h('p', { class: 'empty ob-loading', role: 'status' }, 'Loading.');
   const field = (label, input, key) => h('label', { 'data-field': key }, label, input, h('span', { class: 'ferr', 'data-err': key }));
   const inp = (name, type = 'text', value = '', extra = {}) => h('input', { name, type, value: value ?? '', ...extra });
   const sel = (name, options, value = '', blank = '') => h('select', { name }, blank ? h('option', { value: '' }, blank) : null, options.map((o) => (typeof o === 'string' ? h('option', { value: o, selected: o === value ? true : undefined }, o) : h('option', { value: o.value, selected: o.value === value ? true : undefined }, o.label))));
@@ -54,6 +55,7 @@ export function mountTuition(args) {
     const box = h('div', {}, loading()); body.append(box);
     try {
       const d = await api('tuitionDashboard');
+      if (!isCoaching && !isTeacher) { obsidianDashboard(box, d); return; }
       box.replaceChildren(h('p', { style: 'color:var(--mut)' }, monthLabel(d.cycle)),
         h('div', { class: 'grid' },
           card('Active students', d.activeStudents + ' / ' + (d.limits.activeStudents ?? 0)), card('Batches', d.batches + ' / ' + (d.limits.batches ?? 0)), d.maxTeachers ? card('Teachers', (d.teachers ?? 0) + ' / ' + d.maxTeachers) : null,
@@ -63,6 +65,37 @@ export function mountTuition(args) {
       if (d.batchOverview) box.append(h('h2', {}, 'Batches at a glance' + (d.teachers !== undefined ? ' · ' + d.teachers + ' teacher' + (d.teachers === 1 ? '' : 's') : '')), table(['Batch', 'Class', 'Students', 'Teachers'], d.batchOverview.map((b) => h('tr', {}, h('td', {}, b.name), h('td', {}, b.className), h('td', {}, String(b.students)), h('td', {}, String(b.teachers)))), 'No batches yet.'));
       if (!d.activeStudents) box.append(h('h2', {}, 'Get started'), h('ol', { class: 'todo' }, h('li', {}, 'Create a batch'), h('li', {}, 'Add your first student'), h('li', {}, 'Record the first fee payment')));
     } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+  }
+  // Obsidian Signature Edition (tuition only): the same six numbers and three quick actions, laid out as a 3 x 2 grid.
+  // Every value comes from tuitionDashboard exactly as before; the bars under students and batches are drawn from the same counts and limits.
+  function obsidianDashboard(box, d) {
+    const meta = body.querySelector('.ob-meta');
+    const month = h('span', { class: 'ob-chip' }, icon('calendar', 14), h('span', {}, monthLabel(d.cycle)));
+    if (meta) meta.append(month); else box.append(h('p', { class: 'ob-meta' }, month));
+    const metric = (label, ico, value, opts = {}) => {
+      const c = h('div', { class: 'ob-metric' + (opts.tone ? ' ' + opts.tone : '') }, h('div', { class: 'ob-mhead' }, h('small', {}, label), icon(ico, 18)));
+      if (opts.limit !== undefined) {
+        const used = Number(value) || 0; const lim = Number(opts.limit) || 0; const pct = lim > 0 ? Math.min(100, Math.round((used / lim) * 100)) : 0;
+        c.append(h('b', { class: 'ob-val' }, String(used), h('span', { class: 'ob-of' }, ' / ' + lim)),
+          h('div', { class: 'ob-cap' + (pct >= 90 ? ' full' : ''), role: 'progressbar', 'aria-label': label + ' used', 'aria-valuemin': '0', 'aria-valuemax': String(lim), 'aria-valuenow': String(used) }, h('i', { style: 'width:' + pct + '%' })),
+          h('em', {}, lim > 0 ? (lim - used > 0 ? (lim - used) + ' more allowed on the Free plan' : 'Free plan limit reached') : ''));
+      } else c.append(h('b', { class: 'ob-val' }, value));
+      return c;
+    };
+    box.replaceChildren(
+      h('div', { class: 'ob-metrics' },
+        metric('Active students', 'users', d.activeStudents, { limit: d.limits.activeStudents ?? 0 }),
+        metric('Batches', 'layers', d.batches, { limit: d.limits.batches ?? 0 }),
+        metric('Expected this month', 'receipt', money(d.expectedPaise)),
+        metric('Collected this month', 'trendUp', money(d.collectedPaise), { tone: d.collectedPaise > 0 ? 'good' : '' }),
+        metric('Total pending', 'hourglass', money(d.pendingPaise), { tone: d.pendingPaise > 0 ? 'warn' : '' }),
+        metric('Overdue charges', 'alert', String(d.overdueCount), { tone: d.overdueCount > 0 ? 'bad' : '' })),
+      h('section', { class: 'ob-quick', 'aria-labelledby': 'ob-qa' }, h('h2', { id: 'ob-qa' }, 'Quick actions'), h('div', { class: 'actions' },
+        h('button', { class: 'gold', type: 'button', onclick: () => go('Students', 'add') }, icon('userPlus', 16), h('span', {}, 'Add student')),
+        h('button', { type: 'button', onclick: () => go('Fees') }, icon('wallet', 16), h('span', {}, 'Record payment')),
+        h('button', { type: 'button', onclick: () => go('Attendance') }, icon('calendarCheck', 16), h('span', {}, 'Mark attendance')))));
+    if (d.batchOverview) box.append(h('h2', {}, 'Batches at a glance'), table(['Batch', 'Class', 'Students', 'Teachers'], d.batchOverview.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.className), h('td', {}, String(x.students)), h('td', {}, String(x.teachers)))), 'No batches yet.'));
+    if (!d.activeStudents) box.append(h('section', { class: 'ob-start' }, h('h2', {}, 'Get started'), h('ol', { class: 'todo' }, h('li', {}, 'Create a batch'), h('li', {}, 'Add your first student'), h('li', {}, 'Record the first fee payment'))));
   }
   const nextMonth = () => { const d = new Date(Date.now() + 330 * 60000); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 7); };
   const upcomingFee = (s) => { const f = (s.feePlan || []).filter((x) => x.from > today().slice(0, 7)); return f.length ? ' Scheduled: ' + money(f[f.length - 1].monthlyFeePaise) + ' from ' + monthLabel(f[f.length - 1].from) + '.' : ''; };
@@ -78,7 +111,7 @@ export function mountTuition(args) {
       const showFee = isCoaching && !isTeacher;
       box.replaceChildren(isTeacher ? h('p', { class: 'hint' }, 'These are the batches your centre assigned to you.') : h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => form(null) }, 'Add batch')),
         table(['Batch', 'Class', 'Subject', 'Days', 'Time', 'Students', ...(showFee ? ['Monthly fee'] : []), ...(isTeacher ? [] : [''])], items.map((b) => h('tr', {}, h('td', {}, b.name), h('td', {}, b.className), h('td', {}, subjectSummary(b)), h('td', {}, b.days.join(', ')), h('td', {}, b.startTime + ' – ' + b.endTime), h('td', {}, String(b.students)), showFee ? h('td', {}, b.feePaise ? money(b.feePaise) : '-') : null,
-          isTeacher ? null : h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(b) }, 'Edit'), h('button', { type: 'button', onclick: () => confirmBox('Archive "' + b.name + '"? Students keep their records, but the batch closes.', async () => { try { await api('tuitionBatchArchive', { batchId: b.id }); draw(); } catch (e) { window.alert(failText(e)); } }) }, 'Archive')))),
+          isTeacher ? null : h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(b) }, 'Edit'), h('button', { type: 'button', class: 'danger', onclick: () => confirmBox('Archive "' + b.name + '"? Students keep their records, but the batch closes.', async () => { try { await api('tuitionBatchArchive', { batchId: b.id }); draw(); } catch (e) { window.alert(failText(e)); } }) }, 'Archive')))),
           'No batches yet. Add your first batch.'));
     };
     const form = (b) => {
@@ -159,7 +192,7 @@ export function mountTuition(args) {
         list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
           h('td', {}, bname[s.batchId] || '–'), h('td', {}, money(s.monthlyFeePaise)), h('td', {}, h('span', { class: 'pill ' + s.status }, s.status)),
           h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => ledger(s) }, 'History'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null, s.status === 'active' ? h('button', { type: 'button', onclick: () => change(s, 'inactive') }, 'Pause') : null,
-            s.status !== 'active' ? h('button', { type: 'button', onclick: () => change(s, 'active') }, 'Activate') : null, s.status !== 'archived' ? h('button', { type: 'button', onclick: () => change(s, 'archived') }, 'Archive') : null))),
+            s.status !== 'active' ? h('button', { type: 'button', onclick: () => change(s, 'active') }, 'Activate') : null, s.status !== 'archived' ? h('button', { type: 'button', class: 'danger', onclick: () => change(s, 'archived') }, 'Archive') : null))),
           'No students match. Try another search or add a student.'),
           r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + r.total + ' students'),
             h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { style: 'color:var(--mut)' }, r.total + ' students'));
@@ -306,7 +339,7 @@ export function mountTuition(args) {
       out.replaceChildren(h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, 'Received: ' + money(posted))),
         table(['Date', 'Receipt', 'Student', 'Amount', 'Method', 'Status', ''], r.items.map((p) => h('tr', {}, h('td', {}, dmy(p.paidOn)), h('td', {}, p.receiptNo), h('td', {}, p.studentName), h('td', {}, money(p.amountPaise)), h('td', {}, p.method.toUpperCase()), h('td', {}, h('span', { class: 'pill ' + (p.status === 'posted' ? 'active' : 'archived') }, p.status)),
           h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => showReceipt(p.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt'),
-            p.status === 'posted' ? h('button', { type: 'button', onclick: () => { const reason = window.prompt('Why is this payment being reversed? (required)') || ''; if (reason.trim().length < 5) return; api('tuitionPaymentReverse', { paymentId: p.id, reason }).then(draw).catch((e) => window.alert(failText(e))); } }, 'Reverse') : null))),
+            p.status === 'posted' ? h('button', { type: 'button', class: 'danger', onclick: () => { const reason = window.prompt('Why is this payment being reversed? (required)') || ''; if (reason.trim().length < 5) return; api('tuitionPaymentReverse', { paymentId: p.id, reason }).then(draw).catch((e) => window.alert(failText(e))); } }, 'Reverse') : null))),
           'No payments in this period.'));
     };
     draw();
