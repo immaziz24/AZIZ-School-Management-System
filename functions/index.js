@@ -3943,13 +3943,17 @@ exports.coachingTeacherHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
 // --- studio rules begin (Tuition profile studio: pure code, no database access) ---
 // The teacher's professional profile, centre details, card design and photograph. One record per tuition centre, so every teacher has their
 // own settings. Everything is checked here again; nothing from the browser is trusted. The registered account email is never part of this record.
-const STUDIO_THEMES = ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum', 'imperial', 'signature', 'royal'];
+const STUDIO_THEMES = ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum',
+  // posters (promotional, profile and admission collections) and business cards; the names match public/poster.mjs and public/bizcard.mjs
+  'imperial', 'signature', 'royal', 'emerald_p', 'burgundy_p', 'ivory_p', 'midnight_p', 'obsidian_exec', 'glass', 'editorial', 'minimal', 'admissions', 'home', 'batch',
+  'bc_gold', 'bc_navy', 'bc_ivory', 'bc_portrait', 'bc_emerald', 'bc_platinum'];
+const STUDIO_HEAD_FONTS = ['', 'Playfair Display', 'Cormorant Garamond', 'DM Serif Display', 'Manrope', 'Montserrat', 'Inter', 'Outfit'];
 const STUDIO_FONTS = ['cormorant', 'playfair', 'cinzel', 'baskerville'];
-const STUDIO_SIZES = ['square', 'portrait34', 'portrait', 'story', 'landscape', 'a4', 'a4l'];
+const STUDIO_SIZES = ['square', 'portrait34', 'portrait', 'story', 'landscape', 'l32', 'l43', 'banner', 'a4', 'a4l', 'card_in', 'card_us', 'card_eu', 'card_v'];
 const STUDIO_ADMISSION = ['', 'Admissions open', 'Limited seats', 'Waiting list', 'Admissions closed'];
 const STUDIO_SERVICES = ['Offline tuition', 'Online tuition', 'Hybrid tuition', 'Home tuition', 'Individual tuition', 'Group tuition'];
 const STUDIO_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const STUDIO_SHOW = ['logo', 'contact', 'email', 'qual', 'exp', 'subjects', 'classes', 'board', 'medium', 'achievements', 'services', 'bio', 'address', 'admission', 'qr'];
+const STUDIO_SHOW = ['logo', 'contact', 'email', 'qual', 'exp', 'subjects', 'classes', 'board', 'medium', 'achievements', 'services', 'bio', 'address', 'admission', 'qr', 'name', 'centre', 'designation', 'whatsapp', 'website', 'timings'];
 const STUDIO_URL = /^https?:\/\/[^\s<>"']{3,280}$/i;
 const STUDIO_HEX = /^#[0-9a-fA-F]{6}$/;
 const STUDIO_PHOTO_MAX = 700 * 1024;
@@ -3982,7 +3986,7 @@ function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
     name: one(centre, 'name', 100), tagline: one(centre, 'tagline', 100), estYear: yr !== null && Number.isInteger(yr) ? yr : null, address: one(centre, 'address', 160), landmark: one(centre, 'landmark', 80),
     city: one(centre, 'city', 60), district: one(centre, 'district', 60), state: one(centre, 'state', 60), pin: /^[1-9][0-9]{5}$/.test(pin) ? pin : '', mapsUrl: url(centre, 'mapsUrl', 'centre'),
     phone: phone(centre, 'phone', 'centre'), whatsapp: phone(centre, 'whatsapp', 'centre'), website: url(centre, 'website', 'centre'), facebook: url(centre, 'facebook', 'centre'), instagram: url(centre, 'instagram', 'centre', true),
-    youtube: url(centre, 'youtube', 'centre'), admission: allow(centre, 'admission', STUDIO_ADMISSION, 'centre'), classes: listOf(centre.classes, 25, 40), subjects: listOf(centre.subjects, 30, 40), timings: one(centre, 'timings', 160),
+    youtube: url(centre, 'youtube', 'centre'), admission: allow(centre, 'admission', STUDIO_ADMISSION, 'centre'), classes: listOf(centre.classes, 25, 40), subjects: listOf(centre.subjects, 30, 40), timings: one(centre, 'timings', 160), newBatch: one(centre, 'newBatch', 120),
   };
   const hex = (key) => { const t = one(design, key, 9); if (t && !STUDIO_HEX.test(t)) { errors['design.' + key] = 'Use a colour like #D5B775.'; return ''; } return t.toUpperCase(); };
   const num = (key, lo, hi, dflt, whole) => { const n = Number(design[key]); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, whole ? Math.round(n) : Math.round(n * 100) / 100)) : dflt; };
@@ -3995,6 +3999,11 @@ function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
     shadow: design.shadow !== false, tagline: one(design, 'tagline', 100), qrTarget: oneOf('qrTarget', ['website', 'whatsapp', 'maps'], 'website'), size: oneOf('size', STUDIO_SIZES, 'portrait'), show,
     // poster templates: use the background-removed picture, and its zoom and position
     bgRemove: design.bgRemove !== false, posterZoom: num('posterZoom', 0.6, 2.5, 1, false), posterX: num('posterX', -50, 50, 0, true), posterY: num('posterY', -50, 50, 0, true),
+    // V2 designer: fonts, text sizes, crop, layout and print options, each limited to a safe range
+    headFont: oneOf('headFont', STUDIO_HEAD_FONTS, ''), bodyFont: oneOf('bodyFont', STUDIO_HEAD_FONTS, ''), nameScale: num('nameScale', 0.8, 1.2, 1, false), centreScale: num('centreScale', 0.8, 1.2, 1, false),
+    infoScale: num('infoScale', 0.85, 1.2, 1, false), phoneScale: num('phoneScale', 0.8, 1.2, 1, false), portraitScale: num('portraitScale', 0.85, 1.15, 1, false), spacing: num('spacing', 0.8, 1.25, 1, false),
+    cropMode: oneOf('cropMode', ['auto', 'head', 'chest', 'waist', 'three', 'full'], 'auto'), logoPos: oneOf('logoPos', ['auto', 'left', 'right', 'none'], 'auto'), footer: oneOf('footer', ['', 'slant', 'pill', 'bar', 'full'], ''),
+    cardPhoto: design.cardPhoto !== false, bleed: design.bleed === true, marks: design.marks === true,
   };
   const zoom = Number(crop.z); const cx = Number(crop.cx); const cy = Number(crop.cy);
   const photoCrop = { z: Number.isFinite(zoom) ? Math.min(4, Math.max(1, Math.round(zoom * 100) / 100)) : 1, cx: Number.isFinite(cx) ? Math.min(1, Math.max(0, Math.round(cx * 1000) / 1000)) : 0.5, cy: Number.isFinite(cy) ? Math.min(1, Math.max(0, Math.round(cy * 1000) / 1000)) : 0.5, shape: crop.shape === 'square' ? 'square' : 'portrait' };

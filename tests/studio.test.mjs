@@ -35,15 +35,67 @@ test('design values come from an allowlist and are clamped', () => {
   assert.equal(r.clean.design.theme, 'obsidian'); assert.equal(r.clean.design.font, 'cormorant'); assert.equal(r.clean.design.size, 'portrait');
   assert.equal(r.clean.design.portraitSize, 0.5); assert.equal(r.clean.design.portraitX, 50); assert.equal(r.clean.design.align, 'left'); assert.equal(r.clean.design.border, 'fine'); assert.equal(r.clean.design.accent, '#D5B775');
 });
-test('the card themes, poster templates and seven sizes match the agreed list', async () => {
-  const poster = await import('../public/poster.mjs');
-  assert.deepEqual(lib.STUDIO_THEMES, ['obsidian', 'midnight', 'emerald', 'ivory', 'burgundy', 'platinum', 'imperial', 'signature', 'royal']);
-  assert.deepEqual([...Object.keys(card.THEMES), ...Object.keys(poster.POSTERS)], lib.STUDIO_THEMES);
-  assert.deepEqual(lib.STUDIO_SIZES, Object.keys(card.SIZES));
-  assert.deepEqual(Object.values(card.SIZES).map((s) => s.w + 'x' + s.h), ['1080x1080', '1080x1440', '1080x1350', '1080x1920', '1920x1080', '2480x3508', '3508x2480']);
-  assert.equal(poster.isPoster('royal'), true); assert.equal(poster.isPoster('obsidian'), false); assert.equal(poster.isPoster('__proto__'), false);
+test('the 20 templates in 4 collections, classic themes and 14 sizes match the agreed list', async () => {
+  const poster = await import('../public/poster.mjs'); const biz = await import('../public/bizcard.mjs');
+  assert.deepEqual([...Object.keys(card.THEMES), ...Object.keys(poster.POSTERS), ...Object.keys(biz.BIZCARDS)], lib.STUDIO_THEMES);
+  const all = { ...poster.POSTERS, ...biz.BIZCARDS }; assert.equal(Object.keys(all).length, 20);
+  assert.deepEqual(Object.values(all).map((t) => t.n).sort(), Array.from({ length: 20 }, (_, i) => String(i + 1).padStart(2, '0')));
+  const count = (c) => Object.values(all).filter((t) => t.collection === c).length;
+  assert.deepEqual([count('promo'), count('card'), count('profile'), count('admission')], [8, 6, 3, 3]);
+  assert.equal(Object.keys(poster.POSTERS).filter((k) => k in card.THEMES).length, 0, 'poster keys must not clash with classic themes');
+  assert.deepEqual(lib.STUDIO_SIZES, [...Object.keys(card.SIZES), ...Object.keys(biz.CARD_FORMATS)]);
+  assert.deepEqual(Object.values(card.SIZES).map((s) => s.w + 'x' + s.h), ['1080x1080', '1080x1440', '1080x1350', '1080x1920', '1920x1080', '1800x1200', '1600x1200', '2000x1000', '2480x3508', '3508x2480']);
+  assert.equal(poster.POSTER_FORMATS.length + Object.keys(biz.CARD_FORMATS).length, 14);
+  assert.equal(poster.isPoster('royal'), true); assert.equal(poster.isPoster('obsidian'), false); assert.equal(poster.isPoster('__proto__'), false); assert.equal(biz.isBizCard('__proto__'), false);
   const exact = { obsidian: ['#080808', '#191919', '#D5B775', '#F5F1E8'], midnight: ['#071222', '#172D4C', '#DFBF7D', '#F4F6FA'], emerald: ['#061C18', '#174638', '#D8BC83', '#F2F5EE'], ivory: ['#F9F5EA', '#E4DAC8', '#80633D', '#24211D'], burgundy: ['#230D18', '#582639', '#E2BD86', '#FFF5ED'], platinum: ['#13151A', '#353A43', '#C8CDD6', '#F4F5F7'] };
   for (const [k, v] of Object.entries(exact)) assert.deepEqual([card.THEMES[k].bg, card.THEMES[k].surface, card.THEMES[k].accent, card.THEMES[k].text], v, k);
+});
+test('business cards print at 300 DPI with the right physical size, bleed and a multi-page PDF', async () => {
+  const biz = await import('../public/bizcard.mjs');
+  assert.deepEqual(['card_in', 'card_us', 'card_eu', 'card_v'].map((f) => { const z = biz.cardSize(f); return z.w + 'x' + z.h; }), ['1063x591', '1050x600', '1004x650', '591x1063']);
+  const b = biz.cardSize('card_in', { bleed: true }); assert.equal(b.w, 1063 + 2 * 35); assert.equal(b.mmW, 96); assert.equal(b.mmH, 56);
+  const m = biz.cardSize('card_in', { bleed: true, marks: true }); assert.equal(m.mmW, 108);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]); const pdf = new TextDecoder('latin1').decode(biz.pagesToPdf([{ jpeg, w: 10, h: 6, mmW: 90, mmH: 50 }, { jpeg, w: 10, h: 6, mmW: 90, mmH: 50 }]));
+  assert.match(pdf, /\/Count 2/); assert.equal((pdf.match(/\/MediaBox \[0 0 255\.118 141\.732\]/g) || []).length, 2); assert.match(pdf, /%%EOF$/);
+  const pb = new TextDecoder('latin1').decode(biz.pagesToPdf([{ jpeg, w: 10, h: 6, mmW: 108, mmH: 68, trimMm: 9, bleedMm: 6 }]));
+  assert.match(pb, /\/TrimBox \[25\.512 25\.512 280\.63 167\.244\]/); assert.match(pb, /\/BleedBox \[17\.008 17\.008 289\.134 175\.748\]/);
+});
+test('business cards only show the public email, never the account email', async () => {
+  const biz = await import('../public/bizcard.mjs');
+  const m = card.buildCardModel({ email: 'owner-login@private.test', fullName: 'Rina Das' }, { pro: { name: 'Rina Das', publicEmail: 'hello@rina.test' }, design: { show: { email: true } } });
+  assert.equal(biz.cardContent(m).email, 'hello@rina.test');
+  const m2 = card.buildCardModel({ email: 'owner-login@private.test' }, { pro: { name: 'Rina Das' }, design: { show: { email: true } } });
+  assert.equal(biz.cardContent(m2).email, ''); assert.equal(JSON.stringify(m2).includes('owner-login'), false);
+});
+test('admission posters never invent a headline', async () => {
+  const poster = await import('../public/poster.mjs');
+  const none = poster.posterContent({ name: 'Rina' });
+  for (const k of ['admissions', 'home', 'batch']) { const h = poster.headlineOf(k, none); assert.equal(h.text, ''); assert.ok(h.missing); }
+  assert.equal(poster.headlineOf('admissions', poster.posterContent({ admission: 'Limited seats' })).text, 'LIMITED SEATS');
+  assert.equal(poster.headlineOf('home', poster.posterContent({ services: ['Home tuition'] })).text, 'HOME TUITION AVAILABLE');
+  assert.equal(poster.headlineOf('batch', poster.posterContent({ newBatch: 'Class 9 · 5 Jan' })).sub, 'Class 9 · 5 Jan');
+});
+test('V2 designer options are allowlisted and clamped on the server', () => {
+  const r = lib.checkStudio({ pro: { name: 'Rina' }, centre: { newBatch: 'Class 9 Science starts 5 January' + 'x'.repeat(200) }, design: { theme: 'bc_navy', size: 'card_v', headFont: 'Comic Sans', bodyFont: 'Inter', nameScale: 9, infoScale: 0, phoneScale: '1.1', portraitScale: 3, spacing: -1, cropMode: 'nose', logoPos: 'up', footer: 'neon', bleed: 'yes', marks: true, cardPhoto: false, show: { whatsapp: false, website: true } } });
+  const d = r.clean.design; assert.equal(d.theme, 'bc_navy'); assert.equal(d.size, 'card_v'); assert.equal(d.headFont, ''); assert.equal(d.bodyFont, 'Inter');
+  assert.equal(d.nameScale, 1.2); assert.equal(d.infoScale, 0.85); assert.equal(d.phoneScale, 1.1); assert.equal(d.portraitScale, 1.15); assert.equal(d.spacing, 0.8);
+  assert.equal(d.cropMode, 'auto'); assert.equal(d.logoPos, 'auto'); assert.equal(d.footer, ''); assert.equal(d.bleed, false); assert.equal(d.marks, true); assert.equal(d.cardPhoto, false);
+  assert.equal(d.show.whatsapp, false); assert.equal(d.show.website, true); assert.equal(d.show.name, true); assert.equal(r.clean.centre.newBatch.length, 120);
+});
+test('background removal: MODNet licence recorded, guided refinement removes specks and halos', async () => {
+  const bg = await import('../public/bg-remove.mjs');
+  assert.equal(bg.BG_MODEL.licence, 'Apache-2.0'); assert.match(bg.BG_MODEL.weights, /huggingface\.co\/Xenova\/modnet/);
+  assert.deepEqual(bg.modelInputSize(1200, 1600), [512, 672]);
+  const W = 64; const H = 64; const rgba = new Uint8ClampedArray(W * H * 4); const low = new Float32Array(16 * 16);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const i = (y * W + x) * 4; const inside = (x - 32) ** 2 + (y - 36) ** 2 < 20 ** 2; rgba[i] = inside ? 30 : 240; rgba[i + 1] = inside ? 40 : 240; rgba[i + 2] = inside ? 90 : 240; rgba[i + 3] = 255; }
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < 16; x += 1) low[y * 16 + x] = (x * 4 - 32) ** 2 + (y * 4 - 36) ** 2 < 20 ** 2 ? 1 : 0;
+  low[0] = 1; // an isolated speck in the corner
+  const r = bg.refineCutout(rgba, W, H, low, 16, 16, { strength: 0.5, softness: 0.3 });
+  assert.equal(r.rgba[3], 0, 'corner speck removed'); assert.ok(r.specksRemoved > 0);
+  assert.equal(r.rgba[(36 * W + 32) * 4 + 3], 255, 'centre of the person is solid');
+  assert.ok(r.coverage > 0.2 && r.coverage < 0.5);
+  // no white halo: edge pixels that stay visible are not brighter than the person's own colour by much
+  let worst = 0; for (let i = 0; i < W * H; i += 1) { const a = r.rgba[i * 4 + 3]; if (a > 20 && a < 235) worst = Math.max(worst, r.rgba[i * 4]); } assert.ok(worst < 140, 'edge colour decontaminated, got ' + worst);
 });
 test('poster settings are clamped and background removal is on by default', () => {
   const r = lib.checkStudio({ pro: { name: 'Rina' }, design: { theme: 'royal', size: 'portrait34', posterZoom: 9, posterX: -900, posterY: 'x' } });
@@ -103,6 +155,6 @@ test('a crop never stretches the picture or leaves a gap', () => {
 });
 test('the studio is wired into Settings and the host whitelists the new files', () => {
   const ac = read('public/academic-ui.mjs'); assert.match(ac, /profile-studio\.mjs/);
-  const ht = read('.htaccess'); assert.match(ht, /profile-studio\\\.mjs/); assert.match(ht, /profile-card\\\.mjs/); assert.match(ht, /poster\\\.mjs/); assert.match(ht, /bg-remove\\\.mjs/);
+  const ht = read('.htaccess'); assert.match(ht, /profile-studio\\\.mjs/); assert.match(ht, /profile-card\\\.mjs/); assert.match(ht, /poster\\\.mjs/); assert.match(ht, /bg-remove\\\.mjs/); assert.match(ht, /bizcard\\\.mjs/); assert.match(ht, /qr\\\.mjs/);
   const ui = read('public/profile-studio.mjs'); for (const w of ['Save Profile', 'Upload Photo', 'Edit Photo', 'Preview Full Screen', 'Download PNG', 'Download JPG', 'Download PDF', 'Share Profile Card', 'Reset Design']) assert.ok(ui.includes(w), w);
 });

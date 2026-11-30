@@ -114,3 +114,17 @@ Updated 30 Nov 2026. Scope: tuition portal only (body.t-obs). Coaching portal ch
 | P9 | Downloads at real size, same drawing as the preview; file names include teacher, template and ratio | Done |
 | P10 | Server: new templates and sizes allowed, poster settings clamped, cut-out stored in config/studioCutout and dropped when the photo changes | Done |
 | P11 | Tests updated (themes, sizes, poster settings, no invented text, whitelist) | Done |
+
+## Poster and business card designer V2 (batch158)
+
+| Phase | Item | Status |
+|-------|------|--------|
+| 1 | 20 templates in 4 collections: Promotional 01–08, Business cards 09–14, Profile 15–17 (+6 classic cards), Admission 18–20 | Tested (local): all 20 render, no blank thumbnails |
+| 2 | 14 formats: 1:1, 3:4, 4:5, 9:16, 16:9, 3:2, 4:3, 2:1 banner, A4, A4 landscape + business cards 90×50, 88.9×50.8, 85×55, 50×90 mm at 300 DPI | Tested (local): sizes checked in tests and downloads |
+| 3 | Business cards: front and back, 3 mm bleed, crop marks, two-page print PDF with real size and TrimBox/BleedBox | Tested (local): PDF pages, sizes and boxes checked |
+| 4 | Background removal: MODNet (Apache-2.0) in the browser, edge refinement, halo clean-up, cut-out editor (erase/restore brush, softness, strength, before/after, undo) | Editor and refinement tested locally; MODNet model itself only testable on the live site |
+| 5 | Designer UI: collection tabs, gallery, customisation (colours, fonts, sizes, spacing, photo, logo), visibility toggles, zoom, full screen, exports | Tested (local) at 1440 px and 390 px, no script errors |
+| 6 | Server: new templates, sizes, fonts and options allow-listed and clamped; New batch details field | Tested (local) |
+
+Rules kept: no hardcoded teacher data, admission posters never invent a headline, account email never shown (public email only), Free plan limits unchanged, no paid APIs.
+Known limits: Google Fonts could not load in the local test, so final fonts must be checked live. MODNet downloads the free model (about 26 MB) the first time it runs.
