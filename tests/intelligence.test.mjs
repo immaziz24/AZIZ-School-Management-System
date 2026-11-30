@@ -155,3 +155,67 @@ test('server: teacher, attendance, academic and operations intelligence are owne
   for (const n of ['coachingTeacherIntelligence', 'coachingAttendanceIntelligence', 'coachingAcademicIntelligence', 'coachingOperationsIntelligence']) { const i = src.indexOf('exports.' + n + ' = '); assert.ok(i > 0, n); const j = src.indexOf('\nexports.', i + 10); const body = src.slice(i, j); assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(body, /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)/); assert.match(read('public/intelligence-ui.mjs'), new RegExp(n)); }
   assert.match(read('public/coaching-ui.mjs'), /passMarks/);
 });
+
+// ---- Phase 4: smart insights and forecasts ----
+const lib4 = new Function(grab('tuition') + grab('finance') + grab('intelligence') + grab('coaching') + '\n; return { checkInsightSettings, intelCapacityForecast, intelAbsentStudents, intelAttendanceShift, intelExamAlerts, intelAgeingStudents, intelRetentionList, intelInsights, INSIGHT_DEFAULTS };')();
+const F4 = (o = {}) => ({ today: '2026-11-30', settings: { ...lib4.INSIGHT_DEFAULTS }, collectionPct: 90, collectionBilled: 100000, dues: [], out: [], salary: { count: 0, totalPaise: 0, overdueCount: 0 }, classesWithoutTeacher: [], emptyBatches: [], attendance: { enough: false }, absentCount: 0, examAlerts: [], conflictCount: 0, cash: { inPaise: 0, outPaise: 0 }, forecast: null, usage: [], fullBatches: [], capacity: null, ...o });
+test('phase 4: settings are validated and defaulted', () => {
+  assert.equal(lib4.checkInsightSettings({}).clean.collectionTargetPct, 85);
+  assert.equal(lib4.checkInsightSettings({ collectionTargetPct: '90' }).clean.collectionTargetPct, 90);
+  assert.equal(lib4.checkInsightSettings({ collectionTargetPct: 500 }).ok, false); assert.equal(lib4.checkInsightSettings({ absentTimes: 1.5 }).ok, false);
+});
+test('phase 4: no alerts when everything is healthy', () => { assert.equal(lib4.intelInsights(F4()).length, 0); });
+test('phase 4: each rule fires with title, explanation, metric, priority, action, link and a month-scoped key', () => {
+  const all = lib4.intelInsights(F4({ collectionPct: 40, dues: [{ cycle: '2026-09', unpaidPaise: 100000 }, { cycle: '2026-10', unpaidPaise: 150000 }], out: [{ cycle: '2026-09', outPaise: 100000 }, { cycle: '2026-10', outPaise: 150000 }], salary: { count: 2, totalPaise: 5000000, overdueCount: 1 },
+    classesWithoutTeacher: ['Class 7'], emptyBatches: [{ id: 'B1', name: 'Eve' }], attendance: { enough: true, recentRate: 70, priorRate: 85, dropPts: 15 }, absentCount: 4, examAlerts: [{ examId: 'E1', name: 'Unit 1', passRatePct: 20, graded: 30 }], conflictCount: 2, cash: { inPaise: 1000, outPaise: 9000 },
+    forecast: { projectedSurplusPaise: -500000, projectedCollectionPaise: 100000, projectedOutPaise: 600000, historicMonths: 3 }, usage: [{ key: 'activeStudents', label: 'Active students', used: 240, limit: 250, pct: 96 }], fullBatches: [{ id: 'B2', name: 'Morning', capacity: 20, students: 19 }], capacity: { enough: true, monthsToFull: 3, reason: 'x', active: 240, limit: 250 } }));
+  const rules = all.map((i) => i.rule); for (const r of ['collection-low', 'dues-rising', 'expenses-up', 'salary-pending', 'class-no-teacher-Class 7', 'batch-empty', 'attendance-down', 'repeat-absence', 'exam-E1', 'timetable-conflict', 'cash-out-over-in', 'forecast-short', 'capacity-activeStudents', 'batch-full-B2', 'capacity-estimate']) assert.ok(rules.includes(r), r);
+  for (const i of all) { assert.ok(i.title && i.explanation && i.metric.label && i.metric.value && i.action && i.link && i.date === '2026-11-30'); assert.match(i.priority, /^(high|medium|low)$/); assert.match(i.key, /:2026-11$/); }
+  assert.equal(all[0].priority, 'high'); assert.ok(all.findIndex((i) => i.priority === 'low') > all.findIndex((i) => i.priority === 'medium'));
+});
+test('phase 4: thresholds change the outcome', () => {
+  assert.equal(lib4.intelInsights(F4({ collectionPct: 80 })).length, 1);
+  assert.equal(lib4.intelInsights(F4({ collectionPct: 80, settings: { ...lib4.INSIGHT_DEFAULTS, collectionTargetPct: 70 } })).length, 0);
+});
+test('phase 4: capacity forecast gives no guess without 3 months of history', () => {
+  const j = ['2026-10-05', '2026-11-02']; const r = lib4.intelCapacityForecast({ active: 100, limit: 200, joins: j, exits: [], today: '2026-11-30' }); assert.equal(r.enough, false); assert.equal(r.monthsToFull, null);
+  assert.equal(lib4.intelCapacityForecast({ active: 100, limit: 0, joins: j, exits: [], today: '2026-11-30' }).enough, false);
+  assert.equal(lib4.intelCapacityForecast({ active: 250, limit: 250, joins: j, exits: [], today: '2026-11-30' }).monthsToFull, 0);
+});
+test('phase 4: capacity forecast uses net admissions over closed months', () => {
+  const joins = []; for (const m of ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10']) for (let i = 1; i <= 10; i++) joins.push(m + '-' + String(i).padStart(2, '0'));
+  const r = lib4.intelCapacityForecast({ active: 150, limit: 200, joins, exits: ['2026-09-10', '2026-10-10', '2026-10-11', '2026-08-01', '2026-07-03'], today: '2026-11-30' });
+  assert.equal(r.enough, true); assert.equal(r.netPerMonth, 9); assert.equal(r.monthsToFull, 5.6); assert.equal(r.fullBy, '2027-05'); assert.equal(r.isEstimate, true);
+  const flat = lib4.intelCapacityForecast({ active: 150, limit: 200, joins, exits: joins.slice(0, 50), today: '2026-11-30' }); assert.equal(flat.monthsToFull, null);
+});
+test('phase 4: repeated absence ignores excused leave and old dates', () => {
+  const rec = [['S1', '2026-11-25', 'absent'], ['S1', '2026-11-26', 'absent'], ['S1', '2026-11-27', 'absent'], ['S2', '2026-11-25', 'absent'], ['S2', '2026-11-26', 'excused'], ['S2', '2026-11-27', 'excused'], ['S3', '2026-09-01', 'absent'], ['S3', '2026-09-02', 'absent'], ['S3', '2026-09-03', 'absent']].map(([studentId, date, status]) => ({ studentId, date, status }));
+  const r = lib4.intelAbsentStudents(rec, '2026-11-30', 30, 3); assert.equal(r.length, 1); assert.equal(r[0].studentId, 'S1'); assert.equal(r[0].absences, 3);
+});
+test('phase 4: attendance shift needs enough records in both windows', () => {
+  const mk = (from, n, absent) => Array.from({ length: n }, (_, i) => ({ date: from, studentId: 'S' + i, status: i < absent ? 'absent' : 'present' }));
+  const thin = lib4.intelAttendanceShift([...mk('2026-11-25', 10, 5), ...mk('2026-11-10', 10, 0)], '2026-11-30'); assert.equal(thin.enough, false); assert.equal(thin.dropPts, null);
+  const ok = lib4.intelAttendanceShift([...mk('2026-11-25', 40, 10), ...mk('2026-11-10', 40, 2)], '2026-11-30'); assert.equal(ok.enough, true); assert.equal(ok.recentRate, 75); assert.equal(ok.priorRate, 95); assert.equal(ok.dropPts, 20);
+});
+test('phase 4: exam alerts need a pass mark and enough graded students', () => {
+  const marks = Array.from({ length: 10 }, (_, i) => ({ examId: 'E1', studentId: 'S' + i, marks: i < 3 ? 40 : 10 })); const e = (o) => ({ id: 'E1', name: 'T', date: '2026-11-20', ...o });
+  assert.equal(lib4.intelExamAlerts({ exams: [e({})], marks, today: '2026-11-30', minPct: 50, windowDays: 60 }).length, 0);
+  const r = lib4.intelExamAlerts({ exams: [e({ passMarks: 33 })], marks, today: '2026-11-30', minPct: 50, windowDays: 60 }); assert.equal(r.length, 1); assert.equal(r[0].passRatePct, 30);
+  assert.equal(lib4.intelExamAlerts({ exams: [e({ passMarks: 33 })], marks: marks.slice(0, 4), today: '2026-11-30', minPct: 50, windowDays: 60 }).length, 0);
+});
+test('phase 4: follow-up list gives reasons, never a score or label', () => {
+  const students = [{ id: 'S1', name: 'A', className: 'Class 5', status: 'active' }, { id: 'S2', name: 'B', className: 'Class 6', status: 'inactive' }, { id: 'S3', name: 'C', className: 'Class 6', status: 'active' }];
+  const r = lib4.intelRetentionList({ students, absent: [{ studentId: 'S1', absences: 4, lastDate: '2026-11-27' }, { studentId: 'S2', absences: 5, lastDate: '2026-11-27' }], owing: [{ studentId: 'S1', daysLate: 90 }, { studentId: 'S3', daysLate: 10 }], settings: lib4.INSIGHT_DEFAULTS });
+  assert.equal(r.length, 1); assert.equal(r[0].studentId, 'S1'); assert.equal(r[0].reasons.length, 2); assert.deepEqual(Object.keys(r[0]).sort(), ['className', 'name', 'reasons', 'studentId']);
+});
+test('server: insights callable is owner only and read only; the update callable only writes settings and alert states', () => {
+  const i = src.indexOf('exports.coachingInsightsIntelligence = '); assert.ok(i > 0); const j = src.indexOf('\nexports.', i + 10); const body = src.slice(i, j);
+  assert.match(body, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(body, /\.doc\([^)]*\)\.(set|update|delete)\(|\.col\([^)]*\)\.add\(|runTransaction|\.batch\(\)|tx\.(set|update|delete)/);
+  const u = src.indexOf('exports.coachingInsightUpdate = '); assert.ok(u > 0); const ub = src.slice(u, src.indexOf('\nexports.', u + 10)); assert.match(ub, /requireCoaching\(request, data, \['owner'\]\)/);
+  const paths = [...ub.matchAll(/ctx\.doc\('([^']+)/g)].map((m) => m[1]); for (const p of paths) assert.match(p, /^(config\/insightSettings|insightStates\/|audit\/)/); assert.doesNotMatch(ub, /feeCharges|payments|students/);
+  assert.match(ub, /INSIGHT_KEY\.test/);
+});
+test('ui: smart insights page is wired with dismiss, resolve, settings and links', () => {
+  const u = read('public/intelligence-ui.mjs'); assert.match(u, /coachingInsightsIntelligence/); assert.match(u, /coachingInsightUpdate/); assert.match(u, /'Smart Insights'/); assert.match(u, /Mark resolved/); assert.match(u, /Dismiss/); assert.match(u, /Save settings/); assert.match(u, /\(estimate\)/);
+  assert.ok(ui.PAGES.includes('Smart Insights'));
+});

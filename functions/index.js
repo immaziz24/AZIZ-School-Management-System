@@ -2096,6 +2096,84 @@ function intelOperations({ sessions, batches, teachers, exams, today, nowMin, ma
     unassignedBatches: activeBatches.filter((b) => !(b.teacherIds || []).length).map((b) => ({ id: b.id, name: b.name, className: b.className })), unscheduledBatches: activeBatches.filter((b) => !scheduledBatch.has(b.id)).map((b) => ({ id: b.id, name: b.name, className: b.className })),
     unassignedTeachers: teachers.filter((t) => t.status !== 'inactive' && !busyTeachers.has(t.id)).map((t) => ({ id: t.id, name: t.name })), usage: rows };
 }
+// ---- Phase 4: smart insights and forecasts (rule based, no AI, nothing is written here) ----
+const INSIGHT_DEFAULTS = { collectionTargetPct: 85, capacityWarnPct: 85, absentTimes: 3, absentWindowDays: 30, attendanceDropPts: 5, expenseRisePct: 20, dueRisePct: 10, passRateMinPct: 50, overdueDays: 60, salaryOverdueDays: 7 };
+const INSIGHT_LIMITS = { collectionTargetPct: [10, 100], capacityWarnPct: [50, 100], absentTimes: [2, 15], absentWindowDays: [7, 90], attendanceDropPts: [1, 50], expenseRisePct: [5, 200], dueRisePct: [5, 200], passRateMinPct: [10, 100], overdueDays: [15, 365], salaryOverdueDays: [1, 60] };
+function checkInsightSettings(raw) {
+  const clean = { ...INSIGHT_DEFAULTS }; const errors = {}; const src = raw && typeof raw === 'object' ? raw : {};
+  for (const k of Object.keys(INSIGHT_DEFAULTS)) { if (src[k] === undefined || src[k] === null || src[k] === '') continue; const v = Number(src[k]); const [lo, hi] = INSIGHT_LIMITS[k]; if (!Number.isInteger(v) || v < lo || v > hi) errors[k] = 'Enter a whole number from ' + lo + ' to ' + hi + '.'; else clean[k] = v; }
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, clean };
+}
+const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+// When might the student limit be reached? Needs at least 3 full months of admissions history; otherwise no estimate is given.
+function intelCapacityForecast({ active, limit, joins, exits, today }) {
+  const out = { active, limit: limit || 0, free: limit > 0 ? Math.max(0, limit - active) : null, netPerMonth: null, monthsToFull: null, fullBy: null, enough: false, reason: '', isEstimate: true };
+  if (!(limit > 0)) { out.reason = 'No student limit is set for this centre.'; return out; }
+  if (active >= limit) { out.enough = true; out.monthsToFull = 0; out.fullBy = today.slice(0, 7); out.reason = 'The limit is already reached.'; return out; }
+  const dates = joins.filter(Boolean).sort(); const cur = today.slice(0, 7);
+  if (!dates.length || monthsBetween(dates[0].slice(0, 7), cur) < 3) { out.reason = 'Not enough history yet. An estimate needs at least 3 full months of admissions.'; return out; }
+  const span = Math.min(6, monthsBetween(dates[0].slice(0, 7), cur)); let start = cur; for (let i = 0; i < span; i++) { const y = Number(start.slice(0, 4)); const m = Number(start.slice(5, 7)); start = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); }
+  const inWin = (d) => d && d.slice(0, 7) >= start && d.slice(0, 7) < cur; const net = (joins.filter(inWin).length - exits.filter(inWin).length) / span;
+  out.enough = true; out.netPerMonth = Math.round(net * 10) / 10;
+  if (net <= 0) { out.reason = 'Enrolment is not growing, so the limit is not expected to be reached.'; return out; }
+  const months = (limit - active) / net; out.monthsToFull = Math.round(months * 10) / 10;
+  const y = Number(cur.slice(0, 4)); const m = Number(cur.slice(5, 7)) - 1 + Math.ceil(months); out.fullBy = (y + Math.floor(m / 12)) + '-' + String((m % 12) + 1).padStart(2, '0');
+  out.reason = 'Based on average net admissions of ' + out.netPerMonth + ' a month over the last ' + span + ' months.'; return out;
+}
+// Students with repeated absences in the window. Excused leave is not counted.
+function intelAbsentStudents(records, today, windowDays, minTimes) {
+  const from = addDays(today, -(windowDays - 1)); const by = new Map();
+  for (const r of records) { if (r.status !== 'absent' || r.date < from || r.date > today) continue; const e = by.get(r.studentId) || { studentId: r.studentId, absences: 0, lastDate: '' }; e.absences++; if (r.date > e.lastDate) e.lastDate = r.date; by.set(r.studentId, e); }
+  return [...by.values()].filter((e) => e.absences >= minTimes).sort((a, b) => b.absences - a.absences || (a.lastDate < b.lastDate ? 1 : -1));
+}
+// Attendance of the last 14 days against the 14 days before. Both windows need at least 30 marked records.
+function intelAttendanceShift(records, today) {
+  const a0 = addDays(today, -13); const b1 = addDays(today, -14); const b0 = addDays(today, -27); const w = (from, to) => { let p = 0, n = 0; for (const r of records) { if (r.date < from || r.date > to || r.status === 'excused') continue; n++; if (r.status === 'present' || r.status === 'late') p++; } return { n, rate: n ? Math.round((p / n) * 1000) / 10 : null }; };
+  const recent = w(a0, today); const prior = w(b0, b1); const enough = recent.n >= 30 && prior.n >= 30;
+  return { recentRate: recent.rate, priorRate: prior.rate, recentN: recent.n, priorN: prior.n, enough, dropPts: enough ? Math.round((prior.rate - recent.rate) * 10) / 10 : null };
+}
+// Recent exams with a pass mark whose pass rate is under the target.
+function intelExamAlerts({ exams, marks, today, minPct, windowDays }) {
+  const from = addDays(today, -windowDays); const out = [];
+  for (const e of exams) { if (!(e.passMarks >= 0) || e.passMarks === undefined || e.passMarks === null || e.date > today || e.date < from) continue; const mine = marks.filter((x) => x.examId === e.id && typeof x.marks === 'number'); if (mine.length < 5) continue; const pass = mine.filter((x) => x.marks >= e.passMarks).length; const rate = Math.round((pass / mine.length) * 1000) / 10; if (rate < minPct) out.push({ examId: e.id, name: e.name, date: e.date, batchName: e.batchName || '', passRatePct: rate, graded: mine.length }); }
+  return out.sort((a, b) => a.passRatePct - b.passRatePct);
+}
+// Oldest and largest dues, per student. Ranked by amount owed.
+function intelAgeingStudents(open, today, grace, nameOf, classOf) {
+  const by = new Map(); for (const c of open) { const bal = intelNet(c) - intelPaid(c); if (bal <= 0) continue; const e = by.get(c.studentId) || { studentId: c.studentId, balancePaise: 0, oldestDue: c.dueDate, charges: 0 }; e.balancePaise += bal; e.charges++; if (c.dueDate < e.oldestDue) e.oldestDue = c.dueDate; by.set(c.studentId, e); }
+  return [...by.values()].map((e) => ({ ...e, name: nameOf[e.studentId] || 'Student', className: classOf[e.studentId] || '', daysLate: Math.max(0, daysBetween(today, addDays(e.oldestDue, Math.max(0, grace | 0)))) })).sort((a, b) => b.balancePaise - a.balancePaise).slice(0, 15);
+}
+// Students worth a friendly follow-up. This is a list of facts for a conversation, not a score or a label.
+function intelRetentionList({ students, absent, owing, settings }) {
+  const sOf = Object.fromEntries(students.map((s) => [s.id, s])); const map = new Map();
+  const add = (id, reason) => { const s = sOf[id]; if (!s || s.status !== 'active') return; const e = map.get(id) || { studentId: id, name: s.name, className: s.className, reasons: [] }; e.reasons.push(reason); map.set(id, e); };
+  for (const a of absent) add(a.studentId, 'Absent ' + a.absences + ' times in the last ' + settings.absentWindowDays + ' days (last on ' + a.lastDate + ')');
+  for (const o of owing) if (o.daysLate >= settings.overdueDays) add(o.studentId, 'Fees unpaid for ' + o.daysLate + ' days');
+  return [...map.values()].sort((a, b) => b.reasons.length - a.reasons.length || (a.name < b.name ? -1 : 1)).slice(0, 50);
+}
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+const rs = (p) => '₹' + (Math.round(p) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+// The rules engine. Every insight carries its own proof (supporting metric), a priority, a next step and the screen to open.
+function intelInsights(f) {
+  const s = f.settings; const out = []; const cy = f.today.slice(0, 7);
+  const add = (key, title, explanation, metric, priority, action, link) => out.push({ key: key + ':' + cy, rule: key, title, explanation, metric, priority, date: f.today, action, link });
+  if (f.collectionPct !== null && f.collectionPct !== undefined && f.collectionBilled > 0 && f.collectionPct < s.collectionTargetPct) add('collection-low', 'Fee collection is below your target', 'This month ' + f.collectionPct + '% of the monthly fees billed so far have been paid. Your target is ' + s.collectionTargetPct + '%.', { label: 'Collected this month', value: f.collectionPct + '% of ' + s.collectionTargetPct + '% target' }, f.collectionPct < s.collectionTargetPct - 20 ? 'high' : 'medium', 'Open Fees and follow up with families who have not paid.', 'Fees');
+  if (f.dues && f.dues.length === 2 && f.dues[1].unpaidPaise > 0 && f.dues[0].unpaidPaise > 0) { const rise = Math.round(((f.dues[1].unpaidPaise - f.dues[0].unpaidPaise) / f.dues[0].unpaidPaise) * 100); if (rise >= s.dueRisePct) add('dues-rising', 'Unpaid fees are increasing', 'Fees still unpaid from ' + f.dues[1].cycle + ' are ' + rise + '% more than those still unpaid from ' + f.dues[0].cycle + '.', { label: 'Unpaid from ' + f.dues[1].cycle, value: rs(f.dues[1].unpaidPaise) + ' (was ' + rs(f.dues[0].unpaidPaise) + ')' }, 'medium', 'Review the pending list in Fees and set reminders.', 'Fees'); }
+  if (f.out && f.out.length === 2 && f.out[0].outPaise > 0 && f.out[1].outPaise > 0) { const rise = Math.round(((f.out[1].outPaise - f.out[0].outPaise) / f.out[0].outPaise) * 100); if (rise >= s.expenseRisePct) add('expenses-up', 'Spending went up compared with the month before', 'Money paid out in ' + f.out[1].cycle + ' was ' + rise + '% more than in ' + f.out[0].cycle + '.', { label: 'Money paid out ' + f.out[1].cycle, value: rs(f.out[1].outPaise) + ' (was ' + rs(f.out[0].outPaise) + ')' }, rise >= s.expenseRisePct * 2 ? 'high' : 'medium', 'Check the largest expense categories in Expenses.', 'Expenses'); }
+  if (f.salary && f.salary.count > 0) { const late = f.salary.overdueCount; add('salary-pending', 'Teacher salaries are pending', f.salary.count + ' salary payment' + (f.salary.count === 1 ? ' is' : 's are') + ' still to be paid' + (late ? ', ' + late + ' from an earlier month' : '') + '.', { label: 'Salary still owed', value: rs(f.salary.totalPaise) }, late ? 'high' : 'medium', 'Open Teachers and record the salary payments.', 'Teachers'); }
+  for (const cn of f.classesWithoutTeacher || []) add('class-no-teacher-' + cn, cn + ' has students but no assigned teacher', 'No active batch of ' + cn + ' has a teacher assigned.', { label: 'Class', value: cn }, 'high', 'Assign a teacher to a batch of this class.', 'Batches');
+  if ((f.emptyBatches || []).length) add('batch-empty', f.emptyBatches.length + ' batch' + (f.emptyBatches.length === 1 ? ' has' : 'es have') + ' no students', f.emptyBatches.slice(0, 5).map((b) => b.name).join(', ') + (f.emptyBatches.length > 5 ? ' and more' : '') + '.', { label: 'Empty batches', value: String(f.emptyBatches.length) }, 'low', 'Assign students to these batches or archive them.', 'Batches');
+  if (f.attendance && f.attendance.enough && f.attendance.dropPts >= s.attendanceDropPts) add('attendance-down', 'Attendance has declined', 'Attendance in the last 14 days was ' + f.attendance.recentRate + '%, against ' + f.attendance.priorRate + '% in the 14 days before.', { label: 'Change', value: '−' + f.attendance.dropPts + ' points' }, f.attendance.dropPts >= s.attendanceDropPts * 2 ? 'high' : 'medium', 'Look at the Attendance page to see which batches dropped.', 'Attendance');
+  if (f.absentCount > 0) add('repeat-absence', f.absentCount + ' student' + (f.absentCount === 1 ? ' was' : 's were') + ' absent ' + s.absentTimes + ' or more times', 'Counted over the last ' + s.absentWindowDays + ' days. Excused leave is not counted.', { label: 'Students', value: String(f.absentCount) }, 'medium', 'Check the follow-up list on this page and speak with the families.', 'Attendance');
+  for (const e of (f.examAlerts || []).slice(0, 3)) add('exam-' + e.examId, e.name + ': many students did not reach the pass mark', 'Only ' + e.passRatePct + '% of the ' + e.graded + ' graded students passed. The attention level is ' + s.passRateMinPct + '%.', { label: 'Pass rate', value: e.passRatePct + '%' }, e.passRatePct < s.passRateMinPct / 2 ? 'high' : 'medium', 'Review the results in Examinations and plan extra help.', 'Examinations');
+  if (f.conflictCount > 0) add('timetable-conflict', 'Timetable conflicts found', f.conflictCount + ' clash' + (f.conflictCount === 1 ? '' : 'es') + ' between teachers or rooms in the weekly timetable.', { label: 'Conflicts', value: String(f.conflictCount) }, 'high', 'Open the Timetable and move one of the clashing sessions.', 'Timetable');
+  if (f.cash && f.cash.outPaise > f.cash.inPaise && f.cash.outPaise > 0) add('cash-out-over-in', 'Cash paid out is more than cash received', 'This month cash payments were ' + rs(f.cash.outPaise) + ' and cash receipts were ' + rs(f.cash.inPaise) + '. Only the cash method is compared.', { label: 'Cash shortfall', value: rs(f.cash.outPaise - f.cash.inPaise) }, 'medium', 'Check that cash expenses are recorded correctly and deposit cash if needed.', 'Expenses');
+  if (f.forecast && f.forecast.projectedSurplusPaise !== null && f.forecast.projectedSurplusPaise < 0) add('forecast-short', 'Next month\'s collections may not cover expenses', 'Estimate: ' + rs(f.forecast.projectedCollectionPaise) + ' expected in, ' + rs(f.forecast.projectedOutPaise) + ' expected out. This is an estimate from the last ' + f.forecast.historicMonths + ' months.', { label: 'Estimated gap', value: rs(-f.forecast.projectedSurplusPaise) }, 'high', 'Plan collections early and review the biggest expenses.', 'Fees');
+  for (const u of f.usage || []) if (u.pct >= s.capacityWarnPct) add('capacity-' + u.key, u.label + ' are at ' + u.pct + '% of the limit', u.used + ' of ' + u.limit + ' used.' + (u.pct >= 100 ? ' No more can be added.' : ''), { label: u.label, value: u.used + ' / ' + u.limit }, u.pct >= 100 ? 'high' : 'medium', u.key === 'teachers' ? 'Open Teachers to review who is still needed.' : 'Open Settings to see the plan and its limits.', u.key === 'teachers' ? 'Teachers' : 'Settings');
+  for (const b of f.fullBatches || []) add('batch-full-' + b.id, b.name + ' is nearly full', b.students + ' of ' + b.capacity + ' seats are taken.', { label: 'Seats used', value: b.students + ' / ' + b.capacity }, b.students >= b.capacity ? 'medium' : 'low', 'Plan another batch or increase the seats.', 'Batches');
+  if (f.capacity && f.capacity.enough && f.capacity.monthsToFull !== null && f.capacity.monthsToFull > 0 && f.capacity.monthsToFull <= 6) add('capacity-estimate', 'Student limit may be reached in about ' + Math.ceil(f.capacity.monthsToFull) + ' months', 'Estimate: ' + f.capacity.reason, { label: 'Students', value: f.capacity.active + ' / ' + f.capacity.limit }, 'medium', 'Open Settings to see the plan and its limits.', 'Settings');
+  return out.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.rule < b.rule ? -1 : 1));
+}
 // --- intelligence rules end ---
 
 
@@ -3428,6 +3506,62 @@ exports.coachingOperationsIntelligence = onCall({ memory: '512MiB', timeoutSecon
     recentAdmissions: [...students].filter((s) => s.joiningDate).sort((a, b) => (a.joiningDate < b.joiningDate ? 1 : -1)).slice(0, 8).map((s) => ({ id: s.id, name: s.name, className: s.className, joiningDate: s.joiningDate })),
     recentPayments: pSnap.docs.filter((d) => d.data().status === 'posted' && d.data().kind !== 'advance-use').slice(0, 8).map((d) => ({ id: d.id, studentName: nameOf[d.data().studentId] || '', amountPaise: d.data().amountPaise, method: d.data().method, paidOn: d.data().paidOn })),
     recentExpenses: xSnap.docs.filter((d) => d.data().status === 'posted').slice(0, 8).map((d) => ({ id: d.id, category: d.data().category, title: d.data().title || d.data().note || '', amountPaise: d.data().amountPaise, date: d.data().date })) };
+});
+// AZIZ Intelligence Phase 4: smart insights and forecasts. Owner only. The read callable changes nothing; the small update callable keeps
+// the owner's alert settings and which alerts they dismissed or marked resolved (never touches fees, students or any financial record).
+const INSIGHT_KEY = /^[A-Za-z0-9_-]{3,90}:\d{4}-\d{2}$/;
+exports.coachingInsightsIntelligence = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST(); const grace = graceOf(ctx); const cyNow = cycleOf(today);
+  const last3 = []; { let m = cyNow; for (let i = 0; i < 3; i++) { m = prevCycle(m); last3.unshift(m); } }
+  const [se, bSnap, tSnap, sSnap, attSnap, openSnap, salSnap, hCh, hParts, curCh, curParts, exSnap, setSnap, stateSnap] = await Promise.all([loadStudentsAndEvents(ctx), ctx.col('batches').limit(100).get(), ctx.col('teachers').limit(60).get(), ctx.col('sessions').limit(300).get(),
+    loadAttendance(ctx, addDays(today, -59), today), ctx.col('feeCharges').where('balancePaise', '>', 0).limit(PERIOD_CAP).get(), ctx.col('salaryDues').where('balancePaise', '>', 0).limit(1000).get(),
+    ctx.col('feeCharges').where('cycle', 'in', last3).limit(PERIOD_CAP).get(), financeParts(ctx, last3[0] + '-01', last3[2] + '-31'), ctx.col('feeCharges').where('cycle', '==', cyNow).limit(PERIOD_CAP).get(), financeParts(ctx, cyNow + '-01', today),
+    ctx.col('exams').where('date', '>=', addDays(today, -60)).limit(100).get(), ctx.doc('config/insightSettings').get(), ctx.col('insightStates').limit(500).get()]);
+  const chk = checkInsightSettings(setSnap.exists ? setSnap.data() : {}); const settings = chk.ok ? chk.clean : { ...INSIGHT_DEFAULTS };
+  const students = se.students; const batches = bSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const teachers = tSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const sessions = sSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const records = attSnap.docs.map((d) => d.data()); const open = openSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const activeS = students.filter((s) => s.status === 'active');
+  const nameOf = Object.fromEntries(students.map((s) => [s.id, s.name])); const classOf = Object.fromEntries(students.map((s) => [s.id, s.className]));
+  // Money
+  const hist = foldSeries(last3, hParts).rows; const hCharges = hCh.docs.map((d) => d.data());
+  const unpaidOf = (cy) => hCharges.filter((x) => x.cycle === cy).reduce((a, x) => a + Math.max(0, intelNet(x) - intelPaid(x)), 0);
+  const dues = [last3[1], last3[2]].map((cy) => ({ cycle: cy, unpaidPaise: unpaidOf(cy) })); const out = [last3[1], last3[2]].map((cy) => ({ cycle: cy, outPaise: (hist.find((r) => r.cycle === cy) || {}).outPaise || 0 }));
+  const dueSoFar = curCh.docs.map((d) => d.data()).filter((x) => (x.kind || 'monthly') === 'monthly' && x.dueDate <= today); const feeNow = intelFees(dueSoFar, today, grace);
+  const recent = last3.map((cy) => ({ efficiency: intelFees(hCharges.filter((x) => x.cycle === cy && (x.kind || 'monthly') === 'monthly'), today, grace).efficiency, outPaise: (hist.find((r) => r.cycle === cy) || {}).outPaise || 0 }));
+  const forecast = intelForecast(students, recent, today);
+  const cashIn = curParts.fees.filter((x) => x.method === 'cash').reduce((a, x) => a + x.amountPaise, 0) + curParts.incomes.filter((x) => x.method === 'cash').reduce((a, x) => a + x.amountPaise, 0);
+  const cashOut = curParts.expenses.filter((x) => x.method === 'cash').reduce((a, x) => a + x.amountPaise, 0) + curParts.salaries.filter((x) => x.method === 'cash').reduce((a, x) => a + x.amountPaise, 0);
+  const salDocs = salSnap.docs.map((d) => d.data()); const salary = { count: salDocs.length, totalPaise: salDocs.reduce((a, x) => a + (x.balancePaise || 0), 0), overdueCount: salDocs.filter((x) => String(x.cycle) < cyNow).length };
+  // Operations
+  const sessionsList = sessions; const confl = []; const seen = new Set(); for (const s of sessionsList) for (const c of findSessionConflicts(s, sessionsList, s.id)) { const k = [s.id, c.sessionId].sort().join('|') + c.type; if (!seen.has(k)) { seen.add(k); confl.push(k); } }
+  const activeBatches = batches.filter((b) => b.status !== 'inactive'); const inBatch = new Map(); for (const s of activeS) inBatch.set(s.batchId, (inBatch.get(s.batchId) || 0) + 1);
+  const emptyBatches = activeBatches.filter((b) => !inBatch.get(b.id)).map((b) => ({ id: b.id, name: b.name }));
+  const fullBatches = activeBatches.filter((b) => b.capacity > 0 && (inBatch.get(b.id) || 0) >= Math.ceil(b.capacity * settings.capacityWarnPct / 100)).map((b) => ({ id: b.id, name: b.name, capacity: b.capacity, students: inBatch.get(b.id) || 0 }));
+  const classesWithoutTeacher = [...new Set(activeS.map((s) => s.className).filter(Boolean))].filter((cn) => !activeBatches.some((b) => b.className === cn && (b.teacherIds || []).length)).sort();
+  const ops = intelOperations({ sessions: sessionsList, batches, teachers, exams: [], today, nowMin: 0, markedToday: new Set(), conflictsOf: () => [], limits: ctx.inst.limits || {}, usage: ctx.inst.usage || {}, teacherLimit: MAX_COACHING_TEACHERS, activeTeachers: teachers.filter((t) => t.status !== 'inactive').length });
+  // Attendance and exams
+  const absent = intelAbsentStudents(records, today, settings.absentWindowDays, settings.absentTimes); const shift = intelAttendanceShift(records, today);
+  const exams = exSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const bName = Object.fromEntries(batches.map((b) => [b.id, b.name])); const withPass = exams.filter((e) => typeof e.passMarks === 'number'); const mk = withPass.length ? await loadMarks(ctx, withPass) : { marks: [], cut: false };
+  const examAlerts = intelExamAlerts({ exams: withPass.map((e) => ({ ...e, batchName: bName[e.batchId] || '' })), marks: mk.marks, today, minPct: settings.passRateMinPct, windowDays: 60 });
+  // Capacity
+  const lim = (ctx.inst.limits || {}).activeStudents || 0; const capacity = intelCapacityForecast({ active: activeS.length, limit: lim, joins: students.map((s) => s.joiningDate).filter(Boolean), exits: se.events.filter((e) => e.to !== 'active').map((e) => e.date), today });
+  const owed = intelOwed(open, today, grace, today); const owing = intelAgeingStudents(open, today, grace, nameOf, classOf); const owingAll = (() => { const by = new Map(); for (const c of open) { const bal = intelNet(c) - intelPaid(c); if (bal <= 0) continue; const e = by.get(c.studentId) || { studentId: c.studentId, oldestDue: c.dueDate }; if (c.dueDate < e.oldestDue) e.oldestDue = c.dueDate; by.set(c.studentId, e); } return [...by.values()].map((e) => ({ studentId: e.studentId, daysLate: Math.max(0, daysBetween(today, addDays(e.oldestDue, Math.max(0, grace | 0)))) })); })();
+  const retention = intelRetentionList({ students, absent, owing: owingAll, settings });
+  const facts = { today, settings, collectionPct: feeNow.efficiency, collectionBilled: dueSoFar.length >= 5 ? feeNow.billedPaise : 0, dues, out, salary, classesWithoutTeacher, emptyBatches, attendance: shift, absentCount: absent.length, examAlerts, conflictCount: confl.length, cash: { inPaise: cashIn, outPaise: cashOut }, forecast, usage: ops.usage, fullBatches, capacity };
+  const states = Object.fromEntries(stateSnap.docs.map((d) => [d.data().key, { state: d.data().state, at: d.data().at && d.data().at.toMillis ? d.data().at.toMillis() : 0 }]));
+  const insights = intelInsights(facts).map((i) => ({ ...i, state: (states[i.key] || {}).state || 'open', stateAt: (states[i.key] || {}).at || 0 }));
+  const actions = insights.filter((i) => i.state === 'open').slice(0, 8).map((i) => ({ title: i.action, priority: i.priority, link: i.link, because: i.title }));
+  return { today, generatedAt: Date.now(), settings, defaults: INSIGHT_DEFAULTS, limits: INSIGHT_LIMITS, insights, actions, forecast: { ...forecast, nextMonthLabel: forecast.cycle }, capacity, retention, retentionNote: 'These are facts to start a kind conversation, not a judgement about any student.',
+    ageing: { ...owed.ageing, totalPaise: owed.totalPaise, students: owed.students, overduePaise: owed.overduePaise }, ageingStudents: owing, history: last3.map((cy, i) => ({ cycle: cy, collectionPct: recent[i].efficiency, outPaise: recent[i].outPaise })),
+    truncated: se.truncated || attSnap.size >= ATT_CAP || openSnap.size >= PERIOD_CAP || hParts.truncated || curParts.truncated || mk.cut };
+});
+exports.coachingInsightUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const kind = text(data.kind, 12);
+  if (kind === 'settings') { const c = checkInsightSettings(data.values); if (!c.ok) throw invalid(c); await ctx.doc('config/insightSettings').set({ ...c.clean, updatedBy: ctx.uid, updatedAt: Timestamp.now() }); await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'insight-settings-changed', at: Timestamp.now() }); return { ok: true, settings: c.clean }; }
+  if (kind === 'state') {
+    const key = text(data.key, 100); if (!INSIGHT_KEY.test(key)) throw new HttpsError('invalid-argument', 'Unknown insight.'); const state = text(data.state, 12); if (!['dismissed', 'resolved', 'open'].includes(state)) throw new HttpsError('invalid-argument', 'Choose dismissed, resolved or open.');
+    const ref = ctx.doc('insightStates/' + key.replace(':', '_')); await ref.set({ key, state, by: ctx.uid, at: Timestamp.now() }); return { ok: true, key, state };
+  }
+  throw new HttpsError('invalid-argument', 'Unknown request.');
 });
 exports.institutionProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {};
