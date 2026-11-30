@@ -1,7 +1,7 @@
 // AZIZ Intelligence, Phase 1: financial analytics for the owner of a coaching centre.
 import { buildPdf, buildXlsx, csvText, zipStore, csvCell as xCsvCell } from './intelligence-export.mjs?v=iq-2';
 import { COLORS, icon, sparkline, svgNode, popMenu, openDialog, toast, KIT_CSS } from './intelligence-kit.mjs?v=iq-5';
-import { buildInsights } from './intelligence-insights.mjs?v=iq-5';
+import { buildInsights } from './intelligence-insights.mjs?v=iq-6';
 // Every number comes from the owner-only coachingIntelligence callable. Nothing is invented here: when the server has too little data it sends null and this page shows "N/A".
 const NS = 'http://www.w3.org/2000/svg';
 const GOLD = '#D8B45F'; const GOLD2 = '#EACB80'; const POS = '#35C98D'; const NEG = '#EF6464'; const WARN = '#F2AD55'; const INFO = '#60A5FA'; const VIOLET = '#A78BFA';
@@ -456,7 +456,7 @@ export function mountIntelligence({ inst, call, h, body, page, go }) {
         h('div', { class: 'iq-card' }, h('h3', {}, 'Upcoming examinations'), tableEl(['Date', 'Exam', 'Batch', 'Subject'], d.upcomingList.map((e) => [dmy(e.date), e.name, e.batchName, e.subject]))))]; };
 
   // --- Smart Insights and forecasts (L113 to L120) ---
-  const insightsPage = (d) => buildInsights({ d, h, put, kpi, chart, tableEl, sec, call, tenantId, STATE, draw: (f) => draw(f), go, money, short, svgLines, svgHBars, svgBars, svgGauge, COLORS, dmy, rupeeCsv, openDialog, toast, icon, svgNode, reg: (it) => { if (REG.on) REG.items.push(it); } });
+  const insightsPage = (d) => (!d || !Array.isArray(d.insights) || !Array.isArray(d.series) || !Array.isArray(d.followUps) ? h('div', { class: 'iq-card', style: 'padding:1.2rem' }, h('b', null, 'Smart Insights needs the latest server update.'), h('p', { style: 'color:var(--iq-mut);margin:.4rem 0 0' }, 'This page is updated, but the server (Firebase Functions) still has the old version. Run: firebase deploy --only functions, wait for it to finish, then press Ctrl+F5.')) : buildInsights({ d, h, put, kpi, chart, tableEl, sec, call, tenantId, STATE, draw: (f) => draw(f), go, money, short, svgLines, svgHBars, svgBars, svgGauge, COLORS, dmy, rupeeCsv, openDialog, toast, icon, svgNode, reg: (it) => { if (REG.on) REG.items.push(it); } }));
   // --- Operations (K106 to K112) ---
   const opsPage = (d) => { const level = (u) => (u.level >= 100 ? NEG : u.level >= 90 ? WARN : u.level >= 80 ? '#E7C25A' : POS); const stateText = { held: 'Held', 'not-recorded': 'No attendance yet', ongoing: 'In progress', upcoming: 'Coming up' };
     const usage = d.usage.map((u) => h('div', { style: 'margin:.5rem 0' }, h('div', { style: 'display:flex;justify-content:space-between;font-size:.84rem' }, h('span', {}, u.label), h('span', { style: 'color:' + level(u) }, (u.key === 'storageBytes' ? Math.round(u.used / 1048576) + ' / ' + Math.round(u.limit / 1048576) + ' MB' : u.used + ' / ' + u.limit) + ' · ' + u.pct + '%' + (u.level ? ' ⚠ ' + u.level + '% reached' : ''))), h('div', { style: 'height:8px;border-radius:6px;background:#243049;overflow:hidden;margin-top:.2rem' }, h('i', { style: 'display:block;height:100%;width:' + Math.min(100, u.pct) + '%;background:' + level(u) }))));
