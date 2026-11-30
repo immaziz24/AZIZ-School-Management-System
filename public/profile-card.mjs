@@ -175,16 +175,13 @@ function paintBackground(g, W, H, P, u) {
 }
 function paintBorder(g, W, H, P, u, style) {
   if (style === 'none') return; const a = P.accent;
-  g.strokeStyle = foil(g, 0, 0, W, H, a); g.lineWidth = 2.2 * u; g.strokeRect(22 * u, 22 * u, W - 44 * u, H - 44 * u);
-  if (style === 'double') { g.lineWidth = 1 * u; g.strokeStyle = rgba(a, 0.75); g.strokeRect(34 * u, 34 * u, W - 68 * u, H - 68 * u); }
-  const k = 22 * u; g.fillStyle = a; for (const [x, y] of [[22, 22], [W / u - 22, 22], [22, H / u - 22], [W / u - 22, H / u - 22]]) { g.save(); g.translate(x * u, y * u); g.rotate(Math.PI / 4); g.fillRect(-4 * u, -4 * u, 8 * u, 8 * u); g.restore(); }
-  void k;
+  g.strokeStyle = rgba(a, 0.55); g.lineWidth = 1.5 * u; g.strokeRect(28 * u, 28 * u, W - 56 * u, H - 56 * u);
+  if (style === 'double') { g.lineWidth = 1 * u; g.strokeStyle = rgba(a, 0.22); g.strokeRect(38 * u, 38 * u, W - 76 * u, H - 76 * u); }
 }
-function separator(g, x, y, w, P, u, align = 'left') {
-  g.strokeStyle = foil(g, x, y, x + w, y, P.accent); g.lineWidth = 1.4 * u; const mid = align === 'center' ? x + w / 2 : x + 22 * u;
-  g.beginPath(); g.moveTo(x, y); g.lineTo(align === 'center' ? mid - 10 * u : x + w, y); g.stroke();
-  if (align === 'center') { g.beginPath(); g.moveTo(mid + 10 * u, y); g.lineTo(x + w, y); g.stroke(); }
-  g.fillStyle = P.accent; g.save(); g.translate(align === 'center' ? mid : x, y); g.rotate(Math.PI / 4); g.fillRect(-3.2 * u, -3.2 * u, 6.4 * u, 6.4 * u); g.restore();
+// A fine editorial rule that fades out, with no ornament.
+function separator(g, x, y, w, P, u) {
+  const l = g.createLinearGradient(x, y, x + w, y); l.addColorStop(0, rgba(P.accent, 0.9)); l.addColorStop(0.6, rgba(P.accent, 0.35)); l.addColorStop(1, rgba(P.accent, 0));
+  g.strokeStyle = l; g.lineWidth = 1.4 * u; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.stroke();
 }
 const initials = (n) => clean(n).split(' ').filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 
@@ -201,9 +198,8 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
   paintBackground(g, W, H, P, u); paintBorder(g, W, H, P, u, design.border);
   const left = design.align !== 'right'; const ps = Math.min(0.5, Math.max(0.36, Number(design.portraitSize) || 0.43));
   const photo = images && images.photo; const logo = images && images.logo && m.logo ? images.logo : null; const hidden = [];
-  let pbox; let dbox;
+  let pbox; let dbox; let extFoot = null; let footTop = 0;
   if (sideBySide) { const pw = W * ps; pbox = { x: left ? M : W - M - pw, y: M, w: pw, h: H - 2 * M }; const gap = 56 * u; dbox = { x: left ? pbox.x + pw + gap : M, y: M, w: W - 2 * M - pw - gap, h: H - 2 * M }; }
-  else { const hdrH = 126 * u; const ph = H * ps * (H / W > 1.6 ? 1 : 0.84); pbox = { x: M, y: M + hdrH, w: W - 2 * M, h: ph }; dbox = { x: M, y: pbox.y + ph + 36 * u, w: W - 2 * M, h: H - M - (pbox.y + ph + 36 * u) }; }
 
   // --- portrait panel ---
   const drawPortrait = () => {
@@ -216,12 +212,11 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
       const sh = g.createLinearGradient(0, y + h * 0.55, 0, y + h); sh.addColorStop(0, rgba(P.bg, 0)); sh.addColorStop(1, rgba(P.bg, P.dark ? 0.55 : 0.28)); g.fillStyle = sh; g.fillRect(x, y, w, h);
     } else {
       const l = g.createLinearGradient(x, y, x + w, y + h); l.addColorStop(0, mix(P.surface, '#ffffff', P.dark ? 0.06 : 0.3)); l.addColorStop(1, mix(P.surface, '#000000', 0.25)); g.fillStyle = l; g.fillRect(x, y, w, h);
-      const cx = x + w / 2; const cy = y + h / 2; const R = Math.min(w, h) * 0.26; g.strokeStyle = rgba(P.accent, 0.7); g.lineWidth = 2 * u; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke(); g.strokeStyle = rgba(P.accent, 0.3); g.beginPath(); g.arc(cx, cy, R + 14 * u, 0, Math.PI * 2); g.stroke();
+      const cx = x + w / 2; const cy = y + h / 2; const R = Math.min(w, h) * 0.3; g.strokeStyle = rgba(P.accent, 0.55); g.lineWidth = 1.5 * u; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
       g.fillStyle = P.accent; g.textAlign = 'center'; g.font = '600 ' + Math.round(R * 0.8) + 'px ' + HEAD; g.fillText(initials(m.name), cx, cy + R * 0.28); g.textAlign = 'left';
     }
     g.restore();
-    g.strokeStyle = foil(g, x, y, x + w, y + h, P.accent); g.lineWidth = 2 * u; rr(g, x, y, w, h, rad); g.stroke();
-    g.strokeStyle = rgba(P.accent, 0.5); g.lineWidth = 1 * u; rr(g, x - 12 * u, y - 12 * u, w + 24 * u, h + 24 * u, rad + 2 * u); g.stroke();
+    g.strokeStyle = rgba(P.accent, 0.6); g.lineWidth = 1.2 * u; rr(g, x, y, w, h, rad); g.stroke();
   };
 
   // --- header (logo, centre name, tagline, separator) ---
@@ -237,7 +232,7 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
   // --- footer (admission, contact, place, QR) ---
   const footerBlock = (x, w, fs) => {
     const qrS = m.qrText ? 132 * u : 0; const tw = w - (qrS ? qrS + 26 * u : 0);
-    const px = 22 * u * fs; const lab = 13.5 * u * fs; const ops = [];
+    const px = 22 * u * fs; const lab = 14.5 * u * fs; const ops = [];
     if (m.admission) ops.push({ h: 40 * u * fs + 16 * u, draw: (y) => { g.font = '700 ' + 15 * u * fs + 'px ' + BODY; g.save(); if ('letterSpacing' in g) g.letterSpacing = (2 * u) + 'px'; const t = clip(g, m.admission.toUpperCase(), tw - 36 * u); const pw = g.measureText(t).width + 36 * u; g.fillStyle = foil(g, x, y, x + pw, y + 40 * u, P.accent); rr(g, x, y, pw, 40 * u * fs, 20 * u); g.fill(); g.fillStyle = P.bg; g.fillText(t, x + 18 * u, y + 26 * u * fs); g.restore(); } });
     const contact = []; if (m.phone) contact.push(['CALL', m.phone]); if (m.whatsapp) contact.push(['WHATSAPP', m.whatsapp]); if (m.email) contact.push(['EMAIL', m.email]);
     if (contact.length) {
@@ -257,8 +252,13 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
     if (sideBySide) hh = drawHeader(x, y, w); else hh = 0;
     return { x, w, y: y + hh };
   };
-  // Tall formats draw the header above the portrait.
-  if (!sideBySide) drawHeader(M, M, W - 2 * M);
+  // Tall formats: centre name across the top, portrait on one side with the details beside it, contact details across the bottom.
+  if (!sideBySide) {
+    const hh = drawHeader(M, M, W - 2 * M); extFoot = footerBlock(M, W - 2 * M, 1); footTop = H - M - extFoot.height;
+    const top0 = M + hh + 6 * u; const mainBottom = extFoot.height ? footTop - 44 * u : H - M; const mainH = Math.max(200 * u, mainBottom - top0);
+    const pw = (W - 2 * M) * ps; const ph = Math.min(mainH, pw * (H / W > 1.6 ? 1.95 : 1.5)); const gap = 44 * u;
+    pbox = { x: left ? M : W - M - pw, y: top0, w: pw, h: ph }; dbox = { x: left ? M + pw + gap : M, y: top0, w: W - 2 * M - pw - gap, h: mainH };
+  }
   drawPortrait();
   const dd = detail(); const x0 = dd.x; const w0 = dd.w; const top = dd.y; const bottom = dbox.y + dbox.h;
   const rowsAll = [];
@@ -275,20 +275,20 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
 
   const attempt = (rows, fs) => {
     // name and designation
-    let ny = top; const nameMax = (sideBySide ? 88 : 84) * u * fs; let npx = nameMax; g.font = '700 ' + npx + 'px ' + HEAD; let nl = wrap(g, m.name, w0);
+    let ny = top; const nameMax = (sideBySide ? 88 : 66) * u * fs; let npx = nameMax; g.font = '700 ' + npx + 'px ' + HEAD; let nl = wrap(g, m.name, w0);
     while (nl.length > 2 && npx > nameMax * 0.62) { npx -= 3 * u; g.font = '700 ' + npx + 'px ' + HEAD; nl = wrap(g, m.name, w0); } nl = nl.slice(0, 3);
     const nameH = nl.length * npx * 1.04; ny += nameH; g.font = '600 ' + 19 * u * fs + 'px ' + BODY; if ('letterSpacing' in g) g.letterSpacing = (3 * u) + 'px'; const dl = m.designation ? wrap(g, m.designation.toUpperCase(), w0).slice(0, 2) : []; if ('letterSpacing' in g) g.letterSpacing = '0px'; let dH = 0; if (dl.length) dH = dl.length * 19 * u * fs * 1.45 + 12 * u;
-    const foot = footerBlock(x0, w0, fs); const footH = foot.height + (foot.height ? 34 * u : 0);
-    const stacked = w0 < 640 * u; const labW = stacked ? 0 : 168 * u; const vx = x0 + labW; const vw = w0 - labW; const px = 23 * u * fs; const lab = 13.5 * u * fs; const gapRow = 17 * u * fs;
+    const foot = extFoot ? { height: 0, qrS: 0, run: () => {} } : footerBlock(x0, w0, fs); const footH = foot.height + (foot.height ? 34 * u : 0);
+    const stacked = w0 < 640 * u; const labW = stacked ? 0 : 168 * u; const vx = x0 + labW; const vw = w0 - labW; const px = 23 * u * fs; const lab = 15 * u * fs; const gapRow = 18 * u * fs;
     const meas = rows.map((r) => { g.font = (r.bio ? 'italic 500 ' : '500 ') + (r.bio ? px * 1.06 : px) + 'px ' + (r.bio ? HEAD : BODY); const lines = wrap(g, r.value, stacked ? w0 : vw); const cap = r.k === 'bio' ? 5 : r.k === 'award' || r.k === 'quals' ? 3 : r.k === 'subjects' ? 3 : 2; return { r, lines: lines.slice(0, cap), cut: lines.length > cap, lh: (r.bio ? px * 1.06 : px) * 1.32 }; });
     const rowsH = meas.reduce((a, c) => a + (stacked && c.r.label ? lab * 1.6 : 0) + c.lines.length * c.lh + gapRow, 0);
     const need = nameH + dH + 18 * u + rowsH + footH + 10 * u; const have = bottom - top;
     return { fits: need <= have, need, have, draw: () => {
       let y = top; g.fillStyle = P.text; g.font = '700 ' + npx + 'px ' + HEAD; nl.forEach((ln, i) => g.fillText(ln, x0, y + npx * 0.86 + i * npx * 1.04)); y += nameH;
       if (dl.length) { g.font = '600 ' + 19 * u * fs + 'px ' + BODY; g.fillStyle = P.accent; g.save(); if ('letterSpacing' in g) g.letterSpacing = (3 * u) + 'px'; dl.forEach((t, i) => g.fillText(t, x0, y + 19 * u * fs * 1.3 + i * 19 * u * fs * 1.45)); g.restore(); y += dH; }
-      y += 8 * u; separator(g, x0, y, 90 * u, P, u); y += 24 * u;
+      y += 8 * u; separator(g, x0, y, 120 * u, P, u); y += 24 * u;
       meas.forEach(({ r, lines, cut, lh }) => {
-        if (r.label) { g.font = '700 ' + lab + 'px ' + BODY; g.fillStyle = P.accent; g.save(); if ('letterSpacing' in g) g.letterSpacing = (2.4 * u) + 'px'; g.fillText(r.label.toUpperCase(), x0, y + lab + (stacked ? 0 : (lh - lab) / 2 + 1 * u)); g.restore(); if (stacked) y += lab * 1.6; }
+        if (r.label) { g.font = '700 ' + lab + 'px ' + BODY; g.fillStyle = P.accent; g.save(); if ('letterSpacing' in g) g.letterSpacing = (1.6 * u) + 'px'; g.fillText(r.label.toUpperCase(), x0, y + lab + (stacked ? 0 : (lh - lab) / 2 + 1 * u)); g.restore(); if (stacked) y += lab * 1.6; }
         g.font = (r.bio ? 'italic 500 ' : '500 ') + (r.bio ? px * 1.06 : px) + 'px ' + (r.bio ? HEAD : BODY); g.fillStyle = r.bio ? rgba(P.text, 0.88) : P.text;
         lines.forEach((ln, i) => { const t = cut && i === lines.length - 1 ? clip(g, ln + ' …', stacked ? w0 : vw) : ln; g.fillText(t, r.label && !stacked ? vx : x0, y + (r.bio ? px * 1.06 : px) * 0.98 + i * lh); }); y += lines.length * lh + gapRow;
       });
@@ -301,10 +301,15 @@ export function drawCard(canvas, model, designIn, images, opts = {}) {
   // Try full size, then slightly smaller (never below 85%), then drop the least important rows one at a time.
   const order = [...rowsAll].sort((a, b) => a.pr - b.pr); let rows = [...rowsAll]; let chosen = null;
   for (;;) {
-    for (const fs of [1, 0.94, 0.88, 0.85]) { const t = attempt(rows, fs); if (t.fits) { chosen = t; break; } }
+    for (const fs of [...(!sideBySide && H / W > 1.6 ? [1.3, 1.2, 1.1] : []), 1, 0.94, 0.88, 0.85]) { const t = attempt(rows, fs); if (t.fits) { chosen = t; break; } }
     if (chosen || !rows.length) break;
     const drop = order.find((r) => rows.includes(r)); rows = rows.filter((r) => r !== drop); hidden.push(drop.k);
   }
   (chosen || attempt([], 0.85)).draw();
+  if (extFoot && extFoot.height) {
+    const fx = M; const fw = W - 2 * M; g.strokeStyle = rgba(P.accent, 0.4); g.lineWidth = 1 * u; g.beginPath(); g.moveTo(fx, footTop - 22 * u); g.lineTo(fx + fw, footTop - 22 * u); g.stroke();
+    extFoot.run(footTop);
+    if (extFoot.qrS) { const q = qrMatrix(m.qrText); const S = extFoot.qrS; const qx = fx + fw - S; const qy = H - M - S; g.fillStyle = '#ffffff'; rr(g, qx, qy, S, S, 6 * u); g.fill(); const cell = (S - 16 * u) / q.size; g.fillStyle = '#111111'; for (let r2 = 0; r2 < q.size; r2 += 1) for (let c2 = 0; c2 < q.size; c2 += 1) if (q.modules[r2][c2]) g.fillRect(qx + 8 * u + c2 * cell, qy + 8 * u + r2 * cell, cell + 0.4, cell + 0.4); }
+  }
   return { hidden, size: { w: W, h: H } };
 }
