@@ -43,5 +43,5 @@ export function obsidianOn(on) {
   add({ rel: 'preconnect', href: 'https://fonts.googleapis.com' });
   add({ rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' });
   add({ rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap' });
-  add({ id: 'obs-css', rel: 'stylesheet', href: '/tuition-obsidian.css?v=ob-1' });
+  add({ id: 'obs-css', rel: 'stylesheet', href: '/tuition-obsidian.css?v=ob-2' });
 }
