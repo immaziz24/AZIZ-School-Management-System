@@ -82,9 +82,13 @@ function printCanvas(cv) {
   const img = d.querySelector('img'); const go = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 4000); }; if (img.complete) go(); else img.onload = go;
 }
 
-export function mountFees({ inst, call, h, body, go }) {
+export function mountFees({ inst, call, h, body, go, section }) {
   const tenantId = inst.tenantId; const profile = inst.profile || {}; const centre = inst.name || profile.centreName || 'our coaching centre';
   if (S.tenant !== tenantId) { S.tenant = tenantId; S.data = null; S.ledger = ''; S.cls = ''; S.tab = 'Overview'; }
+  // Salaries and day-to-day expenses live in their own sidebar section (Expenses); everything else stays in Fees & Finance.
+  const EXP_TABS = ['Salaries', 'Expenses']; const tabs = section === 'Expenses' ? EXP_TABS : TABS.filter((t) => !EXP_TABS.includes(t));
+  if (!tabs.includes(S.tab)) { S.tab = tabs[0]; S.ledger = ''; }
+  if (section === 'Expenses') S.ledger = '';
   const api = (name, data) => call(name, { tenantId, ...(data || {}) });
   const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
   const say = (el, text, ok) => { el.textContent = text; el.style.color = ok ? '#34D399' : ''; };
@@ -103,7 +107,7 @@ export function mountFees({ inst, call, h, body, go }) {
   const root = h('div', { class: 'fx' }); body.append(root);
   let content;
   const draw = () => {
-    put(root, h('div', { class: 'fx-tabs', role: 'tablist' }, TABS.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; draw(); } }, t))), content = h('div', {}, loading()));
+    put(root, h('div', { class: 'fx-tabs', role: 'tablist' }, tabs.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; draw(); } }, t))), content = h('div', {}, loading()));
     run();
   };
   const run = async () => {
