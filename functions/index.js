@@ -1588,7 +1588,7 @@ function updatePlan(plan, entry) { return [...(Array.isArray(plan) ? plan : []).
 const receiptNoFor = (n) => 'R-' + String(n).padStart(6, '0');
 const STUDENT_STATUSES = ['active', 'inactive', 'archived'];
 const PAY_METHODS = ['cash', 'upi', 'bank', 'cheque', 'other'];
-const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', cheque: 'Cheque', other: 'Other', advance: 'Advance credit' };
+const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', cheque: 'Cheque', debit_card: 'Debit card', credit_card: 'Credit card', other: 'Other', advance: 'Advance credit' };
 const ATT_STATUSES = ['present', 'absent', 'late', 'excused'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function cleanText(v, key, label, min, max, errors, out) {
@@ -1654,6 +1654,76 @@ function checkPayment(v, today = todayIST()) {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) errors.idempotencyKey = 'Missing request key. Reload and try again.';
   const reference = typeof v.reference === 'string' ? v.reference.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
   return { ok: Object.keys(errors).length === 0, errors, clean: { amountPaise, method: v.method, paidOn: v.paidOn, note, reference, idempotencyKey: key } };
+}
+// ---- Tuition payment methods (Batch P1) ----
+// Seven ways to pay, each with its own details. Cash and a confirmed UPI, bank or card payment reduce the dues at once and get a receipt.
+// A UPI or bank payment without its UTR, and every cheque, is kept as pending: it gets an acknowledgement only and reduces nothing until
+// the owner verifies it or the cheque clears. A card's full number, CVV, PIN or OTP is never asked for and never stored.
+const TUITION_METHODS = ['cash', 'upi', 'bank', 'cheque', 'debit_card', 'credit_card', 'other'];
+const UPI_APPS = ['gpay', 'phonepe', 'paytm', 'bhim', 'amazonpay', 'bank_app', 'other'];
+const BANK_MODES = ['neft', 'imps', 'rtgs', 'other'];
+const CARD_NETWORKS = ['visa', 'mastercard', 'rupay', 'amex', 'other'];
+const PAY_DEAD = ['reversed', 'failed', 'bounced', 'cancelled'];
+function checkTuitionPayment(v, today = todayIST()) {
+  const method = String(v.method || '');
+  const base = checkPayment({ ...v, method: TUITION_METHODS.includes(method) ? 'cash' : '' }, today);
+  const errors = { ...base.errors }; if (!TUITION_METHODS.includes(method)) errors.method = 'Choose how the money was paid.';
+  const d = (v.details && typeof v.details === 'object') ? v.details : {};
+  const t = (k, max) => (typeof d[k] === 'string' ? d[k].trim().replace(/\s+/g, ' ').slice(0, max) : '');
+  const pick = (k, list) => (list.includes(d[k]) ? d[k] : '');
+  // A full card number must never be stored, even by mistake in a note or a reference.
+  const each = [base.clean.note, ...Object.entries(d).filter(([k]) => k !== 'account').map(([, x]) => String(x == null ? '' : x))]; const all = each.join(' | ');
+  if (each.some((x) => /\d(?:[ -]?\d){12,}/.test(x)) && /card/.test(method)) errors.cardLast4 = 'Never type the full card number. Only the last 4 digits are allowed.';
+  if (/\b(cvv|cvc|pin|otp)\b/i.test(all) && /card/.test(method)) errors.cardLast4 = 'Never write a card CVV, PIN or OTP here.';
+  const out = {}; let pending = ''; let refKey = '';
+  const wantPending = d.status === 'pending';
+  if (method === 'cash') { out.receivedBy = t('receivedBy', 60); }
+  else if (method === 'upi') {
+    out.app = pick('app', UPI_APPS); out.utr = t('utr', 30).toUpperCase().replace(/\s/g, ''); out.payerName = t('payerName', 60); out.payerUpi = t('payerUpi', 60).toLowerCase(); out.account = t('account', 60);
+    if (out.utr && !/^[A-Z0-9]{10,25}$/.test(out.utr)) errors.utr = 'The UTR / RRN is 12 digits for most UPI apps. Check it and try again.';
+    if (out.payerUpi && !/^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,64}$/.test(out.payerUpi)) errors.payerUpi = 'Enter a UPI ID like name@okbank, or leave it empty.';
+    if (!wantPending && !out.utr) errors.utr = 'Enter the UTR / RRN to confirm this UPI payment, or save it as "Pending verification".';
+    if (wantPending || !out.utr) pending = 'verification'; if (out.utr) refKey = 'utr:' + out.utr;
+  } else if (method === 'bank') {
+    out.mode = pick('mode', BANK_MODES) || 'neft'; out.utr = t('utr', 30).toUpperCase().replace(/\s/g, ''); out.senderName = t('senderName', 60); out.senderBank = t('senderBank', 60); out.account = t('account', 60);
+    if (out.utr && !/^[A-Z0-9]{8,25}$/.test(out.utr)) errors.utr = 'Enter the UTR / transaction reference from the bank (letters and numbers).';
+    if (!wantPending && !out.utr) errors.utr = 'Enter the UTR / reference to confirm this transfer, or save it as "Pending verification".';
+    if (wantPending || !out.utr) pending = 'verification'; if (out.utr) refKey = 'utr:' + out.utr;
+  } else if (method === 'cheque') {
+    out.chequeNo = t('chequeNo', 10).replace(/\s/g, ''); out.chequeDate = t('chequeDate', 10); out.bankName = t('bankName', 60); out.holder = t('holder', 60); out.branch = t('branch', 60); out.account = t('account', 60);
+    if (!/^[0-9]{6}$/.test(out.chequeNo)) errors.chequeNo = 'A cheque number has 6 digits.';
+    if (!validDate(out.chequeDate)) errors.chequeDate = 'Enter the date written on the cheque.';
+    else if (out.chequeDate < addDays(today, -90)) errors.chequeDate = 'This cheque is more than 3 months old and banks will not accept it.';
+    else if (out.chequeDate > addDays(today, 180)) errors.chequeDate = 'The cheque date is too far ahead.';
+    if (out.bankName.length < 2) errors.bankName = 'Enter the bank the cheque is drawn on.';
+    out.chequeStatus = d.chequeStatus === 'deposited' ? 'deposited' : 'received'; pending = 'clearance';
+    if (out.chequeNo) refKey = 'chq:' + out.chequeNo + ':' + out.bankName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  } else if (method === 'debit_card' || method === 'credit_card') {
+    out.network = pick('network', CARD_NETWORKS); out.last4 = t('last4', 4); out.posRef = t('posRef', 30).toUpperCase(); out.terminal = t('terminal', 40); out.account = t('account', 60);
+    if (!out.network) errors.network = 'Choose the card network.';
+    if (out.last4 && !/^[0-9]{4}$/.test(out.last4)) errors.cardLast4 = 'Enter exactly the last 4 digits, or leave it empty.';
+    if (out.posRef && !/^[A-Z0-9-]{4,30}$/.test(out.posRef)) errors.posRef = 'Enter the approval code or POS reference from the slip.';
+    if (wantPending) pending = 'verification'; if (out.posRef) refKey = 'pos:' + out.posRef;
+  } else if (method === 'other') {
+    out.description = t('description', 60); out.reference = t('reference', 40);
+    if (out.description.length < 3) errors.description = 'Say how it was paid (at least 3 characters).';
+    if (wantPending) pending = 'verification';
+  }
+  out.proofNote = t('proofNote', 100);
+  const reference = out.utr || out.chequeNo || out.posRef || out.reference || base.clean.reference;
+  return { ok: Object.keys(errors).length === 0, errors, clean: { ...base.clean, method, reference, details: out, pending, refKey } };
+}
+// One short line for receipts and tables: "UPI · Google Pay · UTR 412345678901", "Cheque 123456 · SBI", "Visa debit card ****1234".
+const UPI_APP_LABEL = { gpay: 'Google Pay', phonepe: 'PhonePe', paytm: 'Paytm', bhim: 'BHIM', amazonpay: 'Amazon Pay', bank_app: 'Bank app', other: '' };
+const NET_LABEL = { visa: 'Visa', mastercard: 'Mastercard', rupay: 'RuPay', amex: 'Amex', other: '' };
+function payDetailLine(method, d) {
+  d = d || {};
+  if (method === 'upi') return ['UPI', UPI_APP_LABEL[d.app] || '', d.utr ? 'UTR ' + d.utr : ''].filter(Boolean).join(' · ');
+  if (method === 'bank') return [(d.mode && d.mode !== 'other' ? d.mode.toUpperCase() : 'Bank transfer'), d.senderBank || '', d.utr ? 'UTR ' + d.utr : ''].filter(Boolean).join(' · ');
+  if (method === 'cheque') return ['Cheque ' + (d.chequeNo || ''), d.bankName || '', d.chequeDate ? 'dated ' + d.chequeDate.split('-').reverse().join('-') : ''].filter(Boolean).join(' · ');
+  if (method === 'debit_card' || method === 'credit_card') return [[NET_LABEL[d.network] || '', method === 'debit_card' ? 'debit card' : 'credit card'].filter(Boolean).join(' ') + (d.last4 ? ' ****' + d.last4 : ''), d.posRef ? 'Ref ' + d.posRef : ''].filter(Boolean).join(' · ');
+  if (method === 'other') return [d.description || 'Other', d.reference || ''].filter(Boolean).join(' · ');
+  return METHOD_LABEL[method] || 'Cash';
 }
 function checkAttendanceEntries(entries, date, today = todayIST()) {
   if (!validDate(date)) return { error: 'Enter a valid date.' };
@@ -2859,11 +2929,13 @@ exports.tuitionFees = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (re
   const refs = ids.map((id) => ctx.doc('students/' + id)); const studs = refs.length ? await db.getAll(...refs) : [];
   const map = {}; studs.forEach((s) => { if (s.exists) map[s.id] = s.data(); });
   // Carry forward: what the student still owes from EARLIER items is shown next to this month's fee, so next month reads 3500 + 1000 = 4500.
-  const openBy = {};
+  const openBy = {}; const pendingBy = {};
+  // Money recorded but not yet confirmed (UPI without UTR, a cheque not yet cleared) is shown beside the dues; it does not reduce them.
+  (await ctx.col('payments').where('status', '==', 'pending').limit(300).get()).docs.forEach((q) => { const y = q.data(); pendingBy[y.studentId] = (pendingBy[y.studentId] || 0) + y.amountPaise; });
   if (!only && !open) { const o = await ctx.col('feeCharges').where('balancePaise', '>', 0).limit(600).get(); o.docs.forEach((q) => { const y = q.data(); (openBy[y.studentId] = openBy[y.studentId] || []).push({ id: q.id, dueDate: y.dueDate, balancePaise: y.balancePaise }); }); }
   const items = snap.docs.map((d) => { const x = d.data(); const s = map[x.studentId] || {};
     const prevDuePaise = (openBy[x.studentId] || []).filter((o) => o.id !== d.id && o.dueDate < x.dueDate).reduce((t, o) => t + o.balancePaise, 0);
-    return { id: d.id, studentId: x.studentId, studentName: s.name || '', className: s.className || '', guardianMobile: s.guardianMobile || '', kind: x.kind, title: x.title || '', cycle: x.cycle, dueDate: x.dueDate, amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, prevDuePaise, status: chargeStatus(x, today, graceOf(ctx)) }; })
+    return { id: d.id, studentId: x.studentId, studentName: s.name || '', className: s.className || '', guardianMobile: s.guardianMobile || '', kind: x.kind, title: x.title || '', cycle: x.cycle, dueDate: x.dueDate, amountPaise: x.amountPaise, paidPaise: x.paidPaise, balancePaise: x.balancePaise, prevDuePaise, pendingPaise: pendingBy[x.studentId] || 0, status: chargeStatus(x, today, graceOf(ctx)) }; })
     .sort((a, b) => (a.studentName < b.studentName ? -1 : a.studentName > b.studentName ? 1 : a.dueDate < b.dueDate ? -1 : 1));
   let roster = [];
   if (!only && !open) { const rs = await ctx.col('students').where('status', '==', 'active').limit(500).get(); roster = rs.docs.map((d) => ({ studentId: d.id, studentName: d.data().name || '', className: d.data().className || '', guardianMobile: d.data().guardianMobile || '', feeStart: d.data().feeStartCycle || d.data().joiningCycle || '' })).sort((a, b) => (a.studentName < b.studentName ? -1 : 1)); }
@@ -2887,35 +2959,115 @@ exports.tuitionChargeAdjust = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   return { ok: true };
 });
 
+// Applies a payment to the student's open fees (the chosen item, or oldest first), keeps anything extra as advance credit (never dropped),
+// and writes the receipt. The caller has already done every read in the transaction.
+function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback }) {
+  let alloc = allocatePayment(charges, p.amountPaise, target, true);
+  if (alloc.error && fallback && target) alloc = allocatePayment(charges, p.amountPaise, '', true);
+  if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
+  const n = ((inst.data().counters || {}).receipt || 0) + 1; const receiptNo = receiptNoFor(n);
+  const byId = Object.fromEntries(charges.map((c) => [c.id, c]));
+  const labelOf = (id) => { const c = byId[id]; return c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : c.kind === 'exam' ? (c.title || 'Examination fee') : c.kind === 'other' ? (c.title || 'Other fee') : 'Opening balance'; };
+  for (const a of alloc.allocations) { const c = byId[a.chargeId]; tx.update(ctx.doc('feeCharges/' + c.id), { paidPaise: c.paidPaise + a.amountPaise, balancePaise: c.balancePaise - a.amountPaise }); }
+  const owedBefore = charges.reduce((sum, c) => sum + c.balancePaise, 0); const adv = alloc.advancePaise || 0; const prof = inst.data().profile || {};
+  const stu = student.data(); tx.update(student.ref, { lastPaidOn: !stu.lastPaidOn || stu.lastPaidOn < p.paidOn ? p.paidOn : stu.lastPaidOn, ...(adv > 0 ? { advancePaise: (stu.advancePaise || 0) + adv } : {}) });
+  tx.create(ctx.doc('receipts/' + receiptNo), { paymentId: p.paymentId, studentId: student.id, studentName: stu.name, guardianName: stu.guardianName, className: stu.className, institutionName: inst.data().name,
+    amountPaise: p.amountPaise, method: p.method, methodLine: payDetailLine(p.method, p.details), paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, batchName, studentCode: student.id, payableBeforePaise: owedBefore, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' },
+    lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })).concat(adv > 0 ? [{ label: 'Advance credit', amountPaise: adv }] : []), balanceAfterPaise: Math.max(0, owedBefore - (p.amountPaise - adv)), status: 'posted', createdAt: now });
+  tx.update(ctx.ref, { 'counters.receipt': n });
+  return { receiptNo, allocations: alloc.allocations, advancePaise: adv };
+}
+// The same UTR, cheque (number + bank) or card slip reference cannot be used twice, unless the earlier entry failed, bounced or was cancelled.
+const REF_FIELD = (key) => (key.startsWith('chq:') ? 'chequeNo' : key.startsWith('pos:') ? 'posRef' : 'utr');
+function refClash(snap, key, selfId) {
+  const hit = snap ? snap.docs.find((d) => d.id !== selfId && !PAY_DEAD.includes(d.data().status)) : null; if (!hit) return;
+  const msg = 'This ' + (key.startsWith('chq:') ? 'cheque' : key.startsWith('pos:') ? 'card slip reference' : 'UTR') + ' is already recorded on ' + (hit.data().receiptNo || hit.data().ackNo || 'another payment') + '. Check it is not the same payment twice.';
+  throw new HttpsError('already-exists', msg, { errors: { [REF_FIELD(key)]: msg } });
+}
+async function batchNameOf(ctx, studentId) { const pre = await ctx.doc('students/' + studentId).get(); return pre.exists && pre.data().batchId ? (((await ctx.doc('batches/' + pre.data().batchId).get()).data() || {}).name || '') : ''; }
+
 exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
   const ctx = await requireInstitution(request, data);
-  const checked = checkPayment(data);
+  const checked = checkTuitionPayment(data);
   if (!checked.ok) throw invalid(checked);
   const p = checked.clean; const studentId = text(data.studentId, 30); const target = text(data.chargeId, 60);
   if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Choose a student.');
-  const pre = await ctx.doc('students/' + studentId).get(); const batchName = pre.exists && pre.data().batchId ? (((await ctx.doc('batches/' + pre.data().batchId).get()).data() || {}).name || '') : '';
+  const batchName = await batchNameOf(ctx, studentId);
   const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + p.idempotencyKey).digest('hex').slice(0, 20).toUpperCase();
   const payRef = ctx.doc('payments/' + paymentId);
   return db.runTransaction(async (tx) => {
-    const [inst, pay, student, chargesSnap] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200))]);
-    if (pay.exists) return { duplicate: true, paymentId, receiptNo: pay.data().receiptNo };
+    const [inst, pay, student, chargesSnap, dup] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
+      p.refKey ? tx.get(ctx.col('payments').where('refKey', '==', p.refKey).limit(10)) : Promise.resolve(null)]);
+    if (pay.exists) { const y = pay.data(); return { duplicate: true, paymentId, receiptNo: y.receiptNo || '', ackNo: y.ackNo || '', status: y.status, pendingKind: y.pendingKind || '' }; }
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
-    const charges = chargesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const alloc = allocatePayment(charges, p.amountPaise, target, true);
-    if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
-    const n = ((inst.data().counters || {}).receipt || 0) + 1; const receiptNo = receiptNoFor(n); const now = Timestamp.now();
-    const byId = Object.fromEntries(charges.map((c) => [c.id, c]));
-    const labelOf = (id) => { const c = byId[id]; return c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : c.kind === 'exam' ? (c.title || 'Examination fee') : c.kind === 'other' ? (c.title || 'Other fee') : 'Opening balance'; };
-    for (const a of alloc.allocations) { const c = byId[a.chargeId]; tx.update(ctx.doc('feeCharges/' + c.id), { paidPaise: c.paidPaise + a.amountPaise, balancePaise: c.balancePaise - a.amountPaise }); }
-    const owedBefore = charges.reduce((sum, c) => sum + c.balancePaise, 0); const adv = alloc.advancePaise || 0; const prof = inst.data().profile || {};
-    const stu = student.data(); tx.update(student.ref, { lastPaidOn: !stu.lastPaidOn || stu.lastPaidOn < p.paidOn ? p.paidOn : stu.lastPaidOn, ...(adv > 0 ? { advancePaise: (stu.advancePaise || 0) + adv } : {}) });
-    tx.create(payRef, { studentId, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, allocations: alloc.allocations, receiptNo, status: 'posted', recordedBy: ctx.uid, createdAt: now });
-    tx.create(ctx.doc('receipts/' + receiptNo), { paymentId, studentId, studentName: student.data().name, guardianName: student.data().guardianName, className: student.data().className, institutionName: inst.data().name,
-      amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, batchName, studentCode: studentId, payableBeforePaise: owedBefore, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' },
-      lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })).concat(adv > 0 ? [{ label: 'Advance credit', amountPaise: adv }] : []), balanceAfterPaise: Math.max(0, owedBefore - (p.amountPaise - adv)), status: 'posted', createdAt: now });
-    tx.update(ctx.ref, { 'counters.receipt': n }); audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo, amountPaise: p.amountPaise });
-    return { duplicate: false, paymentId, receiptNo };
+    refClash(dup, p.refKey, paymentId);
+    const charges = chargesSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const now = Timestamp.now();
+    const base = { studentId, amountPaise: p.amountPaise, method: p.method, paidOn: p.paidOn, receivedOn: p.paidOn, note: p.note, reference: p.reference, details: p.details, refKey: p.refKey, target, recordedBy: ctx.uid, createdAt: now };
+    if (p.pending) {
+      // Money not yet confirmed: nothing is taken off the dues and it is not counted as collected. The plan is checked now so a mistake shows early.
+      const test = allocatePayment(charges, p.amountPaise, target, true); if (test.error) throw new HttpsError('failed-precondition', test.error);
+      const n = ((inst.data().counters || {}).ack || 0) + 1; const ackNo = 'ACK-' + String(n).padStart(6, '0');
+      tx.create(payRef, { ...base, allocations: [], advancePaise: 0, receiptNo: '', ackNo, status: 'pending', pendingKind: p.pending });
+      tx.update(ctx.ref, { 'counters.ack': n }); audit(tx, ctx, 'payment-pending', { paymentId, studentId, ackNo, amountPaise: p.amountPaise, method: p.method, pendingKind: p.pending });
+      return { duplicate: false, paymentId, ackNo, receiptNo: '', status: 'pending', pendingKind: p.pending };
+    }
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now });
+    tx.create(payRef, { ...base, advancePaise: r.advancePaise, allocations: r.allocations, receiptNo: r.receiptNo, status: 'posted' });
+    audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo: r.receiptNo, amountPaise: p.amountPaise, method: p.method });
+    return { duplicate: false, paymentId, receiptNo: r.receiptNo, status: 'posted', advancePaise: r.advancePaise };
+  });
+});
+
+// Moves a pending payment on: verify (UPI, bank, card, other), deposit / clear / bounce (cheque), or mark failed / cancelled.
+// Only a verified payment or a cleared cheque reduces the dues and gets a receipt. Every step is kept in the audit trail with old and new status.
+const PAY_ACTIONS = ['verify', 'deposit', 'clear', 'bounce', 'fail', 'cancel'];
+exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {};
+  const ctx = await requireInstitution(request, data);
+  const paymentId = text(data.paymentId, 40); const action = String(data.action || ''); const reason = text(data.reason, 200);
+  if (!/^P-[A-F0-9]{20}$/.test(paymentId)) throw new HttpsError('invalid-argument', 'Unknown payment.');
+  if (!PAY_ACTIONS.includes(action)) throw new HttpsError('invalid-argument', 'Choose what to do with this payment.');
+  const today = todayIST(); const on = data.date ? String(data.date) : today;
+  if (!validDate(on) || on > today) throw new HttpsError('invalid-argument', 'Enter a valid date, not in the future.', { errors: { date: 'Enter a valid date, not in the future.' } });
+  if (['bounce', 'fail', 'cancel'].includes(action) && reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason (at least 5 characters). It is kept in the audit trail.', { errors: { reason: 'Write the reason (at least 5 characters).' } });
+  const ref = ctx.doc('payments/' + paymentId); const pre = await ref.get();
+  if (!pre.exists) throw new HttpsError('not-found', 'Unknown payment.');
+  const batchName = await batchNameOf(ctx, pre.data().studentId);
+  const newUtr = String(data.utr || '').toUpperCase().replace(/\s/g, '').slice(0, 30);
+  return db.runTransaction(async (tx) => {
+    const pay = await tx.get(ref); const x = pay.data();
+    if (x.status !== 'pending') throw new HttpsError('failed-precondition', 'This payment is no longer pending (it is ' + x.status + ').');
+    const isCheque = x.method === 'cheque'; const d = { ...(x.details || {}) }; const now = Timestamp.now();
+    if (['deposit', 'clear', 'bounce'].includes(action) && !isCheque) throw new HttpsError('failed-precondition', 'Only a cheque can be deposited, cleared or bounced.');
+    if (action === 'verify' && isCheque) throw new HttpsError('failed-precondition', 'A cheque is confirmed by marking it cleared.');
+    const log = (to, extra) => audit(tx, ctx, 'payment-' + action, { paymentId, studentId: x.studentId, amountPaise: x.amountPaise, from: x.status + (isCheque ? '/' + (d.chequeStatus || 'received') : ''), to, reason, date: on, ...(extra || {}) });
+    if (action === 'deposit') {
+      if (d.chequeStatus !== 'received') throw new HttpsError('failed-precondition', 'This cheque is already deposited.');
+      d.chequeStatus = 'deposited'; d.depositedOn = on; tx.update(ref, { details: d }); log('pending/deposited'); return { ok: true, status: 'pending' };
+    }
+    if (action === 'bounce' || action === 'fail' || action === 'cancel') {
+      const to = action === 'bounce' ? 'bounced' : action === 'fail' ? 'failed' : 'cancelled';
+      if (isCheque) { d.chequeStatus = to; if (to === 'bounced') { d.bouncedOn = on; d.bounceReason = reason; } }
+      tx.update(ref, { status: to, details: d, closedReason: reason, closedOn: on, closedBy: ctx.uid, closedAt: now }); log(to); return { ok: true, status: to };
+    }
+    // verify or clear: confirm the money and post it.
+    let refKey = x.refKey || '';
+    if (action === 'verify' && (x.method === 'upi' || x.method === 'bank') && !d.utr) {
+      if (!/^[A-Z0-9]{8,25}$/.test(newUtr)) throw new HttpsError('invalid-argument', 'Enter the UTR / reference to verify this payment.', { errors: { utr: 'Enter the UTR / reference to verify this payment.' } });
+      d.utr = newUtr; refKey = 'utr:' + newUtr;
+    }
+    const studentRef = ctx.doc('students/' + x.studentId);
+    const [inst, student, chargesSnap, dup] = await Promise.all([tx.get(ctx.ref), tx.get(studentRef), tx.get(ctx.col('feeCharges').where('studentId', '==', x.studentId).limit(200)),
+      refKey && refKey !== x.refKey ? tx.get(ctx.col('payments').where('refKey', '==', refKey).limit(10)) : Promise.resolve(null)]);
+    if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
+    refClash(dup, refKey, paymentId);
+    if (isCheque) { d.chequeStatus = 'cleared'; d.clearedOn = on; }
+    const paidOn = isCheque ? on : x.paidOn; const charges = chargesSnap.docs.map((c) => ({ id: c.id, ...c.data() }));
+    const p = { paymentId, amountPaise: x.amountPaise, method: x.method, details: d, paidOn, note: x.note || '', reference: d.utr || x.reference || '' };
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p, target: x.target || '', batchName, now, fallback: true });
+    tx.update(ref, { status: 'posted', details: d, refKey, reference: p.reference, paidOn, allocations: r.allocations, advancePaise: r.advancePaise, receiptNo: r.receiptNo, confirmedBy: ctx.uid, confirmedAt: now });
+    log('posted', { receiptNo: r.receiptNo }); return { ok: true, status: 'posted', receiptNo: r.receiptNo };
   });
 });
 
@@ -2954,7 +3106,8 @@ exports.tuitionPayments = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   else { const from = validDate(data.from) ? data.from : todayIST().slice(0, 8) + '01'; const to = validDate(data.to) ? data.to : '9999-12-31'; snap = await ctx.col('payments').where('paidOn', '>=', from).where('paidOn', '<=', to).limit(500).get(); }
   const ids = [...new Set(snap.docs.map((d) => d.data().studentId))];
   const studs = ids.length ? await db.getAll(...ids.map((id) => ctx.doc('students/' + id))) : []; const names = {}; studs.forEach((s) => { if (s.exists) names[s.id] = s.data().name; });
-  const items = snap.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: names[x.studentId] || '', amountPaise: x.amountPaise, method: x.method, paidOn: x.paidOn, receiptNo: x.receiptNo, status: x.status, kind: x.kind || '', reference: x.reference || '', advancePaise: x.advancePaise || 0, note: x.note, reverseReason: x.reverseReason || '', allocations: (x.allocations || []).map((l) => ({ chargeId: l.chargeId, amountPaise: l.amountPaise })) }; })
+  const items = snap.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: names[x.studentId] || '', amountPaise: x.amountPaise, method: x.method, paidOn: x.paidOn, receiptNo: x.receiptNo, status: x.status, kind: x.kind || '', reference: x.reference || '', advancePaise: x.advancePaise || 0, note: x.note, reverseReason: x.reverseReason || '', allocations: (x.allocations || []).map((l) => ({ chargeId: l.chargeId, amountPaise: l.amountPaise })),
+    ackNo: x.ackNo || '', pendingKind: x.pendingKind || '', details: x.details || {}, methodLine: payDetailLine(x.method, x.details), closedReason: x.closedReason || '', receivedOn: x.receivedOn || x.paidOn }; })
     .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.receiptNo < b.receiptNo ? 1 : -1));
   return { items };
 });

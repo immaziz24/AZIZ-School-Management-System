@@ -7,7 +7,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const block = src.match(/\/\/ --- tuition rules begin[\s\S]*?\/\/ --- tuition rules end ---/);
 assert.ok(block, 'tuition rules block is missing');
-const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries };')();
+const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries, checkTuitionPayment, payDetailLine };')();
 
 const student = { name: 'Anika Sen', className: 'Class 9', guardianName: 'Ravi Sen', guardianMobile: '+91 98300 12345', joiningDate: '2026-11-03', monthlyFee: '500', dueDay: 5 };
 const charge = (id, due, amount, paid = 0) => ({ id, dueDate: due, amountPaise: amount, paidPaise: paid });
@@ -68,7 +68,7 @@ test('attendance entries: no future date, no duplicates, only known statuses and
   assert.ok(lib.checkAttendanceEntries([], '2026-11-20', '2026-11-26').error);
 });
 
-const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt',
+const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentUpdate', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt',
   'tuitionAttendanceGet', 'tuitionAttendanceMark', 'tuitionAttendanceHistory', 'tuitionDashboard', 'tuitionReport', 'institutionProfileSave'];
 const bodyOf = (name) => { const i = src.indexOf('exports.' + name + ' = '); assert.ok(i > 0, name + ' missing'); const j = src.indexOf('\nexports.', i + 10); return src.slice(i, j > 0 ? j : undefined); };
 
@@ -85,7 +85,7 @@ test('every Phase 2 function is tenant-checked; only the four attendance and bat
 test('quotas, receipts and payments are written in transactions with safe keys', () => {
   assert.match(bodyOf('tuitionStudentSave'), /runTransaction/); assert.match(bodyOf('tuitionStudentSave'), /resource-exhausted/);
   assert.match(bodyOf('tuitionBatchSave'), /resource-exhausted/); assert.match(bodyOf('tuitionStudentStatus'), /resource-exhausted/);
-  const p = bodyOf('tuitionPaymentRecord'); assert.match(p, /runTransaction/); assert.match(p, /idempotencyKey/); assert.match(p, /duplicate: true/); assert.match(p, /counters\.receipt/); assert.match(p, /allocatePayment/);
+  const p = bodyOf('tuitionPaymentRecord'); assert.match(p, /runTransaction/); assert.match(p, /idempotencyKey/); assert.match(p, /duplicate: true/); assert.match(p, /postTuitionPayment/); assert.match(p, /allocatePayment/); assert.match(bodyOf('tuitionPaymentUpdate'), /postTuitionPayment/); assert.match(src, /'counters\.receipt': n/);
   const r = bodyOf('tuitionPaymentReverse'); assert.match(r, /already reversed/); assert.match(r, /audit\//);
   assert.match(bodyOf('tuitionChargeAdjust'), /audit\//); assert.match(bodyOf('tuitionAttendanceMark'), /attendance-corrected/);
   assert.match(src, /chargeIdFor\(d\.id, cycle\)/); assert.match(src, /generateInstitutionCharges/);
@@ -170,4 +170,58 @@ test('fee start month: defaults to joining month, later allowed, earlier or bad 
   assert.equal(lib.checkStudent({ ...student, feeStartMonth: '2026-10' }, '2026-11-26').errors.feeStartMonth, 'The fee cannot start before the joining month.');
   assert.ok(lib.checkStudent({ ...student, feeStartMonth: '2026-13' }, '2026-11-26').errors.feeStartMonth);
   assert.ok(lib.checkStudent({ ...student, feeStartMonth: '2029-01' }, '2026-11-26').errors.feeStartMonth);
+});
+
+// ---- Batch P1: seven payment methods, each with its own details ----
+const pv = (method, details = {}, extra = {}) => ({ amount: '1000', method, paidOn: '2026-11-26', idempotencyKey: 'abcdef123456', details, ...extra });
+const tp = (v) => lib.checkTuitionPayment(v, '2026-11-26');
+test('P1: cash needs only the amount and date and is confirmed at once', () => {
+  const r = tp(pv('cash')); assert.equal(r.ok, true); assert.equal(r.clean.pending, ''); assert.equal(r.clean.refKey, '');
+  assert.ok(tp(pv('card')).errors.method); assert.ok(tp(pv('cash', {}, { amount: '0' })).errors.amount);
+});
+test('P1: UPI is confirmed only with a UTR; without it, it is pending verification and never counted', () => {
+  assert.ok(tp(pv('upi', { app: 'gpay' })).errors.utr);
+  const pend = tp(pv('upi', { app: 'gpay', status: 'pending' })); assert.equal(pend.ok, true); assert.equal(pend.clean.pending, 'verification');
+  const ok = tp(pv('upi', { app: 'phonepe', utr: '4123 4567 8901', payerUpi: 'Ravi@okaxis' })); assert.equal(ok.ok, true); assert.equal(ok.clean.pending, '');
+  assert.equal(ok.clean.details.utr, '412345678901'); assert.equal(ok.clean.refKey, 'utr:412345678901'); assert.equal(ok.clean.details.payerUpi, 'ravi@okaxis');
+  assert.ok(tp(pv('upi', { utr: '12-34' })).errors.utr); assert.ok(tp(pv('upi', { utr: '412345678901', payerUpi: 'not an id' })).errors.payerUpi);
+  assert.equal(lib.payDetailLine('upi', ok.clean.details), 'UPI · PhonePe · UTR 412345678901');
+});
+test('P1: bank transfer keeps NEFT/IMPS/RTGS, UTR and sender', () => {
+  const r = tp(pv('bank', { mode: 'imps', utr: 'SBIN1234567890', senderName: 'Ravi Sen', senderBank: 'SBI' })); assert.equal(r.ok, true); assert.equal(r.clean.details.mode, 'imps');
+  assert.equal(lib.payDetailLine('bank', r.clean.details), 'IMPS · SBI · UTR SBIN1234567890'); assert.ok(tp(pv('bank', { mode: 'neft' })).errors.utr);
+});
+test('P1: a cheque is always pending clearance, needs number, date and bank, and stale cheques are refused', () => {
+  const r = tp(pv('cheque', { chequeNo: '123456', chequeDate: '2026-11-20', bankName: 'State Bank of India' })); assert.equal(r.ok, true);
+  assert.equal(r.clean.pending, 'clearance'); assert.equal(r.clean.details.chequeStatus, 'received'); assert.equal(r.clean.refKey, 'chq:123456:statebankofindia');
+  assert.ok(tp(pv('cheque', { chequeNo: '12345', chequeDate: '2026-11-20', bankName: 'SBI' })).errors.chequeNo);
+  assert.ok(tp(pv('cheque', { chequeNo: '123456', chequeDate: '2026-07-01', bankName: 'SBI' })).errors.chequeDate);
+  assert.ok(tp(pv('cheque', { chequeNo: '123456', chequeDate: '2026-11-20' })).errors.bankName);
+  assert.equal(tp(pv('cheque', { chequeNo: '123456', chequeDate: '2026-12-20', bankName: 'SBI' })).ok, true, 'post-dated cheque is allowed');
+});
+test('P1: cards keep only network, last 4 and slip reference; a full card number, CVV, PIN or OTP is refused', () => {
+  const r = tp(pv('debit_card', { network: 'rupay', last4: '4321', posRef: '123456789012' })); assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(lib.payDetailLine('debit_card', r.clean.details), 'RuPay debit card ****4321 · Ref 123456789012');
+  assert.ok(tp(pv('credit_card', {})).errors.network);
+  assert.ok(tp(pv('credit_card', { network: 'visa', last4: '4111111111111111' })).errors.cardLast4);
+  assert.ok(tp(pv('credit_card', { network: 'visa', posRef: '4111 1111 1111 1111' })).errors.cardLast4);
+  assert.ok(tp(pv('credit_card', { network: 'visa' }, { note: 'card 4111-1111-1111-1111' })).errors.cardLast4);
+  assert.ok(tp(pv('debit_card', { network: 'visa' }, { note: 'cvv 123' })).errors.cardLast4);
+  const keys = Object.keys(tp(pv('debit_card', { network: 'visa', cvv: '123', pin: '1234', cardNumber: '4111111111111111' })).clean.details);
+  for (const bad of ['cvv', 'pin', 'otp', 'cardNumber']) assert.ok(!keys.includes(bad), bad + ' must never be kept');
+});
+test('P1: other needs a description', () => {
+  assert.ok(tp(pv('other', {})).errors.description); assert.equal(tp(pv('other', { description: 'Demand draft', reference: 'DD 778' })).ok, true);
+});
+test('P1: pending payments are never counted, duplicates are blocked, and every status move is audited', () => {
+  const rec = bodyOf('tuitionPaymentRecord'); assert.match(rec, /status: 'pending'/); assert.match(rec, /refClash/); assert.match(rec, /allocations: \[\]/);
+  const up = bodyOf('tuitionPaymentUpdate'); for (const w of ["'verify'", "'clear'", "'bounce'", 'audit(', 'refClash', "status !== 'pending'"]) assert.ok(up.includes(w) || src.includes(w), w);
+  assert.match(src, /const PAY_DEAD = \['reversed', 'failed', 'bounced', 'cancelled'\]/);
+  // Every money total still counts only confirmed ('posted') payments.
+  assert.doesNotMatch(src, /status === 'pending' \? x\.amountPaise/);
+});
+test('P1: the record payment screen has seven methods and never asks for a full card number', () => {
+  const ui = read('public/tuition-ui.mjs');
+  for (const m of ['cash', 'upi', 'bank', 'cheque', 'debit_card', 'credit_card', 'other']) assert.ok(ui.includes("'" + m + "'"), m);
+  assert.match(ui, /tuitionPaymentUpdate/); assert.match(ui, /last4/); assert.doesNotMatch(ui, /name: ?'(cvv|pin|otp|cardNumber)'/i);
 });
