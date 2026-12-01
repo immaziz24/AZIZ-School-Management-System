@@ -2,12 +2,39 @@
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
+// Menu. Below 1181px the links open as a full-height panel under the header: the page behind it cannot scroll,
+// focus moves into the panel and stays there, and Escape, a link, or a wider window closes it.
 const burger = document.querySelector('.burger');
 const siteLinks = document.querySelector('.links');
-const setMenu = (open) => { siteLinks?.classList.toggle('open', open); burger?.setAttribute('aria-expanded', String(open)); };
-burger?.addEventListener('click', () => setMenu(!siteLinks.classList.contains('open')));
-siteLinks?.addEventListener('click', (event) => { if (event.target.closest('a')) setMenu(false); });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setMenu(false); });
+const menuQuery = matchMedia('(max-width: 1180px)');
+const focusables = () => $$('a[href],button:not([disabled])', siteLinks);
+function setMenu(open, { restoreFocus = false } = {}) {
+  if (!siteLinks || !burger) return;
+  open = open && menuQuery.matches;
+  siteLinks.classList.toggle('open', open);
+  document.body.classList.toggle('menu-open', open);
+  burger.setAttribute('aria-expanded', String(open));
+  burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  burger.textContent = open ? '✕' : '☰';
+  if (menuQuery.matches) siteLinks.toggleAttribute('inert', !open); else siteLinks.removeAttribute('inert');
+  if (open) focusables()[0]?.focus({ preventScroll: true });
+  else if (restoreFocus) burger.focus({ preventScroll: true });
+}
+if (siteLinks && burger) {
+  burger.setAttribute('aria-label', 'Open menu');
+  setMenu(false);
+  burger.addEventListener('click', () => setMenu(!siteLinks.classList.contains('open')));
+  siteLinks.addEventListener('click', (event) => { if (event.target.closest('a')) setMenu(false); });
+  document.addEventListener('keydown', (event) => {
+    if (!siteLinks.classList.contains('open')) return;
+    if (event.key === 'Escape') { event.preventDefault(); setMenu(false, { restoreFocus: true }); return; }
+    if (event.key !== 'Tab') return;
+    const items = [burger, ...focusables()], first = items[0], last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
+  menuQuery.addEventListener('change', () => setMenu(false));
+}
 
 const io = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
@@ -60,8 +87,8 @@ document.querySelector('form.contact')?.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   const body = `Name: ${f.get('name')}\nSchool: ${f.get('school')}\nPhone: ${f.get('phone')}\nStudents: ${f.get('size')}\n\n${f.get('message')}`;
-  location.href = 'mailto:hello@example-saas.com?subject=' + encodeURIComponent('Demo request from ' + f.get('school')) + '&body=' + encodeURIComponent(body);
-  document.querySelector('#contact-status').textContent = 'Opening your email app. If nothing opens, write to hello@example-saas.com.';
+  location.href = 'mailto:support@azizschoolmanagementsystem.com?subject=' + encodeURIComponent('Demo request from ' + f.get('school')) + '&body=' + encodeURIComponent(body);
+  document.querySelector('#contact-status').textContent = 'Opening your email app. If nothing opens, write to support@azizschoolmanagementsystem.com.';
 });
 
 // Roles: tabs on the features page.
@@ -86,8 +113,10 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
 // ---------- WebGL scene (kept light: no glass pass, capped pixel ratio, pauses when hidden) ----------
 (async function scene() {
   const canvas = document.getElementById('bg3d');
-  if (!canvas || reduced) return;
+  // Phones and touch tablets get no WebGL at all: the hero stays readable, battery is spared and nothing sits behind the text.
   const small = innerWidth < 820 || matchMedia('(pointer: coarse)').matches;
+  if (canvas && small) { document.body.classList.add('no3d', 'mobile3d'); canvas.remove(); }
+  if (!canvas || reduced || small) return;
   const weak = small || (navigator.hardwareConcurrency ?? 8) <= 4 || (navigator.deviceMemory ?? 8) <= 4;
   try {
     const THREE = await import('three');
