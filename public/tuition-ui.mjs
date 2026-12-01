@@ -1,7 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-14';
-import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-1';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-15';
+import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-2';
 import { icon } from './obsidian-icons.mjs?v=ob-4';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -72,7 +72,7 @@ export function mountTuition(args) {
 
   // ---------- Receipt ----------
   // ---------- Receipt (Royal Executive, receipt.mjs) ----------
-  // The first view right after a payment is the ORIGINAL; every later view or reprint is marked DUPLICATE COPY and keeps the same number.
+  // Viewing, downloading or printing a receipt again never makes a new receipt or number, and the customer copy carries no duplicate label.
   const showReceipt = (receiptNo, copy = 'duplicate') => openReceipt({ h, api }, { receiptNo, copy });
   // A pending payment gets an acknowledgement, not a receipt: the money is not yet confirmed and the dues are unchanged.
   const showAck = (ackNo) => openReceipt({ h, api }, { ackNo, copy: 'original' });
