@@ -1,6 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-15';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS, requestSettingsView } from './academic-ui.mjs?v=ac-16';
+import { mountSetupChecklist, SETUP_TARGETS } from './setup-checklist.mjs?v=sc-1';
 import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-2';
 import { icon } from './obsidian-icons.mjs?v=ob-4';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -124,6 +125,8 @@ export function mountTuition(args) {
         h('button', { type: 'button', onclick: () => go('Attendance') }, icon('calendarCheck', 16), h('span', {}, 'Mark attendance')))));
     if (d.batchOverview) box.append(h('h2', {}, 'Batches at a glance'), table(['Batch', 'Class', 'Students', 'Teachers'], d.batchOverview.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.className), h('td', {}, String(x.students)), h('td', {}, String(x.teachers)))), 'No batches yet.'));
     if (!d.activeStudents) box.append(h('section', { class: 'ob-start' }, h('h2', {}, 'Get started'), h('ol', { class: 'todo' }, h('li', {}, 'Create a batch'), h('li', {}, 'Add your first student'), h('li', {}, 'Record the first fee payment'))));
+    // Tuition setup checklist (tuition owners only): each step opens the existing Settings page or the admission form.
+    if (inst.type === 'tuition') mountSetupChecklist({ h, api, box, open: (step) => { if (step === 'student' || !SETUP_TARGETS[step]) { go('Students', 'add'); return; } requestSettingsView(SETUP_TARGETS[step]); go('Settings'); } });
   }
   const nextMonth = () => { const d = new Date(Date.now() + 330 * 60000); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 7); };
   const upcomingFee = (s) => { const f = (s.feePlan || []).filter((x) => x.from > today().slice(0, 7)); return f.length ? ' Scheduled: ' + money(f[f.length - 1].monthlyFeePaise) + ' from ' + monthLabel(f[f.length - 1].from) + '.' : ''; };
