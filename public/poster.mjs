@@ -355,7 +355,7 @@ function drawBanner(g, T, F, x, y, w, h, s, C, u, kind) {
 }
 
 // ---------- QR ----------
-function drawQR(g, m0, x, y, size, dark, light) {
+export function drawQR(g, m0, x, y, size, dark, light) {
   if (!m0) return; const matrix = m0.modules || m0; const n = matrix.length; const q = 4; const cell = size / (n + q * 2);
   g.fillStyle = light; rr(g, x, y, size, size, size * 0.06); g.fill(); g.fillStyle = dark;
   for (let r = 0; r < n; r += 1) for (let c = 0; c < n; c += 1) if (matrix[r][c]) g.fillRect(x + (c + q) * cell, y + (r + q) * cell, cell + 0.4, cell + 0.4);

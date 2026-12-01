@@ -1,8 +1,9 @@
 // AZIZ Tuition profile studio (Settings > Centre Profile): professional profile, centre details, photograph and logo, card designer, live preview and downloads.
 // One server call loads everything and one saves everything. The card is drawn in the browser by profile-card.mjs, so the preview and the downloads are the same picture.
 import { THEMES, FONT_PAIRS, SIZES, DEFAULT_DESIGN, designOf, buildCardModel, drawCard, ensureFonts, coverRect, paletteOf, contrastOf } from './profile-card.mjs?v=pc-4';
-import { POSTERS, isPoster, drawPoster, ensurePosterFonts, fontsOf, COLLECTIONS, CROP_MODES, FONT_CHOICES, POSTER_FORMATS } from './poster.mjs?v=po-2';
-import { BIZCARDS, isBizCard, drawBizCard, CARD_FORMATS, ensureCardFonts, pagesToPdf } from './bizcard.mjs?v=bc-1';
+import { POSTERS, isPoster, drawPoster, ensurePosterFonts, fontsOf, COLLECTIONS, CROP_MODES, FONT_CHOICES, POSTER_FORMATS } from './poster.mjs?v=po-3';
+import { drawPremiumPoster, isPremiumPoster, isPremiumCard, ensurePremiumFonts, FRONT_DEF, BACK_DEF } from './premium.mjs?v=pr-2';
+import { BIZCARDS, isBizCard, drawBizCard, CARD_FORMATS, ensureCardFonts, pagesToPdf } from './bizcard.mjs?v=bc-3';
 import { removeBackground, refineCutout, encodeCutout, BG_MODEL } from './bg-remove.mjs?v=bg-3';
 import { qrMatrix } from './qr.mjs';
 
@@ -194,16 +195,18 @@ export function mountProfileStudio(env) {
   // Poster and business-card pictures: the background-removed photograph when it exists and is switched on.
   const posterImages = (design, model) => {
     const d = design || ST.design; const useCut = d.bgRemove !== false && imgs.cutout;
-    return { photo: imgs.photo, cutout: useCut ? imgs.cutout : null, logo: imgs.logo, qr: model ? qrOf(model) : null, mode: d.cropMode, zoom: d.posterZoom, dx: d.posterX, dy: d.posterY, crop: ST.crop };
+    return { photo: imgs.photo, cutout: useCut ? imgs.cutout : null, logo: imgs.logo, qr: model ? qrOf(model) : null, mode: d.cropMode, zoom: d.posterZoom, dx: d.posterX, dy: d.posterY, crop: ST.crop,
+      adjust: { bright: Number(d.photoBright) || 0, contrast: Number(d.photoContrast) || 0, sat: Number(d.photoSat) || 0 }, shadow: d.photoShadow == null ? 60 : Number(d.photoShadow), feather: Number(d.photoFeather) || 0 };
   };
   // One drawing call for every kind of design: classic cards, posters and business cards. Returns { hidden, warnings, w, h }.
   const paintDesign = (c, model, design, sizeKey, scale, side) => {
     if (isBizCard(design.theme)) { const fk = CARD_FORMATS[sizeKey] ? sizeKey : 'card_in'; const r = drawBizCard(c, model, design, posterImages(design, model), { format: fk, side: side || ST.cardSide || 'front', scale }); return { hidden: [], warnings: r.warnings, w: r.w, h: r.h, mmW: r.mmW, mmH: r.mmH, trim: r.trim, slug: r.slug }; }
     const sz = SIZES[sizeKey] || SIZES.portrait;
+    if (isPremiumPoster(design.theme)) { const r = drawPremiumPoster(c, model, design, posterImages(design, model), { w: sz.w, h: sz.h, scale }); return { ...r, w: sz.w, h: sz.h }; }
     if (isPoster(design.theme)) { const r = drawPoster(c, model, design, posterImages(design, model), { w: sz.w, h: sz.h, scale }); return { ...r, w: sz.w, h: sz.h }; }
     const r = drawCard(c, model, design, { photo: imgs.photo, logo: imgs.logo, crop: ST.crop }, { size: sizeKey, scale }); return { ...r, warnings: [], w: sz.w, h: sz.h };
   };
-  const loadFontsFor = (t, wait) => { const job = isBizCard(t) ? ensureCardFonts(t) : isPoster(t) ? ensurePosterFonts(fontsOf(t, ST.design)) : null; return wait ? job : undefined; };
+  const loadFontsFor = (t, wait) => { const job = isPremiumPoster(t) || isPremiumCard(t) ? Promise.all([ensurePremiumFonts(), ensurePosterFonts(['Noto Sans Bengali', 'Noto Sans Devanagari'])]) : isBizCard(t) ? ensureCardFonts(t) : isPoster(t) ? ensurePosterFonts(fontsOf(t, ST.design)) : null; return wait ? job : undefined; };
 
   // --- drawing ---
   let raf = 0; let thumbTimer = 0;
@@ -227,7 +230,7 @@ export function mountProfileStudio(env) {
     if (model.qrTooLong) bits.push('The QR code was skipped because that web address is too long. Use a shorter address.');
     if (!model.name) bits.push('Add the teacher\'s name to complete the card.');
     const p = paletteOf(ST.design); if (!isPoster(ST.design.theme) && !isBizCard(ST.design.theme) && contrastOf(p.text, p.bg) < 4.5) bits.push('Text and background colours are too close. Pick colours with stronger contrast.');
-    if (isPoster(ST.design.theme) && ST.bgState === 'fail') bits.push('Background removal did not work, so the original photograph is used. Open Card Designer and press Retry.');
+    if ((isPoster(ST.design.theme) || isPremiumPoster(ST.design.theme)) && ST.bgState === 'fail') bits.push('Background removal did not work, so the original photograph is used. Open Card Designer and press Retry.');
     if (!isPoster(ST.design.theme) && !isBizCard(ST.design.theme) && typeof document !== 'undefined' && document.fonts && document.fonts.check && !document.fonts.check('600 20px "' + (FONT_PAIRS.find((f) => f.id === ST.design.font) || FONT_PAIRS[0]).head + '"')) bits.push('The premium fonts are still loading or could not load. Check your internet connection; downloads wait for them.');
     n.className = 'ps-note ps-fitnote' + (bits.length ? ' ps-warn' : ''); n.textContent = bits.join(' ');
   };
@@ -350,7 +353,7 @@ export function mountProfileStudio(env) {
 
   // --- section 4: designer ---
   const dset = (k, v) => { ST.design[k] = v; mark(); schedule(); };
-  const range = (label, key, lo, hi, step, fmt) => { const v0 = ST.design[key] == null ? 1 : ST.design[key]; const out = h('output', {}, fmt(v0)); const el = h('input', { type: 'range', min: lo, max: hi, step, value: v0, 'aria-label': label }); el.addEventListener('input', () => { dset(key, Number(el.value)); out.textContent = fmt(Number(el.value)); }); return h('div', { class: 'ps-range' }, h('span', {}, label), el, out); };
+  const range = (label, key, lo, hi, step, fmt, def = 1) => { const v0 = ST.design[key] == null ? def : ST.design[key]; const out = h('output', {}, fmt(v0)); const el = h('input', { type: 'range', min: lo, max: hi, step, value: v0, 'aria-label': label }); el.addEventListener('input', () => { dset(key, Number(el.value)); out.textContent = fmt(Number(el.value)); }); return h('div', { class: 'ps-range' }, h('span', {}, label), el, out); };
   const seg = (items, get, set) => { const wrap = h('div', { class: 'ps-seg' }); const draw = () => wrap.replaceChildren(...items.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': get() === v ? 'true' : 'false', onclick: () => { set(v); draw(); } }, l))); draw(); return wrap; };
   const choose = (label, key, options) => { const el = h('select', {}, options.map(([v, l]) => h('option', { value: v, selected: (ST.design[key] || '') === v ? true : undefined }, l))); el.addEventListener('change', () => { dset(key, el.value); loadFontsFor(ST.design.theme); }); return h('label', {}, label, el); };
   const pct = (v) => Math.round(v * 100) + '%';
@@ -358,7 +361,7 @@ export function mountProfileStudio(env) {
     const was = isPoster(ST.design.theme) || isBizCard(ST.design.theme); const kindChanged = (isBizCard(k) !== isBizCard(ST.design.theme)) || (was !== (isPoster(k) || isBizCard(k)));
     ST.design.theme = k; ST.design.bg = ''; ST.design.accent = ''; ST.design.text = ''; ST.coll = collOf(k); fixSize(); mark();
     if (kindChanged) rebuildDesign(); else { for (const b of root.querySelectorAll('.ps-theme')) b.setAttribute('aria-pressed', b.dataset.theme === k ? 'true' : 'false'); syncColors(); }
-    syncSizes(); if ((isPoster(k) || isBizCard(k)) && photoSrc() && !cutoutSrc() && ST.design.bgRemove !== false) cutBackground(); schedule();
+    syncSizes(); if ((isPoster(k) || isPremiumPoster(k) || isBizCard(k)) && photoSrc() && !cutoutSrc() && ST.design.bgRemove !== false) cutBackground(); schedule();
   };
   // Gallery: collection tabs with counts, then correct-ratio thumbnails with the name underneath.
   const themeGallery = () => {
@@ -366,7 +369,7 @@ export function mountProfileStudio(env) {
     const tabs = h('div', { class: 'ps-colls', role: 'tablist', 'aria-label': 'Template collections' }, ...COLLECTIONS.map((c) => h('button', { type: 'button', role: 'tab', 'aria-selected': c.id === coll ? 'true' : 'false', onclick: () => { ST.coll = c.id; rebuildDesign(); } }, c.name, h('span', { class: 'ps-count' }, String(Object.keys(templatesOf(c.id)).length)))));
     const grid = h('div', { class: 'ps-themes' + (coll === 'card' ? ' wide' : '') }, ...Object.entries(list).map(([k, t]) => { const ratio = isBizCard(k) ? [300, 167] : t.poster ? [300, 400] : [300, 375];
       return h('button', { type: 'button', class: 'ps-theme', 'data-theme': k, 'aria-pressed': ST.design.theme === k ? 'true' : 'false', 'aria-label': t.name + ', ' + t.style, title: t.style, onclick: () => pickTheme(k) }, h('canvas', { 'data-theme': k, width: ratio[0], height: ratio[1] }), h('div', { class: 'ps-tname' }, (t.n ? t.n + ' · ' : '') + t.name)); }));
-    return h('div', {}, tabs, coll === 'profile' ? h('p', { class: 'hint' }, 'Templates 15 to 17, plus the six classic profile cards.') : coll === 'admission' ? h('p', { class: 'hint' }, 'These posters only show an admission headline you have set yourself. Nothing is made up.') : coll === 'card' ? h('p', { class: 'hint' }, 'Print-ready business cards at 300 DPI, with front and back.') : h('p', { class: 'hint' }, 'Large teacher photograph, bold headline and your contact strip.'), grid);
+    return h('div', {}, tabs, coll === 'profile' ? h('p', { class: 'hint' }, Object.keys(templatesOf('profile')).length + ' profile cards: three modern designs and the classic medallion portraits.') : coll === 'admission' ? h('p', { class: 'hint' }, 'These posters only show an admission headline you have set yourself. Nothing is made up.') : coll === 'card' ? h('p', { class: 'hint' }, 'Print-ready business cards at 300 DPI, with front and back.') : h('p', { class: 'hint' }, 'Large teacher photograph, bold headline and your contact strip.'), grid);
   };
   const syncSizes = () => { for (const b of root.querySelectorAll('[data-size]')) b.setAttribute('aria-pressed', b.dataset.size === ST.design.size ? 'true' : 'false'); };
   // --- background removal (runs on this device; the original photograph is always kept) ---
@@ -428,6 +431,7 @@ export function mountProfileStudio(env) {
       box, msg, h('div', { class: 'ps-row' }, apply, h('button', { type: 'button', class: 'ps-btn', onclick: () => ov.remove() }, 'Cancel'))));
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); }); document.body.append(ov); draw(); cv.focus();
   }
+  const sgn = (v) => (v > 0 ? '+' : '') + v;
   const photoPanel = () => h('div', { class: 'ps-posterctl' },
     h('h4', { class: 'ps-h4' }, 'Teacher photograph'), h('p', { class: 'hint' }, 'The background is removed on this device with the ' + BG_MODEL.name + ' model (' + BG_MODEL.licence + '). Your original photograph is always kept.'),
     h('div', { class: 'ps-toggles' }, h('label', {}, h('input', { type: 'checkbox', checked: ST.design.bgRemove !== false ? true : undefined, onchange: (e) => { dset('bgRemove', e.target.checked); if (e.target.checked && !cutoutSrc()) cutBackground(); } }), 'Use the background-removed photograph'),
@@ -437,6 +441,9 @@ export function mountProfileStudio(env) {
       h('button', { type: 'button', class: 'ps-btn', 'data-needs-photo': '1', onclick: () => { dset('bgRemove', false); rebuildDesign(); } }, 'Restore original'),
       h('button', { type: 'button', class: 'ps-btn', onclick: () => photoPick.click() }, photoSrc() ? 'Replace photo' : 'Upload photo')),
     h('div', { class: 'ps-bar ps-bgbar' }, h('i')), h('p', { class: 'ps-msg ps-bgmsg', role: 'status' }),
+    h('h4', { class: 'ps-h4' }, 'Photo look'), range('Brightness', 'photoBright', -30, 30, 1, sgn, 0), range('Contrast', 'photoContrast', -30, 30, 1, sgn, 0), range('Colour', 'photoSat', -40, 30, 1, sgn, 0),
+    range('Shadow behind the photo', 'photoShadow', 0, 100, 5, (v) => v + '%', 60), range('Soften cut-out edge', 'photoFeather', 0, 10, 1, String, 0),
+    h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn', onclick: () => { Object.assign(ST.design, { photoBright: 0, photoContrast: 0, photoSat: 0, photoShadow: 60, photoFeather: 0 }); mark(); rebuildDesign(); schedule(); } }, 'Reset photo look')),
     ...(isBizCard(ST.design.theme) ? [] : [choose('Crop', 'cropMode', CROP_MODES), range('Portrait size', 'portraitScale', 0.85, 1.15, 0.01, pct), range('Photo zoom', 'posterZoom', 0.6, 2.5, 0.05, pct), range('Move left / right', 'posterX', -50, 50, 1, String), range('Move up / down', 'posterY', -50, 50, 1, String),
       h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn', onclick: () => { Object.assign(ST.design, { posterZoom: 1, posterX: 0, posterY: 0, portraitScale: 1, cropMode: 'auto' }); mark(); rebuildDesign(); schedule(); } }, 'Reset photo position'))]));
   const FONT_OPTS = [['', 'Template font'], ...FONT_CHOICES.map((f) => [f, f])];
@@ -445,16 +452,21 @@ export function mountProfileStudio(env) {
     h('div', { class: 'ps-colors' }, colorIn('Accent', 'accent'), colorIn('Text', 'text'), h('label', {}, ' ', h('button', { type: 'button', class: 'ps-btn', style: 'display:block;width:100%;margin-top:.25rem', onclick: () => { ST.design.accent = ''; ST.design.text = ''; mark(); syncColors(); schedule(); } }, 'Template colours'))),
     h('div', { class: 'ps-fields' }, choose('Heading font', 'headFont', FONT_OPTS), choose('Body font', 'bodyFont', FONT_OPTS)),
     h('h4', { class: 'ps-h4' }, 'Text sizes'), range('Name', 'nameScale', 0.8, 1.2, 0.02, pct), range('Centre name', 'centreScale', 0.8, 1.2, 0.02, pct), range('Details', 'infoScale', 0.85, 1.2, 0.02, pct), range('Phone number', 'phoneScale', 0.8, 1.2, 0.02, pct), range('Spacing', 'spacing', 0.8, 1.25, 0.05, pct),
-    h('h4', { class: 'ps-h4' }, 'Layout'), seg([['left', 'Photo on the left'], ['right', 'Photo on the right']], () => ST.design.align, (v) => dset('align', v)),
+    h('h4', { class: 'ps-h4' }, 'Layout'), isPremiumPoster(ST.design.theme) ? seg([['auto', 'Template layout'], ['left', 'Photo on the left'], ['right', 'Photo on the right']], () => ST.design.photoSide || 'auto', (v) => dset('photoSide', v)) : seg([['left', 'Photo on the left'], ['right', 'Photo on the right']], () => ST.design.align, (v) => dset('align', v)),
     h('div', { class: 'ps-fields' }, choose('Logo position', 'logoPos', [['auto', 'Automatic'], ['left', 'Top left'], ['right', 'Top right'], ['none', 'Hide logo']]), choose('Contact strip', 'footer', [['', 'Template style'], ['slant', 'Slanted strip'], ['pill', 'Rounded strip'], ['bar', 'Bar'], ['full', 'Full-width band']])));
   const POSTER_SHOW = [['name', 'Name'], ['centre', 'Centre name'], ['designation', 'Designation'], ['qual', 'Qualifications'], ['exp', 'Experience'], ['subjects', 'Subjects'], ['classes', 'Classes'], ['board', 'Board'], ['medium', 'Medium'], ['services', 'Teaching mode and services'], ['timings', 'Timings'], ['contact', 'Phone'], ['whatsapp', 'WhatsApp'], ['address', 'Address'], ['admission', 'Admission status'], ['logo', 'Logo'], ['qr', 'QR code']];
   const CARD_SHOW = [['name', 'Name'], ['centre', 'Centre name'], ['designation', 'Designation'], ['qual', 'Qualification'], ['subjects', 'Subjects'], ['classes', 'Classes'], ['services', 'Services'], ['contact', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'Public email'], ['website', 'Website'], ['address', 'Address'], ['logo', 'Logo'], ['qr', 'QR code']];
   const showList = (list) => h('div', { class: 'ps-toggles' }, list.map(([k, l]) => h('label', {}, h('input', { type: 'checkbox', checked: ST.design.show[k] !== false && ST.design.show[k] ? true : undefined, onchange: (e) => { ST.design.show = { ...ST.design.show, [k]: e.target.checked }; mark(); schedule(); } }), l)));
   const qrPick = () => h('label', {}, 'The QR code links to', (() => { const el = h('select', {}, [['website', 'My website'], ['whatsapp', 'My WhatsApp number'], ['maps', 'My Google Maps location']].map(([v, l]) => h('option', { value: v, selected: ST.design.qrTarget === v ? true : undefined }, l))); el.addEventListener('change', () => dset('qrTarget', el.value)); return el; })());
+  const FRONT_LABELS = [['centre', 'Centre name'], ['designation', 'Designation'], ['qual', 'Qualifications'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp (if different)'], ['email', 'Email'], ['website', 'Website'], ['loc', 'Location'], ['spec', 'Main subjects']];
+  const BACK_LABELS = [['subjects', 'Subjects'], ['classes', 'Classes'], ['boards', 'Boards'], ['medium', 'Medium'], ['teaching', 'Teaching mode'], ['exp', 'Experience'], ['timings', 'Timings'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['website', 'Website'], ['address', 'Address'], ['qr', 'QR code']];
+  const sideList = (dkey, defs, labels) => h('div', { class: 'ps-toggles' }, labels.map(([k, l]) => h('label', {}, h('input', { type: 'checkbox', checked: ({ ...defs, ...(ST.design[dkey] || {}) })[k] ? true : undefined, onchange: (e) => { ST.design[dkey] = { ...(ST.design[dkey] || {}), [k]: e.target.checked }; mark(); schedule(); } }), l)));
   const cardPanel = () => h('div', {}, h('h4', { class: 'ps-h4' }, 'Card side and print'),
     seg([['front', 'Front'], ['back', 'Back']], () => ST.cardSide || 'front', (v) => { ST.cardSide = v; schedule(); }),
     h('div', { class: 'ps-toggles' }, h('label', {}, h('input', { type: 'checkbox', checked: ST.design.bleed ? true : undefined, onchange: (e) => dset('bleed', e.target.checked) }), 'Add 3 mm bleed (for printers)'), h('label', {}, h('input', { type: 'checkbox', checked: ST.design.marks ? true : undefined, onchange: (e) => dset('marks', e.target.checked) }), 'Show crop marks')),
-    h('p', { class: 'ps-note' }, 'Trim size is the finished card. Bleed adds 3 mm of background on every side that the printer cuts away. Keep it off when printing at home.'));
+    h('p', { class: 'ps-note' }, 'Trim size is the finished card. Bleed adds 3 mm of background on every side that the printer cuts away. Keep it off when printing at home.'),
+    h('h4', { class: 'ps-h4' }, 'On the front'), sideList('cardFront', FRONT_DEF, FRONT_LABELS), h('h4', { class: 'ps-h4' }, 'On the back'), sideList('cardBack', BACK_DEF, BACK_LABELS),
+    h('p', { class: 'ps-note' }, 'Only details you have filled in are shown. If a side runs out of room, the least important lines are left out and listed under the preview.'));
   const colorIn = (label, key) => { const el = h('input', { type: 'color', value: '#000000', 'data-k': key, 'aria-label': label }); el.addEventListener('input', () => { dset(key, el.value.toUpperCase()); }); return h('label', {}, label, el); };
   const syncColors = () => { const t = POSTERS[ST.design.theme]; const p = t ? { bg: t.bg, accent: ST.design.accent || t.pal.accent, text: ST.design.text || t.pal.text } : paletteOf(ST.design); for (const i of root.querySelectorAll('.ps-colors input[type=color]')) { const v = ({ bg: p.bg, accent: p.accent, text: p.text })[i.dataset.k]; if (/^#[0-9a-fA-F]{6}$/.test(v || '')) i.value = v; } };
   const classicPanel = () => h('div', { class: 'ps-classicctl' }, h('h4', { class: 'ps-h4' }, 'Typography'), seg(FONT_PAIRS.map((f) => [f.id, f.name]), () => ST.design.font, (v) => dset('font', v)),
@@ -464,8 +476,8 @@ export function mountProfileStudio(env) {
     h('h4', { class: 'ps-h4' }, 'Border and finish'), seg([['none', 'No border'], ['fine', 'Fine border'], ['double', 'Double border']], () => ST.design.border, (v) => dset('border', v)),
     h('div', { class: 'ps-toggles' }, h('label', {}, h('input', { type: 'checkbox', checked: ST.design.shadow ? true : undefined, onchange: (e) => dset('shadow', e.target.checked) }), 'Soft shadow behind the portrait')),
     h('h4', { class: 'ps-h4' }, 'What appears on the card'), showList(SHOW_LABELS));
-  const sectionDesign = () => { const t = ST.design.theme; const poster = isPoster(t); const card = isBizCard(t);
-    return h('section', { class: 'ps-card', id: 'ps-design' }, h('h3', {}, 'Card Designer'), h('p', { class: 'hint' }, '20 templates in 4 collections. Every word comes from your saved profile; empty fields are left out.'),
+  const sectionDesign = () => { const t = ST.design.theme; const poster = isPoster(t) || isPremiumPoster(t); const card = isBizCard(t);
+    return h('section', { class: 'ps-card', id: 'ps-design' }, h('h3', {}, 'Card Designer'), h('p', { class: 'hint' }, COLLECTIONS.reduce((n, c) => n + Object.keys(templatesOf(c.id)).length, 0) + ' templates in ' + COLLECTIONS.length + ' collections. Every word comes from your saved profile; empty fields are left out.'),
       themeGallery(),
       h('div', { class: 'ps-dz' },
         h('div', { class: 'ps-dz-a' }, ...(poster || card ? [photoPanel(), customPanel()] : [classicPanel()])),
@@ -594,7 +606,7 @@ export function mountProfileStudio(env) {
       h('div', { class: 'ps-grid' }, h('div', { class: 'ps-main' }, withPager(sectionPro()), withPager(sectionCentre()), withPager(sectionPhoto()), withPager(sectionDesign()), h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'))), sidePanel()));
     syncColors(); paintThumbs(); schedule(); renderThumbs(); status(); showTab(ST.tab || 'ps-pro');
     // A poster template with a saved photograph but no background-removed copy yet: make one once, in the background.
-    if ((isPoster(ST.design.theme) || isBizCard(ST.design.theme)) && ST.photo && !ST.cutout && ST.design.bgRemove !== false) cutBackground();
+    if ((isPoster(ST.design.theme) || isPremiumPoster(ST.design.theme) || isBizCard(ST.design.theme)) && ST.photo && !ST.cutout && ST.design.bgRemove !== false) cutBackground();
   };
   build();
   root.__studio = { state: ST, saveAll, renderFull, download, schedule, takePhoto, takeLogo };
