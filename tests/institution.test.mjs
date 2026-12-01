@@ -43,9 +43,11 @@ test('a valid coaching form is accepted', () => {
 });
 
 test('invalid fields are refused with a message each', () => {
-  const bad = lib.checkInstitution('tuition', { ...tuition, email: 'nope', mobile: 'abc', fullName: ' ', locality: '', subjects: [], classes: [], teachingMode: 'space', termsAccepted: false });
+  const bad = lib.checkInstitution('tuition', { ...tuition, email: 'nope', mobile: 'abc', fullName: ' ', locality: 'ab', subjects: [], classes: [], teachingMode: 'space', termsAccepted: false });
   assert.equal(bad.ok, false);
-  for (const k of ['email', 'mobile', 'fullName', 'locality', 'subjects', 'classes', 'teachingMode', 'termsAccepted']) assert.ok(bad.errors[k], k);
+  for (const k of ['email', 'mobile', 'fullName', 'locality', 'teachingMode', 'termsAccepted']) assert.ok(bad.errors[k], k);
+  const cb = lib.checkInstitution('coaching', { ...coaching, subjects: [], classes: [], teachingMode: '' }, 2026);
+  for (const k of ['subjects', 'classes', 'teachingMode']) assert.ok(cb.errors[k], 'coaching still requires ' + k);
   const c = lib.checkInstitution('coaching', { ...coaching, pin: '12345', establishmentYear: '2099', teacherEstimate: '-3', studentEstimate: '1.5', address: 'short' }, 2026);
   for (const k of ['pin', 'establishmentYear', 'teacherEstimate', 'studentEstimate', 'address']) assert.ok(c.errors[k], k);
   assert.equal(lib.checkInstitution('school', tuition).ok, false);
@@ -148,4 +150,34 @@ test('class fees are whole paise for sensible amounts only, and unsafe class nam
   const r = lib.checkInstitution('coaching', { ...coaching, classFees: { 'Class 5': 150000, 'Class 6': 99.5, 'Class 7': -1, 'Class 8': '500', 'Class 9': 100000001, '__x__': 100, 'a/b': 100 } });
   assert.deepEqual(r.clean.classFees, { 'Class 5': 150000 }); assert.deepEqual(lib.checkInstitution('coaching', coaching).clean.classFees, {}); assert.deepEqual(lib.checkInstitution('coaching', { ...coaching, classFees: [1] }).clean.classFees, {});
   assert.ok(src.includes('.classFees) || {})[c.className]'), 'the student save falls back to the class fee');
+});
+
+test('tuition quick registration: only name, email, mobile and terms are required; coaching rules are unchanged', () => {
+  const quick = { fullName: 'Rina Das', email: 'rina@example.com', mobile: '98300 12345', termsAccepted: true };
+  const r = lib.checkInstitution('tuition', quick);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.deepEqual(r.clean.classes, []); assert.deepEqual(r.clean.subjects, []); assert.equal(r.clean.teachingMode, ''); assert.equal(r.clean.locality, '');
+  assert.equal(r.clean.tuitionName, 'Rina Das'); assert.equal(r.clean.displayName, 'Rina Das');
+  assert.equal(lib.checkInstitution('tuition', { ...quick, tuitionName: 'Bright Minds' }).clean.displayName, 'Bright Minds');
+  for (const [m, want] of [['+91 98300 12345', '+919830012345'], ['9830012345', '+919830012345'], ['09830012345', '+919830012345'], ['919830012345', '+919830012345'], ['+44 20 7946 0958', '+442079460958']])
+    assert.equal(lib.checkInstitution('tuition', { ...quick, mobile: m }).clean.mobile, want, m);
+  for (const k of ['fullName', 'email', 'mobile']) assert.ok(lib.checkInstitution('tuition', { ...quick, [k]: '' }).errors[k], k);
+  assert.equal(lib.checkInstitution('tuition', { ...quick, termsAccepted: false }).ok, false);
+  // An existing tuition profile with everything filled still passes a later profile save.
+  assert.equal(lib.checkInstitution('tuition', tuition).ok, true);
+  // Coaching: the mobile is kept exactly as typed, and classes, subjects and teaching mode are still required.
+  assert.equal(lib.checkInstitution('coaching', { ...coaching, mobile: '98300 12345' }, 2026).clean.mobile, '98300 12345');
+  const c = lib.checkInstitution('coaching', { centreName: 'Bright', ownerName: 'Aziz', email: 'o@x.in', mobile: '9830012345', address: '12 Main Road Howrah', pin: '711101', termsAccepted: true }, 2026);
+  assert.deepEqual(Object.keys(c.errors).sort(), ['classes', 'subjects', 'teachingMode']);
+});
+
+test('the tuition sign-up page is one short form; the coaching steps are unchanged', () => {
+  const page = read('public/register.mjs');
+  assert.match(page, /function drawTuition\(/); assert.match(page, /Create Free Account/); assert.match(page, /Already have an account\? /);
+  assert.match(page, /S\.view = type === 'tuition' \? 'tform' : 'form'/);
+  const tuitionForm = page.slice(page.indexOf('function drawTuition('), page.indexOf('async function submitTuition('));
+  for (const k of ['locality', 'subjects', 'classes', 'teachingMode']) assert.doesNotMatch(tuitionForm, new RegExp("'" + k + "'"), k);
+  assert.match(page, /\['\+91', 'India'\]/); assert.match(page, /passwordStrength/);
+  for (const t of ["'Centre profile'", "'Academic setup'", "key: 'centreName'", "key: 'pin'", "key: 'teachingMode'"]) assert.ok(page.includes(t), 'coaching keeps ' + t);
+  assert.match(read('public/site/register.html'), /register\.mjs\?v=tc-7/);
 });

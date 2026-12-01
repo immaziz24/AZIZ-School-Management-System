@@ -27,22 +27,7 @@ const h = (tag, attrs = {}, ...kids) => {
 
 // Field lists. Each step is a list of fields; the server repeats every check.
 const FIELDS = {
-  tuition: [
-    { title: 'Account details', fields: [
-      { key: 'fullName', label: 'Full name', type: 'text', req: true, min: 2 },
-      { key: 'email', label: 'Email address', type: 'email', req: true, help: 'We send a link to confirm it.' },
-      { key: 'mobile', label: 'Mobile number', type: 'tel', req: true, help: 'With country code, for example +91 98300 12345.' },
-      { key: 'password', label: 'Password', type: 'password', req: true },
-    ] },
-    { title: 'Teaching profile', fields: [
-      { key: 'tuitionName', label: 'Tuition name', type: 'text', help: 'Optional. Your name is used if you leave it empty.' },
-      { key: 'locality', label: 'Address or locality', type: 'text', req: true, min: 3, help: 'Area or locality is enough. Do not enter a precise home address.' },
-      { key: 'subjects', label: 'Subjects taught', type: 'multi', options: SUBJECTS, custom: true, req: true },
-      { key: 'classes', label: 'Classes taught', type: 'multi', options: CLASSES, req: true },
-      { key: 'teachingMode', label: 'Teaching mode', type: 'select', options: MODES, req: true },
-      { key: 'termsAccepted', label: 'I accept the Terms and the Privacy policy', type: 'terms', req: true },
-    ] },
-  ],
+  // Tuition uses its own one-page form (drawTuition below). The Coaching Centre steps stay exactly as they were.
   coaching: [
     { title: 'Account details', fields: [
       { key: 'centreName', label: 'Coaching centre name', type: 'text', req: true, min: 2 },
@@ -99,14 +84,17 @@ function fieldError(f, v) {
 
 function draw() {
   root.replaceChildren();
+  document.body.classList.toggle('tuition-mode', S.type === 'tuition' && S.view !== 'choose');
+  if (S.type === 'tuition' && S.lastView !== S.view) { try { window.scrollTo({ top: 0 }); } catch { /* ignore */ } } S.lastView = S.view;
   if (S.view === 'choose') return drawChoose();
+  if (S.view === 'tform') return drawTuition();
   if (S.view === 'form') return drawForm();
   if (S.view === 'verify') return drawVerify();
   if (S.view === 'progress') return drawProgress();
 }
 
 function drawChoose() {
-  const card = (type, tag, title, lines) => h('button', { type: 'button', class: 'card', onclick: () => { S.type = type; S.step = 0; S.values = { ...S.values }; S.view = 'form'; draw(); window.scrollTo({ top: 0 }); } },
+  const card = (type, tag, title, lines) => h('button', { type: 'button', class: 'card', onclick: () => { S.type = type; S.step = 0; S.values = { ...S.values }; S.errors = {}; S.note = ''; S.view = type === 'tuition' ? 'tform' : 'form'; draw(); window.scrollTo({ top: 0 }); } },
     h('span', { class: 'tag' }, tag), h('h3', {}, title), h('p', {}, lines[0]), h('ul', {}, lines.slice(1).map((x) => h('li', {}, x))));
   root.append(
     h('p', {}, h('a', { href: '/', style: 'text-decoration:underline' }, '← Back to home')),
@@ -131,6 +119,80 @@ function drawForm() {
     h('button', { type: 'submit', class: 'btn gold-bg', disabled: S.busy }, S.busy ? 'Please wait.' : (last ? 'Create free account' : 'Continue'))));
   root.append(form);
   form.querySelector('input,select')?.focus({ preventScroll: true });
+}
+
+// ---------- Tuition Teacher: one-page sign-up ----------
+// Only name, email, mobile, password and the terms. Classes, subjects, fees and branding are set up later from the dashboard checklist.
+const DIAL = [['+91', 'India'], ['+880', 'Bangladesh'], ['+977', 'Nepal'], ['+975', 'Bhutan'], ['+94', 'Sri Lanka'], ['+971', 'UAE'], ['+966', 'Saudi Arabia'], ['+974', 'Qatar'],
+  ['+965', 'Kuwait'], ['+968', 'Oman'], ['+973', 'Bahrain'], ['+65', 'Singapore'], ['+60', 'Malaysia'], ['+44', 'United Kingdom'], ['+1', 'USA / Canada'], ['+61', 'Australia']];
+const TUITION_BENEFITS = ['Up to 100 active students and 10 batches', 'Monthly fees, partial payments and receipts', 'Attendance and monthly income summary', 'Profile card, posters and receipt branding', 'Free forever. No card, no trial expiry'];
+// Mobile number in one international form: +<country code><number>, digits only. India needs 10 digits starting 6 to 9.
+export function intlNumber(dial, local) {
+  const d = String(local || '').replace(/[\s()-]/g, '').replace(/^0+/, '');
+  if (!/^[0-9]+$/.test(d)) return { error: 'Use digits only.' };
+  if (dial === '+91') return /^[6-9][0-9]{9}$/.test(d) ? { value: '+91' + d } : { error: 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9.' };
+  return d.length >= 6 && d.length <= 14 ? { value: dial + d } : { error: 'Enter a valid mobile number.' };
+}
+export function passwordStrength(pw) {
+  const p = String(pw || ''); if (!p) return { score: 0, label: '' };
+  let n = 0; if (p.length >= 8) n += 1; if (p.length >= 12) n += 1; if (/[a-z]/.test(p) && /[A-Z]/.test(p)) n += 1; if (/[0-9]/.test(p)) n += 1; if (/[^A-Za-z0-9]/.test(p)) n += 1;
+  if (p.length < 8) return { score: 1, label: 'Too short' };
+  return n <= 2 ? { score: 2, label: 'Fair' } : n <= 3 ? { score: 3, label: 'Good' } : { score: 4, label: 'Strong' };
+}
+function drawTuition() {
+  const v = S.values; if (!v.dial) v.dial = '+91';
+  const err = (k) => h('p', { class: 'err', id: 't-' + k + '-err', role: 'alert' }, S.errors[k] || '');
+  const described = (k) => (S.errors[k] ? 't-' + k + '-err' : undefined);
+  const text = (k, label, type, opts = {}) => { const input = h('input', { type, id: 't-' + k, value: v[k] ?? '', autocomplete: opts.ac || 'off', maxlength: opts.max || undefined, placeholder: opts.ph || undefined,
+    'aria-invalid': S.errors[k] ? 'true' : undefined, 'aria-describedby': described(k), oninput: () => { v[k] = input.value; } });
+    return h('div', { class: 'tf' }, h('label', { for: 't-' + k }, label, opts.req ? h('span', { class: 'req' }, ' *') : h('span', { class: 'opt' }, ' (optional)')), input, opts.help ? h('p', { class: 'help' }, opts.help) : null, err(k)); };
+  const dial = h('select', { id: 't-dial', 'aria-label': 'Country code', onchange: () => { v.dial = dial.value; } }, DIAL.map(([c, n]) => h('option', { value: c, selected: v.dial === c ? true : undefined }, c + ' ' + n)));
+  const phone = h('input', { type: 'tel', id: 't-mobile', inputmode: 'tel', autocomplete: 'tel-national', value: v.mobileLocal ?? '', maxlength: 16, placeholder: '98300 12345',
+    'aria-invalid': S.errors.mobile ? 'true' : undefined, 'aria-describedby': described('mobile'), oninput: () => { v.mobileLocal = phone.value; } });
+  const pw = h('input', { type: 'password', id: 't-password', autocomplete: 'new-password', value: S.password, minlength: 8, 'aria-invalid': S.errors.password ? 'true' : undefined, 'aria-describedby': 't-pw-meter' + (S.errors.password ? ' t-password-err' : '') });
+  const meter = h('div', { class: 'meter', id: 't-pw-meter', 'aria-live': 'polite' }, h('i'), h('i'), h('i'), h('i'), h('span'));
+  const paint = () => { const st = passwordStrength(pw.value); meter.dataset.score = String(st.score); meter.querySelector('span').textContent = st.label ? 'Strength: ' + st.label : 'At least 8 characters'; };
+  pw.addEventListener('input', () => { S.password = pw.value; paint(); }); paint();
+  const eye = h('button', { type: 'button', class: 'eye', 'aria-label': 'Show password', 'aria-pressed': 'false', onclick: () => { const show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; eye.textContent = show ? 'Hide' : 'Show'; eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); } }, 'Show');
+  const terms = h('input', { type: 'checkbox', id: 't-terms', checked: v.termsAccepted === true ? true : undefined, onchange: () => { v.termsAccepted = terms.checked; } });
+  const form = h('form', { class: 'tcard', novalidate: true, onsubmit: (e) => { e.preventDefault(); submitTuition(); } },
+    h('h2', {}, 'Create your free tuition account'), h('p', { class: 'help', style: 'margin:0 0 1rem' }, 'Takes a minute. Set up classes, subjects and fees later from your dashboard.'),
+    h('div', { class: 'tgrid' },
+      text('fullName', 'Full name', 'text', { req: true, ac: 'name', max: 80 }),
+      text('tuitionName', 'Tuition name', 'text', { ac: 'organization', max: 80, help: 'Leave empty to use your name. You can change it later in Centre Profile.' })),
+    text('email', 'Email address', 'email', { req: true, ac: 'email', max: 120, help: 'We send a 6-digit code to confirm it.' }),
+    h('div', { class: 'tf' }, h('label', { for: 't-mobile' }, 'Mobile number', h('span', { class: 'req' }, ' *')), h('div', { class: 'phone' }, dial, phone), err('mobile')),
+    h('div', { class: 'tf' }, h('label', { for: 't-password' }, 'Password', h('span', { class: 'req' }, ' *')), h('div', { class: 'pw' }, pw, eye), meter, err('password')),
+    h('div', { class: 'tf' }, h('label', { for: 't-terms', class: 'tterms' }, terms, h('span', {}, 'I accept the ', h('a', { href: '/terms', target: '_blank', rel: 'noopener' }, 'Terms'), ' and the ', h('a', { href: '/privacy', target: '_blank', rel: 'noopener' }, 'Privacy policy'), '.')), err('termsAccepted')),
+    h('p', { class: 'err', role: 'alert', id: 'form-err' }, S.note),
+    h('button', { type: 'submit', class: 'btn gold-bg tsubmit', disabled: S.busy, 'aria-busy': S.busy ? 'true' : undefined }, S.busy ? 'Creating your account…' : 'Create Free Account'),
+    h('p', { class: 'tsign' }, 'Already have an account? ', h('a', { href: '/app' }, 'Sign in')));
+  root.append(h('div', { class: 'treg' },
+    h('aside', { class: 'tbrand' },
+      h('button', { type: 'button', class: 'tback', onclick: () => { S.view = 'choose'; S.errors = {}; S.note = ''; S.type = ''; draw(); } }, '← Choose another account type'),
+      h('span', { class: 'eyebrow' }, 'AZIZ Tuition'), h('h1', {}, 'Run your tuition ', h('span', { class: 'gold' }, 'like a pro')),
+      h('p', { class: 'lead' }, 'Students, fees, receipts and attendance in one place. Built for teachers who run their own tuition.'),
+      h('ul', { class: 'tben' }, TUITION_BENEFITS.map((x) => h('li', {}, x))),
+      h('p', { class: 'help' }, PLAN_NOTE.tuition)),
+    form));
+  if (S.errors && Object.keys(S.errors).length) root.querySelector('[aria-invalid="true"]')?.focus({ preventScroll: false });
+}
+async function submitTuition() {
+  if (S.busy) return;
+  const v = S.values; const e = {};
+  const name = String(v.fullName || '').trim().replace(/\s+/g, ' '); if (name.length < 2) e.fullName = 'Full name is required.'; else if (name.length > 80) e.fullName = 'Full name is too long.';
+  const tname = String(v.tuitionName || '').trim().replace(/\s+/g, ' '); if (tname.length > 80) e.tuitionName = 'Tuition name is too long.';
+  const email = String(v.email || '').trim().toLowerCase(); if (!EMAIL.test(email) || email.length > 120) e.email = 'Enter a valid email address.';
+  const mob = intlNumber(v.dial || '+91', v.mobileLocal); if (!String(v.mobileLocal || '').trim()) e.mobile = 'Mobile number is required.'; else if (mob.error) e.mobile = mob.error;
+  if (String(S.password).length < 8) e.password = 'Use at least 8 characters.';
+  if (v.termsAccepted !== true) e.termsAccepted = 'Accept the terms and privacy policy to continue.';
+  S.errors = e; S.note = '';
+  if (Object.keys(e).length) { S.note = 'Please fix the highlighted fields.'; draw(); return; }
+  // Only what the server needs. The password goes to Firebase sign-in only, never to storage or the database.
+  S.values = { fullName: name, tuitionName: tname, email, mobile: mob.value, termsAccepted: true, dial: v.dial, mobileLocal: v.mobileLocal };
+  S.busy = true; draw();
+  try { await createAccount(); } catch (error) { S.note = friendly(error); } finally { S.busy = false; }
+  if (S.view === 'tform' || S.view === 'verify') draw();
 }
 
 function fieldEl(f) {
@@ -182,7 +244,7 @@ async function next() {
   if (S.step < steps.length - 1) { S.step += 1; draw(); return; }
   S.busy = true; draw();
   try { await createAccount(); } catch (error) { S.note = friendly(error); } finally { S.busy = false; }
-  if (S.view === 'form' || S.view === 'verify') draw();
+  if (S.view === 'form' || S.view === 'tform' || S.view === 'verify') draw();
 }
 
 const friendly = (error) => {
@@ -247,7 +309,7 @@ function drawVerify() {
     h('form', { onsubmit: (e) => { e.preventDefault(); const v = code.value.trim(); if (!/^[0-9]{6}$/.test(v)) { S.codeError = 'Enter the 6-digit code.'; draw(); return; } checkCode(user, v); } },
       code, S.codeError ? h('p', { class: 'err', role: 'alert' }, S.codeError) : null,
       h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn', disabled: S.busy, onclick: () => { S.view = 'form'; S.step = FIELDS[S.type].length - 1; S.note = ''; S.errors = {}; S.codeError = ''; draw(); } }, 'Back'),
+        h('button', { type: 'button', class: 'btn', disabled: S.busy, onclick: () => { S.view = S.type === 'tuition' ? 'tform' : 'form'; S.step = S.type === 'tuition' ? 0 : FIELDS[S.type].length - 1; S.note = ''; S.errors = {}; S.codeError = ''; draw(); } }, 'Back'),
         h('button', { type: 'submit', class: 'btn gold-bg', disabled: S.busy }, S.busy ? 'Checking.' : 'Verify and continue'),
         h('button', { type: 'button', id: 'resend-code', class: 'btn', disabled: S.cool > 0 || S.busy, onclick: () => user && sendVerification(user) }, S.cool > 0 ? 'Send a new code in ' + S.cool + 's' : 'Send a new code'),
         h('button', { type: 'button', class: 'btn', onclick: async () => { await signOut(auth); clearValues(); S.view = 'choose'; S.values = {}; draw(); } }, 'Cancel registration')))));
@@ -279,7 +341,7 @@ function drawProgress() {
 
 // Returning visitors: finish a half-done registration, or go straight to the dashboard.
 onAuthStateChanged(auth, async (user) => {
-  if (!user || S.busy || S.view === 'progress') { if (!user && S.view !== 'form') draw(); return; }
+  if (!user || S.busy || S.view === 'progress') { if (!user && S.view !== 'form' && S.view !== 'tform') draw(); return; }
   try {
     await user.reload();
     const saved = loadValues(user.uid);

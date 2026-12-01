@@ -33,6 +33,28 @@
 .notice{border:1px solid var(--line);background:rgba(201,162,74,.06);border-radius:14px;padding:1rem 1.2rem;color:var(--ink);margin:1rem 0}
 .prog{list-style:none;padding:0;margin:1rem 0}.prog li{padding:.4rem 0;color:var(--mut)}.prog li.done{color:var(--ink)}.prog li.done::before{content:"✓ ";color:var(--gold2)}.prog li.now::before{content:"… "}
 @media(max-width:720px){.pick{grid-template-columns:1fr}}
+.tuition-mode .reg{padding:5.2rem 0 3rem}.tuition-mode .reg>.wrap>.eyebrow,.tuition-mode .reg>.wrap>h1,.tuition-mode .reg>.wrap>.lead{display:none}
+.treg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:3rem;align-items:start}
+.tbrand{padding-top:.6rem}.tbrand h1{font-size:clamp(2rem,4vw,3.1rem);margin:.2rem 0 .8rem;line-height:1.1}.tbrand .lead{font-size:1.05rem;margin:0 0 1.2rem}
+.tback{display:block;background:none;border:0;color:var(--mut);font:inherit;font-size:.88rem;cursor:pointer;padding:0;margin:0 0 1.4rem;text-decoration:underline}
+.tben{list-style:none;padding:0;margin:0 0 1.2rem;display:grid;gap:.55rem}.tben li{display:flex;gap:.6rem;align-items:flex-start;color:var(--ink)}.tben li::before{content:"✓";color:#120d02;background:var(--gold2);border-radius:50%;width:1.25rem;height:1.25rem;flex:0 0 1.25rem;display:grid;place-items:center;font-size:.72rem;font-weight:700;margin-top:.15rem}
+.tcard{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:1.6rem 1.6rem 1.3rem;box-shadow:0 30px 80px -40px #000}
+.tcard h2{font:600 1.7rem/1.15 'Cormorant Garamond',serif;margin:0 0 .3rem}
+.tgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 .9rem}
+.tf{margin-bottom:.55rem}.tf label{margin-bottom:0}.tf .help{margin:.25rem 0 0;font-size:.76rem}.tf .err{min-height:0;margin:.2rem 0 0}.tf .err:empty{display:none}
+.reg .tf input[type=text],.reg .tf input[type=email],.reg .tf input[type=tel],.reg .tf input[type=password],.reg .tf select{padding:.7rem .9rem;margin-top:.3rem}
+.reg .opt{color:var(--mut);font-size:.78rem}
+.phone{display:grid;grid-template-columns:minmax(0,9.2rem) minmax(0,1fr);gap:.5rem}.reg .phone select{margin-top:.3rem}
+.pw{position:relative}.reg .pw input{padding-right:4.6rem}.pw .eye{position:absolute;right:.4rem;top:calc(50% + .15rem);transform:translateY(-50%);background:none;border:0;color:var(--gold2);font:600 .82rem Inter,sans-serif;cursor:pointer;padding:.4rem .6rem}
+.meter{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:.3rem;align-items:center;margin-top:.4rem}.meter i{height:4px;border-radius:9px;background:rgba(255,255,255,.1)}.meter span{font-size:.74rem;color:var(--mut);margin-left:.4rem;white-space:nowrap}
+.meter[data-score="1"] i:nth-child(-n+1){background:#ff9a8a}.meter[data-score="2"] i:nth-child(-n+2){background:#e3b66b}.meter[data-score="3"] i:nth-child(-n+3){background:var(--gold2)}.meter[data-score="4"] i:nth-child(-n+4){background:#8fe0a5}
+.tterms{display:flex!important;gap:.6rem;align-items:flex-start;color:var(--ink)!important;font-size:.88rem!important;letter-spacing:0!important}.tterms input{margin-top:.25rem;accent-color:#c9a24a}.tterms a{text-decoration:underline}
+.tsubmit{width:100%;justify-content:center;margin-top:.4rem;padding:.95rem 1.5rem;font-size:1rem}.tsubmit[disabled]{opacity:.7;cursor:progress}
+.tsign{text-align:center;margin:.9rem 0 0;color:var(--mut);font-size:.9rem}.tsign a{color:var(--gold2);text-decoration:underline}
+.reg [aria-invalid=true]{border-color:#ff9a8a!important}
+@media(max-width:900px){.treg{grid-template-columns:1fr;gap:1.4rem}.tbrand .tben{display:none}.tbrand>.help{margin:.6rem 0 0}.tbrand h1{font-size:2rem}.tbrand .lead{margin:0}}
+@media(max-width:480px){.tbrand h1{font-size:1.7rem;margin:.1rem 0 .4rem}.tbrand .lead{display:none}.tback{margin-bottom:.8rem}.tbrand .eyebrow{margin-bottom:.6rem}.tcard h2{font-size:1.45rem}.tgrid{grid-template-columns:1fr}.tcard{padding:1.2rem 1rem}.phone{grid-template-columns:7.4rem minmax(0,1fr)}.tuition-mode .reg{padding-top:4.6rem}}
+
 </style>
 </head>
 <body>
@@ -50,5 +72,5 @@
 </div></section></main>
 <footer class="site"><div class="wrap"><div class="legal"><span>© 2026 AZIZ School Management System. All rights reserved.</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></div></div></footer>
 <script>(function(){var b=document.querySelector('.burger'),l=document.querySelector('.links');if(b&&l)b.addEventListener('click',function(){var o=!l.classList.contains('open');l.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o));});})();</script>
-<script type="module" src="/register.mjs?v=tc-6"></script>
+<script type="module" src="/register.mjs?v=tc-7"></script>
 </body></html>

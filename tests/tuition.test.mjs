@@ -7,7 +7,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const block = src.match(/\/\/ --- tuition rules begin[\s\S]*?\/\/ --- tuition rules end ---/);
 assert.ok(block, 'tuition rules block is missing');
-const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries, checkTuitionPayment, payDetailLine, RECEIPT_NO, RECEIPT_SIZES, receiptNoWith, checkReceiptSettings, amountInWords };')();
+const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries, checkTuitionPayment, payDetailLine, RECEIPT_NO, RECEIPT_SIZES, receiptNoWith, checkReceiptSettings, tuitionSetupSteps, SETUP_STEPS, amountInWords };')();
 
 const student = { name: 'Anika Sen', className: 'Class 9', guardianName: 'Ravi Sen', guardianMobile: '+91 98300 12345', joiningDate: '2026-11-03', monthlyFee: '500', dueDay: 5 };
 const charge = (id, due, amount, paid = 0) => ({ id, dueDate: due, amountPaise: amount, paidPaise: paid });
@@ -68,7 +68,7 @@ test('attendance entries: no future date, no duplicates, only known statuses and
   assert.ok(lib.checkAttendanceEntries([], '2026-11-20', '2026-11-26').error);
 });
 
-const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentUpdate', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt', 'tuitionReceiptsBulk', 'tuitionReceiptSettingsGet', 'tuitionReceiptSettingsSave',
+const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentUpdate', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt', 'tuitionReceiptsBulk', 'tuitionReceiptSettingsGet', 'tuitionReceiptSettingsSave', 'tuitionSetupStatus',
   'tuitionAttendanceGet', 'tuitionAttendanceMark', 'tuitionAttendanceHistory', 'tuitionDashboard', 'tuitionReport', 'institutionProfileSave'];
 const bodyOf = (name) => { const i = src.indexOf('exports.' + name + ' = '); assert.ok(i > 0, name + ' missing'); const j = src.indexOf('\nexports.', i + 10); return src.slice(i, j > 0 ? j : undefined); };
 
@@ -97,7 +97,7 @@ test('the client never sends plan, role, status or limits; no secret or rules ch
 });
 
 test('screens, routing and cache are wired', () => {
-  const ui = read('public/tuition-ui.mjs') + read('public/academic-ui.mjs') + read('public/receipt.mjs'); for (const n of CALLABLES.filter((x) => x !== 'tuitionBatchList' || true)) assert.ok(ui.includes("'" + n + "'") || n === 'tuitionStudentList' || ui.includes(n), n);
+  const ui = read('public/tuition-ui.mjs') + read('public/academic-ui.mjs') + read('public/receipt.mjs') + read('public/setup-checklist.mjs'); for (const n of CALLABLES.filter((x) => x !== 'tuitionBatchList' || true)) assert.ok(ui.includes("'" + n + "'") || n === 'tuitionStudentList' || ui.includes(n), n);
   const inst = read('public/institution.mjs'); assert.match(inst, /mountTuition/); assert.match(inst, /tuition-ui\.mjs/);
   assert.match(read('.htaccess'), /tuition-ui\\\.mjs/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-\d+/); assert.match(read('public/institution.html'), /@media print/);
 });
@@ -283,4 +283,21 @@ test('R2: the header comes from the saved Centre Profile, never hardcoded', () =
 test('R2: A5 is 148 x 210 mm at 300 dpi and the summary shows payable, discount, paid before, received and remaining', () => {
   const r = read('public/receipt.mjs'); assert.match(r, /a5: \{ label: 'A5 · 148 × 210 mm', w: 148, h: 210, pxmm: 11\.811/);
   for (const t of ['Total payable', 'Discount / concession', 'Previously paid', 'Remaining balance', 'AMOUNT RECEIVED']) assert.ok(r.includes(t), t);
+});
+
+test('setup checklist: worked out from saved data, skipping never counts as done, tuition owners only', () => {
+  const fresh = lib.tuitionSetupSteps({ profile: { fullName: 'Rina Das', tuitionName: 'Rina Das', classes: [], subjects: [] }, students: 0, onboarding: { skipped: ['fees', 'nope'] } });
+  assert.deepEqual(fresh.steps.map((s) => s.id), ['profile', 'classes', 'subjects', 'mapping', 'fees', 'branding', 'student']);
+  assert.equal(fresh.complete, false); assert.equal(fresh.percent, 4);
+  assert.equal(fresh.steps.find((s) => s.id === 'fees').skipped, true); assert.equal(fresh.steps.find((s) => s.id === 'fees').done, false);
+  const full = lib.tuitionSetupSteps({ profile: { fullName: 'A B', tuitionName: 'X', locality: 'Malda', teachingMode: 'offline', classes: ['Class 8'], subjects: ['Maths'], classSubjects: { 'Class 8': ['Maths'] }, classFees: { 'Class 8': 50000 } },
+    studio: { pro: { qualification: 'M.Sc', experienceYears: 0 }, design: { theme: 'royal' } }, hasPhoto: true, hasLogo: true, receiptSaved: true, students: 1, onboarding: { skipped: ['profile'] } });
+  assert.equal(full.percent, 100); assert.equal(full.complete, true); assert.equal(full.steps[0].skipped, false, 'a finished step is never shown as skipped');
+  const half = lib.tuitionSetupSteps({ profile: { classes: ['Class 8', 'Class 9'], classFees: { 'Class 8': 50000 }, classSubjects: { 'Class 8': ['Maths'] } } });
+  assert.equal(half.steps.find((s) => s.id === 'fees').detail, '1/2'); assert.equal(half.steps.find((s) => s.id === 'mapping').done, false);
+  const body = bodyOf('tuitionSetupStatus');
+  assert.match(body, /ctx\.inst\.type !== 'tuition'/); assert.match(body, /config\/onboarding/); assert.doesNotMatch(body, /ctx\.ref\.(update|set)/, 'the checklist never changes the account itself');
+  const ui = read('public/setup-checklist.mjs'); assert.match(ui, /sec: 'academic', sub: 'classes'/); assert.match(ui, /sec: 'fees', fsub: 'class'/);
+  assert.match(read('public/tuition-ui.mjs'), /if \(inst\.type === 'tuition'\) mountSetupChecklist/);
+  assert.match(read('.htaccess'), /setup-checklist\\\.mjs/);
 });

@@ -1468,6 +1468,16 @@ const listOf = (value, max, each) => (Array.isArray(value) ? value : String(valu
 const INST_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const INST_PHONE = /^\+?[0-9][0-9 -]{6,17}$/;
 // Checks a tuition or coaching form. Returns { ok, errors: {field: message}, clean }. The email always comes from the signed-in account.
+// One stored form for a mobile number: spaces and dashes removed, and a plain 10-digit Indian number gets +91. A number that cannot be
+// read this way is kept as typed, so an older profile is never refused for it.
+function intlMobile(raw) {
+  const d = String(raw || '').replace(/[\s-]/g, '');
+  if (/^\+[1-9][0-9]{6,14}$/.test(d)) return d;
+  if (/^[6-9][0-9]{9}$/.test(d)) return '+91' + d;
+  if (/^0[6-9][0-9]{9}$/.test(d)) return '+91' + d.slice(1);
+  if (/^91[6-9][0-9]{9}$/.test(d)) return '+' + d;
+  return String(raw || '').trim().slice(0, 20);
+}
 function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
   const v = values || {};
   const errors = {};
@@ -1478,9 +1488,13 @@ function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
   if (!INST_EMAIL.test(email) || email.length > 120) errors.email = 'Enter a valid email address.'; clean.email = email.slice(0, 120);
   const mobile = typeof v.mobile === 'string' ? v.mobile.trim() : '';
   if (!INST_PHONE.test(mobile)) errors.mobile = 'Enter a mobile number with country code, for example +91 98300 12345.'; clean.mobile = mobile.slice(0, 20);
+  // Tuition accounts register with a short form: classes, subjects, locality and teaching mode are set up later from the dashboard checklist,
+  // so they are optional here (still checked when given). The tuition mobile is kept in one international form, for example +919830012345.
+  const tuitionType = type === 'tuition';
+  if (tuitionType && !errors.mobile) clean.mobile = intlMobile(mobile);
   const classes = listOf(v.classes, 20, 40); const subjects = listOf(v.subjects, 60, 40);
-  if (!classes.length) errors.classes = 'Choose at least one class.'; clean.classes = classes;
-  if (!subjects.length) errors.subjects = 'Choose at least one subject.'; clean.subjects = subjects;
+  if (!classes.length && !tuitionType) errors.classes = 'Choose at least one class.'; clean.classes = classes;
+  if (!subjects.length && !tuitionType) errors.subjects = 'Choose at least one subject.'; clean.subjects = subjects;
   // Academic setup, set once in Settings and reused by the student form: default subjects for each class (kept even if a class is switched off, so
   // nothing is lost), archived subjects, reusable curriculum templates and the admission preferences.
   const csIn = v.classSubjects && typeof v.classSubjects === 'object' && !Array.isArray(v.classSubjects) ? v.classSubjects : {};
@@ -1504,10 +1518,11 @@ function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
   clean.templates = templates;
   const prefIn = v.admissionPrefs && typeof v.admissionPrefs === 'object' && !Array.isArray(v.admissionPrefs) ? v.admissionPrefs : {};
   clean.admissionPrefs = Object.fromEntries(['autoAssign', 'allowCustomise', 'showAssigned', 'warnUnconfigured', 'autoDate', 'autoTime'].map((k) => [k, typeof prefIn[k] === 'boolean' ? prefIn[k] : true]));
-  if (!TEACHING_MODES.includes(v.teachingMode)) errors.teachingMode = 'Choose offline, online or hybrid.'; clean.teachingMode = TEACHING_MODES.includes(v.teachingMode) ? v.teachingMode : '';
+  if (!TEACHING_MODES.includes(v.teachingMode) && !(tuitionType && (v.teachingMode === '' || v.teachingMode == null))) errors.teachingMode = 'Choose offline, online or hybrid.'; clean.teachingMode = TEACHING_MODES.includes(v.teachingMode) ? v.teachingMode : '';
   if (v.termsAccepted !== true) errors.termsAccepted = 'Accept the terms and privacy policy to continue.'; clean.termsAccepted = v.termsAccepted === true;
   if (type === 'tuition') {
-    req('fullName', 'Full name', 2, 80); opt('tuitionName', 80); req('locality', 'Address or locality', 3, 120);
+    req('fullName', 'Full name', 2, 80); opt('tuitionName', 80); opt('locality', 120);
+    if (clean.locality && clean.locality.length < 3) errors.locality = 'Address or locality is too short.';
     if (!clean.tuitionName) clean.tuitionName = clean.fullName;
     clean.displayName = clean.tuitionName;
   } else if (type === 'coaching') {
@@ -1829,6 +1844,33 @@ function classSummary({ students, charges, cycle, today, grace = 0, classFees = 
   const totals = { students: list.length, billedPaise: sum('billedPaise'), collectedPaise: sum('paidPaise'), pendingPaise: sum('balancePaise'), prevDuePaise: sum('prevDuePaise'), advancePaise: sum('advancePaise'), overdueStudents: list.filter((r) => r.overdue).length };
   totals.percent = totals.billedPaise > 0 ? Math.min(100, Math.round((totals.collectedPaise * 100) / totals.billedPaise)) : 0;
   return { rows: list, classes: classList, totals, ageing };
+}
+// Tuition setup checklist. Every step is worked out from what is really saved (the profile, the studio, pictures, receipt settings and
+// students), so an account that was set up before the checklist existed is shown as done. A skipped step is only hidden from the
+// to-do list: it never counts as done, so the percentage always matches the saved setup.
+const SETUP_STEPS = ['profile', 'classes', 'subjects', 'mapping', 'fees', 'branding', 'student'];
+function tuitionSetupSteps(input) {
+  const i = input || {}; const p = i.profile || {}; const st = i.studio || {}; const pro = st.pro || {}; const design = st.design || {};
+  const has = (x) => typeof x === 'string' ? x.trim() !== '' : x !== null && x !== undefined && x !== '';
+  const classes = Array.isArray(p.classes) ? p.classes : []; const subjects = Array.isArray(p.subjects) ? p.subjects : [];
+  const map = p.classSubjects && typeof p.classSubjects === 'object' ? p.classSubjects : {}; const fees = p.classFees && typeof p.classFees === 'object' ? p.classFees : {};
+  const mapped = classes.filter((c) => Array.isArray(map[c]) && map[c].length).length; const priced = classes.filter((c) => Number.isInteger(fees[c]) && fees[c] > 0).length;
+  const items = {
+    profile: [['Tuition name', has(p.tuitionName)], ['Teacher name', has(p.fullName)], ['Qualification', has(pro.qualification)], ['Experience', pro.experienceYears !== null && pro.experienceYears !== undefined && pro.experienceYears !== ''],
+      ['Locality', has(p.locality)], ['Teaching mode', has(p.teachingMode)], ['Photograph', i.hasPhoto === true]],
+    classes: [['At least one class', classes.length > 0]],
+    subjects: [['At least one subject', subjects.length > 0]],
+    mapping: [['Subjects for every class', classes.length > 0 && mapped === classes.length]],
+    fees: [['Monthly fee for every class', classes.length > 0 && priced === classes.length]],
+    branding: [['Logo', i.hasLogo === true], ['Receipt branding', i.receiptSaved === true], ['Profile card or poster design', has(design.theme)]],
+    student: [['First student added', Number(i.students) > 0]],
+  };
+  const ob = i.onboarding || {}; const skipped = Array.isArray(ob.skipped) ? ob.skipped.filter((k) => SETUP_STEPS.includes(k)) : [];
+  const steps = SETUP_STEPS.map((id) => { const list = items[id]; const doneCount = list.filter((x) => x[1]).length;
+    return { id, done: doneCount === list.length, doneCount, total: list.length, skipped: skipped.includes(id) && doneCount < list.length, items: list.map(([label, ok]) => ({ label, done: ok })),
+      ...(id === 'mapping' ? { detail: mapped + '/' + classes.length } : id === 'fees' ? { detail: priced + '/' + classes.length } : {}) }; });
+  const percent = Math.round((steps.reduce((a, x) => a + x.doneCount / x.total, 0) / steps.length) * 100);
+  return { steps, percent, complete: steps.every((x) => x.done), dismissed: ob.dismissed === true };
 }
 // --- tuition rules end ---
 
@@ -3220,6 +3262,23 @@ exports.tuitionReceiptsBulk = onCall({ memory: '512MiB', timeoutSeconds: 60 }, a
   return { items: docs.map((d) => receiptOut(d.id, d.data(), assets, logo)) };
 });
 // Receipt settings (Settings → Fee Settings → Receipt). Empty fields fall back to the Centre Profile and the Profile Studio centre details.
+// Setup checklist on the tuition dashboard (owner only, tuition accounts only). It reads the saved setup and, when asked, keeps the
+// owner's choice to skip a step or to hide the checklist in config/onboarding. Nothing else is written.
+exports.tuitionSetupStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireInstitution(request, data);
+  if (ctx.inst.type !== 'tuition') throw new HttpsError('failed-precondition', 'The setup checklist is for tuition accounts.');
+  const obRef = ctx.doc('config/onboarding');
+  const act = text(data.action, 20); const step = text(data.step, 20);
+  if (act) {
+    if (!['skip', 'unskip', 'dismiss', 'restore'].includes(act) || ((act === 'skip' || act === 'unskip') && !SETUP_STEPS.includes(step))) throw new HttpsError('invalid-argument', 'Unknown checklist action.');
+    const patch = act === 'dismiss' ? { dismissed: true } : act === 'restore' ? { dismissed: false } : { skipped: act === 'skip' ? FieldValue.arrayUnion(step) : FieldValue.arrayRemove(step) };
+    await obRef.set({ ...patch, updatedAt: Timestamp.now(), by: ctx.uid }, { merge: true });
+  }
+  const [ob, studio, photo, logo, rs] = await db.getAll(obRef, ctx.doc('config/studio'), ctx.doc('config/studioPhoto'), ctx.doc('config/studioLogo'), ctx.doc('config/receiptSettings'), { fieldMask: ['bytes', 'logoId', 'updatedAt', 'pro', 'design', 'dismissed', 'skipped'] });
+  const first = await ctx.col('students').limit(1).get();
+  return tuitionSetupSteps({ profile: ctx.inst.profile || {}, studio: studio.exists ? studio.data() : null, hasPhoto: photo.exists, hasLogo: logo.exists || !!(rs.exists && rs.data().logoId),
+    receiptSaved: rs.exists, students: first.size, onboarding: ob.exists ? ob.data() : {} });
+});
 exports.tuitionReceiptSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const ctx = await requireInstitution(request, request.data);
   const [rs, studio] = await db.getAll(ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const set = rs.exists ? rs.data() : {};
