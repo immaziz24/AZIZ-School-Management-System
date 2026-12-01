@@ -17,6 +17,31 @@ const plural = (n, one, many = one + 's') => n + ' ' + (Number(n) === 1 ? one : 
 const subjectSummary = (r) => { const l = subjectsOf(r); return l.length > 4 ? l.length + ' subjects' : l.join(', '); };
 const STATUS_LABEL = { paid: 'Paid', unpaid: 'Unpaid', overdue: 'Overdue' };
 const statusText = (x) => (x.status !== 'paid' && x.paidPaise > 0 ? 'Partial' + (x.status === 'overdue' ? ' · Overdue' : '') : STATUS_LABEL[x.status]);
+// Payment methods (Batch P1). Icons are small inline drawings so nothing extra is downloaded.
+const svg = (p) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+const PAY_METHODS_UI = [['cash', 'Cash', svg('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>')],
+  ['upi', 'UPI', svg('<path d="M8 3l-4 9h5l-2 9 9-12h-5l3-6z"/>')], ['bank', 'Bank transfer', svg('<path d="M3 9l9-5 9 5M5 10v7M9.5 10v7M14.5 10v7M19 10v7M3 20h18"/>')],
+  ['cheque', 'Cheque', svg('<rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M6 14.5c1.5-2 2.5-2 3.5 0s2 2 3.5 0M15 14h4M6 9.5h7"/>')],
+  ['debit_card', 'Debit card', svg('<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19M6 15h4"/>')], ['credit_card', 'Credit card', svg('<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19M6 15h2M10 15h2"/><circle cx="17" cy="15" r="1.2"/>')],
+  ['other', 'Other', svg('<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>')]];
+const METHOD_NAME = Object.fromEntries(PAY_METHODS_UI.map(([v, l]) => [v, l])); METHOD_NAME.advance = 'Advance credit';
+const methodText = (p) => p.methodLine || METHOD_NAME[p.method] || String(p.method || '').toUpperCase();
+const CHQ_TEXT = { received: 'Cheque · pending deposit', deposited: 'Cheque · pending clearance' };
+const payStatusText = (p) => (p.status === 'posted' ? 'Confirmed' : p.status === 'pending' ? (p.method === 'cheque' ? CHQ_TEXT[(p.details || {}).chequeStatus] || 'Pending clearance' : 'Pending verification') : p.status.charAt(0).toUpperCase() + p.status.slice(1));
+const payPill = (p) => (p.status === 'posted' ? 'active' : p.status === 'pending' ? 'unpaid' : ['bounced', 'failed'].includes(p.status) ? 'overdue' : 'archived');
+function payCss() {
+  if (document.getElementById('pm-css')) return;
+  const g = 'var(--ob-gold, var(--gold, #d4af37))'; const line = 'var(--ob-line, var(--line, #333))';
+  document.head.append(Object.assign(document.createElement('style'), { id: 'pm-css', textContent:
+    '.pm-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:.55rem;margin:.3rem 0 1rem}' +
+    '.pm-tiles button{display:flex;flex-direction:column;align-items:center;gap:.35rem;padding:.8rem .4rem;border:1px solid ' + line + ';border-radius:12px;background:transparent;color:inherit;font-weight:600;cursor:pointer;min-height:76px}' +
+    '.pm-tiles button:hover{border-color:' + g + '}.pm-tiles button[aria-checked=true]{border-color:' + g + ';box-shadow:0 0 0 2px ' + g + ' inset;color:' + g + '}' +
+    '.pm-ico{display:flex}.pm-student{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.8rem;padding:.8rem 1rem;border:1px solid ' + line + ';border-radius:12px;margin-bottom:.6rem}' +
+    '.pm-student small{display:block;opacity:.75;margin-top:.2rem}.pm-student dl,.pm-summary dl{display:grid;grid-template-columns:auto auto;gap:.15rem 1rem;margin:0}.pm-student dd,.pm-summary dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}' +
+    '.pm-summary,.pm-review:not(:empty){border:1px dashed ' + line + ';border-radius:12px;padding:.7rem 1rem;margin:.8rem 0}.pm-summary h3,.pm-review h3{margin:0 0 .4rem;font-size:.95rem}' +
+    '.pm-review:not(:empty){border-style:solid;border-color:' + g + '}.pm-seg{display:flex;flex-wrap:wrap;gap:1rem;margin:.2rem 0}.pm-seg label{display:flex!important;flex-direction:row!important;align-items:center;gap:.45rem;font-weight:500;width:auto!important;margin:0}.pm-seg input{width:auto!important;min-width:0;height:auto;margin:0;padding:0;accent-color:' + g + '}.pm-details{margin-top:1.1rem}' +
+    '.pm-warn{color:var(--ob-warn, var(--gold2, #e3b66b))}.pm-pend{color:var(--ob-warn, var(--gold2, #e3b66b))}' }));
+}
 
 export function mountTuition(args) {
   const { section, inst, call, h, body, go } = args;
@@ -45,6 +70,17 @@ export function mountTuition(args) {
   const confirmBox = (message, onYes) => { if (window.confirm(message)) onYes(); };
 
   // ---------- Receipt ----------
+  // A pending payment gets an acknowledgement, not a receipt: the money is not yet confirmed and the dues are unchanged.
+  function showAck(a) {
+    const sheet = h('div', { class: 'receipt-sheet' },
+      h('div', { class: 'rc' }, h('p', { class: 'rc-brand' }, inst.name || profile.name || ''), h('h2', {}, 'Payment acknowledgement'),
+        h('p', {}, 'Acknowledgement no. ', h('b', {}, a.ackNo), ' · Date ', h('b', {}, dmy(today()))), h('p', {}, 'Student: ', h('b', {}, a.name)),
+        h('p', {}, 'Received ', h('b', {}, money(a.amountPaise)), ' by ' + a.method + '.'),
+        h('p', {}, a.kind === 'clearance' ? 'This cheque is pending clearance. A fee receipt is issued after the bank clears it.' : 'This payment is pending verification. A fee receipt is issued after it is verified.'),
+        h('p', { class: 'rc-foot' }, 'This is not a fee receipt. Powered by AZIZ School Management System')),
+      h('div', { class: 'rc-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => window.print() }, 'Print'), h('button', { type: 'button', onclick: () => sheet.remove() }, 'Close')));
+    document.body.append(sheet);
+  }
   async function showReceipt(receiptNo) {
     const r = await api('tuitionReceipt', { receiptNo });
     const sheet = h('div', { class: 'receipt-sheet' },
@@ -52,7 +88,7 @@ export function mountTuition(args) {
         h('p', {}, 'Receipt no. ', h('b', {}, r.receiptNo), ' · Date ', h('b', {}, dmy(r.paidOn))),
         h('p', {}, 'Student: ', h('b', {}, r.studentName), ' · ', /^class\b/i.test(r.className) ? r.className : 'Class ' + r.className), h('p', {}, 'Guardian: ' + r.guardianName),
         table(['For', 'Amount'], r.lines.map((l) => h('tr', {}, h('td', {}, String(l.label).replace(/^Fee (\d{4}-\d{2})$/, (m, c) => 'Fee for ' + monthLabel(c))), h('td', {}, money(l.amountPaise)))), 'No lines.'),
-        h('p', {}, 'Paid ', h('b', {}, money(r.amountPaise)), ' by ' + r.method.toUpperCase() + (r.note ? ' · ' + r.note : '')),
+        h('p', {}, 'Paid ', h('b', {}, money(r.amountPaise)), ' by ' + methodText(r) + (r.reference && !String(r.methodLine || '').includes(r.reference) ? ' · Ref ' + r.reference : '') + (r.note ? ' · ' + r.note : '')),
         h('p', {}, 'Balance still due: ', h('b', {}, money(r.balanceAfterPaise))), h('p', { class: 'rc-foot' }, 'Powered by AZIZ School Management System')),
       h('div', { class: 'rc-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => window.print() }, 'Print'), h('button', { type: 'button', onclick: () => sheet.remove() }, 'Close')));
     document.body.append(sheet);
@@ -223,8 +259,8 @@ export function mountTuition(args) {
         out.replaceChildren(h('div', { class: 'actions' }, h('button', { type: 'button', onclick: draw }, '← Back to students')), h('h2', {}, s.name + ' · fee history'),
           h('div', { class: 'grid' }, card('Total paid', money(paid)), card('Still due', money(due))),
           h('h2', {}, 'Charges'), table(['For', 'Due date', 'Amount', 'Paid', 'Balance', 'Status'], charges.map((x) => h('tr', {}, h('td', {}, x.kind === 'monthly' ? monthLabel(x.cycle) : x.kind === 'admission' ? 'Admission fee' : 'Opening balance'), h('td', {}, dmy(x.dueDate)), h('td', {}, money(x.amountPaise)), h('td', {}, money(x.paidPaise)), h('td', {}, money(x.balancePaise)), h('td', {}, h('span', { class: 'pill ' + x.status }, statusText(x))))), 'No charges yet.'),
-          h('h2', {}, 'Payments'), table(['Date', 'Receipt', 'Amount', 'Method', 'Status', ''], p.items.map((x) => h('tr', {}, h('td', {}, dmy(x.paidOn)), h('td', {}, x.receiptNo), h('td', {}, money(x.amountPaise)), h('td', {}, x.method.toUpperCase()), h('td', {}, h('span', { class: 'pill ' + (x.status === 'posted' ? 'active' : 'archived') }, x.status)),
-            h('td', {}, h('button', { type: 'button', onclick: () => showReceipt(x.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt')))), 'No payments yet.'));
+          h('h2', {}, 'Payments'), table(['Date', 'Receipt', 'Amount', 'Method', 'Status', ''], p.items.map((x) => h('tr', {}, h('td', {}, dmy(x.paidOn)), h('td', {}, x.receiptNo || x.ackNo || '—'), h('td', {}, money(x.amountPaise)), h('td', {}, methodText(x)), h('td', {}, h('span', { class: 'pill ' + payPill(x) }, payStatusText(x))),
+            h('td', {}, x.receiptNo ? h('button', { type: 'button', onclick: () => showReceipt(x.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt') : null))), 'No payments yet.'));
       } catch (e) { out.replaceChildren(h('div', { class: 'actions' }, h('button', { type: 'button', onclick: draw }, '← Back')), h('p', { class: 'err' }, failText(e))); }
     };
     const form = (s) => {
@@ -293,25 +329,91 @@ export function mountTuition(args) {
         table(['Student', 'For', 'Due date', 'Amount', 'Paid', 'Balance', ...(state.scope === 'month' ? ['Earlier due', 'Total to collect'] : []), 'Status', ''], r.items.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.studentName), h('br'), h('small', {}, x.className + (x.guardianMobile ? ' · ' + x.guardianMobile : ''))),
           h('td', {}, x.kind === 'monthly' ? monthLabel(x.cycle) : x.kind === 'admission' ? 'Admission fee' : 'Opening balance'), h('td', {}, dmy(x.dueDate)), h('td', {}, money(x.amountPaise)), h('td', {}, money(x.paidPaise)), h('td', {}, money(x.balancePaise)),
           ...(state.scope === 'month' ? [h('td', {}, x.prevDuePaise ? money(x.prevDuePaise) : '—'), h('td', {}, h('b', {}, money(x.balancePaise + x.prevDuePaise)))] : []),
-          h('td', {}, h('span', { class: 'pill ' + x.status }, statusText(x))),
+          h('td', {}, h('span', { class: 'pill ' + x.status }, statusText(x)), x.pendingPaise ? h('small', { class: 'pm-pend', style: 'display:block;margin-top:.2rem' }, money(x.pendingPaise) + ' pending') : null),
           h('td', { class: 'row-actions' }, x.balancePaise > 0 || x.prevDuePaise > 0 ? h('button', { class: 'gold', type: 'button', onclick: () => payForm(out, x) }, 'Record payment') : null, h('button', { type: 'button', onclick: () => historyView(out, x) }, 'History'), h('button', { type: 'button', onclick: () => adjustForm(out, x) }, 'Adjust')))),
           'Nothing to show. Add students with a monthly fee and their charges appear here.'));
     };
+    // Record payment (Batch P1): seven methods, each asking only what that method needs. Cash and a confirmed UPI, bank or card payment
+    // reduce the dues and print a receipt. A UPI or bank payment without its UTR, and every cheque, stays pending (acknowledgement only).
     const payForm = (out, x) => {
-      let key = newKey(); const carry = (x.prevDuePaise || 0) > 0;
-      const f = h('form', { class: 'formcard', novalidate: true, onsubmit: async (e) => {
-        e.preventDefault(); const fd = new FormData(f); const msg = f.querySelector('.msg'); const btn = f.querySelector('button[type=submit]'); btn.disabled = true; say(msg, 'Saving.');
-        try { const r = await api('tuitionPaymentRecord', { studentId: x.studentId, chargeId: fd.get('apply') === 'this' ? x.id : '', amount: fd.get('amount'), method: fd.get('method'), paidOn: fd.get('paidOn'), note: fd.get('note'), idempotencyKey: key });
-          say(msg, (r.duplicate ? 'Already saved. Receipt ' : 'Saved. Receipt ') + r.receiptNo, true); await draw(); showReceipt(r.receiptNo).catch(() => {}); }
-        catch (er) { btn.disabled = false; showErrors(f, fieldErrors(er)); say(msg, failText(er)); } } },
-        h('h2', {}, 'Record payment'), h('p', {}, x.studentName + ' · balance on this item ' + money(x.balancePaise) + (carry ? ' + earlier due ' + money(x.prevDuePaise) + ' = ' + money(x.balancePaise + x.prevDuePaise) + ' to collect' : '')),
-        field('Amount received (₹)', inp('amount', 'text', rupees(carry ? x.balancePaise + x.prevDuePaise : x.balancePaise), { inputmode: 'decimal' }), 'amount'),
-        h('div', { class: 'two' }, field('Method', sel('method', [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI' }, { value: 'bank', label: 'Bank transfer' }], 'cash'), 'method'), field('Date received', inp('paidOn', 'date', today(), { max: today() }), 'paidOn')),
-        field('Note (optional)', inp('note', 'text', '', { maxlength: 100 }), 'note'),
-        h('label', {}, 'Apply to', sel('apply', [{ value: 'this', label: 'This item only' }, { value: 'oldest', label: 'Oldest dues first (all items of this student)' }], carry ? 'oldest' : 'this')),
-        h('p', { class: 'hint' }, 'A part payment is allowed and the rest stays due. Whatever is not paid carries forward and is shown with next month\'s fee. You cannot take more than is due.'),
-        h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save and get receipt'), h('button', { type: 'button', onclick: draw }, 'Cancel')));
-      out.replaceChildren(f);
+      payCss(); let key = newKey(); let busy = false; let method = 'cash'; let reviewing = false;
+      const carry = (x.prevDuePaise || 0) > 0; const totalDue = x.balancePaise + (x.prevDuePaise || 0);
+      const amount = inp('amount', 'text', rupees(carry ? totalDue : x.balancePaise), { inputmode: 'decimal' });
+      const applySel = sel('apply', [{ value: 'this', label: 'This item only' }, { value: 'oldest', label: 'Oldest dues first (all items of this student)' }], carry ? 'oldest' : 'this');
+      const details = h('div', { class: 'pm-details' }); const summary = h('div', { class: 'pm-summary', 'aria-live': 'polite' }); const review = h('div', { class: 'pm-review' });
+      const tiles = h('div', { class: 'pm-tiles', role: 'radiogroup', 'aria-label': 'Payment method' }, PAY_METHODS_UI.map(([v, l, g]) => { const b = h('button', { type: 'button', role: 'radio', 'data-m': v, 'aria-checked': v === method ? 'true' : 'false', onclick: () => pick(v) }, h('span', { class: 'pm-ico' }), h('span', {}, l)); b.firstChild.append(new DOMParser().parseFromString(g.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml').documentElement); return b; }));
+      const d = (k) => (f.querySelector('[name=d_' + k + ']') || {}).value || '';
+      const statusSeg = (help) => h('div', {}, h('div', { class: 'pm-seg', role: 'radiogroup' }, [['confirmed', 'Confirmed (money received)'], ['pending', 'Pending verification']].map(([v, l], i) => h('label', {}, h('input', { type: 'radio', name: 'd_status', value: v, ...(i === 0 ? { checked: true } : {}) }), ' ' + l))), help ? h('p', { class: 'hint' }, help) : null);
+      const proof = () => field('Screenshot / proof reference (optional)', inp('d_proofNote', 'text', '', { maxlength: 100, placeholder: 'For example: screenshot saved in the office phone' }), 'proofNote');
+      const FORMS = {
+        cash: () => [field('Received by (optional)', inp('d_receivedBy', 'text', '', { maxlength: 60, placeholder: 'Who took the cash' }), 'receivedBy')],
+        upi: () => [h('div', { class: 'two' }, field('UPI app', sel('d_app', [['gpay', 'Google Pay'], ['phonepe', 'PhonePe'], ['paytm', 'Paytm'], ['bhim', 'BHIM'], ['amazonpay', 'Amazon Pay'], ['bank_app', 'Bank app'], ['other', 'Other']].map(([value, label]) => ({ value, label })), 'gpay'), 'app'),
+            field('UTR / RRN (12 digits)', inp('d_utr', 'text', '', { maxlength: 30, inputmode: 'numeric', placeholder: '412345678901', autocomplete: 'off' }), 'utr')),
+          h('div', { class: 'two' }, field('Payer name (optional)', inp('d_payerName', 'text', '', { maxlength: 60 }), 'payerName'), field('Payer UPI ID (optional)', inp('d_payerUpi', 'text', '', { maxlength: 60, placeholder: 'name@okbank', autocomplete: 'off' }), 'payerUpi')),
+          h('div', { class: 'two' }, field('Received in (optional)', inp('d_account', 'text', '', { maxlength: 60, placeholder: 'For example: Centre UPI · SBI' }), 'account'), proof()),
+          statusSeg('Confirmed needs the UTR / RRN from the payment screen. Without it, save as Pending verification: the dues do not change until you verify it in Payments.')],
+        bank: () => [h('div', { class: 'two' }, field('Transfer type', sel('d_mode', [['neft', 'NEFT'], ['imps', 'IMPS'], ['rtgs', 'RTGS'], ['other', 'Other']].map(([value, label]) => ({ value, label })), 'imps'), 'mode'),
+            field('UTR / transaction reference', inp('d_utr', 'text', '', { maxlength: 30, autocomplete: 'off' }), 'utr')),
+          h('div', { class: 'two' }, field('Sender name (optional)', inp('d_senderName', 'text', '', { maxlength: 60 }), 'senderName'), field('Sender bank (optional)', inp('d_senderBank', 'text', '', { maxlength: 60 }), 'senderBank')),
+          h('div', { class: 'two' }, field('Received in account (optional)', inp('d_account', 'text', '', { maxlength: 60, placeholder: 'For example: HDFC current a/c' }), 'account'), proof()),
+          statusSeg('Confirmed needs the UTR. If you have not checked the bank statement yet, save as Pending verification.')],
+        cheque: () => [h('div', { class: 'two' }, field('Cheque number (6 digits)', inp('d_chequeNo', 'text', '', { maxlength: 6, inputmode: 'numeric', autocomplete: 'off' }), 'chequeNo'), field('Date on the cheque', inp('d_chequeDate', 'date', today()), 'chequeDate')),
+          h('div', { class: 'two' }, field('Bank name', inp('d_bankName', 'text', '', { maxlength: 60, placeholder: 'For example: State Bank of India' }), 'bankName'), field('Account holder (optional)', inp('d_holder', 'text', '', { maxlength: 60 }), 'holder')),
+          h('div', { class: 'two' }, field('Branch (optional)', inp('d_branch', 'text', '', { maxlength: 60 }), 'branch'), field('Deposit into account (optional)', inp('d_account', 'text', '', { maxlength: 60 }), 'account')),
+          h('div', { class: 'two' }, field('Cheque status now', sel('d_chequeStatus', [{ value: 'received', label: 'Received (not yet deposited)' }, { value: 'deposited', label: 'Deposited in bank' }], 'received'), 'chequeStatus'), proof()),
+          h('p', { class: 'hint pm-warn' }, 'A cheque does not reduce the dues until you mark it Cleared in Payments. If it bounces, mark it Bounced with the reason.')],
+        debit_card: () => cardForm(), credit_card: () => cardForm(),
+        other: () => [h('div', { class: 'two' }, field('How was it paid?', inp('d_description', 'text', '', { maxlength: 60, placeholder: 'For example: Demand draft' }), 'description'), field('Reference (optional)', inp('d_reference', 'text', '', { maxlength: 40 }), 'reference')), proof(), statusSeg('')],
+      };
+      function cardForm() {
+        return [h('p', { class: 'hint pm-warn' }, 'Never write the full card number, CVV, PIN or OTP. Only the last 4 digits and the slip reference are kept.'),
+          h('div', { class: 'two' }, field('Card network', sel('d_network', [['visa', 'Visa'], ['mastercard', 'Mastercard'], ['rupay', 'RuPay'], ['amex', 'Amex'], ['other', 'Other']].map(([value, label]) => ({ value, label })), 'rupay'), 'network'),
+            field('Last 4 digits (optional)', inp('d_last4', 'text', '', { maxlength: 4, inputmode: 'numeric', pattern: '[0-9]{4}', autocomplete: 'off' }), 'cardLast4')),
+          h('div', { class: 'two' }, field('Approval code / POS reference', inp('d_posRef', 'text', '', { maxlength: 30, autocomplete: 'off' }), 'posRef'), field('Card machine (optional)', inp('d_terminal', 'text', '', { maxlength: 40, placeholder: 'For example: Pine Labs counter 1' }), 'terminal')),
+          field('Settles into account (optional)', inp('d_account', 'text', '', { maxlength: 60 }), 'account'), statusSeg('')];
+      }
+      const pendingNow = () => method === 'cheque' || ((method === 'upi' || method === 'bank') && !d('utr').trim()) || (f.querySelector('[name=d_status]:checked') || {}).value === 'pending';
+      const label = () => (PAY_METHODS_UI.find((m) => m[0] === method) || [])[1];
+      function plan() {
+        const paise = Math.round(Number(String(amount.value).replace(/,/g, '')) * 100) || 0; const cap = applySel.value === 'this' ? x.balancePaise : totalDue;
+        const pend = pendingNow(); const extra = Math.max(0, paise - cap);
+        return { paise, pend, extra, take: paise - extra, left: Math.max(0, cap - paise) };
+      }
+      function paint() {
+        const p = plan(); const rows = [['Amount', money(p.paise)], ['Method', label()]];
+        if (p.pend) rows.push(['Result', method === 'cheque' ? 'Pending clearance — acknowledgement only' : 'Pending verification — acknowledgement only'], ['Dues', 'Stay as they are until you ' + (method === 'cheque' ? 'mark the cheque Cleared' : 'verify it')]);
+        else { rows.push(['Result', 'Confirmed — receipt now'], ['Taken off dues', money(p.take)], ['Still due after this', money(p.left)]); if (p.extra > 0) rows.push(['Kept as advance credit', money(p.extra)]); }
+        summary.replaceChildren(h('h3', {}, 'Summary'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]).flat()));
+      }
+      function pick(v) {
+        method = v; reviewing = false; review.replaceChildren(); tiles.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', b.dataset.m === v ? 'true' : 'false'));
+        details.replaceChildren(h('h3', { class: 'fsec' }, label() + ' details'), ...FORMS[v]()); submit.textContent = 'Review'; paint();
+      }
+      const collect = () => { const o = {}; new FormData(f).forEach((val, k) => { if (k.startsWith('d_')) o[k.slice(2)] = String(val); }); if (method === 'cheque') delete o.status; return o; };
+      const submit = h('button', { class: 'gold', type: 'submit' }, 'Review');
+      const f = h('form', { class: 'formcard pm-form', novalidate: true, oninput: paint, onchange: paint, onsubmit: async (e) => {
+        e.preventDefault(); const msg = f.querySelector('.msg'); showErrors(f, {});
+        if (method.endsWith('_card') && /\d(?:[ -]?\d){12,}/.test(Object.values(collect()).join('|') + '|' + (f.querySelector('[name=note]').value || ''))) { showErrors(f, { cardLast4: 'Never type the full card number. Only the last 4 digits.' }); say(msg, 'Remove the card number.'); return; }
+        if (!reviewing) { const p = plan(); if (!p.paise || p.paise <= 0) { showErrors(f, { amount: 'Enter an amount above zero.' }); return; }
+          reviewing = true; review.replaceChildren(h('h3', {}, 'Check before saving'), h('p', {}, x.studentName + ' · ' + money(p.paise) + ' by ' + label() + ' on ' + dmy(f.querySelector('[name=paidOn]').value) + '. ' + (p.pend ? 'This is saved as PENDING and does not reduce the dues yet.' : 'A receipt will be made now.')));
+          submit.textContent = 'Confirm and save'; say(msg, ''); review.scrollIntoView({ block: 'nearest' }); return; }
+        if (busy) return; busy = true; submit.disabled = true; say(msg, 'Saving.');
+        try { const r = await api('tuitionPaymentRecord', { studentId: x.studentId, chargeId: applySel.value === 'this' ? x.id : '', amount: amount.value, method, details: collect(), paidOn: f.querySelector('[name=paidOn]').value, note: f.querySelector('[name=note]').value, idempotencyKey: key });
+          if (r.status === 'pending') { say(msg, (r.duplicate ? 'Already saved. ' : 'Saved as pending. ') + 'Acknowledgement ' + r.ackNo, true); await draw(); showAck({ ackNo: r.ackNo, name: x.studentName, amountPaise: plan().paise, method: label(), kind: r.pendingKind }); }
+          else { say(msg, (r.duplicate ? 'Already saved. Receipt ' : 'Saved. Receipt ') + r.receiptNo, true); await draw(); showReceipt(r.receiptNo).catch(() => {}); } }
+        catch (er) { busy = false; submit.disabled = false; reviewing = false; submit.textContent = 'Review'; review.replaceChildren(); showErrors(f, fieldErrors(er)); say(msg, failText(er)); } } },
+        h('h2', {}, 'Record payment'),
+        h('div', { class: 'pm-student' }, h('div', {}, h('b', {}, x.studentName), h('small', {}, [x.studentId, x.className, x.kind === 'monthly' ? 'Fee for ' + monthLabel(x.cycle) : x.kind === 'admission' ? 'Admission fee' : (x.title || 'Opening balance')].filter(Boolean).join(' · '))),
+          h('dl', {}, h('dt', {}, 'This item'), h('dd', {}, money(x.balancePaise)), ...(carry ? [h('dt', {}, 'Earlier due'), h('dd', {}, money(x.prevDuePaise)), h('dt', {}, 'Total to collect'), h('dd', {}, h('b', {}, money(totalDue)))] : []),
+            ...(x.pendingPaise ? [h('dt', {}, 'Pending (not yet confirmed)'), h('dd', {}, money(x.pendingPaise))] : []))),
+        h('h3', { class: 'fsec' }, 'How was it paid?'), tiles,
+        h('div', { class: 'two' }, field('Amount received (₹)', amount, 'amount'), field('Date received', inp('paidOn', 'date', today(), { max: today() }), 'paidOn')),
+        details,
+        h('div', { class: 'two' }, h('label', {}, 'Apply to', applySel), field('Note (optional)', inp('note', 'text', '', { maxlength: 100 }), 'note')),
+        h('p', { class: 'hint' }, 'A part payment is allowed and the rest stays due and carries forward. If more is paid than is due, the extra is kept as advance credit for the next fees, never lost.'),
+        summary, review, h('span', { class: 'ferr', 'data-err': 'method' }),
+        h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, submit, h('button', { type: 'button', onclick: draw }, 'Cancel')));
+      out.replaceChildren(f); pick('cash');
     };
     // Every payment applied to one fee item: when it came, how much, how, the receipt, and what is left. Unpaid money carries forward.
     const historyView = async (out, x) => {
@@ -321,7 +423,7 @@ export function mountTuition(args) {
         const mine = p.items.map((q) => ({ q, part: (q.allocations || []).filter((l) => l.chargeId === x.id).reduce((t, l) => t + l.amountPaise, 0) })).filter((m) => m.part > 0).sort((a, b) => (a.q.paidOn < b.q.paidOn ? -1 : a.q.paidOn > b.q.paidOn ? 1 : a.q.receiptNo < b.q.receiptNo ? -1 : 1));
         const live = mine.filter((m) => m.q.status === 'posted'); let left = x.amountPaise;
         const rows = mine.map((m) => { const ok = m.q.status === 'posted'; if (ok) left -= m.part;
-          return h('tr', {}, h('td', {}, dmy(m.q.paidOn)), h('td', {}, money(m.part)), h('td', {}, ok ? money(left) : '—'), h('td', {}, m.q.method.toUpperCase()), h('td', {}, m.q.receiptNo), h('td', {}, h('span', { class: 'pill ' + (ok ? 'paid' : 'overdue') }, ok ? 'Posted' : 'Reversed')), h('td', {}, m.q.note || (ok ? '' : m.q.reverseReason || '')),
+          return h('tr', {}, h('td', {}, dmy(m.q.paidOn)), h('td', {}, money(m.part)), h('td', {}, ok ? money(left) : '—'), h('td', {}, methodText(m.q)), h('td', {}, m.q.receiptNo), h('td', {}, h('span', { class: 'pill ' + (ok ? 'paid' : 'overdue') }, ok ? 'Posted' : 'Reversed')), h('td', {}, m.q.note || (ok ? '' : m.q.reverseReason || '')),
             h('td', {}, h('button', { type: 'button', onclick: () => showReceipt(m.q.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt'))); });
         const last = live.length ? live[live.length - 1].q.paidOn : '';
         out.replaceChildren(h('div', { class: 'actions' }, h('button', { type: 'button', onclick: draw }, '← Back to fees')),
@@ -342,15 +444,40 @@ export function mountTuition(args) {
       out.replaceChildren(f);
     };
     const payments = async (out) => {
+      payCss();
       const from = inp('from', 'date', state.from); const to = inp('to', 'date', state.to, { max: today() });
       const r = await api('tuitionPayments', { from: state.from, to: state.to });
       const apply = () => { if (from.value && to.value) { state.from = from.value; state.to = to.value; draw(); } };
       const posted = r.items.filter((p) => p.status === 'posted').reduce((t, p) => t + p.amountPaise, 0);
-      out.replaceChildren(h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, 'Received: ' + money(posted))),
-        table(['Date', 'Receipt', 'Student', 'Amount', 'Method', 'Status', ''], r.items.map((p) => h('tr', {}, h('td', {}, dmy(p.paidOn)), h('td', {}, p.receiptNo), h('td', {}, p.studentName), h('td', {}, money(p.amountPaise)), h('td', {}, p.method.toUpperCase()), h('td', {}, h('span', { class: 'pill ' + (p.status === 'posted' ? 'active' : 'archived') }, p.status)),
-          h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => showReceipt(p.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt'),
-            p.status === 'posted' ? h('button', { type: 'button', class: 'danger', onclick: () => { const reason = window.prompt('Why is this payment being reversed? (required)') || ''; if (reason.trim().length < 5) return; api('tuitionPaymentReverse', { paymentId: p.id, reason }).then(draw).catch((e) => window.alert(failText(e))); } }, 'Reverse') : null))),
-          'No payments in this period.'));
+      const pend = r.items.filter((p) => p.status === 'pending'); const pendSum = pend.reduce((t, p) => t + p.amountPaise, 0);
+      const fStatus = sel('fstatus', [{ value: '', label: 'All statuses' }, { value: 'posted', label: 'Confirmed' }, { value: 'pending', label: 'Pending' }, { value: 'problem', label: 'Bounced / failed / cancelled' }, { value: 'reversed', label: 'Reversed' }], state.fstatus || '');
+      const fMethod = sel('fmethod', [{ value: '', label: 'All methods' }, ...PAY_METHODS_UI.map(([value, label]) => ({ value, label }))], state.fmethod || '');
+      const q = inp('q', 'search', state.q || '', { placeholder: 'Search name, receipt, UTR, cheque' });
+      const list = h('div');
+      const act = (p, action, ask) => async () => {
+        const data = { paymentId: p.id, action };
+        if (ask === 'reason') { const reason = window.prompt(action === 'bounce' ? 'Why did the cheque bounce? (required)' : 'Why is this payment ' + (action === 'fail' ? 'failed' : 'cancelled') + '? (required)') || ''; if (reason.trim().length < 5) return; data.reason = reason; }
+        if (ask === 'date') { const dt = window.prompt('Date the cheque cleared (YYYY-MM-DD)', today()) || ''; if (!dt) return; data.date = dt.trim(); }
+        if (ask === 'utr') { const u = window.prompt('Enter the UTR / RRN you checked in the bank or UPI app (required)') || ''; if (!u.trim()) return; data.utr = u; }
+        try { const res = await api('tuitionPaymentUpdate', data); await draw(); if (res.receiptNo) showReceipt(res.receiptNo).catch(() => {}); } catch (e) { window.alert(failText(e)); }
+      };
+      const paint = () => {
+        state.fstatus = fStatus.value; state.fmethod = fMethod.value; state.q = q.value; const needle = q.value.trim().toLowerCase();
+        const rows = r.items.filter((p) => (!fStatus.value || (fStatus.value === 'problem' ? ['bounced', 'failed', 'cancelled'].includes(p.status) : p.status === fStatus.value)) && (!fMethod.value || p.method === fMethod.value)
+          && (!needle || [p.studentName, p.receiptNo, p.ackNo, p.reference, p.methodLine].join(' ').toLowerCase().includes(needle)));
+        list.replaceChildren(table(['Date', 'Receipt', 'Student', 'Amount', 'Method', 'Status', ''], rows.map((p) => h('tr', {}, h('td', {}, dmy(p.paidOn)), h('td', {}, p.receiptNo || p.ackNo || '—'), h('td', {}, p.studentName), h('td', {}, money(p.amountPaise)),
+          h('td', {}, methodText(p)), h('td', {}, h('span', { class: 'pill ' + payPill(p), title: p.closedReason || p.reverseReason || '' }, payStatusText(p))),
+          h('td', { class: 'row-actions' }, p.receiptNo ? h('button', { type: 'button', onclick: () => showReceipt(p.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt') : null,
+            ...(p.status === 'pending' ? (p.method === 'cheque' ? [p.details.chequeStatus === 'received' ? h('button', { type: 'button', onclick: act(p, 'deposit') }, 'Deposited') : null, h('button', { class: 'gold', type: 'button', onclick: act(p, 'clear', 'date') }, 'Cleared'), h('button', { type: 'button', class: 'danger', onclick: act(p, 'bounce', 'reason') }, 'Bounced')]
+              : [h('button', { class: 'gold', type: 'button', onclick: act(p, 'verify', (p.method === 'upi' || p.method === 'bank') && !p.details.utr ? 'utr' : '') }, 'Verify'), h('button', { type: 'button', class: 'danger', onclick: act(p, 'fail', 'reason') }, 'Failed')]).concat(h('button', { type: 'button', onclick: act(p, 'cancel', 'reason') }, 'Cancel')) : []),
+            p.status === 'posted' && p.kind !== 'advance-use' ? h('button', { type: 'button', class: 'danger', onclick: () => { const reason = window.prompt('Why is this payment being reversed? (required)') || ''; if (reason.trim().length < 5) return; api('tuitionPaymentReverse', { paymentId: p.id, reason }).then(draw).catch((e) => window.alert(failText(e))); } }, 'Reverse') : null))),
+          r.items.length ? 'No payment matches these filters.' : 'No payments in this period.'));
+      };
+      [fStatus, fMethod].forEach((s) => s.addEventListener('change', paint)); q.addEventListener('input', paint);
+      out.replaceChildren(h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, 'Received: ' + money(posted)), pend.length ? h('b', { class: 'pm-pend' }, 'Pending: ' + money(pendSum) + ' (' + pend.length + ')') : null),
+        h('div', { class: 'toolbar' }, fStatus, fMethod, q),
+        pend.length ? h('p', { class: 'hint' }, 'Pending payments are not counted as collected and do not reduce the dues. Verify a UPI or bank payment once you see the money, or mark a cheque Cleared when the bank credits it.') : null, list);
+      paint();
     };
     draw();
   }
