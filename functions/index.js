@@ -1665,6 +1665,8 @@ const BANK_MODES = ['neft', 'imps', 'rtgs', 'other'];
 const CARD_NETWORKS = ['visa', 'mastercard', 'rupay', 'amex', 'other'];
 const PAY_DEAD = ['reversed', 'failed', 'bounced', 'cancelled'];
 function checkTuitionPayment(v, today = todayIST()) {
+  // Older screens (the coaching Fees & Finance page) send no details: they keep the old rules exactly and post at once.
+  if (!v.details || typeof v.details !== 'object') { const old = checkPayment(v, today); return { ...old, clean: { ...old.clean, details: {}, pending: '', refKey: '' } }; }
   const method = String(v.method || '');
   const base = checkPayment({ ...v, method: TUITION_METHODS.includes(method) ? 'cash' : '' }, today);
   const errors = { ...base.errors }; if (!TUITION_METHODS.includes(method)) errors.method = 'Choose how the money was paid.';
@@ -1725,6 +1727,34 @@ function payDetailLine(method, d) {
   if (method === 'other') return [d.description || 'Other', d.reference || ''].filter(Boolean).join(' · ');
   return METHOD_LABEL[method] || 'Cash';
 }
+// ---- Royal Executive receipts (Batch R1) ----
+// Receipt numbers: R-000001 as before, or PREFIX-YYYY-000001 once the owner sets a prefix. The same counter is used, inside the payment
+// transaction, so two payments at the same moment never share a number and a number is never reused, even after a reversal.
+const RECEIPT_NO = /^(R-[0-9]{6,}|[A-Z0-9]{1,6}-[0-9]{4}-[0-9]{6,})$/;
+const RECEIPT_SIZES = ['a4', 'a5', 'a6', 't80', 't58', 'digital'];
+function receiptNoWith(prefix, n, today) { return prefix ? prefix + '-' + today.slice(0, 4) + '-' + String(n).padStart(6, '0') : receiptNoFor(n); }
+function checkReceiptSettings(v) {
+  const errors = {}; const t = (k, max) => (typeof v[k] === 'string' ? v[k].trim().replace(/\s+/g, ' ').slice(0, max) : '');
+  const prefix = t('prefix', 6).toUpperCase(); if (prefix && !/^[A-Z0-9]{1,6}$/.test(prefix)) errors.prefix = 'Use 1 to 6 letters or numbers, for example AZT.';
+  if (prefix === 'R' || prefix === 'ACK' || prefix === 'SR') errors.prefix = 'This prefix is reserved. Choose another, for example AZT.';
+  const email = t('email', 100); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email or leave it empty.';
+  const website = t('website', 100); if (website && !/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(website)) errors.website = 'Enter a website like www.example.com, or leave it empty.';
+  const phone = t('phone', 40); if (phone && !/^[0-9+()\s/-]{6,40}$/.test(phone)) errors.phone = 'Enter a phone number, or leave it empty.';
+  const clean = { displayName: t('displayName', 100), tagline: t('tagline', 100), address: t('address', 200), phone, email, website, prefix,
+    defaultSize: RECEIPT_SIZES.includes(v.defaultSize) ? v.defaultSize : 'a5', signName: t('signName', 60), signTitle: t('signTitle', 60), thanks: t('thanks', 150),
+    verify: v.verify !== false, guardianMobile: ['show', 'mask', 'hide'].includes(v.guardianMobile) ? v.guardianMobile : 'mask', showStudentId: v.showStudentId !== false, showBatch: v.showBatch !== false, showGuardian: v.showGuardian !== false };
+  return { ok: Object.keys(errors).length === 0, errors, clean };
+}
+// Indian currency in words: 125050 paise -> "One Thousand Two Hundred Fifty Rupees and Fifty Paise Only".
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+function words99(n) { return n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : ''); }
+function words999(n) { return [n >= 100 ? ONES[Math.floor(n / 100)] + ' Hundred' : '', n % 100 ? words99(n % 100) : ''].filter(Boolean).join(' '); }
+function indianWords(n) {
+  if (n === 0) return 'Zero'; const out = []; const crore = Math.floor(n / 1e7); n %= 1e7; const lakh = Math.floor(n / 1e5); n %= 1e5; const th = Math.floor(n / 1000); n %= 1000;
+  if (crore) out.push(indianWords(crore) + ' Crore'); if (lakh) out.push(words99(lakh) + ' Lakh'); if (th) out.push(words99(th) + ' Thousand'); if (n) out.push(words999(n)); return out.join(' ');
+}
+function amountInWords(paise) { const p = Math.max(0, Math.round(Number(paise) || 0)); const r = Math.floor(p / 100); const ps = p % 100; return indianWords(r) + ' Rupee' + (r === 1 ? '' : 's') + (ps ? ' and ' + words99(ps) + ' Paise' : '') + ' Only'; }
 function checkAttendanceEntries(entries, date, today = todayIST()) {
   if (!validDate(date)) return { error: 'Enter a valid date.' };
   if (date > today) return { error: 'Attendance cannot be marked for a future date.' };
@@ -2960,20 +2990,38 @@ exports.tuitionChargeAdjust = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 });
 
 // Applies a payment to the student's open fees (the chosen item, or oldest first), keeps anything extra as advance credit (never dropped),
-// and writes the receipt. The caller has already done every read in the transaction.
-function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback }) {
+// and writes the receipt with a full snapshot: centre, student, fee lines, balances and payment details as they were at this moment, so a
+// later change of name, class, batch or logo never changes a receipt already issued. The caller has already done every read.
+function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback, rs }) {
   let alloc = allocatePayment(charges, p.amountPaise, target, true);
   if (alloc.error && fallback && target) alloc = allocatePayment(charges, p.amountPaise, '', true);
   if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
-  const n = ((inst.data().counters || {}).receipt || 0) + 1; const receiptNo = receiptNoFor(n);
+  const set = (rs && rs.exists ? rs.data() : null) || {}; const today = todayIST();
+  const n = ((inst.data().counters || {}).receipt || 0) + 1; const receiptNo = receiptNoWith(set.prefix || '', n, today);
   const byId = Object.fromEntries(charges.map((c) => [c.id, c]));
-  const labelOf = (id) => { const c = byId[id]; return c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : c.kind === 'exam' ? (c.title || 'Examination fee') : c.kind === 'other' ? (c.title || 'Other fee') : 'Opening balance'; };
+  const labelOf = (c) => (c.kind === 'monthly' ? 'Fee ' + c.cycle : c.kind === 'admission' ? 'Admission fee' : c.kind === 'exam' ? (c.title || 'Examination fee') : c.kind === 'other' ? (c.title || 'Other fee') : 'Opening balance');
+  const CAT = { monthly: 'Monthly tuition fee', admission: 'Admission fee', exam: 'Examination fee', other: 'Other charges', opening: 'Previous balance' };
   for (const a of alloc.allocations) { const c = byId[a.chargeId]; tx.update(ctx.doc('feeCharges/' + c.id), { paidPaise: c.paidPaise + a.amountPaise, balancePaise: c.balancePaise - a.amountPaise }); }
   const owedBefore = charges.reduce((sum, c) => sum + c.balancePaise, 0); const adv = alloc.advancePaise || 0; const prof = inst.data().profile || {};
+  const cur = cycleOf(p.paidOn); const currentDue = charges.filter((c) => c.cycle === cur).reduce((t, c) => t + c.balancePaise, 0);
   const stu = student.data(); tx.update(student.ref, { lastPaidOn: !stu.lastPaidOn || stu.lastPaidOn < p.paidOn ? p.paidOn : stu.lastPaidOn, ...(adv > 0 ? { advancePaise: (stu.advancePaise || 0) + adv } : {}) });
-  tx.create(ctx.doc('receipts/' + receiptNo), { paymentId: p.paymentId, studentId: student.id, studentName: stu.name, guardianName: stu.guardianName, className: stu.className, institutionName: inst.data().name,
-    amountPaise: p.amountPaise, method: p.method, methodLine: payDetailLine(p.method, p.details), paidOn: p.paidOn, note: p.note, reference: p.reference, advancePaise: adv, batchName, studentCode: student.id, payableBeforePaise: owedBefore, centre: { address: prof.address || prof.locality || '', mobile: prof.mobile || '', email: prof.email || '' },
-    lines: alloc.allocations.map((a) => ({ label: labelOf(a.chargeId), amountPaise: a.amountPaise })).concat(adv > 0 ? [{ label: 'Advance credit', amountPaise: adv }] : []), balanceAfterPaise: Math.max(0, owedBefore - (p.amountPaise - adv)), status: 'posted', createdAt: now });
+  const taken = Object.fromEntries(alloc.allocations.map((a) => [a.chargeId, a.amountPaise]));
+  const stillOpen = charges.filter((c) => c.balancePaise - (taken[c.id] || 0) > 0).sort((a, b) => (a.dueDate < b.dueDate ? -1 : 1));
+  const nextDue = stillOpen.length ? stillOpen[0].dueDate : (stu.status === 'active' && stu.monthlyFeePaise > 0 ? dueDateFor(nextCycle(cycleOf(today)), stu.dueDay || 5) : '');
+  const balanceAfter = Math.max(0, owedBefore - (p.amountPaise - adv));
+  const lines = alloc.allocations.map((a) => { const c = byId[a.chargeId]; return { label: labelOf(c), category: CAT[c.kind] || (c.title || 'Fee'), kind: c.kind || '', period: c.cycle || '', title: c.title || '',
+    originalPaise: c.originalAmountPaise ?? c.amountPaise, discountPaise: (c.discountPaise || 0) + (c.waivedPaise || 0), latePaise: c.latePaise || 0, netPaise: c.amountPaise, dueBeforePaise: c.balancePaise, amountPaise: a.amountPaise }; })
+    .concat(adv > 0 ? [{ label: 'Advance credit', category: 'Advance fee credit', kind: 'advance', period: '', amountPaise: adv }] : []);
+  const verifyToken = set.verify === false ? '' : nodeCrypto.randomBytes(18).toString('base64url');
+  if (verifyToken) tx.create(db.doc('receiptVerify/' + verifyToken), { tenantId: ctx.tenantId, receiptNo, createdAt: now });
+  const brand = { name: set.displayName || inst.data().name || '', tagline: set.tagline || '', address: set.address || prof.address || prof.locality || '', phone: set.phone || prof.mobile || '', email: set.email || prof.email || '', website: set.website || '' };
+  tx.create(ctx.doc('receipts/' + receiptNo), { v: 2, paymentId: p.paymentId, studentId: student.id, studentName: stu.name, guardianName: stu.guardianName || '', guardianMobile: stu.guardianMobile || '', className: stu.className || '', institutionName: brand.name,
+    amountPaise: p.amountPaise, method: p.method, methodLine: payDetailLine(p.method, p.details), details: p.details || {}, paidOn: p.paidOn, time: new Date(Date.now() + 330 * 60000).toISOString().slice(11, 16), note: p.note, reference: p.reference,
+    advancePaise: adv, advanceTotalPaise: (stu.advancePaise || 0) + adv, batchName, studentCode: student.id, payableBeforePaise: owedBefore, previousDuePaise: Math.max(0, owedBefore - currentDue), currentDuePaise: currentDue,
+    centre: { address: brand.address, mobile: brand.phone, email: brand.email }, brand, assets: { logo: set.logoId || '', sign: set.signId || '', seal: set.sealId || '' },
+    layout: { signName: set.signName || '', signTitle: set.signTitle || '', thanks: set.thanks || '', guardianMobile: set.guardianMobile || 'mask', showStudentId: set.showStudentId !== false, showBatch: set.showBatch !== false, showGuardian: set.showGuardian !== false, size: set.defaultSize || 'a5' },
+    lines, balanceAfterPaise: balanceAfter, nextDueDate: nextDue, payStatus: lines.length === 1 && lines[0].kind === 'advance' ? 'advance' : balanceAfter > 0 ? 'partial' : 'paid',
+    amountWords: amountInWords(p.amountPaise), collectedBy: (p.details && p.details.receivedBy) || prof.ownerName || '', recordedBy: ctx.uid, verifyToken, status: 'posted', createdAt: now });
   tx.update(ctx.ref, { 'counters.receipt': n });
   return { receiptNo, allocations: alloc.allocations, advancePaise: adv };
 }
@@ -2997,8 +3045,8 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + p.idempotencyKey).digest('hex').slice(0, 20).toUpperCase();
   const payRef = ctx.doc('payments/' + paymentId);
   return db.runTransaction(async (tx) => {
-    const [inst, pay, student, chargesSnap, dup] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
-      p.refKey ? tx.get(ctx.col('payments').where('refKey', '==', p.refKey).limit(10)) : Promise.resolve(null)]);
+    const [inst, pay, student, chargesSnap, dup, rs] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
+      p.refKey ? tx.get(ctx.col('payments').where('refKey', '==', p.refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings'))]);
     if (pay.exists) { const y = pay.data(); return { duplicate: true, paymentId, receiptNo: y.receiptNo || '', ackNo: y.ackNo || '', status: y.status, pendingKind: y.pendingKind || '' }; }
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
     refClash(dup, p.refKey, paymentId);
@@ -3012,7 +3060,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
       tx.update(ctx.ref, { 'counters.ack': n }); audit(tx, ctx, 'payment-pending', { paymentId, studentId, ackNo, amountPaise: p.amountPaise, method: p.method, pendingKind: p.pending });
       return { duplicate: false, paymentId, ackNo, receiptNo: '', status: 'pending', pendingKind: p.pending };
     }
-    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now });
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now, rs });
     tx.create(payRef, { ...base, advancePaise: r.advancePaise, allocations: r.allocations, receiptNo: r.receiptNo, status: 'posted' });
     audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo: r.receiptNo, amountPaise: p.amountPaise, method: p.method });
     return { duplicate: false, paymentId, receiptNo: r.receiptNo, status: 'posted', advancePaise: r.advancePaise };
@@ -3058,14 +3106,14 @@ exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
       d.utr = newUtr; refKey = 'utr:' + newUtr;
     }
     const studentRef = ctx.doc('students/' + x.studentId);
-    const [inst, student, chargesSnap, dup] = await Promise.all([tx.get(ctx.ref), tx.get(studentRef), tx.get(ctx.col('feeCharges').where('studentId', '==', x.studentId).limit(200)),
-      refKey && refKey !== x.refKey ? tx.get(ctx.col('payments').where('refKey', '==', refKey).limit(10)) : Promise.resolve(null)]);
+    const [inst, student, chargesSnap, dup, rs] = await Promise.all([tx.get(ctx.ref), tx.get(studentRef), tx.get(ctx.col('feeCharges').where('studentId', '==', x.studentId).limit(200)),
+      refKey && refKey !== x.refKey ? tx.get(ctx.col('payments').where('refKey', '==', refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings'))]);
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
     refClash(dup, refKey, paymentId);
     if (isCheque) { d.chequeStatus = 'cleared'; d.clearedOn = on; }
     const paidOn = isCheque ? on : x.paidOn; const charges = chargesSnap.docs.map((c) => ({ id: c.id, ...c.data() }));
     const p = { paymentId, amountPaise: x.amountPaise, method: x.method, details: d, paidOn, note: x.note || '', reference: d.utr || x.reference || '' };
-    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p, target: x.target || '', batchName, now, fallback: true });
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p, target: x.target || '', batchName, now, fallback: true, rs });
     tx.update(ref, { status: 'posted', details: d, refKey, reference: p.reference, paidOn, allocations: r.allocations, advancePaise: r.advancePaise, receiptNo: r.receiptNo, confirmedBy: ctx.uid, confirmedAt: now });
     log('posted', { receiptNo: r.receiptNo }); return { ok: true, status: 'posted', receiptNo: r.receiptNo };
   });
@@ -3111,12 +3159,87 @@ exports.tuitionPayments = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
     .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.receiptNo < b.receiptNo ? 1 : -1));
   return { items };
 });
+// Pictures for receipts (logo, signature, seal) are kept once each under receiptAssets/{id}, named by their content, and never changed.
+// A receipt keeps the ids it was issued with, so a new logo later does not change old receipts. Older receipts without ids use the current logo.
+async function receiptAssetUrls(ctx, ids) {
+  const want = [...new Set(ids.filter((x) => /^RA-[A-F0-9]{20}$/.test(x)))]; const out = {};
+  if (want.length) (await db.getAll(...want.map((id) => ctx.doc('receiptAssets/' + id)))).forEach((d) => { if (d.exists) out[d.id] = d.data().dataUrl; });
+  return out;
+}
+async function liveLogo(ctx) { const [a, b] = await db.getAll(ctx.doc('config/logo'), ctx.doc('config/studioLogo')); return a.exists ? a.data().dataUrl : b.exists ? b.data().dataUrl : ''; }
+const VERIFY_BASE = 'https://azizschoolmanagementsystem.com/verify#';
+function receiptOut(no, x, assets, logo) {
+  const a = x.assets || {}; const { recordedBy, ...rest } = x;
+  return { receiptNo: no, ...rest, kind: 'receipt', createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0, amountWords: x.amountWords || amountInWords(x.amountPaise),
+    logo: (a.logo && assets[a.logo]) || logo || '', sign: (a.sign && assets[a.sign]) || '', seal: (a.seal && assets[a.seal]) || '', verifyUrl: x.verifyToken ? VERIFY_BASE + x.verifyToken : '' };
+}
+// One receipt (R-…, PREFIX-YYYY-…) or one pending acknowledgement (ACK-…). Owner only, inside the owner's own institution.
 exports.tuitionReceipt = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireInstitution(request, data);
+  const ack = text(data.ackNo, 20);
+  if (ack) {
+    if (!/^ACK-[0-9]{6,}$/.test(ack)) throw new HttpsError('invalid-argument', 'Unknown acknowledgement.');
+    const q = await ctx.col('payments').where('ackNo', '==', ack).limit(1).get(); if (q.empty) throw new HttpsError('not-found', 'Unknown acknowledgement.');
+    const x = q.docs[0].data(); const [st, rs] = await db.getAll(ctx.doc('students/' + x.studentId), ctx.doc('config/receiptSettings')); const s = st.exists ? st.data() : {}; const set = rs.exists ? rs.data() : {}; const prof = ctx.inst.profile || {};
+    const assets = await receiptAssetUrls(ctx, [set.logoId || '', set.signId || '', set.sealId || '']); const logo = set.logoId ? '' : await liveLogo(ctx);
+    return { kind: 'ack', receiptNo: ack, status: x.status, pendingKind: x.pendingKind || '', studentName: s.name || '', studentCode: x.studentId, className: s.className || '', guardianName: s.guardianName || '', guardianMobile: s.guardianMobile || '',
+      amountPaise: x.amountPaise, amountWords: amountInWords(x.amountPaise), method: x.method, methodLine: payDetailLine(x.method, x.details), details: x.details || {}, paidOn: x.receivedOn || x.paidOn, note: x.note || '', lines: [], closedReason: x.closedReason || '',
+      brand: { name: set.displayName || ctx.inst.name || '', tagline: set.tagline || '', address: set.address || prof.address || prof.locality || '', phone: set.phone || prof.mobile || '', email: set.email || prof.email || '', website: set.website || '' },
+      layout: { signName: set.signName || '', signTitle: set.signTitle || '', thanks: '', guardianMobile: set.guardianMobile || 'mask', showStudentId: set.showStudentId !== false, showBatch: false, showGuardian: set.showGuardian !== false, size: set.defaultSize || 'a5' },
+      logo: (set.logoId && assets[set.logoId]) || logo, sign: assets[set.signId] || '', seal: assets[set.sealId] || '', verifyUrl: '' };
+  }
+  const no = text(data.receiptNo, 24); if (!RECEIPT_NO.test(no)) throw new HttpsError('invalid-argument', 'Unknown receipt.');
+  const ref = ctx.doc('receipts/' + no); const r = await ref.get(); if (!r.exists) throw new HttpsError('not-found', 'Unknown receipt.');
+  let x = r.data();
+  // A receipt issued before verification existed gets its verification code the first time it is opened (only that field is added).
+  if (!x.verifyToken && x.status === 'posted') { const rs = await ctx.doc('config/receiptSettings').get(); if (!rs.exists || rs.data().verify !== false) {
+    const token = nodeCrypto.randomBytes(18).toString('base64url'); const b = db.batch(); b.create(db.doc('receiptVerify/' + token), { tenantId: ctx.tenantId, receiptNo: no, createdAt: Timestamp.now() }); b.update(ref, { verifyToken: token }); await b.commit(); x = { ...x, verifyToken: token }; } }
+  const a = x.assets || {}; const assets = await receiptAssetUrls(ctx, [a.logo || '', a.sign || '', a.seal || '']); const logo = a.logo ? '' : await liveLogo(ctx);
+  return receiptOut(no, x, assets, logo);
+});
+// Up to 50 receipts at once for one PDF (bulk download). Owner only.
+exports.tuitionReceiptsBulk = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireInstitution(request, data);
+  const list = Array.isArray(data.receiptNos) ? [...new Set(data.receiptNos.map((x) => String(x)))].filter((x) => RECEIPT_NO.test(x)).slice(0, 50) : [];
+  if (!list.length) throw new HttpsError('invalid-argument', 'Choose the receipts to download.');
+  const docs = (await db.getAll(...list.map((no) => ctx.doc('receipts/' + no)))).filter((d) => d.exists);
+  const assets = await receiptAssetUrls(ctx, docs.flatMap((d) => Object.values(d.data().assets || {}))); const logo = docs.some((d) => !(d.data().assets || {}).logo) ? await liveLogo(ctx) : '';
+  return { items: docs.map((d) => receiptOut(d.id, d.data(), assets, logo)) };
+});
+// Receipt settings (Settings → Fee Settings → Receipt). Empty fields fall back to the Centre Profile and the Profile Studio centre details.
+exports.tuitionReceiptSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const ctx = await requireInstitution(request, request.data);
-  const no = text((request.data || {}).receiptNo, 20); if (!/^R-[0-9]{6,}$/.test(no)) throw new HttpsError('invalid-argument', 'Unknown receipt.');
-  const r = await ctx.doc('receipts/' + no).get(); if (!r.exists) throw new HttpsError('not-found', 'Unknown receipt.');
-  const x = r.data(); const logo = ctx.inst.type === 'coaching' ? await ctx.doc('config/logo').get() : null;
-  return { receiptNo: no, ...x, createdAt: x.createdAt.toMillis(), logo: logo && logo.exists ? logo.data().dataUrl : '' };
+  const [rs, studio] = await db.getAll(ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const set = rs.exists ? rs.data() : {}; const c = studio.exists ? (studio.data().centre || {}) : {}; const prof = ctx.inst.profile || {};
+  const assets = await receiptAssetUrls(ctx, [set.logoId || '', set.signId || '', set.sealId || '']);
+  const { updatedAt, by, ...settings } = set;
+  return { settings: checkReceiptSettings(settings).clean, saved: rs.exists, logo: (set.logoId && assets[set.logoId]) || '', liveLogo: set.logoId ? '' : await liveLogo(ctx), sign: assets[set.signId] || '', seal: assets[set.sealId] || '', nextNo: ((ctx.inst.counters || {}).receipt || 0) + 1,
+    defaults: { displayName: ctx.inst.name || c.name || '', tagline: c.tagline || '', address: [c.address, c.city, c.district].filter(Boolean).join(', ') || prof.address || prof.locality || '', phone: c.phone || prof.mobile || '', email: c.email || prof.email || '', website: c.website || '', signName: prof.ownerName || '' } };
+});
+exports.tuitionReceiptSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const data = request.data || {}; const ctx = await requireInstitution(request, data);
+  const checked = checkReceiptSettings(data.values || {}); if (!checked.ok) throw invalid(checked);
+  const ref = ctx.doc('config/receiptSettings'); const old = (await ref.get()).data() || {}; const ids = { logoId: old.logoId || '', signId: old.signId || '', sealId: old.sealId || '' }; const writes = [];
+  for (const [key, field] of [['logo', 'logoId'], ['sign', 'signId'], ['seal', 'sealId']]) {
+    const img = (data.images || {})[key];
+    if (img === null || img === 'remove') ids[field] = '';
+    else if (typeof img === 'string' && img) { const c = checkLogo(img); if (c.error) throw new HttpsError('invalid-argument', c.error.replace('logo', key === 'logo' ? 'logo' : key === 'sign' ? 'signature' : 'seal'), { errors: { [key]: c.error } });
+      const id = 'RA-' + nodeCrypto.createHash('sha256').update(c.dataUrl).digest('hex').slice(0, 20).toUpperCase(); ids[field] = id; writes.push([id, c]); }
+  }
+  const now = Timestamp.now(); const batch = db.batch();
+  for (const [id, c] of writes) batch.set(ctx.doc('receiptAssets/' + id), { dataUrl: c.dataUrl, mime: c.mime, bytes: c.bytes, createdAt: now, by: ctx.uid });
+  batch.set(ref, { ...checked.clean, ...ids, updatedAt: now, by: ctx.uid });
+  batch.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'receipt-settings-saved', from: { prefix: old.prefix || '', verify: old.verify !== false }, to: { prefix: checked.clean.prefix, verify: checked.clean.verify }, at: now });
+  await batch.commit(); return { ok: true };
+});
+// Public receipt check, opened from the QR code. Needs no sign-in, so it shows only what proves the receipt: centre, number, date, amount
+// and whether it still stands. The code is 144 random bits, so receipts cannot be guessed or listed; nothing about the student is shown.
+exports.tuitionReceiptVerify = onCall({ memory: '256MiB', timeoutSeconds: 20 }, async (request) => {
+  const token = String((request.data || {}).token || ''); if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) throw new HttpsError('not-found', 'This receipt could not be found.');
+  const v = await db.doc('receiptVerify/' + token).get(); if (!v.exists) throw new HttpsError('not-found', 'This receipt could not be found.');
+  const { tenantId, receiptNo } = v.data(); const r = await db.doc('institutions/' + tenantId + '/receipts/' + receiptNo).get();
+  if (!r.exists || r.data().verifyToken !== token) throw new HttpsError('not-found', 'This receipt could not be found.');
+  const x = r.data(); const valid = x.status === 'posted';
+  return { institutionName: (x.brand && x.brand.name) || x.institutionName || '', receiptNo, paidOn: x.paidOn, amountPaise: x.amountPaise, status: x.status === 'posted' ? 'Paid' : x.status === 'reversed' ? 'Reversed' : x.status === 'refunded' ? 'Refunded' : 'Not valid', valid };
 });
 
 exports.tuitionAttendanceGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {

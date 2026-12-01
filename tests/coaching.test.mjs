@@ -89,8 +89,8 @@ test('the marks save stays inside the exam batch and the maximum cannot change a
   assert.match(bodyOf('coachingMarksSave'), /not in this batch/); assert.match(bodyOf('coachingExamSave'), /Marks are already entered/);
 });
 
-test('receipts carry the logo only for coaching; batch fee fills a new student\'s fee', () => {
-  assert.match(bodyOf('tuitionReceipt'), /config\/logo/); assert.match(bodyOf('tuitionStudentSave'), /b\.data\(\)\.feePaise/);
+test('receipts carry the centre logo (coaching logo, or the tuition studio logo); batch fee fills a new student\'s fee', () => {
+  assert.match(bodyOf('tuitionReceipt'), /liveLogo\(ctx\)/); assert.match(src, /async function liveLogo\(ctx\) \{[^\n]*config\/logo/); assert.match(bodyOf('tuitionStudentSave'), /b\.data\(\)\.feePaise/);
 });
 
 test('screens: no innerHTML, no secrets, every coaching function is wired, teacher menu has no fees', () => {

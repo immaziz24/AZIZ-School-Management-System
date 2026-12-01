@@ -7,7 +7,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = read('functions/index.js');
 const block = src.match(/\/\/ --- tuition rules begin[\s\S]*?\/\/ --- tuition rules end ---/);
 assert.ok(block, 'tuition rules block is missing');
-const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries, checkTuitionPayment, payDetailLine };')();
+const lib = new Function(block[0] + '\n; return { nextCycle, planFor, updatePlan, subjectList, rupeesToPaise, validDate, validTime, todayIST, cycleOf, daysInMonth, dueDateFor, chargeIdFor, chargeStatus, allocatePayment, receiptNoFor, checkStudent, checkBatch, checkPayment, checkAttendanceEntries, checkTuitionPayment, payDetailLine, RECEIPT_NO, RECEIPT_SIZES, receiptNoWith, checkReceiptSettings, amountInWords };')();
 
 const student = { name: 'Anika Sen', className: 'Class 9', guardianName: 'Ravi Sen', guardianMobile: '+91 98300 12345', joiningDate: '2026-11-03', monthlyFee: '500', dueDay: 5 };
 const charge = (id, due, amount, paid = 0) => ({ id, dueDate: due, amountPaise: amount, paidPaise: paid });
@@ -68,7 +68,7 @@ test('attendance entries: no future date, no duplicates, only known statuses and
   assert.ok(lib.checkAttendanceEntries([], '2026-11-20', '2026-11-26').error);
 });
 
-const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentUpdate', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt',
+const CALLABLES = ['tuitionStudentSave', 'tuitionStudentStatus', 'tuitionStudentList', 'tuitionBatchSave', 'tuitionBatchArchive', 'tuitionBatchList', 'tuitionFees', 'tuitionChargeAdjust', 'tuitionPaymentRecord', 'tuitionPaymentUpdate', 'tuitionPaymentReverse', 'tuitionPayments', 'tuitionReceipt', 'tuitionReceiptsBulk', 'tuitionReceiptSettingsGet', 'tuitionReceiptSettingsSave',
   'tuitionAttendanceGet', 'tuitionAttendanceMark', 'tuitionAttendanceHistory', 'tuitionDashboard', 'tuitionReport', 'institutionProfileSave'];
 const bodyOf = (name) => { const i = src.indexOf('exports.' + name + ' = '); assert.ok(i > 0, name + ' missing'); const j = src.indexOf('\nexports.', i + 10); return src.slice(i, j > 0 ? j : undefined); };
 
@@ -97,7 +97,7 @@ test('the client never sends plan, role, status or limits; no secret or rules ch
 });
 
 test('screens, routing and cache are wired', () => {
-  const ui = read('public/tuition-ui.mjs') + read('public/academic-ui.mjs'); for (const n of CALLABLES.filter((x) => x !== 'tuitionBatchList' || true)) assert.ok(ui.includes("'" + n + "'") || n === 'tuitionStudentList' || ui.includes(n), n);
+  const ui = read('public/tuition-ui.mjs') + read('public/academic-ui.mjs') + read('public/receipt.mjs'); for (const n of CALLABLES.filter((x) => x !== 'tuitionBatchList' || true)) assert.ok(ui.includes("'" + n + "'") || n === 'tuitionStudentList' || ui.includes(n), n);
   const inst = read('public/institution.mjs'); assert.match(inst, /mountTuition/); assert.match(inst, /tuition-ui\.mjs/);
   assert.match(read('.htaccess'), /tuition-ui\\\.mjs/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-\d+/); assert.match(read('public/institution.html'), /@media print/);
 });
@@ -173,7 +173,7 @@ test('fee start month: defaults to joining month, later allowed, earlier or bad 
 });
 
 // ---- Batch P1: seven payment methods, each with its own details ----
-const pv = (method, details = {}, extra = {}) => ({ amount: '1000', method, paidOn: '2026-11-26', idempotencyKey: 'abcdef123456', details, ...extra });
+const pv = (method, details = { _: '' }, extra = {}) => ({ amount: '1000', method, paidOn: '2026-11-26', idempotencyKey: 'abcdef123456', details, ...extra });
 const tp = (v) => lib.checkTuitionPayment(v, '2026-11-26');
 test('P1: cash needs only the amount and date and is confirmed at once', () => {
   const r = tp(pv('cash')); assert.equal(r.ok, true); assert.equal(r.clean.pending, ''); assert.equal(r.clean.refKey, '');
@@ -224,4 +224,45 @@ test('P1: the record payment screen has seven methods and never asks for a full 
   const ui = read('public/tuition-ui.mjs');
   for (const m of ['cash', 'upi', 'bank', 'cheque', 'debit_card', 'credit_card', 'other']) assert.ok(ui.includes("'" + m + "'"), m);
   assert.match(ui, /tuitionPaymentUpdate/); assert.match(ui, /last4/); assert.doesNotMatch(ui, /name: ?'(cvv|pin|otp|cardNumber)'/i);
+});
+test('P1: older screens that send no details keep working exactly as before', () => {
+  const r = lib.checkTuitionPayment({ amount: '500', method: 'upi', paidOn: '2026-11-26', idempotencyKey: 'abcdef123456', reference: 'UTR1' }, '2026-11-26');
+  assert.equal(r.ok, true); assert.equal(r.clean.pending, ''); assert.equal(r.clean.reference, 'UTR1');
+  assert.equal(lib.checkTuitionPayment({ amount: '500', method: 'cheque', paidOn: '2026-11-26', idempotencyKey: 'abcdef123456' }, '2026-11-26').clean.pending, '');
+  assert.ok(lib.checkTuitionPayment({ amount: '500', method: 'debit_card', paidOn: '2026-11-26', idempotencyKey: 'abcdef123456' }, '2026-11-26').errors.method);
+});
+
+test('R1: amount in words uses the Indian system and paise', () => {
+  assert.equal(lib.amountInWords(300000), 'Three Thousand Rupees Only');
+  assert.equal(lib.amountInWords(125050), 'One Thousand Two Hundred Fifty Rupees and Fifty Paise Only');
+  assert.equal(lib.amountInWords(100), 'One Rupee Only');
+  assert.equal(lib.amountInWords(1250000000), 'One Crore Twenty Five Lakh Rupees Only');
+});
+test('R1: receipt numbers: prefix-year-sequence or the old R- form, and nothing else', () => {
+  assert.equal(lib.receiptNoWith('AZT', 1, '2026-12-01'), 'AZT-2026-000001');
+  assert.equal(lib.receiptNoWith('', 7, '2026-12-01'), 'R-000007');
+  for (const ok of ['R-000001', 'AZT-2026-000001', 'A1-2027-1234567']) assert.match(ok, lib.RECEIPT_NO, ok);
+  for (const bad of ['ACK-000001', 'azt-2026-000001', 'AZT-26-000001', '../x', 'TOOLONG1-2026-000001', '']) assert.doesNotMatch(bad, lib.RECEIPT_NO, bad);
+  assert.deepEqual(lib.RECEIPT_SIZES, ['a4', 'a5', 'a6', 't80', 't58', 'digital']);
+});
+test('R1: receipt settings are checked; reserved prefixes and bad contacts are refused', () => {
+  const ok = lib.checkReceiptSettings({ prefix: 'azt', email: 'a@b.in', website: 'www.x.in', phone: '+91 98300 12345', defaultSize: 'bogus', guardianMobile: 'x' });
+  assert.ok(ok.ok); assert.equal(ok.clean.prefix, 'AZT'); assert.equal(ok.clean.defaultSize, 'a5'); assert.equal(ok.clean.guardianMobile, 'mask'); assert.equal(ok.clean.verify, true);
+  for (const p of ['R', 'ACK', 'sr', 'A-B', 'A B']) assert.ok(lib.checkReceiptSettings({ prefix: p }).errors.prefix, p);
+  const bad = lib.checkReceiptSettings({ email: 'nope', website: 'bad site', phone: 'abc' }); assert.ok(bad.errors.email && bad.errors.website && bad.errors.phone);
+});
+test('R1: receipt numbers come from one counter in the payment transaction; verification is public but shows only minimal facts', () => {
+  const post = src.slice(src.indexOf('function postTuitionPayment('), src.indexOf('function postTuitionPayment(') + 6000);
+  assert.match(post, /counters/); assert.match(post, /receiptVerify\//); assert.match(post, /randomBytes\(18\)/);
+  const v = bodyOf('tuitionReceiptVerify'); assert.doesNotMatch(v, /studentName|guardian|mobile|details|lines/);
+  assert.match(v, /verifyToken !== token/);
+  assert.match(bodyOf('tuitionReceipt'), /recordedBy|receiptOut/);
+  assert.doesNotMatch(src.slice(src.indexOf('function receiptOut'), src.indexOf('function receiptOut') + 800), /recordedBy:\s*x\.recordedBy/);
+});
+test('R1: the receipt module draws on canvas with no innerHTML, keeps no card numbers, and the verify page is routed', () => {
+  const r = read('public/receipt.mjs'); assert.doesNotMatch(r, /innerHTML|apiKey|secret/); assert.match(r, /export async function renderReceipt/); assert.match(r, /Royal Executive/);
+  for (const k of ['a4', 'a5', 'a6', 't80', 't58', 'digital']) assert.match(r, new RegExp('\\b' + k + ':'));
+  assert.doesNotMatch(read('public/verify.mjs'), /innerHTML/);
+  const ht = read('.htaccess'); assert.match(ht, /verify/); assert.match(ht, /receipt\\\.mjs/);
+  assert.match(read('public/tuition-ui.mjs'), /receipt\.mjs\?v=rx-/); assert.match(read('public/academic-ui.mjs'), /mountReceiptSettings/);
 });
