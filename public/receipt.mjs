@@ -28,7 +28,8 @@ function indian(n) { if (!n) return 'Zero'; const o = []; const cr = Math.floor(
   if (cr) o.push(indian(cr) + ' Crore'); if (l) o.push(w99(l) + ' Lakh'); if (t) o.push(w99(t) + ' Thousand'); if (n) o.push(w999(n)); return o.join(' '); }
 export function amountInWords(paise) { const p = Math.max(0, Math.round(Number(paise) || 0)); const r = Math.floor(p / 100); const ps = p % 100; return indian(r) + ' Rupee' + (r === 1 ? '' : 's') + (ps ? ' and ' + w99(ps) + ' Paise' : '') + ' Only'; }
 const dmy = (s) => (s ? String(s).split('-').reverse().join('-') : '');
-const monthName = (c) => (/^\d{4}-\d{2}$/.test(c || '') ? new Date(c + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthName = (c) => (/^\d{4}-\d{2}$/.test(c || '') ? MON[Number(c.slice(5, 7)) - 1] + ' ' + c.slice(0, 4) : '');
 const clean = (v) => (v === undefined || v === null || Number.isNaN(v) ? '' : String(v).replace(/\s+/g, ' ').trim());
 export const maskMobile = (m, mode) => { const d = clean(m); if (!d || mode === 'hide') return ''; if (mode === 'show') return d; const digits = d.replace(/\D/g, ''); return digits.length > 4 ? 'XXXXXX' + digits.slice(-4) : ''; };
 
@@ -40,15 +41,19 @@ export function statusOf(r) {
   if (r.kind === 'ack') { if (r.status === 'bounced') return ['CHEQUE BOUNCED', C.bad]; if (['failed', 'cancelled'].includes(r.status)) return [r.status.toUpperCase(), C.bad]; return [r.pendingKind === 'clearance' ? 'PENDING CLEARANCE' : 'PENDING VERIFICATION', C.pend]; }
   if (r.status === 'reversed') return ['REVERSED', C.bad]; if (r.status === 'refunded') return ['REFUNDED', C.bad];
   const s = r.payStatus || ((r.balanceAfterPaise || 0) > 0 ? 'partial' : 'paid');
-  return s === 'advance' ? ['ADVANCE PAYMENT', C.paid] : s === 'partial' ? ['PARTIALLY PAID', C.paid] : ['PAID', C.paid];
+  return s === 'advance' ? ['ADVANCE PAYMENT', C.paid] : s === 'partial' ? ['PARTIALLY PAID', C.pend] : ['PAID', C.paid];
 }
+// Verification wording: only a payment confirmed with the Verify step says "Verified". A UTR typed in when the payment was recorded is the
+// centre's own record, so it says so. Account numbers are never printed in full.
+const maskAcct = (v) => clean(v).replace(/\d{5,}/g, (m) => 'XXXX' + m.slice(-4));
+function verification(r, d) { if (r.kind === 'ack') return r.status === 'pending' ? 'Pending verification' : ''; if (d.verifiedOn) return 'Verified on ' + dmy(d.verifiedOn); return d.utr || r.reference ? 'Reference recorded by centre' : ''; }
 export function paymentRows(r) {
-  const d = r.details || {}; const rows = [['Payment method', METHOD[r.method] || clean(r.method).toUpperCase()]]; const add = (k, v) => { if (clean(v)) rows.push([k, clean(v)]); };
-  const confirmed = r.kind !== 'ack'; // every receipt was confirmed when issued; a later reversal is shown by the status and watermark
-  if (r.method === 'upi') { add('UPI app', UPI_APP[d.app]); add('UTR / RRN', d.utr || r.reference); add('Received in', d.account); add('Verification', confirmed ? 'Verified' : 'Pending verification'); }
-  else if (r.method === 'bank') { add('Transfer type', d.mode && d.mode !== 'other' ? d.mode.toUpperCase() : 'Other'); add('Bank', d.senderBank); add('UTR / reference', d.utr || r.reference); add('Received in', d.account); add('Verification', confirmed ? 'Verified' : 'Pending verification'); }
-  else if (r.method === 'cheque') { add('Cheque number', d.chequeNo || r.reference); add('Cheque date', dmy(d.chequeDate)); add('Issuing bank', d.bankName); add('Clearance', d.chequeStatus === 'cleared' ? 'Cleared' : d.chequeStatus === 'bounced' ? 'Bounced' : d.chequeStatus === 'deposited' ? 'Deposited, pending clearance' : confirmed ? 'Cleared' : 'Received, pending deposit'); add('Cleared on', dmy(d.clearedOn)); }
-  else if (r.method === 'debit_card' || r.method === 'credit_card') { add('Card network', NET[d.network]); add('Card', d.last4 ? '**** **** **** ' + d.last4 : ''); add('Transaction reference', d.posRef || r.reference); add('Verification', confirmed ? 'Approved' : 'Pending verification'); }
+  const d = r.details || {}; const rows = [['Payment method', METHOD[r.method] || clean(r.method).toUpperCase()]]; const add = (k, v) => { const t = clean(v); if (t && !/^(undefined|null|nan)$/i.test(t)) rows.push([k, t]); };
+  add(r.kind === 'ack' ? 'Received on' : 'Payment date', dmy(r.paidOn));
+  if (r.method === 'upi') { add('UPI app', UPI_APP[d.app]); add('UTR / RRN', d.utr || r.reference); add('Received in', maskAcct(d.account)); add('Verification', verification(r, d)); }
+  else if (r.method === 'bank') { add('Transfer type', d.mode && d.mode !== 'other' ? d.mode.toUpperCase() : ''); add('Bank name', d.senderBank); add('Transaction reference', d.utr || r.reference); add('Received in', maskAcct(d.account)); add('Verification', verification(r, d)); }
+  else if (r.method === 'cheque') { add('Cheque number', d.chequeNo || r.reference); add('Cheque date', dmy(d.chequeDate)); add('Bank name', d.bankName); add('Clearance status', d.chequeStatus === 'cleared' || (r.kind !== 'ack' && !d.chequeStatus) ? 'Cleared' + (d.clearedOn ? ' on ' + dmy(d.clearedOn) : '') : d.chequeStatus === 'bounced' ? 'Bounced' : d.chequeStatus === 'deposited' ? 'Deposited, pending clearance' : 'Received, pending clearance'); }
+  else if (r.method === 'debit_card' || r.method === 'credit_card') { add('Card network', NET[d.network]); add('Card', d.last4 ? 'XXXX XXXX XXXX ' + d.last4 : ''); add('Transaction reference', d.posRef || r.reference); add('Verification', d.verifiedOn ? 'Verified on ' + dmy(d.verifiedOn) : r.kind === 'ack' ? 'Pending verification' : ''); }
   else if (r.method === 'other') { add('Paid by', d.description); add('Reference', d.reference || r.reference); }
   else if (r.method !== 'cash') add('Reference', r.reference);
   add('Received by', d.receivedBy || r.collectedBy); add('Remarks', r.note);
@@ -96,13 +101,14 @@ function buildBlocks(r, S, img, copy) {
   const lineH = b * 1.45;
   // A. Centre header
   add({ key: 'header', measure: (g, W) => {
-    const logoS = img.logo ? (wide ? b * 7.2 : mono ? b * 6 : b * 5.6) : 0; F(g, 700, b * (wide ? 2.3 : 1.9), SERIF);
-    const tw = wide ? W - (logoS ? logoS + b * 2.2 : 0) - S.pad * 2 : W - S.pad * 2; const nameLines = wrap(g, brand.name || '', tw).slice(0, 2);
+    const logoS = img.logo ? (wide ? b * 7.2 : mono ? b * 6 : b * 5.6) : 0; let ns = b * (wide ? 2.3 : 1.9); F(g, 700, ns, SERIF);
+    const tw = wide ? W - (logoS ? logoS + b * 2.2 : 0) - S.pad * 2 : W - S.pad * 2; let nameLines = wrap(g, brand.name || '', tw);
+    if (nameLines.length > 2) { ns *= 0.82; F(g, 700, ns, SERIF); nameLines = wrap(g, brand.name || '', tw).slice(0, 3); } // a long name gets a slightly smaller size and a third line instead of being cut
     const contact = [brand.phone, brand.email, brand.website].map(clean).filter(Boolean);
     F(g, 400, b * 0.92, SANS); const addr = wrap(g, brand.address || '', tw).slice(0, 2); const cl = wrap(g, contact.join('  ·  '), tw).slice(0, 2);
-    const textH = nameLines.length * b * 2.5 + (clean(brand.tagline) ? b * 1.5 : 0) + (addr.length + cl.length) * b * 1.3;
+    const textH = nameLines.length * ns * 1.09 + (clean(brand.tagline) ? b * 1.5 : 0) + (clean(brand.owner) ? b * 1.45 : 0) + (addr.length + cl.length) * b * 1.3;
     const h = wide ? Math.max(logoS, textH) + b * 4 : (logoS ? logoS + b * 2.6 : 0) + textH + b * 3.2;
-    return { h, nameLines, addr, cl, logoS, tw };
+    return { h, nameLines, addr, cl, logoS, tw, ns };
   }, draw: (g, x, y, W, m) => {
     if (!mono) { g.fillStyle = C.black; g.fillRect(0, y, W, m.h); g.fillStyle = C.gold; g.fillRect(0, y + m.h - b * 0.28, W, b * 0.28); }
     const fg = mono ? '#000' : C.white; const sub = mono ? '#000' : '#C9CED8'; let ty; let tx; const center = !wide;
@@ -110,16 +116,18 @@ function buildBlocks(r, S, img, copy) {
       const lx = wide ? S.pad : (W - lw) / 2; const ly = wide ? y + (m.h - lh) / 2 : y + b * 1.6;
       if (!mono) { g.fillStyle = C.white; rr(g, lx - b * 0.5, ly - b * 0.5, lw + b, lh + b, b * 0.5); g.fill(); }
       if (mono) g.filter = 'grayscale(1)'; g.drawImage(img.logo, lx, ly, lw, lh); g.filter = 'none'; }
-    if (wide) { tx = S.pad + (m.logoS ? m.logoS * 1.6 > 0 ? Math.min(m.logoS * 1.6, m.logoS + b * 2.2) + b * 0.4 : 0 : 0); const textH = m.nameLines.length * b * 2.5 + (clean(brand.tagline) ? b * 1.5 : 0) + (m.addr.length + m.cl.length) * b * 1.3; ty = y + (m.h - textH) / 2 + b * 1.9; }
+    if (wide) { tx = S.pad + (m.logoS ? m.logoS * 1.6 > 0 ? Math.min(m.logoS * 1.6, m.logoS + b * 2.2) + b * 0.4 : 0 : 0); const textH = m.nameLines.length * m.ns * 1.09 + (clean(brand.tagline) ? b * 1.5 : 0) + (clean(brand.owner) ? b * 1.45 : 0) + (m.addr.length + m.cl.length) * b * 1.3; ty = y + (m.h - textH) / 2 + b * 1.9; }
     else { tx = W / 2; ty = y + (m.logoS ? b * 1.6 + m.logoS + b * 0.9 + b * 1.9 : b * 2.6); }
     g.textAlign = center ? 'center' : 'left'; g.textBaseline = 'alphabetic';
-    g.fillStyle = mono ? '#000' : C.gold; F(g, 700, b * (wide ? 2.3 : 1.9), SERIF); for (const l of m.nameLines) { g.fillText(l, tx, ty); ty += b * 2.5; }
+    g.fillStyle = mono ? '#000' : C.gold; F(g, 700, m.ns, SERIF); for (const l of m.nameLines) { g.fillText(l, tx, ty); ty += m.ns * 1.09; }
     ty -= b * 0.6; if (clean(brand.tagline)) { F(g, 'italic 400', b * 1.05, SERIF); g.fillStyle = mono ? '#000' : C.gold; g.fillText(fit(g, brand.tagline, m.tw), tx, ty + b * 0.6); ty += b * 1.5; }
+    if (clean(brand.owner)) { F(g, 600, b * 0.98, SANS); g.fillStyle = mono ? '#000' : '#EFE6CF'; g.fillText(fit(g, brand.owner, m.tw), tx, ty + b * 0.85); ty += b * 1.45; }
     F(g, 400, b * 0.92, SANS); g.fillStyle = sub; for (const l of [...m.addr, ...m.cl]) { ty += b * 1.3; g.fillText(l, tx, ty); }
     g.textAlign = 'left'; void fg;
   } });
   // B. Title, number, date, status
-  add({ key: 'title', measure: () => ({ h: wide ? b * 6.6 : b * 11 }), draw: (g, x, y, W) => {
+  const tLine = wide ? b * 6.4 : isAck ? b * 10.6 : b * 9.5;
+  add({ key: 'title', measure: () => ({ h: tLine + b * 0.2 }), draw: (g, x, y, W) => {
     const top = y + b * 2.6; g.textBaseline = 'alphabetic';
     const title = isAck ? 'PAYMENT ACKNOWLEDGEMENT' : 'FEE PAYMENT RECEIPT';
     const meta = [(isAck ? 'Ack. No. ' : 'Receipt No. ') + r.receiptNo, 'Date ' + dmy(r.paidOn), r.time ? 'Time ' + r.time : ''].filter(Boolean);
@@ -130,13 +138,13 @@ function buildBlocks(r, S, img, copy) {
       F(g, 700, b * 1.35, SANS); spaced(g, b * 0.32); g.fillStyle = gold; g.fillText(title, S.pad, top); spaced(g, 0);
       F(g, 500, b * 0.98, SANS); g.fillStyle = ink; g.fillText(meta.join('   ·   '), S.pad, top + b * 2);
       pill(W - S.pad, top - b * 1.55, 'right');
-      F(g, 600, b * 0.78, SANS); g.fillStyle = mute; spaced(g, b * 0.15); g.textAlign = 'right'; g.fillText(isAck ? 'NOT A FEE RECEIPT' : copy === 'duplicate' ? 'DUPLICATE COPY' : 'ORIGINAL', W - S.pad, top + b * 2); g.textAlign = 'left'; spaced(g, 0);
+      F(g, 600, b * 0.78, SANS); g.fillStyle = mute; spaced(g, b * 0.15); g.textAlign = 'right'; if (isAck) g.fillText('NOT A FEE RECEIPT', W - S.pad, top + b * 2); g.textAlign = 'left'; spaced(g, 0);
     } else {
       g.textAlign = 'center'; F(g, 700, b * 1.2, SANS); spaced(g, b * 0.25); g.fillStyle = gold; g.fillText(title, W / 2, top); spaced(g, 0);
       F(g, 500, b * 0.92, SANS); g.fillStyle = ink; g.fillText(meta[0], W / 2, top + b * 1.7); g.fillText(meta.slice(1).join(' · '), W / 2, top + b * 3.1);
-      pill(W / 2, top + b * 4.1, 'center'); F(g, 600, b * 0.72, SANS); g.fillStyle = mute; g.textAlign = 'center'; g.fillText(isAck ? 'NOT A FEE RECEIPT' : copy === 'duplicate' ? 'DUPLICATE COPY' : 'ORIGINAL', W / 2, top + b * 7.4); g.textAlign = 'left';
+      pill(W / 2, top + b * 4.1, 'center'); F(g, 600, b * 0.72, SANS); g.fillStyle = mute; g.textAlign = 'center'; if (isAck) g.fillText('NOT A FEE RECEIPT', W / 2, top + b * 7.4); g.textAlign = 'left';
     }
-    g.strokeStyle = mono ? '#000' : C.gold; g.lineWidth = b * 0.08; if (mono) g.setLineDash([b * 0.5, b * 0.4]); g.beginPath(); g.moveTo(S.pad, y + (wide ? b * 6.4 : b * 10.6)); g.lineTo(W - S.pad, y + (wide ? b * 6.4 : b * 10.6)); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = mono ? '#000' : C.gold; g.lineWidth = b * 0.08; if (mono) g.setLineDash([b * 0.5, b * 0.4]); g.beginPath(); g.moveTo(S.pad, y + tLine); g.lineTo(W - S.pad, y + tLine); g.stroke(); g.setLineDash([]);
   } });
   // C. Student
   const sRows = [['Student name', r.studentName], L.showStudentId === false ? null : ['Student ID', r.studentCode || r.studentId], ['Admission no.', r.admissionNo], ['Class', r.className], L.showBatch === false ? null : ['Batch', r.batchName],
@@ -145,8 +153,8 @@ function buildBlocks(r, S, img, copy) {
   // D. Fee particulars
   const rows = feeRows(r);
   if (rows.length) {
-    const showDisc = rows.some((x) => x.disc > 0); const showLate = rows.some((x) => x.late > 0); const showPeriod = rows.some((x) => x.period);
-    const cols = wide ? [['No.', 0.07, 'left'], ['Fee particulars', 0, 'left'], ...(showPeriod ? [['Fee period', 0.17, 'left']] : []), ...(showDisc || showLate ? [['Fee', 0.13, 'right']] : []), ...(showDisc ? [['Discount', 0.13, 'right']] : []), ...(showLate ? [['Late fee', 0.12, 'right']] : []), ['Amount', 0.16, 'right']] : null;
+    const showDisc = rows.some((x) => x.disc > 0); const showLate = rows.some((x) => x.late > 0); const showPeriod = rows.some((x) => x.period); const showFee = showDisc || showLate || rows.some((x) => x.orig != null && x.orig !== x.paid);
+    const cols = wide ? [['No.', 0.07, 'left'], ['Fee particulars', 0, 'left'], ...(showPeriod ? [['Fee period', 0.15, 'left']] : []), ...(showFee ? [['Fee', 0.13, 'right']] : []), ...(showDisc ? [['Discount', 0.12, 'right']] : []), ...(showLate ? [['Late fee', 0.11, 'right']] : []), [showFee ? 'Paid now' : 'Amount', 0.15, 'right']] : null;
     const head = { key: 'thead', keepWithNext: true, measure: () => ({ h: b * (S.mono ? 2.6 : 3) + b * 0.8 }), draw: (g, x, y, W) => {
       const yy = y + b * 0.8; if (!mono) { g.fillStyle = C.black; rr(g, S.pad, yy, W - S.pad * 2, b * 3, b * 0.4); g.fill(); } else { g.strokeStyle = '#000'; g.lineWidth = b * 0.12; g.beginPath(); g.moveTo(S.pad, yy); g.lineTo(W - S.pad, yy); g.moveTo(S.pad, yy + b * 2.6); g.lineTo(W - S.pad, yy + b * 2.6); g.stroke(); }
       F(g, 700, b * 0.82, SANS); spaced(g, b * 0.1); g.fillStyle = mono ? '#000' : C.gold; const by = yy + (mono ? b * 1.75 : b * 1.95);
@@ -157,69 +165,79 @@ function buildBlocks(r, S, img, copy) {
     add({ ...head, table: true });
     rows.forEach((row, i) => add({ key: 'row', table: true, repeat: head, measure: (g, W) => {
       if (cols) { const cw = colsX(cols, W, S.pad)[1][3]; F(g, 600, b, SANS); const l1 = wrap(g, row.cat, cw); F(g, 400, b * 0.85, SANS); const l2 = row.desc ? wrap(g, row.desc, cw) : []; return { h: b * 1.0 + l1.length * lineH + l2.length * b * 1.25 + b * 0.9, l1, l2 }; }
-      F(g, 600, b, SANS); const w = W - S.pad * 2 - b * 9; const l1 = wrap(g, row.no + '. ' + row.cat, w); const extra = [row.period, row.desc, row.disc ? 'Discount ' + money(row.disc) : '', row.late ? 'Late fee ' + money(row.late) : ''].filter(Boolean);
+      F(g, 600, b, SANS); const w = W - S.pad * 2 - b * 9; const l1 = wrap(g, row.no + '. ' + row.cat, w); const extra = [row.period, row.desc, row.orig != null && row.orig !== row.paid ? 'Fee ' + money(row.orig) : '', row.disc ? 'Discount ' + money(row.disc) : '', row.late ? 'Late fee ' + money(row.late) : ''].filter(Boolean);
       return { h: b * 0.9 + l1.length * lineH + extra.length * b * 1.25 + b * 0.7, l1, extra };
     }, draw: (g, x, y, W, m) => {
       if (!mono && i % 2 === 1) { g.fillStyle = C.ivory; g.fillRect(S.pad, y, W - S.pad * 2, m.h); }
       g.strokeStyle = mono ? '#000' : C.line; g.lineWidth = b * 0.06; if (mono) g.setLineDash([b * 0.3, b * 0.3]); g.beginPath(); g.moveTo(S.pad, y + m.h); g.lineTo(W - S.pad, y + m.h); g.stroke(); g.setLineDash([]);
       const base = y + b * 0.9 + b * 1.05; g.fillStyle = ink;
       if (cols) { const X = colsX(cols, W, S.pad); let cy = base; F(g, 600, b, SANS); m.l1.forEach((l) => { g.fillText(l, X[1][1], cy); cy += lineH; }); F(g, 400, b * 0.85, SANS); g.fillStyle = mute; m.l2.forEach((l) => { g.fillText(l, X[1][1], cy - b * 0.2); cy += b * 1.25; });
-        F(g, 500, b, SANS); g.fillStyle = ink; for (const [t, cx, al] of X) { const v = t === 'No.' ? String(row.no) : t === 'Fee period' ? row.period : t === 'Fee' ? money(row.orig ?? row.net ?? row.paid) : t === 'Discount' ? (row.disc ? '− ' + money(row.disc) : '') : t === 'Late fee' ? (row.late ? money(row.late) : '') : t === 'Amount' ? money(row.paid) : null;
-          if (v === null || v === '') continue; g.textAlign = al; if (t === 'Amount') F(g, 700, b, SANS); g.fillText(v, cx, base); F(g, 500, b, SANS); } g.textAlign = 'left'; }
+        F(g, 500, b, SANS); g.fillStyle = ink; for (const [t, cx, al] of X) { const v = t === 'No.' ? String(row.no) : t === 'Fee period' ? row.period : t === 'Fee' ? money(row.orig ?? row.net ?? row.paid) : t === 'Discount' ? (row.disc ? '− ' + money(row.disc) : '') : t === 'Late fee' ? (row.late ? money(row.late) : '') : t === 'Amount' || t === 'Paid now' ? money(row.paid) : null;
+          if (v === null || v === '') continue; g.textAlign = al; if (t === 'Amount' || t === 'Paid now') F(g, 700, b, SANS); g.fillText(v, cx, base); F(g, 500, b, SANS); } g.textAlign = 'left'; }
       else { let cy = base; F(g, 600, b, SANS); m.l1.forEach((l) => { g.fillText(l, S.pad + b * 0.8, cy); cy += lineH; }); F(g, 400, b * 0.85, SANS); g.fillStyle = mute; m.extra.forEach((l) => { g.fillText(l, S.pad + b * 0.8 + b * 1.4, cy - b * 0.2); cy += b * 1.25; });
         F(g, 700, b, SANS); g.fillStyle = ink; g.textAlign = 'right'; g.fillText(money(row.paid), W - S.pad - b * 0.8, base); g.textAlign = 'left'; }
     } }));
   }
-  // E. Financial summary: the amount received is the largest figure, with the balance beside it and the words beneath.
-  const sum = [];
+  // E. Financial summary. For the fees on this receipt: total payable - discount - paid before - received now = remaining. Older receipts that did not
+  // keep those details show the amounts they did keep. The amount received is the largest figure, with its words just beneath it.
+  const sum = []; let remaining = r.balanceAfterPaise || 0; let otherDue = 0;
   if (!isAck) {
-    if ((r.previousDuePaise || 0) > 0 && (r.previousDuePaise || 0) !== r.payableBeforePaise) sum.push(['Previous outstanding', money(r.previousDuePaise)]);
-    if ((r.currentDuePaise || 0) > 0 && (r.previousDuePaise || 0) > 0) sum.push(['Current charges', money(r.currentDuePaise)]);
-    if (r.payableBeforePaise != null && r.payableBeforePaise > 0) sum.push(['Total payable', money(r.payableBeforePaise)]);
-    if ((r.advancePaise || 0) > 0) sum.push(['Advance credit added', money(r.advancePaise)]);
+    const fl = (r.lines || []).filter((l) => l.kind !== 'advance'); const itemised = fl.length > 0 && fl.every((l) => l.dueBeforePaise != null && (l.netPaise != null || l.originalPaise != null));
+    const tot = (f) => fl.reduce((t, l) => t + (Number(f(l)) || 0), 0);
+    if (itemised) {
+      const orig = tot((l) => l.originalPaise ?? l.netPaise); const disc = tot((l) => l.discountPaise || 0); const net = tot((l) => l.netPaise ?? ((l.originalPaise || 0) - (l.discountPaise || 0)));
+      const before = Math.max(0, net - tot((l) => l.dueBeforePaise)); remaining = Math.max(0, tot((l) => l.dueBeforePaise) - tot((l) => l.amountPaise)); otherDue = Math.max(0, (r.balanceAfterPaise || 0) - remaining);
+      sum.push(['Total payable', money(orig)]); if (disc > 0) sum.push(['Discount / concession', '− ' + money(disc)]); if (before > 0) sum.push(['Previously paid', '− ' + money(before)]);
+    } else {
+      const payable = r.payableBeforePaise > 0 ? r.payableBeforePaise : (r.amountPaise || 0) - (r.advancePaise || 0) + (r.balanceAfterPaise || 0); if (payable > 0) sum.push(['Total payable', money(payable)]);
+    }
+    if ((r.advancePaise || 0) > 0) sum.push(['Kept as advance', money(r.advancePaise)]);
     if ((r.advanceTotalPaise || 0) > (r.advancePaise || 0)) sum.push(['Advance credit available', money(r.advanceTotalPaise)]);
-    if (r.nextDueDate && (r.balanceAfterPaise || 0) >= 0) sum.push(['Next payment due', dmy(r.nextDueDate)]);
+    if (otherDue > 0) sum.push(['Other fees still due', money(otherDue)]);
+    if (r.nextDueDate && remaining + otherDue > 0) sum.push(['Next payment due', dmy(r.nextDueDate)]);
   }
-  add({ key: 'summary', measure: (g, W) => {
-    const inner = W - S.pad * 2; F(g, 'italic 400', b * 0.95, SERIF); const words = wrap(g, (isAck ? 'Received, not yet confirmed: ' : '') + (r.amountWords || amountInWords(r.amountPaise)), wide ? inner * 0.55 - b * 2 : inner - b * 2);
-    const left = sum.length * b * 1.75; const right = b * 5.6 + (isAck ? 0 : b * 2.4);
-    return { h: (wide ? Math.max(left + b * 1.4, right) + words.length * b * 1.35 + b * 2.4 : left + right + words.length * b * 1.35 + b * 3.4) + b * 1.2, words };
+  const remCol = mono ? '#000' : remaining > 0 ? C.bad : C.paid;
+  add({ key: 'summary', gap: true, measure: (g, W) => {
+    const inner = W - S.pad * 2; const rw = wide && sum.length ? inner * 0.44 - b * 1.6 : inner - b * 2.8; F(g, 'italic 400', b * 0.92, SERIF); const words = wrap(g, (r.amountWords || amountInWords(r.amountPaise)), rw);
+    const right = b * 2.0 + b * 3.3 + words.length * b * 1.3 + (isAck ? 0 : b * 2.0); const left = sum.length * b * 1.75;
+    return { h: b * 1.0 + (wide ? Math.max(left + b * 0.6, right) : left + (sum.length ? b * 0.8 : 0) + right) + b * 2.2, words, rw };
   }, draw: (g, x, y, W, m) => {
-    const top = y + b * 1.2; const h = m.h - b * 1.2; const inner = W - S.pad * 2;
+    const top = y + b * 1.0; const h = m.h - b * 1.0; const inner = W - S.pad * 2;
     if (!mono) { g.fillStyle = C.ivory; rr(g, S.pad, top, inner, h, b * 0.6); g.fill(); g.fillStyle = C.gold; g.fillRect(S.pad, top, b * 0.35, h); } else { g.strokeStyle = '#000'; g.lineWidth = b * 0.12; rr(g, S.pad, top, inner, h, b * 0.3); g.stroke(); }
-    const bigX = wide ? S.pad + inner * 0.55 : S.pad + b * 1.4; let by = top + b * 2.2;
-    const big = () => { g.textAlign = wide ? 'left' : 'left'; F(g, 700, b * 0.82, SANS); spaced(g, b * 0.18); g.fillStyle = mono ? '#000' : C.dgold; g.fillText(isAck ? 'AMOUNT RECEIVED (PENDING)' : 'AMOUNT RECEIVED', bigX, by); spaced(g, 0);
-      F(g, 700, b * (wide ? 3.1 : 2.7), SANS); g.fillStyle = mono ? '#000' : isAck ? C.pend : C.paid; g.fillText(money(r.amountPaise), bigX, by + b * 3.4);
-      if (!isAck) { F(g, 600, b * 0.98, SANS); g.fillStyle = ink; g.fillText('Remaining balance  ' + money(r.balanceAfterPaise || 0), bigX, by + b * 5.5); } };
-    if (wide) { big(); let ly = top + b * 2.2; for (const [k, v] of sum) { F(g, 400, b * 0.95, SANS); g.fillStyle = mute; g.fillText(k, S.pad + b * 1.6, ly); F(g, 600, b * 0.95, SANS); g.fillStyle = ink; g.textAlign = 'right'; g.fillText(v, S.pad + inner * 0.5, ly); g.textAlign = 'left'; ly += b * 1.75; }
-      if (sum.length) { g.strokeStyle = mono ? '#000' : C.line; g.lineWidth = b * 0.06; g.beginPath(); g.moveTo(S.pad + inner * 0.53, top + b * 1.2); g.lineTo(S.pad + inner * 0.53, top + h - m.words.length * b * 1.35 - b * 1.8); g.stroke(); }
-      by = top + h - m.words.length * b * 1.35 - b * 0.5; }
-    else { let ly = by; for (const [k, v] of sum) { F(g, 400, b * 0.92, SANS); g.fillStyle = mute; g.fillText(k, S.pad + b * 1.4, ly); F(g, 600, b * 0.92, SANS); g.fillStyle = ink; g.textAlign = 'right'; g.fillText(v, W - S.pad - b * 1.2, ly); g.textAlign = 'left'; ly += b * 1.75; } by = ly + b * 0.4; big(); by = by + b * (isAck ? 5.2 : 7.4); }
-    F(g, 'italic 400', b * 0.95, SERIF); g.fillStyle = ink; g.textAlign = 'left'; const wx = wide ? S.pad + b * 1.6 : S.pad + b * 1.4; m.words.forEach((l, i) => g.fillText(l, wx, by + i * b * 1.35));
+    const lx = S.pad + b * 1.6; const lr = wide ? S.pad + inner * 0.5 : W - S.pad - b * 1.2; let ly = top + b * 2.3;
+    for (const [k, v] of sum) { F(g, 400, b * 0.95, SANS); g.fillStyle = mute; g.textAlign = 'left'; g.fillText(k, lx, ly); F(g, 600, b * 0.95, SANS); g.fillStyle = ink; g.textAlign = 'right'; g.fillText(v, lr, ly); g.textAlign = 'left'; ly += b * 1.75; }
+    if (wide && sum.length) { g.strokeStyle = mono ? '#000' : C.line; g.lineWidth = b * 0.06; g.beginPath(); g.moveTo(S.pad + inner * 0.53, top + b * 1.1); g.lineTo(S.pad + inner * 0.53, top + h - b * 1.1); g.stroke(); }
+    const bx = wide && sum.length ? S.pad + inner * 0.56 : lx; let by = wide ? top + b * 2.3 : ly + (sum.length ? b * 0.6 : 0);
+    F(g, 700, b * 0.8, SANS); spaced(g, b * 0.18); g.fillStyle = mono ? '#000' : C.dgold; g.fillText(isAck ? 'AMOUNT RECEIVED (PENDING)' : 'AMOUNT RECEIVED', bx, by); spaced(g, 0);
+    by += b * 3.3; F(g, 700, b * (wide ? 2.9 : 2.6), SANS); g.fillStyle = mono ? '#000' : isAck ? C.pend : C.paid; g.fillText(money(r.amountPaise), bx, by);
+    F(g, 'italic 400', b * 0.92, SERIF); g.fillStyle = ink; m.words.forEach((l) => { by += b * 1.3; g.fillText(l, bx, by); });
+    if (!isAck) { by += b * 2.0; F(g, 500, b * 0.95, SANS); g.fillStyle = mute; const lab = 'Remaining balance  '; g.fillText(lab, bx, by); const lw = g.measureText(lab).width; F(g, 700, b * 1.05, SANS); g.fillStyle = remCol; g.fillText(money(remaining), bx + lw, by); }
   } });
   // F. Payment information
   add(gridBlock('Payment information', paymentRows(r), { b, S, ink, mute, gold, mono, cols: wide ? 2 : 1 }));
   if (isAck) add(noteBlock(r.pendingKind === 'clearance' ? 'This cheque is pending clearance. The fee is not marked as paid and an official receipt will be issued after the bank clears the cheque.' : 'This payment is pending verification. The fee is not marked as paid and an official receipt will be issued after the payment is verified.', { b, S, col: mono ? '#000' : C.pend }));
   if (r.status === 'reversed' && r.reverseReason) add(noteBlock('Reversed: ' + r.reverseReason, { b, S, col: mono ? '#000' : C.bad }));
   // G. Verification QR, signature and seal
-  const hasSign = !!(img.sign || img.seal || clean(L.signName)); const qr = r.verifyUrl && !isAck ? qrMatrix(r.verifyUrl) : null;
-  if (hasSign || qr) add({ key: 'auth', measure: () => ({ h: (wide ? b * 10 : (qr ? b * 10.5 : 0) + (hasSign ? b * 9.5 : 0)) + b * 1.2 }), draw: (g, x, y, W) => {
-    const top = y + b * 1.2; const qs = wide ? b * 8.2 : b * 8;
+  // The signatory box is always there, with a line to sign by hand when no signature is uploaded.
+  const signName = clean(L.signName) || clean(brand.owner); const hasSign = true; const qr = r.verifyUrl && !isAck ? qrMatrix(r.verifyUrl) : null;
+  if (hasSign || qr) add({ key: 'auth', measure: () => ({ h: (wide ? b * 10.4 : (qr ? b * 11 : 0) + (hasSign ? b * 9.5 : 0)) + b * 1.2 }), draw: (g, x, y, W) => {
+    const top = y + b * 1.2; const qs = wide ? b * 9.4 : b * 9;
     if (qr) { const qx = wide ? S.pad : (W - qs) / 2; drawQR(g, qr, qx, top, qs); F(g, 600, b * 0.78, SANS); g.fillStyle = mute; g.textAlign = wide ? 'left' : 'center';
-      if (wide) { g.fillText('Scan to verify this receipt', qx + qs + b * 1.2, top + b * 2.4); F(g, 400, b * 0.72, SANS); g.fillText('azizschoolmanagementsystem.com/verify', qx + qs + b * 1.2, top + b * 3.7); }
+      if (wide) { g.fillStyle = ink; g.fillText('Scan to verify this receipt', qx + qs + b * 1.2, top + b * 2.6); F(g, 400, b * 0.76, SANS); g.fillStyle = mute; g.fillText('Receipt ' + r.receiptNo, qx + qs + b * 1.2, top + b * 3.9); g.fillText('azizschoolmanagementsystem.com/verify', qx + qs + b * 1.2, top + b * 5.1); }
       else g.fillText('Scan to verify', W / 2, top + qs + b * 1.2); g.textAlign = 'left'; }
     if (hasSign) { const sw = wide ? Math.min(b * 22, W * 0.36) : W - S.pad * 2; const sx = wide ? W - S.pad - sw : S.pad; const sy = wide ? top : top + (qr ? b * 10.5 : 0); const cx = sx + sw / 2; const lineY = sy + b * 6.4;
       if (img.seal) { const s = b * 7.2; const k = Math.min(s / img.seal.width, s / img.seal.height); g.globalAlpha = mono ? 0.5 : 0.85; if (mono) g.filter = 'grayscale(1)'; g.drawImage(img.seal, sx + (wide ? b * 0.2 : sw * 0.08), sy - b * 0.2, img.seal.width * k, img.seal.height * k); g.globalAlpha = 1; g.filter = 'none'; }
       if (img.sign) { const k = Math.min(b * 12 / img.sign.width, b * 4.6 / img.sign.height); const w = img.sign.width * k; const hh = img.sign.height * k; if (mono) g.filter = 'grayscale(1)'; g.drawImage(img.sign, cx - w / 2, lineY - hh - b * 0.2, w, hh); g.filter = 'none'; }
       g.strokeStyle = mono ? '#000' : C.dgold; g.lineWidth = b * 0.08; g.beginPath(); g.moveTo(cx - b * 7, lineY); g.lineTo(cx + b * 7, lineY); g.stroke();
-      g.textAlign = 'center'; F(g, 600, b * 0.9, SANS); g.fillStyle = ink; g.fillText(clean(L.signName) || 'Authorised Signatory', cx, lineY + b * 1.5);
-      F(g, 400, b * 0.78, SANS); g.fillStyle = mute; g.fillText(clean(L.signName) ? (clean(L.signTitle) || 'Authorised Signatory') : '', cx, lineY + b * 2.7); g.textAlign = 'left'; }
+      g.textAlign = 'center'; F(g, 600, b * 0.9, SANS); g.fillStyle = ink; g.fillText(signName || 'Authorised Signatory', cx, lineY + b * 1.5);
+      F(g, 400, b * 0.78, SANS); g.fillStyle = mute; g.fillText(signName ? (clean(L.signTitle) || 'Authorised Signatory') : '', cx, lineY + b * 2.7); g.textAlign = 'left'; }
   } });
   // H. Footer
-  add({ key: 'footer', measure: () => ({ h: b * 5.4 }), draw: (g, x, y, W) => {
+  add({ key: 'footer', measure: () => ({ h: wide ? b * 5.4 : b * 6.6 }), draw: (g, x, y, W) => {
     g.strokeStyle = mono ? '#000' : C.gold; g.lineWidth = b * 0.06; g.beginPath(); g.moveTo(S.pad, y + b * 1.2); g.lineTo(W - S.pad, y + b * 1.2); g.stroke();
     g.textAlign = 'center'; F(g, 'italic 400', b * 1.0, SERIF); g.fillStyle = ink; g.fillText(fit(g, isAck ? 'Thank you. You will receive the receipt once the payment is confirmed.' : clean(L.thanks) || 'Thank you for your payment.', W - S.pad * 2), W / 2, y + b * 2.9);
-    F(g, 400, b * 0.7, SANS); g.fillStyle = mute; g.fillText((hasSign ? '' : 'This is a computer-generated ' + (isAck ? 'acknowledgement' : 'receipt') + '.  ·  ') + 'Powered by AZIZ School Management System', W / 2, y + b * 4.3); g.textAlign = 'left';
+    F(g, 400, b * 0.7, SANS); g.fillStyle = mute; const gen = 'This is a computer-generated ' + (isAck ? 'acknowledgement' : 'receipt') + '.'; const pw = 'Powered by AZIZ School Management System.';
+    if (wide) g.fillText(gen + '  ·  ' + pw, W / 2, y + b * 4.3); else { g.fillText(fit(g, gen, W - S.pad * 2), W / 2, y + b * 4.3); g.fillText(fit(g, pw, W - S.pad * 2), W / 2, y + b * 5.4); } g.textAlign = 'left'; void hasSign;
   } });
   return blocks;
 }
@@ -250,7 +268,7 @@ function noteBlock(text, { b, S, col }) {
   return { key: 'note', measure: (g, W) => { F(g, 600, b * 0.92, SANS); const lines = wrap(g, text, W - S.pad * 2 - b * 2); return { h: lines.length * b * 1.35 + b * 2.6, lines }; },
     draw: (g, x, y, W, m) => { g.strokeStyle = col; g.lineWidth = b * 0.1; rr(g, S.pad, y + b * 0.8, W - S.pad * 2, m.h - b * 0.8, b * 0.4); g.stroke(); F(g, 600, b * 0.92, SANS); g.fillStyle = col; m.lines.forEach((l, i) => g.fillText(l, S.pad + b, y + b * 2.4 + i * b * 1.35)); } };
 }
-function drawQR(g, m0, x, y, size) { const m = m0.modules || m0; const n = m.length; const q = 2; const cell = size / (n + q * 2); g.fillStyle = '#FFFFFF'; g.fillRect(x, y, size, size); g.fillStyle = '#000000';
+function drawQR(g, m0, x, y, size) { const m = m0.modules || m0; const n = m.length; const q = 3; const cell = size / (n + q * 2); g.fillStyle = '#FFFFFF'; g.fillRect(x, y, size, size); g.fillStyle = '#000000';
   for (let r = 0; r < n; r += 1) for (let c = 0; c < n; c += 1) if (m[r][c]) g.fillRect(x + (c + q) * cell, y + (r + q) * cell, cell + 0.02, cell + 0.02); }
 
 // Draws the receipt and returns the pages: [{ canvas, mmW, mmH }].
@@ -270,6 +288,11 @@ export async function renderReceipt(r, { size = 'a5', copy = 'original' } = {}) 
       if (blk.key === 'row' && blk.repeat) { const hm = blk.repeat.measure(probe, W); cur.items.push([blk.repeat, hm, cur.y]); cur.y += hm.h; } }
     cur.items.push([blk, m, cur.y]); cur.y += m.h;
   }
+  // On a fixed page, spare height is shared out between the sections (a little each, never more than about 6 mm), so the receipt does not end
+  // with one large empty gap above the footer. Nothing is enlarged; anything left over stays at the bottom.
+  if (S.h) { const lp = pages[pages.length - 1]; const free = limit - footH - lp.y - S.base * 1.5; const starts = new Set(['title', 'grid', 'thead', 'summary', 'note', 'auth']);
+    const n = lp.items.filter(([blk], i) => i > 0 && starts.has(blk.key) && !(blk.key === 'grid' && false)).length;
+    if (free > 0 && n) { const per = Math.min(free / (n + 1), S.base * 2.5); let shift = 0; lp.items.forEach((it, i) => { if (i > 0 && starts.has(it[0].key)) shift += per; it[2] += shift; }); } }
   const out = [];
   pages.forEach((p, pi) => {
     const last = pi === pages.length - 1; const mmH = S.h || p.y + footH + S.pad * 0.6; const cv = mkCanvas(W * k, mmH * k); const g = cv.getContext('2d'); g.scale(k, k);

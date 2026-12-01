@@ -180,5 +180,5 @@ test('V3 fonts are bundled with their licences and served by the host', () => {
   const ht = read('.htaccess'); assert.match(ht, /premium\\\.mjs/); assert.match(ht, /\^fonts\/\(\[a-z0-9-\]\+\\\.woff\)\$ public\/fonts\/\$1/);
   const ui = read('public/profile-studio.mjs'); assert.ok(!ui.includes("'20 templates"), 'template count is computed'); for (const w of ['Photo look', 'On the front', 'On the back', 'Soften cut-out edge']) assert.ok(ui.includes(w), w);
   assert.match(read('public/profile-studio.mjs'), /premium\.mjs\?v=pr-2/); assert.match(read('public/bizcard.mjs'), /premium\.mjs\?v=pr-2/);
-  assert.match(read('public/academic-ui.mjs'), /profile-studio\.mjs\?v=ps-6/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-4[12]/);
+  assert.match(read('public/academic-ui.mjs'), /profile-studio\.mjs\?v=ps-6/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-4[123]/);
 });

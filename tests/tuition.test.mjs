@@ -266,3 +266,21 @@ test('R1: the receipt module draws on canvas with no innerHTML, keeps no card nu
   const ht = read('.htaccess'); assert.match(ht, /verify/); assert.match(ht, /receipt\\\.mjs/);
   assert.match(read('public/tuition-ui.mjs'), /receipt\.mjs\?v=rx-/); assert.match(read('public/academic-ui.mjs'), /mountReceiptSettings/);
 });
+
+test('R2: no duplicate label on any receipt; reprints never make a new receipt', () => {
+  const r = read('public/receipt.mjs'); assert.doesNotMatch(r, /DUPLICATE COPY|'ORIGINAL'/);
+  assert.doesNotMatch(bodyOf('tuitionReceipt'), /tx\.create\(ctx\.doc\('receipts\/|counters\.receipt/);
+});
+test('R2: "Verified" only after the Verify step; an entered UTR says it was recorded by the centre; account numbers are masked', () => {
+  const r = read('public/receipt.mjs'); assert.match(r, /d\.verifiedOn \? 'Verified on '/); assert.match(r, /Reference recorded by centre/); assert.doesNotMatch(r, /confirmed \? 'Verified'/);
+  assert.match(r, /maskAcct/); assert.match(bodyOf('tuitionPaymentUpdate'), /d\.verifiedOn = on/);
+});
+test('R2: the header comes from the saved Centre Profile, never hardcoded', () => {
+  assert.match(src, /function liveBrand\(instData, set, studioData\)/); assert.match(bodyOf('tuitionReceipt'), /liveBrand\(ctx\.inst/);
+  const post = src.slice(src.indexOf('function postTuitionPayment('), src.indexOf('function postTuitionPayment(') + 4000); assert.match(post, /liveBrand\(inst\.data\(\), set, studio/);
+  assert.doesNotMatch(read('public/receipt.mjs'), /Aziz Science|Mothabari|Munna/);
+});
+test('R2: A5 is 148 x 210 mm at 300 dpi and the summary shows payable, discount, paid before, received and remaining', () => {
+  const r = read('public/receipt.mjs'); assert.match(r, /a5: \{ label: 'A5 · 148 × 210 mm', w: 148, h: 210, pxmm: 11\.811/);
+  for (const t of ['Total payable', 'Discount / concession', 'Previously paid', 'Remaining balance', 'AMOUNT RECEIVED']) assert.ok(r.includes(t), t);
+});

@@ -2992,7 +2992,15 @@ exports.tuitionChargeAdjust = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 // Applies a payment to the student's open fees (the chosen item, or oldest first), keeps anything extra as advance credit (never dropped),
 // and writes the receipt with a full snapshot: centre, student, fee lines, balances and payment details as they were at this moment, so a
 // later change of name, class, batch or logo never changes a receipt already issued. The caller has already done every read.
-function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback, rs }) {
+// The centre details printed on a receipt: Receipt settings first, then the Profile Studio centre and teacher, then the registration profile. Nothing is hardcoded;
+// a missing detail stays empty and the receipt leaves it out.
+function liveBrand(instData, set, studioData) {
+  const prof = (instData && instData.profile) || {}; const st = studioData || {}; const c = st.centre || {}; const pro = st.pro || {};
+  return { name: set.displayName || c.name || (instData && instData.name) || '', owner: pro.name || prof.fullName || prof.ownerName || '', tagline: set.tagline || c.tagline || '',
+    address: set.address || [c.address, c.city, c.district].filter(Boolean).join(', ') || prof.address || prof.locality || '', phone: set.phone || c.phone || pro.mobile || prof.mobile || prof.ownerMobile || '',
+    email: set.email || pro.publicEmail || prof.email || prof.ownerEmail || '', website: set.website || c.website || '' };
+}
+function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback, rs, studio }) {
   let alloc = allocatePayment(charges, p.amountPaise, target, true);
   if (alloc.error && fallback && target) alloc = allocatePayment(charges, p.amountPaise, '', true);
   if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
@@ -3014,7 +3022,7 @@ function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchN
     .concat(adv > 0 ? [{ label: 'Advance credit', category: 'Advance fee credit', kind: 'advance', period: '', amountPaise: adv }] : []);
   const verifyToken = set.verify === false ? '' : nodeCrypto.randomBytes(18).toString('base64url');
   if (verifyToken) tx.create(db.doc('receiptVerify/' + verifyToken), { tenantId: ctx.tenantId, receiptNo, createdAt: now });
-  const brand = { name: set.displayName || inst.data().name || '', tagline: set.tagline || '', address: set.address || prof.address || prof.locality || '', phone: set.phone || prof.mobile || '', email: set.email || prof.email || '', website: set.website || '' };
+  const brand = liveBrand(inst.data(), set, studio && studio.exists ? studio.data() : null);
   tx.create(ctx.doc('receipts/' + receiptNo), { v: 2, paymentId: p.paymentId, studentId: student.id, studentName: stu.name, guardianName: stu.guardianName || '', guardianMobile: stu.guardianMobile || '', className: stu.className || '', institutionName: brand.name,
     amountPaise: p.amountPaise, method: p.method, methodLine: payDetailLine(p.method, p.details), details: p.details || {}, paidOn: p.paidOn, time: new Date(Date.now() + 330 * 60000).toISOString().slice(11, 16), note: p.note, reference: p.reference,
     advancePaise: adv, advanceTotalPaise: (stu.advancePaise || 0) + adv, batchName, studentCode: student.id, payableBeforePaise: owedBefore, previousDuePaise: Math.max(0, owedBefore - currentDue), currentDuePaise: currentDue,
@@ -3045,8 +3053,8 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(ctx.tenantId + ':' + p.idempotencyKey).digest('hex').slice(0, 20).toUpperCase();
   const payRef = ctx.doc('payments/' + paymentId);
   return db.runTransaction(async (tx) => {
-    const [inst, pay, student, chargesSnap, dup, rs] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
-      p.refKey ? tx.get(ctx.col('payments').where('refKey', '==', p.refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings'))]);
+    const [inst, pay, student, chargesSnap, dup, rs, studio] = await Promise.all([tx.get(ctx.ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
+      p.refKey ? tx.get(ctx.col('payments').where('refKey', '==', p.refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings')), tx.get(ctx.doc('config/studio'))]);
     if (pay.exists) { const y = pay.data(); return { duplicate: true, paymentId, receiptNo: y.receiptNo || '', ackNo: y.ackNo || '', status: y.status, pendingKind: y.pendingKind || '' }; }
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
     refClash(dup, p.refKey, paymentId);
@@ -3060,7 +3068,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
       tx.update(ctx.ref, { 'counters.ack': n }); audit(tx, ctx, 'payment-pending', { paymentId, studentId, ackNo, amountPaise: p.amountPaise, method: p.method, pendingKind: p.pending });
       return { duplicate: false, paymentId, ackNo, receiptNo: '', status: 'pending', pendingKind: p.pending };
     }
-    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now, rs });
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now, rs, studio });
     tx.create(payRef, { ...base, advancePaise: r.advancePaise, allocations: r.allocations, receiptNo: r.receiptNo, status: 'posted' });
     audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo: r.receiptNo, amountPaise: p.amountPaise, method: p.method });
     return { duplicate: false, paymentId, receiptNo: r.receiptNo, status: 'posted', advancePaise: r.advancePaise };
@@ -3106,14 +3114,14 @@ exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
       d.utr = newUtr; refKey = 'utr:' + newUtr;
     }
     const studentRef = ctx.doc('students/' + x.studentId);
-    const [inst, student, chargesSnap, dup, rs] = await Promise.all([tx.get(ctx.ref), tx.get(studentRef), tx.get(ctx.col('feeCharges').where('studentId', '==', x.studentId).limit(200)),
-      refKey && refKey !== x.refKey ? tx.get(ctx.col('payments').where('refKey', '==', refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings'))]);
+    const [inst, student, chargesSnap, dup, rs, studio] = await Promise.all([tx.get(ctx.ref), tx.get(studentRef), tx.get(ctx.col('feeCharges').where('studentId', '==', x.studentId).limit(200)),
+      refKey && refKey !== x.refKey ? tx.get(ctx.col('payments').where('refKey', '==', refKey).limit(10)) : Promise.resolve(null), tx.get(ctx.doc('config/receiptSettings')), tx.get(ctx.doc('config/studio'))]);
     if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
     refClash(dup, refKey, paymentId);
-    if (isCheque) { d.chequeStatus = 'cleared'; d.clearedOn = on; }
+    if (isCheque) { d.chequeStatus = 'cleared'; d.clearedOn = on; } else { d.verifiedOn = on; } // only this Verify step makes the receipt say "Verified"
     const paidOn = isCheque ? on : x.paidOn; const charges = chargesSnap.docs.map((c) => ({ id: c.id, ...c.data() }));
     const p = { paymentId, amountPaise: x.amountPaise, method: x.method, details: d, paidOn, note: x.note || '', reference: d.utr || x.reference || '' };
-    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p, target: x.target || '', batchName, now, fallback: true, rs });
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p, target: x.target || '', batchName, now, fallback: true, rs, studio });
     tx.update(ref, { status: 'posted', details: d, refKey, reference: p.reference, paidOn, allocations: r.allocations, advancePaise: r.advancePaise, receiptNo: r.receiptNo, confirmedBy: ctx.uid, confirmedAt: now });
     log('posted', { receiptNo: r.receiptNo }); return { ok: true, status: 'posted', receiptNo: r.receiptNo };
   });
@@ -3180,11 +3188,11 @@ exports.tuitionReceipt = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async 
   if (ack) {
     if (!/^ACK-[0-9]{6,}$/.test(ack)) throw new HttpsError('invalid-argument', 'Unknown acknowledgement.');
     const q = await ctx.col('payments').where('ackNo', '==', ack).limit(1).get(); if (q.empty) throw new HttpsError('not-found', 'Unknown acknowledgement.');
-    const x = q.docs[0].data(); const [st, rs] = await db.getAll(ctx.doc('students/' + x.studentId), ctx.doc('config/receiptSettings')); const s = st.exists ? st.data() : {}; const set = rs.exists ? rs.data() : {}; const prof = ctx.inst.profile || {};
+    const x = q.docs[0].data(); const [st, rs, studio] = await db.getAll(ctx.doc('students/' + x.studentId), ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const s = st.exists ? st.data() : {}; const set = rs.exists ? rs.data() : {};
     const assets = await receiptAssetUrls(ctx, [set.logoId || '', set.signId || '', set.sealId || '']); const logo = set.logoId ? '' : await liveLogo(ctx);
     return { kind: 'ack', receiptNo: ack, status: x.status, pendingKind: x.pendingKind || '', studentName: s.name || '', studentCode: x.studentId, className: s.className || '', guardianName: s.guardianName || '', guardianMobile: s.guardianMobile || '',
       amountPaise: x.amountPaise, amountWords: amountInWords(x.amountPaise), method: x.method, methodLine: payDetailLine(x.method, x.details), details: x.details || {}, paidOn: x.receivedOn || x.paidOn, note: x.note || '', lines: [], closedReason: x.closedReason || '',
-      brand: { name: set.displayName || ctx.inst.name || '', tagline: set.tagline || '', address: set.address || prof.address || prof.locality || '', phone: set.phone || prof.mobile || '', email: set.email || prof.email || '', website: set.website || '' },
+      brand: liveBrand(ctx.inst, set, studio.exists ? studio.data() : null),
       layout: { signName: set.signName || '', signTitle: set.signTitle || '', thanks: '', guardianMobile: set.guardianMobile || 'mask', showStudentId: set.showStudentId !== false, showBatch: false, showGuardian: set.showGuardian !== false, size: set.defaultSize || 'a5' },
       logo: (set.logoId && assets[set.logoId]) || logo, sign: assets[set.signId] || '', seal: assets[set.sealId] || '', verifyUrl: '' };
   }
@@ -3194,6 +3202,11 @@ exports.tuitionReceipt = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async 
   // A receipt issued before verification existed gets its verification code the first time it is opened (only that field is added).
   if (!x.verifyToken && x.status === 'posted') { const rs = await ctx.doc('config/receiptSettings').get(); if (!rs.exists || rs.data().verify !== false) {
     const token = nodeCrypto.randomBytes(18).toString('base64url'); const b = db.batch(); b.create(db.doc('receiptVerify/' + token), { tenantId: ctx.tenantId, receiptNo: no, createdAt: Timestamp.now() }); b.update(ref, { verifyToken: token }); await b.commit(); x = { ...x, verifyToken: token }; } }
+  // Centre details missing from the saved receipt (older receipts kept only the registered name) are filled from the current Centre Profile for display.
+  // Only how the centre is named and reached is filled in; every amount, date, status and number stays exactly as it was saved.
+  const [rs2, studio] = await db.getAll(ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const live = liveBrand(ctx.inst, rs2.exists ? rs2.data() : {}, studio.exists ? studio.data() : null);
+  const old = x.brand || {}; const brand = {}; for (const k of Object.keys(live)) brand[k] = (k === 'name' ? (old.name && old.name !== ctx.inst.name ? old.name : '') : old[k]) || live[k] || (k === 'name' ? old.name || x.institutionName || '' : '');
+  x = { ...x, brand };
   const a = x.assets || {}; const assets = await receiptAssetUrls(ctx, [a.logo || '', a.sign || '', a.seal || '']); const logo = a.logo ? '' : await liveLogo(ctx);
   return receiptOut(no, x, assets, logo);
 });
@@ -3209,11 +3222,11 @@ exports.tuitionReceiptsBulk = onCall({ memory: '512MiB', timeoutSeconds: 60 }, a
 // Receipt settings (Settings → Fee Settings → Receipt). Empty fields fall back to the Centre Profile and the Profile Studio centre details.
 exports.tuitionReceiptSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const ctx = await requireInstitution(request, request.data);
-  const [rs, studio] = await db.getAll(ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const set = rs.exists ? rs.data() : {}; const c = studio.exists ? (studio.data().centre || {}) : {}; const prof = ctx.inst.profile || {};
+  const [rs, studio] = await db.getAll(ctx.doc('config/receiptSettings'), ctx.doc('config/studio')); const set = rs.exists ? rs.data() : {};
   const assets = await receiptAssetUrls(ctx, [set.logoId || '', set.signId || '', set.sealId || '']);
   const { updatedAt, by, ...settings } = set;
   return { settings: checkReceiptSettings(settings).clean, saved: rs.exists, logo: (set.logoId && assets[set.logoId]) || '', liveLogo: set.logoId ? '' : await liveLogo(ctx), sign: assets[set.signId] || '', seal: assets[set.sealId] || '', nextNo: ((ctx.inst.counters || {}).receipt || 0) + 1,
-    defaults: { displayName: ctx.inst.name || c.name || '', tagline: c.tagline || '', address: [c.address, c.city, c.district].filter(Boolean).join(', ') || prof.address || prof.locality || '', phone: c.phone || prof.mobile || '', email: c.email || prof.email || '', website: c.website || '', signName: prof.ownerName || '' } };
+    defaults: (() => { const d = liveBrand(ctx.inst, {}, studio.exists ? studio.data() : null); return { displayName: d.name, tagline: d.tagline, address: d.address, phone: d.phone, email: d.email, website: d.website, signName: d.owner }; })() };
 });
 exports.tuitionReceiptSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {}; const ctx = await requireInstitution(request, data);
