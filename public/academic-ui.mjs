@@ -3,6 +3,7 @@
 // Principle: configure once, reuse automatically, customise whenever necessary. Everything is kept in the institution profile that is already loaded,
 // so switching classes or opening the student form needs no extra database reads, and saving is one server call that checks the signed-in owner.
 import { mountProfileStudio } from './profile-studio.mjs?v=ps-6';
+import { mountReceiptSettings } from './receipt.mjs?v=rx-1';
 export const ALL_CLASSES = ['Nursery', 'KG 1', 'KG 2', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'College / Other'];
 export const ALL_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance'];
 export const PREF_DEFAULTS = { autoAssign: true, allowCustomise: true, showAssigned: true, warnUnconfigured: true, autoDate: true, autoTime: true };
@@ -56,7 +57,7 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   if (pendingJump) { Object.assign(view, pendingJump); pendingJump = null; }
   // Keep the place in Settings across a refresh (the address carries it, for example #Settings/academic/mapping).
   const SECS = ['profile', 'academic', 'fees', 'branding', 'account', 'privacy']; const SUBS = ['overview', 'classes', 'library', 'mapping', 'templates', 'prefs'];
-  try { const parts = String((globalThis.location && globalThis.location.hash) || '').slice(1).split('/'); if (parts[0] === 'Settings') { if (SECS.includes(parts[1])) view.sec = parts[1]; if (view.sec === 'academic' && SUBS.includes(parts[2])) view.sub = parts[2]; if (view.sec === 'fees' && ['class', 'students', 'more'].includes(parts[2])) view.fsub = parts[2]; } } catch { /* start at the top */ }
+  try { const parts = String((globalThis.location && globalThis.location.hash) || '').slice(1).split('/'); if (parts[0] === 'Settings') { if (SECS.includes(parts[1])) view.sec = parts[1]; if (view.sec === 'academic' && SUBS.includes(parts[2])) view.sub = parts[2]; if (view.sec === 'fees' && ['class', 'students', 'more', 'receipt'].includes(parts[2])) view.fsub = parts[2]; } } catch { /* start at the top */ }
   const remember = () => { try { if (globalThis.history && globalThis.location) globalThis.history.replaceState(null, '', '#Settings/' + view.sec + (view.sec === 'academic' && view.sub !== 'overview' ? '/' + view.sub : '') + (view.sec === 'fees' && view.fsub ? '/' + view.fsub : '')); } catch { /* the address stays as it is */ } };
   let dirty = false;
 
@@ -268,12 +269,14 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   function feesSec() {
     // A coaching centre now manages every fee screen under Fees & Finance; Settings keeps no second copy.
     if (inst.type === 'coaching') return h('div', {}, head('Fee settings', 'Class fees, due days and grace days are now set where fees are managed.'), h('div', { class: 'scard' }, h('p', {}, 'Open Fees & Finance → Fee Settings to set the monthly fee for each class, the default due day and the grace days.'), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: () => guard(() => go('Fees')) }, 'Open Fees & Finance'))));
-    const tabs = [['class', 'Class-wise fees'], ['students', 'Students by class'], ['more', 'Collect & history']];
+    const tabs = [['class', 'Class-wise fees'], ['students', 'Students by class'], ['more', 'Collect & history'], ['receipt', 'Receipt settings']];
     if (!tabs.some(([k]) => k === view.fsub)) view.fsub = 'class';
     const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { type: 'button', ...(view.fsub === k ? { 'aria-current': 'true' } : {}), onclick: () => guard(() => { view.fsub = k; draw(); }) }, l)));
-    return h('div', {}, head('Fee settings', 'Set the monthly fee for each class, then see every class with its students and what they have paid.'), bar, ({ class: feeClass, students: feeStudents, more: feeMore })[view.fsub]());
+    return h('div', {}, head('Fee settings', 'Set the monthly fee for each class, then see every class with its students and what they have paid.'), bar, ({ class: feeClass, students: feeStudents, more: feeMore, receipt: feeReceipt })[view.fsub]());
   }
 
+  // Receipt settings: one design (Royal Executive), the centre details, prefix, size, signature, seal and privacy, with a live preview.
+  function feeReceipt() { const box = h('div', {}); mountReceiptSettings(box, { h, api, say, failText }); return box; }
   // One monthly fee for each class. New students in the class start with it; students already added keep their own fee.
   function feeClass() {
     const m = msgBox(); const inputs = {};

@@ -1,6 +1,7 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-13';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS } from './academic-ui.mjs?v=ac-14';
+import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-1';
 import { icon } from './obsidian-icons.mjs?v=ob-4';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -70,29 +71,11 @@ export function mountTuition(args) {
   const confirmBox = (message, onYes) => { if (window.confirm(message)) onYes(); };
 
   // ---------- Receipt ----------
+  // ---------- Receipt (Royal Executive, receipt.mjs) ----------
+  // The first view right after a payment is the ORIGINAL; every later view or reprint is marked DUPLICATE COPY and keeps the same number.
+  const showReceipt = (receiptNo, copy = 'duplicate') => openReceipt({ h, api }, { receiptNo, copy });
   // A pending payment gets an acknowledgement, not a receipt: the money is not yet confirmed and the dues are unchanged.
-  function showAck(a) {
-    const sheet = h('div', { class: 'receipt-sheet' },
-      h('div', { class: 'rc' }, h('p', { class: 'rc-brand' }, inst.name || profile.name || ''), h('h2', {}, 'Payment acknowledgement'),
-        h('p', {}, 'Acknowledgement no. ', h('b', {}, a.ackNo), ' · Date ', h('b', {}, dmy(today()))), h('p', {}, 'Student: ', h('b', {}, a.name)),
-        h('p', {}, 'Received ', h('b', {}, money(a.amountPaise)), ' by ' + a.method + '.'),
-        h('p', {}, a.kind === 'clearance' ? 'This cheque is pending clearance. A fee receipt is issued after the bank clears it.' : 'This payment is pending verification. A fee receipt is issued after it is verified.'),
-        h('p', { class: 'rc-foot' }, 'This is not a fee receipt. Powered by AZIZ School Management System')),
-      h('div', { class: 'rc-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => window.print() }, 'Print'), h('button', { type: 'button', onclick: () => sheet.remove() }, 'Close')));
-    document.body.append(sheet);
-  }
-  async function showReceipt(receiptNo) {
-    const r = await api('tuitionReceipt', { receiptNo });
-    const sheet = h('div', { class: 'receipt-sheet' },
-      h('div', { class: 'rc' }, r.logo ? h('img', { src: r.logo, alt: '', style: 'max-height:64px;max-width:160px;display:block;margin:0 auto .4rem' }) : null, h('p', { class: 'rc-brand' }, r.institutionName), h('h2', {}, 'Fee receipt' + (r.status === 'reversed' ? ' (REVERSED)' : '')),
-        h('p', {}, 'Receipt no. ', h('b', {}, r.receiptNo), ' · Date ', h('b', {}, dmy(r.paidOn))),
-        h('p', {}, 'Student: ', h('b', {}, r.studentName), ' · ', /^class\b/i.test(r.className) ? r.className : 'Class ' + r.className), h('p', {}, 'Guardian: ' + r.guardianName),
-        table(['For', 'Amount'], r.lines.map((l) => h('tr', {}, h('td', {}, String(l.label).replace(/^Fee (\d{4}-\d{2})$/, (m, c) => 'Fee for ' + monthLabel(c))), h('td', {}, money(l.amountPaise)))), 'No lines.'),
-        h('p', {}, 'Paid ', h('b', {}, money(r.amountPaise)), ' by ' + methodText(r) + (r.reference && !String(r.methodLine || '').includes(r.reference) ? ' · Ref ' + r.reference : '') + (r.note ? ' · ' + r.note : '')),
-        h('p', {}, 'Balance still due: ', h('b', {}, money(r.balanceAfterPaise))), h('p', { class: 'rc-foot' }, 'Powered by AZIZ School Management System')),
-      h('div', { class: 'rc-actions' }, h('button', { class: 'gold', type: 'button', onclick: () => window.print() }, 'Print'), h('button', { type: 'button', onclick: () => sheet.remove() }, 'Close')));
-    document.body.append(sheet);
-  }
+  const showAck = (ackNo) => openReceipt({ h, api }, { ackNo, copy: 'original' });
 
   // ---------- Dashboard ----------
   async function dashboard() {
@@ -399,8 +382,8 @@ export function mountTuition(args) {
           submit.textContent = 'Confirm and save'; say(msg, ''); review.scrollIntoView({ block: 'nearest' }); return; }
         if (busy) return; busy = true; submit.disabled = true; say(msg, 'Saving.');
         try { const r = await api('tuitionPaymentRecord', { studentId: x.studentId, chargeId: applySel.value === 'this' ? x.id : '', amount: amount.value, method, details: collect(), paidOn: f.querySelector('[name=paidOn]').value, note: f.querySelector('[name=note]').value, idempotencyKey: key });
-          if (r.status === 'pending') { say(msg, (r.duplicate ? 'Already saved. ' : 'Saved as pending. ') + 'Acknowledgement ' + r.ackNo, true); await draw(); showAck({ ackNo: r.ackNo, name: x.studentName, amountPaise: plan().paise, method: label(), kind: r.pendingKind }); }
-          else { say(msg, (r.duplicate ? 'Already saved. Receipt ' : 'Saved. Receipt ') + r.receiptNo, true); await draw(); showReceipt(r.receiptNo).catch(() => {}); } }
+          if (r.status === 'pending') { say(msg, (r.duplicate ? 'Already saved. ' : 'Saved as pending. ') + 'Acknowledgement ' + r.ackNo, true); await draw(); showAck(r.ackNo).catch(() => {}); }
+          else { say(msg, (r.duplicate ? 'Already saved. Receipt ' : 'Saved. Receipt ') + r.receiptNo, true); await draw(); showReceipt(r.receiptNo, 'original').catch(() => {}); } }
         catch (er) { busy = false; submit.disabled = false; reviewing = false; submit.textContent = 'Review'; review.replaceChildren(); showErrors(f, fieldErrors(er)); say(msg, failText(er)); } } },
         h('h2', {}, 'Record payment'),
         h('div', { class: 'pm-student' }, h('div', {}, h('b', {}, x.studentName), h('small', {}, [x.studentId, x.className, x.kind === 'monthly' ? 'Fee for ' + monthLabel(x.cycle) : x.kind === 'admission' ? 'Admission fee' : (x.title || 'Opening balance')].filter(Boolean).join(' · '))),
@@ -453,21 +436,21 @@ export function mountTuition(args) {
       const fStatus = sel('fstatus', [{ value: '', label: 'All statuses' }, { value: 'posted', label: 'Confirmed' }, { value: 'pending', label: 'Pending' }, { value: 'problem', label: 'Bounced / failed / cancelled' }, { value: 'reversed', label: 'Reversed' }], state.fstatus || '');
       const fMethod = sel('fmethod', [{ value: '', label: 'All methods' }, ...PAY_METHODS_UI.map(([value, label]) => ({ value, label }))], state.fmethod || '');
       const q = inp('q', 'search', state.q || '', { placeholder: 'Search name, receipt, UTR, cheque' });
-      const list = h('div');
+      const list = h('div'); let shown = [];
       const act = (p, action, ask) => async () => {
         const data = { paymentId: p.id, action };
         if (ask === 'reason') { const reason = window.prompt(action === 'bounce' ? 'Why did the cheque bounce? (required)' : 'Why is this payment ' + (action === 'fail' ? 'failed' : 'cancelled') + '? (required)') || ''; if (reason.trim().length < 5) return; data.reason = reason; }
         if (ask === 'date') { const dt = window.prompt('Date the cheque cleared (YYYY-MM-DD)', today()) || ''; if (!dt) return; data.date = dt.trim(); }
         if (ask === 'utr') { const u = window.prompt('Enter the UTR / RRN you checked in the bank or UPI app (required)') || ''; if (!u.trim()) return; data.utr = u; }
-        try { const res = await api('tuitionPaymentUpdate', data); await draw(); if (res.receiptNo) showReceipt(res.receiptNo).catch(() => {}); } catch (e) { window.alert(failText(e)); }
+        try { const res = await api('tuitionPaymentUpdate', data); await draw(); if (res.receiptNo) showReceipt(res.receiptNo, 'original').catch(() => {}); } catch (e) { window.alert(failText(e)); }
       };
       const paint = () => {
         state.fstatus = fStatus.value; state.fmethod = fMethod.value; state.q = q.value; const needle = q.value.trim().toLowerCase();
-        const rows = r.items.filter((p) => (!fStatus.value || (fStatus.value === 'problem' ? ['bounced', 'failed', 'cancelled'].includes(p.status) : p.status === fStatus.value)) && (!fMethod.value || p.method === fMethod.value)
+        const rows = shown = r.items.filter((p) => (!fStatus.value || (fStatus.value === 'problem' ? ['bounced', 'failed', 'cancelled'].includes(p.status) : p.status === fStatus.value)) && (!fMethod.value || p.method === fMethod.value)
           && (!needle || [p.studentName, p.receiptNo, p.ackNo, p.reference, p.methodLine].join(' ').toLowerCase().includes(needle)));
         list.replaceChildren(table(['Date', 'Receipt', 'Student', 'Amount', 'Method', 'Status', ''], rows.map((p) => h('tr', {}, h('td', {}, dmy(p.paidOn)), h('td', {}, p.receiptNo || p.ackNo || '—'), h('td', {}, p.studentName), h('td', {}, money(p.amountPaise)),
           h('td', {}, methodText(p)), h('td', {}, h('span', { class: 'pill ' + payPill(p), title: p.closedReason || p.reverseReason || '' }, payStatusText(p))),
-          h('td', { class: 'row-actions' }, p.receiptNo ? h('button', { type: 'button', onclick: () => showReceipt(p.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt') : null,
+          h('td', { class: 'row-actions' }, p.receiptNo ? h('button', { type: 'button', onclick: () => showReceipt(p.receiptNo).catch((e) => window.alert(failText(e))) }, 'Receipt') : p.ackNo ? h('button', { type: 'button', onclick: () => showAck(p.ackNo).catch((e) => window.alert(failText(e))) }, 'Acknowledgement') : null,
             ...(p.status === 'pending' ? (p.method === 'cheque' ? [p.details.chequeStatus === 'received' ? h('button', { type: 'button', onclick: act(p, 'deposit') }, 'Deposited') : null, h('button', { class: 'gold', type: 'button', onclick: act(p, 'clear', 'date') }, 'Cleared'), h('button', { type: 'button', class: 'danger', onclick: act(p, 'bounce', 'reason') }, 'Bounced')]
               : [h('button', { class: 'gold', type: 'button', onclick: act(p, 'verify', (p.method === 'upi' || p.method === 'bank') && !p.details.utr ? 'utr' : '') }, 'Verify'), h('button', { type: 'button', class: 'danger', onclick: act(p, 'fail', 'reason') }, 'Failed')]).concat(h('button', { type: 'button', onclick: act(p, 'cancel', 'reason') }, 'Cancel')) : []),
             p.status === 'posted' && p.kind !== 'advance-use' ? h('button', { type: 'button', class: 'danger', onclick: () => { const reason = window.prompt('Why is this payment being reversed? (required)') || ''; if (reason.trim().length < 5) return; api('tuitionPaymentReverse', { paymentId: p.id, reason }).then(draw).catch((e) => window.alert(failText(e))); } }, 'Reverse') : null))),
@@ -475,7 +458,8 @@ export function mountTuition(args) {
       };
       [fStatus, fMethod].forEach((s) => s.addEventListener('change', paint)); q.addEventListener('input', paint);
       out.replaceChildren(h('div', { class: 'toolbar' }, h('label', {}, 'From', from), h('label', {}, 'To', to), h('button', { type: 'button', onclick: apply }, 'Show'), h('b', {}, 'Received: ' + money(posted)), pend.length ? h('b', { class: 'pm-pend' }, 'Pending: ' + money(pendSum) + ' (' + pend.length + ')') : null),
-        h('div', { class: 'toolbar' }, fStatus, fMethod, q),
+        h('div', { class: 'toolbar' }, fStatus, fMethod, q, h('button', { type: 'button', onclick: async (e) => { const nos = shown.filter((p) => p.receiptNo).map((p) => p.receiptNo); if (!nos.length) { window.alert('No receipts in this list.'); return; }
+          const b = e.currentTarget; b.disabled = true; const t = b.textContent; b.textContent = 'Preparing ' + Math.min(50, nos.length) + ' receipts.'; try { await bulkPdf({ h, api }, nos); if (nos.length > 50) window.alert('The first 50 receipts were downloaded. Narrow the dates or filters for the rest.'); } catch (er) { window.alert(failText(er)); } b.disabled = false; b.textContent = t; } }, 'Download receipts (PDF)')),
         pend.length ? h('p', { class: 'hint' }, 'Pending payments are not counted as collected and do not reduce the dues. Verify a UPI or bank payment once you see the money, or mark a cheque Cleared when the bank credits it.') : null, list);
       paint();
     };
