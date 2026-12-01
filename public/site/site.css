@@ -93,3 +93,76 @@ main{overflow-x:clip}
 .skip{position:absolute;left:-999px;top:0;z-index:100;background:var(--gold2,#d4af37);color:#060a14;padding:.7rem 1rem;border-radius:0 0 10px 0;font-weight:600}.skip:focus{left:0}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--gold2,#d4af37);outline-offset:3px}
 html{scroll-behavior:smooth}img{max-width:100%;height:auto}
+
+/* ===== Mobile Experience 2.0 · M1 (public site). Shared tokens, one header for every width, the mobile menu panel and the mobile hero. ===== */
+:root{--surface:#0d1320;--card:#121a28;--raised:#192231;--gold3:#a68136;--ok:#2db784;--warn:#e8ae55;--bad:#e56868;--info:#78a9f5;
+  --hh:72px;--pad:clamp(16px,4.5vw,24px);--tap:44px;--rs:12px;--rm:16px;--ease:cubic-bezier(.2,.7,.2,1);
+  --fs-body:clamp(15px,.35vw + 14px,17px);--fs-small:clamp(12.5px,.2vw + 12px,14px)}
+/* The header is its own top layer. Before, header and main were both z-index 1, so the page content painted over the open menu. */
+header{position:sticky;top:0;z-index:50}
+header nav.top{position:relative;z-index:auto;background:rgba(6,10,20,.97);padding-top:env(safe-area-inset-top,0)}
+nav.top .wrap{height:var(--hh)}
+.links a,.btn{white-space:nowrap}
+.burger{width:var(--tap);height:var(--tap);display:none;place-items:center;padding:0;font-size:1.3rem;line-height:1;cursor:pointer}
+/* Medium widths (tablets, phones in desktop mode): the full bar does not fit without wrapping, so the menu button takes over here too. */
+@media(max-width:1180px){
+  :root{--hh:64px}
+  .burger{display:grid}
+  .links,.links.open{position:fixed;top:calc(var(--hh) + env(safe-area-inset-top,0px));left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;gap:0;
+    max-height:none;margin:0;padding:.5rem var(--pad) calc(1.5rem + env(safe-area-inset-bottom,0px));background:#080c16;border-top:1px solid var(--line);border-bottom:0;
+    overflow-y:auto;overscroll-behavior:contain;visibility:hidden;opacity:0;transform:translateY(-8px);transition:opacity .22s var(--ease),transform .22s var(--ease),visibility 0s linear .22s}
+  .links.open{visibility:visible;opacity:1;transform:none;transition:opacity .22s var(--ease),transform .22s var(--ease)}
+  .links a:not(.btn){display:flex;align-items:center;justify-content:space-between;min-height:56px;padding:0 .25rem;font-size:1.06rem;color:var(--ink);border-bottom:1px solid rgba(255,255,255,.07)}
+  .links a:not(.btn)::after{content:"›";color:var(--gold);font-size:1.3rem}
+  .links a.on{color:var(--gold2)}
+  .links .btn{width:100%;justify-content:center;min-height:50px;margin-top:.75rem;font-size:1rem}
+  .links .btn:first-of-type{margin-top:1.5rem}
+  .links .btn:hover{transform:none}
+  .links-wrap{max-width:560px;width:100%;margin:0 auto}
+  body.menu-open{overflow:hidden}
+  body.menu-open main,body.menu-open footer,body.menu-open #bg3d{visibility:hidden}
+}
+@media(max-width:620px){
+  :root{--hh:60px}
+  .wrap{width:auto;margin:0 var(--pad)}
+  .logo{gap:.6rem}.logo i{width:32px;height:32px;font-size:1rem;border-radius:9px;box-shadow:0 0 14px rgba(201,162,74,.35)}
+  .logo b{font-size:1.2rem;letter-spacing:.16em}.logo small{font-size:.5rem;letter-spacing:.12em;margin-top:2px}
+  body{font-size:var(--fs-body)}
+  h1{font-size:clamp(1.95rem,8.6vw,2.45rem);line-height:1.1}
+  h2{font-size:clamp(1.6rem,6.6vw,2.05rem)}
+  h3{font-size:1.25rem}
+  .lead{font-size:1rem;line-height:1.6}
+  .eyebrow{font-size:.66rem;letter-spacing:.16em;padding:.4rem .85rem;margin-bottom:1rem}
+  .btn{min-height:48px;padding:.75rem 1.2rem;font-size:.95rem}
+  section{padding:3.25rem 0}
+  .page-hero{padding:2.25rem 0 1rem}
+  .head{margin-bottom:2rem}
+  .card{padding:1.25rem;border-radius:var(--rm)}
+  .card .ico{width:46px;height:46px;font-size:1.3rem;margin-bottom:.9rem;border-radius:13px}
+  .grid{gap:.85rem}
+  .stats{grid-template-columns:1fr 1fr;gap:1rem .5rem;padding:1.25rem}
+  .stats b{font-size:2rem}
+  .cta-band{padding:2.5rem 1.1rem}
+  footer.site{padding:2.5rem 0 1.5rem}
+  footer.site .cols{grid-template-columns:1fr 1fr;gap:1.5rem 1rem}
+  footer.site .cols>div:first-child{grid-column:1/-1}
+  footer.site a{padding:.45rem 0}
+  details{padding:1rem 1.1rem}summary{font-size:1.12rem;min-height:28px}
+  .deckwrap{min-height:260px}.deck{height:240px}
+  .kpi{flex-wrap:wrap}.kpi div{min-width:0}
+}
+/* Home hero. Desktop is unchanged apart from a height cap, so a very tall window (a phone in desktop mode) has no large empty band. */
+.hero{min-height:min(calc(100vh - var(--hh)),860px)}
+@media(max-width:820px){
+  .hero{min-height:0;padding:2rem 0 2.5rem;align-items:flex-start}
+  .hero .cta{flex-direction:column;gap:.7rem;margin:1.5rem 0 1.75rem}
+  .hero .cta .btn{width:100%;justify-content:center}
+  .hero .mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;border-top:1px solid var(--line);padding-top:1.1rem;font-size:.78rem;line-height:1.3}
+  .hero .mini b{font-size:1.5rem;margin-bottom:.2rem}
+  /* Phones get no WebGL scene (see site.js) and no decorative orb behind the headline. */
+  body.mobile3d .orb{display:none}
+}
+@media(prefers-reduced-motion:reduce){.links,.links.open{transition:none}}
+.sample-note{display:block;text-align:center;color:var(--mut);font-size:.75rem;margin-top:.6rem;letter-spacing:.04em}
+/* Registration page: smaller hero gap under the slimmer header. */
+@media(max-width:620px){.reg{padding:1.5rem 0 2.5rem!important}.tuition-mode .reg{padding-top:1.25rem!important}.pick{gap:.85rem!important;margin-top:1.25rem!important}.pick .card{padding:1.2rem}}
