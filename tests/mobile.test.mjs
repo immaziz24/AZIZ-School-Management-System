@@ -12,8 +12,8 @@ const js = read('public/site/site.js');
 test('every public page, the registration page included, loads the same new stylesheet and menu script', () => {
   for (const p of pages) {
     const html = read('public/site/' + p + '.html');
-    assert.match(html, /\/site\.css\?v=m1-1/, p);
-    assert.match(html, /<script type="module" src="\/site\.js\?v=m1-1"><\/script>/, p);
+    assert.match(html, /\/site\.css\?v=m1-2/, p);
+    assert.match(html, /<script type="module" src="\/site\.js\?v=m1-2"><\/script>/, p);
     assert.doesNotMatch(html, /batch-57/, p);
     assert.match(html, /<button class="burger"[^>]*aria-controls="site-links"/, p);
   }
@@ -55,4 +55,10 @@ test('the contact form uses the real support address and the dashboard preview i
 
 test('the navigation buttons the other tests rely on are unchanged on every page', () => {
   for (const p of pages) assert.match(read('public/site/' + p + '.html'), /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/app#signup">Start free trial<\/a>/, p);
+});
+
+test('tablets and desktop mode keep Features, Pricing and Sign in in the bar; normal phone view keeps them in the menu', () => {
+  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /<div class="quick"><a href="\/features"( class=on)?>Features<\/a><a href="\/pricing"( class=on)?>Pricing<\/a><a class="btn" href="\/app">Sign in<\/a><\/div>\r?\n<button class="burger"/, p);
+  assert.match(css, /\.quick\{display:none\}/);
+  assert.match(css, /@media\(min-width:700px\) and \(max-width:1180px\)\{\r?\n  \.quick\{display:flex;/);
 });
