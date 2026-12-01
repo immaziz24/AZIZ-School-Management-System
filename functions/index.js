@@ -3953,6 +3953,8 @@ const STUDIO_SIZES = ['square', 'portrait34', 'portrait', 'story', 'landscape', 
 const STUDIO_ADMISSION = ['', 'Admissions open', 'Limited seats', 'Waiting list', 'Admissions closed'];
 const STUDIO_SERVICES = ['Offline tuition', 'Online tuition', 'Hybrid tuition', 'Home tuition', 'Individual tuition', 'Group tuition'];
 const STUDIO_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const STUDIO_CARD_FRONT = ['centre', 'designation', 'qual', 'phone', 'whatsapp', 'email', 'website', 'loc', 'spec'];
+const STUDIO_CARD_BACK = ['subjects', 'classes', 'boards', 'medium', 'teaching', 'exp', 'timings', 'phone', 'whatsapp', 'email', 'website', 'address', 'qr'];
 const STUDIO_SHOW = ['logo', 'contact', 'email', 'qual', 'exp', 'subjects', 'classes', 'board', 'medium', 'achievements', 'services', 'bio', 'address', 'admission', 'qr', 'name', 'centre', 'designation', 'whatsapp', 'website', 'timings'];
 const STUDIO_URL = /^https?:\/\/[^\s<>"']{3,280}$/i;
 const STUDIO_HEX = /^#[0-9a-fA-F]{6}$/;
@@ -3991,6 +3993,7 @@ function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
   const hex = (key) => { const t = one(design, key, 9); if (t && !STUDIO_HEX.test(t)) { errors['design.' + key] = 'Use a colour like #D5B775.'; return ''; } return t.toUpperCase(); };
   const num = (key, lo, hi, dflt, whole) => { const n = Number(design[key]); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, whole ? Math.round(n) : Math.round(n * 100) / 100)) : dflt; };
   const oneOf = (key, allowed, dflt) => (allowed.includes(design[key]) ? design[key] : dflt);
+  const flags = (v, keys) => { const o = obj(v); const out = {}; for (const k of keys) if (typeof o[k] === 'boolean') out[k] = o[k]; return out; };
   const showIn = obj(design.show); const show = {};
   for (const k of STUDIO_SHOW) show[k] = typeof showIn[k] === 'boolean' ? showIn[k] : (k === 'email' || k === 'qr' ? false : true);
   const d = {
@@ -4004,6 +4007,10 @@ function checkStudio(values, nowYear = new Date().getUTCFullYear()) {
     infoScale: num('infoScale', 0.85, 1.2, 1, false), phoneScale: num('phoneScale', 0.8, 1.2, 1, false), portraitScale: num('portraitScale', 0.85, 1.15, 1, false), spacing: num('spacing', 0.8, 1.25, 1, false),
     cropMode: oneOf('cropMode', ['auto', 'head', 'chest', 'waist', 'three', 'full'], 'auto'), logoPos: oneOf('logoPos', ['auto', 'left', 'right', 'none'], 'auto'), footer: oneOf('footer', ['', 'slant', 'pill', 'bar', 'full'], ''),
     cardPhoto: design.cardPhoto !== false, bleed: design.bleed === true, marks: design.marks === true,
+    // V3 graphics engine: photo look, photo side and which details sit on each side of a business card
+    photoBright: num('photoBright', -30, 30, 0, true), photoContrast: num('photoContrast', -30, 30, 0, true), photoSat: num('photoSat', -40, 30, 0, true),
+    photoShadow: num('photoShadow', 0, 100, 60, true), photoFeather: num('photoFeather', 0, 10, 0, true), photoSide: oneOf('photoSide', ['auto', 'left', 'right'], 'auto'),
+    cardFront: flags(design.cardFront, STUDIO_CARD_FRONT), cardBack: flags(design.cardBack, STUDIO_CARD_BACK),
   };
   const zoom = Number(crop.z); const cx = Number(crop.cx); const cy = Number(crop.cy);
   const photoCrop = { z: Number.isFinite(zoom) ? Math.min(4, Math.max(1, Math.round(zoom * 100) / 100)) : 1, cx: Number.isFinite(cx) ? Math.min(1, Math.max(0, Math.round(cx * 1000) / 1000)) : 0.5, cy: Number.isFinite(cy) ? Math.min(1, Math.max(0, Math.round(cy * 1000) / 1000)) : 0.5, shape: crop.shape === 'square' ? 'square' : 'portrait' };

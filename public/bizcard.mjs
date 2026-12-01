@@ -1,6 +1,7 @@
 // AZIZ Tuition business cards: 6 designs, front and back, 4 print sizes at 300 DPI with optional 3 mm bleed and crop marks.
 // Every word comes from the teacher's saved profile; nothing is invented, and only the public email is ever printed.
-import { icon, subjectOf, ensurePosterFonts } from './poster.mjs?v=po-2';
+import { icon, subjectOf, ensurePosterFonts } from './poster.mjs?v=po-3';
+import { drawPremiumCard, isPremiumCard } from './premium.mjs?v=pr-2';
 
 export const CARD_FORMATS = {
   card_in: { label: 'India 90 × 50 mm', mmW: 90, mmH: 50 },
@@ -68,6 +69,7 @@ export function cardSize(format, opt = {}) {
 export function drawBizCard(canvas, model, design, images, opts = {}) {
   const d = design || {}; const key = isBizCard(d.theme) ? d.theme : 'bc_gold'; const T = BIZCARDS[key]; const P = T.pal;
   const sz = cardSize(opts.format, { bleed: !!d.bleed, marks: !!d.marks }); const scale = opts.scale || 1;
+  if (isPremiumCard(key)) return drawPremiumCard(canvas, model, d, images, { size: sz, side: opts.side, scale });
   canvas.width = Math.max(1, Math.round(sz.w * scale)); canvas.height = Math.max(1, Math.round(sz.h * scale));
   const g = canvas.getContext('2d'); g.setTransform(scale, 0, 0, scale, 0, 0); g.textBaseline = 'alphabetic';
   const C = cardContent(model); const warnings = [];

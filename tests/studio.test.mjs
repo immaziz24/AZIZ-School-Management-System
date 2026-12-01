@@ -35,7 +35,7 @@ test('design values come from an allowlist and are clamped', () => {
   assert.equal(r.clean.design.theme, 'obsidian'); assert.equal(r.clean.design.font, 'cormorant'); assert.equal(r.clean.design.size, 'portrait');
   assert.equal(r.clean.design.portraitSize, 0.5); assert.equal(r.clean.design.portraitX, 50); assert.equal(r.clean.design.align, 'left'); assert.equal(r.clean.design.border, 'fine'); assert.equal(r.clean.design.accent, '#D5B775');
 });
-test('the 20 templates in 4 collections, classic themes and 14 sizes match the agreed list', async () => {
+test('the 26 templates (20 numbered plus 6 classic profile cards) in 4 collections and 14 sizes match the agreed list', async () => {
   const poster = await import('../public/poster.mjs'); const biz = await import('../public/bizcard.mjs');
   assert.deepEqual([...Object.keys(card.THEMES), ...Object.keys(poster.POSTERS), ...Object.keys(biz.BIZCARDS)], lib.STUDIO_THEMES);
   const all = { ...poster.POSTERS, ...biz.BIZCARDS }; assert.equal(Object.keys(all).length, 20);
@@ -157,4 +157,28 @@ test('the studio is wired into Settings and the host whitelists the new files', 
   const ac = read('public/academic-ui.mjs'); assert.match(ac, /profile-studio\.mjs/);
   const ht = read('.htaccess'); assert.match(ht, /profile-studio\\\.mjs/); assert.match(ht, /profile-card\\\.mjs/); assert.match(ht, /poster\\\.mjs/); assert.match(ht, /bg-remove\\\.mjs/); assert.match(ht, /bizcard\\\.mjs/); assert.match(ht, /qr\\\.mjs/);
   const ui = read('public/profile-studio.mjs'); for (const w of ['Save Profile', 'Upload Photo', 'Edit Photo', 'Preview Full Screen', 'Download PNG', 'Download JPG', 'Download PDF', 'Share Profile Card', 'Reset Design']) assert.ok(ui.includes(w), w);
+});
+
+test('V3 premium engine: every template has its own premium design, nothing is invented and new settings are kept', async () => {
+  const P = await import('../public/premium.mjs'); const poster = await import('../public/poster.mjs'); const biz = await import('../public/bizcard.mjs');
+  for (const k of [...Object.keys(poster.POSTERS), ...Object.keys(card.THEMES)]) assert.equal(P.isPremiumPoster(k), true, k);
+  for (const k of Object.keys(biz.BIZCARDS)) assert.equal(P.isPremiumCard(k), true, k);
+  assert.equal(P.isPremiumPoster('__proto__'), false); assert.equal(P.isPremiumCard('__proto__'), false);
+  // every template differs from every other in at least two design choices
+  const sig = (L) => [L.bg, L.deco, L.backdrop, L.comp, L.side, L.rows, L.bar, L.base.join(), L.accent];
+  const keys = Object.keys(P.LOOKS); for (let i = 0; i < keys.length; i += 1) for (let j = i + 1; j < keys.length; j += 1) { const a = sig(P.LOOKS[keys[i]]); const b = sig(P.LOOKS[keys[j]]); assert.ok(a.filter((v, x) => v !== b[x]).length >= 2, keys[i] + ' vs ' + keys[j]); }
+  const C = P.premiumContent({ name: 'Rina Das' }); for (const k of ['centre', 'designation', 'phone', 'email', 'website', 'address', 'admission', 'exp']) assert.equal(C[k], '', k);
+  assert.deepEqual(C.subjects, []); assert.deepEqual(C.quals, []);
+  assert.equal(P.FRONT_DEF.email, false); assert.equal(P.BACK_DEF.qr, true);
+  const r = lib.checkStudio({ pro: { name: 'Rina Das' }, design: { photoBright: 99, photoShadow: -5, photoFeather: 4, photoSide: 'right', cardFront: { email: true, bogus: true, phone: 'x' }, cardBack: { qr: false } } });
+  assert.equal(r.clean.design.photoBright, 30); assert.equal(r.clean.design.photoShadow, 0); assert.equal(r.clean.design.photoFeather, 4); assert.equal(r.clean.design.photoSide, 'right');
+  assert.deepEqual(r.clean.design.cardFront, { email: true }); assert.deepEqual(r.clean.design.cardBack, { qr: false });
+  assert.equal(lib.checkStudio({ pro: { name: 'Rina Das' }, design: { photoSide: 'up' } }).clean.design.photoSide, 'auto');
+});
+test('V3 fonts are bundled with their licences and served by the host', () => {
+  for (const f of ['cardo-700.woff', 'cardo-400.woff', 'cardo-400i.woff', 'montserrat-var.woff', 'dmsans-var.woff', 'OFL-Cardo.txt', 'OFL-Montserrat.txt', 'OFL-DMSans.txt']) assert.ok(readFileSync(new URL('../public/fonts/' + f, import.meta.url)).length > 500, f);
+  const ht = read('.htaccess'); assert.match(ht, /premium\\\.mjs/); assert.match(ht, /\^fonts\/\(\[a-z0-9-\]\+\\\.woff\)\$ public\/fonts\/\$1/);
+  const ui = read('public/profile-studio.mjs'); assert.ok(!ui.includes("'20 templates"), 'template count is computed'); for (const w of ['Photo look', 'On the front', 'On the back', 'Soften cut-out edge']) assert.ok(ui.includes(w), w);
+  assert.match(read('public/profile-studio.mjs'), /premium\.mjs\?v=pr-2/); assert.match(read('public/bizcard.mjs'), /premium\.mjs\?v=pr-2/);
+  assert.match(read('public/academic-ui.mjs'), /profile-studio\.mjs\?v=ps-6/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-41/);
 });

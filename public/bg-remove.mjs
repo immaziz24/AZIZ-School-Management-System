@@ -104,6 +104,16 @@ export function decontaminate(rgba, a, W, H) {
   return { rgba: out, fixed };
 }
 // Full refinement from the model's small alpha to a finished RGBA picture.
+// Clears faint leftover background (seen as a pale box behind the person) and pulls the edge in by about a pixel,
+// so the old background colour cannot show as a light rim. Strength 0..1 makes both steps firmer.
+export function matteLevels(a, W, H, strength = 0.5) {
+  const lo = 0.1 + 0.12 * strength; const hi = 0.9 - 0.04 * strength; const out = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i += 1) { const v = (a[i] - lo) / (hi - lo); out[i] = v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v); }
+  // choke: a soft edge pixel cannot be more opaque than its weakest direct neighbour by more than a step
+  const r = Math.max(1, Math.round(Math.min(W, H) / 900)); const k = 0.55 + 0.25 * strength; const res = new Float32Array(out);
+  for (let y = r; y < H - r; y += 1) for (let x = r; x < W - r; x += 1) { const i = y * W + x; const v = out[i]; if (v <= 0 || v >= 1) continue; const m = Math.min(out[i - r], out[i + r], out[i - r * W], out[i + r * W]); res[i] = Math.min(v, m + (v - m) * k); }
+  return res;
+}
 export function refineCutout(rgba, W, H, low, lw, lh, opts = {}) {
   const strength = opts.strength == null ? 0.5 : opts.strength; const softness = opts.softness == null ? 0.3 : opts.softness;
   const N = W * H; const I = new Float32Array(N); for (let i = 0; i < N; i += 1) I[i] = (0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]) / 255;
@@ -111,6 +121,7 @@ export function refineCutout(rgba, W, H, low, lw, lh, opts = {}) {
   const r = Math.max(2, Math.round(Math.min(W, H) / 220)); a = guidedFilter(I, a, W, H, r, 1e-3);
   const kept = keepMainRegions(a, W, H); a = kept.alpha;
   a = shapeEdge(a, W, H, strength, softness);
+  a = matteLevels(a, W, H, strength);
   const dc = decontaminate(rgba, a, W, H); const out = dc.rgba;
   let on = 0; for (let i = 0; i < N; i += 1) { out[i * 4 + 3] = Math.round(a[i] * 255); if (a[i] > 0.5) on += 1; }
   return { rgba: out, alpha: a, coverage: on / N, specksRemoved: kept.removed, edgePixelsCleaned: dc.fixed };
