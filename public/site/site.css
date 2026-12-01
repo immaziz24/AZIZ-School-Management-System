@@ -166,3 +166,16 @@ nav.top .wrap{height:var(--hh)}
 .sample-note{display:block;text-align:center;color:var(--mut);font-size:.75rem;margin-top:.6rem;letter-spacing:.04em}
 /* Registration page: smaller hero gap under the slimmer header. */
 @media(max-width:620px){.reg{padding:1.5rem 0 2.5rem!important}.tuition-mode .reg{padding-top:1.25rem!important}.pick{gap:.85rem!important;margin-top:1.25rem!important}.pick .card{padding:1.2rem}}
+/* M1 fix 2. Tablets and phones in desktop mode (700–1180px) keep Features, Pricing and Sign in visible in the bar next to the menu
+   button; the menu still holds every link. Normal phone view (under 700px) keeps everything inside the menu. */
+.quick{display:none}
+@media(min-width:700px) and (max-width:1180px){
+  .quick{display:flex;align-items:center;gap:1.5rem;margin-left:auto;margin-right:1rem}
+  .quick a{font-size:.95rem;color:var(--mut);white-space:nowrap;transition:.25s}
+  .quick a:hover,.quick a.on{color:var(--gold2)}
+  .quick .btn{min-height:42px;padding:.55rem 1.15rem;font-size:.9rem;color:var(--ink)}
+  /* No tall empty band above the headline, and the gold sphere stays beside the text instead of over it. */
+  .hero{min-height:0;padding:3.5rem 0 4rem}
+  .hero .copy{max-width:62%}
+  .orb{width:min(300px,28vw);right:3%;top:3.5rem;transform:none}
+}
