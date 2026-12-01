@@ -54,9 +54,11 @@ const FIELDS = {
     ] },
   ],
 };
+// Free plan numbers. The defaults below are replaced by the live numbers the Super Admin set, as soon as the page loads them.
+const PLAN = { tuition: { features: 20, activeStudents: 25, batches: 10, extraTeachers: 0, storageMb: 10 }, coaching: { features: 30, activeStudents: 150, batches: 20, extraTeachers: 5, storageMb: 50 } };
 const PLAN_NOTE = {
-  tuition: 'Free plan: 20 features, up to 100 active students, 10 batches, 10 MB of files, AZIZ branding on receipts.',
-  coaching: 'Free plan: 30 features, up to 250 active students, 5 extra teachers, 20 batches, 50 MB of files, AZIZ branding on receipts.',
+  get tuition() { const p = PLAN.tuition; return 'Free plan: ' + p.features + ' features, up to ' + p.activeStudents + ' active students, ' + p.batches + ' batches, ' + p.storageMb + ' MB of files, AZIZ branding on receipts.'; },
+  get coaching() { const p = PLAN.coaching; return 'Free plan: ' + p.features + ' features, up to ' + p.activeStudents + ' active students, ' + p.extraTeachers + ' extra teachers, ' + p.batches + ' batches, ' + p.storageMb + ' MB of files, AZIZ branding on receipts.'; },
 };
 
 const S = { view: 'choose', type: '', step: 0, values: {}, password: '', errors: {}, busy: false, note: '', cool: 0 };
@@ -100,8 +102,8 @@ function drawChoose() {
     h('p', {}, h('a', { href: '/', style: 'text-decoration:underline' }, '← Back to home')),
     h('p', { class: 'notice' }, 'Already registered? ', h('a', { href: '/app', style: 'text-decoration:underline' }, 'Sign in'), ' with your email. Schools should use ', h('a', { href: '/app#signup', style: 'text-decoration:underline' }, 'Start free trial'), '.'),
     h('div', { class: 'pick' },
-      card('tuition', 'Free · 20 features', 'Tuition Teacher', ['For a teacher who runs their own tuition.', 'Students, batches and monthly fees', 'Partial payments and receipts', 'Attendance and monthly income summary']),
-      card('coaching', 'Free · 30 features', 'Coaching Centre', ['Everything in Tuition, plus a team.', 'Teachers with their own logins', 'Batch-wise fees, timetable and attendance', 'Exams, marks and announcements'])));
+      card('tuition', 'Free · ' + PLAN.tuition.features + ' features', 'Tuition Teacher', ['For a teacher who runs their own tuition.', 'Students, batches and monthly fees', 'Partial payments and receipts', 'Attendance and monthly income summary']),
+      card('coaching', 'Free · ' + PLAN.coaching.features + ' features', 'Coaching Centre', ['Everything in Tuition, plus a team.', 'Teachers with their own logins', 'Batch-wise fees, timetable and attendance', 'Exams, marks and announcements'])));
 }
 
 function drawForm() {
@@ -125,7 +127,7 @@ function drawForm() {
 // Only name, email, mobile, password and the terms. Classes, subjects, fees and branding are set up later from the dashboard checklist.
 const DIAL = [['+91', 'India'], ['+880', 'Bangladesh'], ['+977', 'Nepal'], ['+975', 'Bhutan'], ['+94', 'Sri Lanka'], ['+971', 'UAE'], ['+966', 'Saudi Arabia'], ['+974', 'Qatar'],
   ['+965', 'Kuwait'], ['+968', 'Oman'], ['+973', 'Bahrain'], ['+65', 'Singapore'], ['+60', 'Malaysia'], ['+44', 'United Kingdom'], ['+1', 'USA / Canada'], ['+61', 'Australia']];
-const TUITION_BENEFITS = ['Up to 100 active students and 10 batches', 'Monthly fees, partial payments and receipts', 'Attendance and monthly income summary', 'Profile card, posters and receipt branding', 'Free forever. No card, no trial expiry'];
+const TUITION_BENEFITS = () => ['Up to ' + PLAN.tuition.activeStudents + ' active students and ' + PLAN.tuition.batches + ' batches', 'Monthly fees, partial payments and receipts', 'Attendance and monthly income summary', 'Profile card, posters and receipt branding', 'Free forever. No card, no trial expiry'];
 // Mobile number in one international form: +<country code><number>, digits only. India needs 10 digits starting 6 to 9.
 export function intlNumber(dial, local) {
   const d = String(local || '').replace(/[\s()-]/g, '').replace(/^0+/, '');
@@ -172,7 +174,7 @@ function drawTuition() {
       h('button', { type: 'button', class: 'tback', onclick: () => { S.view = 'choose'; S.errors = {}; S.note = ''; S.type = ''; draw(); } }, '← Choose another account type'),
       h('span', { class: 'eyebrow' }, 'AZIZ Tuition'), h('h1', {}, 'Run your tuition ', h('span', { class: 'gold' }, 'like a pro')),
       h('p', { class: 'lead' }, 'Students, fees, receipts and attendance in one place. Built for teachers who run their own tuition.'),
-      h('ul', { class: 'tben' }, TUITION_BENEFITS.map((x) => h('li', {}, x))),
+      h('ul', { class: 'tben' }, TUITION_BENEFITS().map((x) => h('li', {}, x))),
       h('p', { class: 'help' }, PLAN_NOTE.tuition)),
     form));
   if (S.errors && Object.keys(S.errors).length) root.querySelector('[aria-invalid="true"]')?.focus({ preventScroll: false });
@@ -351,4 +353,7 @@ onAuthStateChanged(auth, async (user) => {
     if (mine.institutions?.length) { location.replace('/' + mine.institutions[0].type); return; }
   } catch { /* stay on the first screen */ }
 });
+// Live free plan numbers from the server; if they cannot be loaded, the defaults above stay.
+(async () => { try { const r = await call('institutionPlanSummary'); for (const t of ['tuition', 'coaching']) if (r && r[t]) for (const k of Object.keys(PLAN[t])) if (Number.isFinite(r[t][k])) PLAN[t][k] = r[t][k];
+  if (['choose', 'tform', 'form'].includes(S.view) && !S.busy) { const a = document.activeElement && document.activeElement.id; draw(); if (a) document.getElementById(a)?.focus(); } } catch { /* keep the defaults */ } })();
 draw();

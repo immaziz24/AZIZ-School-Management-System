@@ -45,7 +45,7 @@ test('cost numbers are labelled as estimates and grow with students', () => {
 });
 
 test('new accounts start from the saved free plan version, and the default plan is unchanged when nothing is saved', () => {
-  const d = lib.institutionEntitlements('coaching'); assert.equal(d.limits.activeStudents, 250); assert.equal(d.version, 1);
+  const d = lib.institutionEntitlements('coaching'); assert.equal(d.limits.activeStudents, 150); assert.equal(d.version, 1);
   const o = lib.institutionEntitlements('coaching', { version: 3, limits: { activeStudents: 300 }, features: { exams: false } }); assert.equal(o.limits.activeStudents, 300); assert.equal(o.limits.batches, 20); assert.equal(o.version, 3); assert.equal(o.features.exams, false);
   assert.match(bodyOf('registerInstitution'), /platformConfig\/institutionPlans/); assert.equal(lib.institutionEntitlements('tuition').limits.extraTeachers, 0);
 });

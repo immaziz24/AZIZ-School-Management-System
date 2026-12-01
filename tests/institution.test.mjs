@@ -21,8 +21,8 @@ test('plans come from an allowlist with the agreed limits', () => {
   const t = lib.institutionEntitlements('tuition'), c = lib.institutionEntitlements('coaching');
   assert.equal(t.planId, 'tuition_free'); assert.equal(c.planId, 'coaching_free');
   assert.equal(t.featureIds.length, 20); assert.equal(c.featureIds.length, 30);
-  assert.deepEqual(t.limits, { activeStudents: 100, owners: 1, extraTeachers: 0, batches: 10, storageBytes: 10 * 1024 * 1024 });
-  assert.deepEqual(c.limits, { activeStudents: 250, owners: 1, extraTeachers: 5, batches: 20, storageBytes: 50 * 1024 * 1024 });
+  assert.deepEqual(t.limits, { activeStudents: 25, owners: 1, extraTeachers: 0, batches: 10, storageBytes: 10 * 1024 * 1024 });
+  assert.deepEqual(c.limits, { activeStudents: 150, owners: 1, extraTeachers: 5, batches: 20, storageBytes: 50 * 1024 * 1024 });
   assert.equal(t.subscriptionInr, 0); assert.equal(t.trialExpiry, false); assert.equal(t.brandingRequired, true);
   assert.throws(() => lib.institutionEntitlements('premium'));
 });
@@ -62,7 +62,7 @@ test('role, plan, status and limits can never come from the form', () => {
   const r = lib.checkInstitution('tuition', evil);
   assert.equal(r.ok, true);
   const recs = lib.buildInstitutionRecords('tuition', r.clean, { uid: 'u1', tenantId: lib.tenantIdFor('u1'), terms: 'T', privacy: 'P', now: 'NOW' });
-  assert.equal(recs.institution.planId, 'tuition_free'); assert.equal(recs.institution.limits.activeStudents, 100);
+  assert.equal(recs.institution.planId, 'tuition_free'); assert.equal(recs.institution.limits.activeStudents, 25);
   assert.equal(recs.institution.ownerUid, 'u1'); assert.equal(recs.membership.role, 'owner'); assert.equal(recs.institution.type, 'tuition');
   assert.equal(recs.institution.profile.role, undefined); assert.equal(recs.institution.profile.planId, undefined);
   assert.equal(JSON.stringify(recs).includes('password'), false, 'no password is ever stored');
@@ -179,5 +179,13 @@ test('the tuition sign-up page is one short form; the coaching steps are unchang
   for (const k of ['locality', 'subjects', 'classes', 'teachingMode']) assert.doesNotMatch(tuitionForm, new RegExp("'" + k + "'"), k);
   assert.match(page, /\['\+91', 'India'\]/); assert.match(page, /passwordStrength/);
   for (const t of ["'Centre profile'", "'Academic setup'", "key: 'centreName'", "key: 'pin'", "key: 'teachingMode'"]) assert.ok(page.includes(t), 'coaching keeps ' + t);
-  assert.match(read('public/site/register.html'), /register\.mjs\?v=tc-7/);
+  assert.match(read('public/site/register.html'), /register\.mjs\?v=tc-8/);
+});
+
+test('the registration page shows the live free plan numbers (25 tuition, 150 coaching by default), never fixed text', () => {
+  const page = read('public/register.mjs');
+  assert.doesNotMatch(page, /up to 100 active|up to 250 active|Up to 100 active/);
+  assert.match(page, /institutionPlanSummary/); assert.match(page, /activeStudents: 25/); assert.match(page, /activeStudents: 150/);
+  const body = src.slice(src.indexOf('exports.institutionPlanSummary = '), src.indexOf('\nexports.', src.indexOf('exports.institutionPlanSummary = ') + 10));
+  assert.match(body, /platformConfig\/institutionPlans/); assert.doesNotMatch(body, /setBy|request\.data|\.set\(|\.update\(/, 'read only, no admin details');
 });

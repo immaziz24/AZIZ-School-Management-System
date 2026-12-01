@@ -1449,8 +1449,8 @@ function buildAcademicPlan(v) {
 const INSTITUTION_TYPES = ['tuition', 'coaching'];
 const ENTITLEMENT_VERSION = 1;
 const FREE_PLANS = {
-  tuition: { planId: 'tuition_free', featureCount: 20, limits: { activeStudents: 100, owners: 1, extraTeachers: 0, batches: 10, storageBytes: 10 * 1024 * 1024 } },
-  coaching: { planId: 'coaching_free', featureCount: 30, limits: { activeStudents: 250, owners: 1, extraTeachers: 5, batches: 20, storageBytes: 50 * 1024 * 1024 } },
+  tuition: { planId: 'tuition_free', featureCount: 20, limits: { activeStudents: 25, owners: 1, extraTeachers: 0, batches: 10, storageBytes: 10 * 1024 * 1024 } },
+  coaching: { planId: 'coaching_free', featureCount: 30, limits: { activeStudents: 150, owners: 1, extraTeachers: 5, batches: 20, storageBytes: 50 * 1024 * 1024 } },
 };
 const TEACHING_MODES = ['offline', 'online', 'hybrid'];
 const INSTITUTION_EXCLUDED = ['student and parent portals', 'online exams', 'online payment gateway', 'QR, selfie, biometric or GPS attendance', 'study material uploads', 'payroll', 'custom website or domain', 'AI features', 'automated SMS and WhatsApp'];
@@ -4505,6 +4505,16 @@ exports.adminInstitutionSetFeatures = onCall({ memory: '256MiB', timeoutSeconds:
 });
 
 // Control 07 (the plan): the free plan every NEW account of a type starts with, versioned. The change can also be applied to existing accounts that have no custom quota.
+// The free plan limits shown on the public registration page. No sign-in needed: it returns only the numbers the Super Admin set
+// (or the defaults), never who changed them or anything about any account.
+exports.institutionPlanSummary = onCall({ memory: '256MiB', timeoutSeconds: 15 }, async () => {
+  const doc = await db.doc('platformConfig/institutionPlans').get(); const saved = doc.exists ? doc.data() : {}; const out = {};
+  for (const type of INSTITUTION_TYPES) {
+    const e = institutionEntitlements(type, saved[type]); const off = Object.values(e.features || {}).filter((v) => v === false).length;
+    out[type] = { features: Math.max(0, e.featureIds.length - off), activeStudents: e.limits.activeStudents, batches: e.limits.batches, extraTeachers: e.limits.extraTeachers, storageMb: Math.round(e.limits.storageBytes / 1048576) };
+  }
+  return out;
+});
 exports.adminInstitutionPlanGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   await requirePlatformAdmin(request); const doc = await db.doc('platformConfig/institutionPlans').get(); const saved = doc.exists ? doc.data() : {}; const out = {};
   for (const type of INSTITUTION_TYPES) { const base = institutionEntitlements(type, saved[type]); out[type] = { version: base.version, limits: base.limits, features: cleanFeatures(type, base.features), featureKeys: ADMIN_FEATURE_KEYS[type] }; }
