@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B4 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B5 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 81 | 27.0% |
-| Partially completed | 129 | 43.0% |
-| Not started | 83 | 27.7% |
+| Partially completed | 134 | 44.7% |
+| Not started | 78 | 26.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
@@ -30,8 +30,8 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
-| 2 | 65 | 19 | 40 | 5 | 1 | 0 | 29.2% |
-| 3 | 65 | 4 | 32 | 25 | 1 | 3 | 6.2% |
+| 2 | 65 | 19 | 43 | 2 | 1 | 0 | 29.2% |
+| 3 | 65 | 4 | 34 | 23 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
@@ -61,8 +61,8 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
 | 21 Institution 360 Management | 7 | 3 | 0 | 0 | 0 |
 | 22 Centralized Data Explorer | 2 | 8 | 0 | 0 | 0 |
-| 23 Tuition Teacher Administration | 1 | 5 | 4 | 0 | 0 |
-| 24 Coaching Centre Administration | 1 | 4 | 5 | 0 | 0 |
+| 23 Tuition Teacher Administration | 1 | 9 | 0 | 0 | 0 |
+| 24 Coaching Centre Administration | 1 | 5 | 4 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 0 | 10 | 0 | 0 | 0 |
@@ -111,3 +111,4 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | M2-B2 | 2 Dec 2026 | Billing core: invoice state fixed (old paid invoices counted, past-due invoices shown overdue), account statements, credit and debit notes, coupons, plan-change proration quote, GST settings, month closing, revenue forecast; Statements and notes screen (SA-044, SA-222 to 226, SA-229, SA-230 built; they move to Verified after the owner emulator run) | 18 + 3 tests pass here; 6 emulator tests to run on the owner machine | pending commit |
 | M2-B3 | 2 Dec 2026 | AZIZ business expenses: expense ledger (add, void, list), recurring costs with a nightly job, category costs for hosting, domain, Firebase, salaries, contractors, marketing and commissions, cash-basis profit and loss with gross and operating margins and product rows; Business expenses screen (SA-211 to SA-220 built; they move to Verified after the owner emulator run) | 16 tests pass here; run on the owner machine next | pending commit |
 | M2-B4 | 2 Dec 2026 | Plans and trials on the server: plan change with proration quote, contract check and entitlements refresh; trial extension; trial progress overview; plan limits report; entitlements publish; Plan tools screen (SA-037 to 039, 122, 124 built and kept Partial: storage uploads are not hard-stopped and the old browser plan-change path remains) | 18 tests pass here; emulator run pending | pending commit |
+| M2-B5 | 2 Dec 2026 | Tuition and coaching admin insights, read-only: setup funnel, seat use, attendance, fee records, receipts, exams, retention, per-batch and per-subject report; Tuition and coaching insights screen (SA-171 to 177, 179, 181, 183 to 185 built; SA-182 needs an owner decision because there is no branch data) | 12 tests pass here; emulator run pending | pending commit |

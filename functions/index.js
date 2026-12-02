@@ -5343,6 +5343,90 @@ exports.adminPlanList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (
   return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || d.id), active: x.active === true, monthlyPrice: plnN(x.monthlyPrice), studentLimit: plnN(x.studentLimit), staffLimit: plnN(x.staffLimit), storageMb: plnN(x.storageMb) }; }).sort((a, b) => a.monthlyPrice - b.monthlyPrice || a.id.localeCompare(b.id)) };
 });
 
+// --- insight rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const insN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const insPct = (part, whole) => (insN(whole) > 0 ? Math.round(insN(part) / insN(whole) * 100) : null);
+const insLevel = (pct) => (pct === null ? 'none' : pct >= 100 ? 'full' : pct >= 85 ? 'near' : 'ok');
+// Seats used in each batch. A batch with capacity 0 has no seat limit.
+function batchSeatRows(batches, studentsByBatch) {
+  return (batches || []).map((b) => { const used = insN((studentsByBatch || {})[b.id]); const capacity = insN(b.capacity); const pct = insPct(used, capacity); return { id: b.id, name: String(b.name || ''), className: String(b.className || ''), subject: String(b.subject || ''), students: used, capacity, pct, level: insLevel(pct) }; })
+    .sort((a, b) => (b.pct === null ? -1 : b.pct) - (a.pct === null ? -1 : a.pct) || a.name.localeCompare(b.name));
+}
+// Where an account is in setup: 0 registered, 1 first batch, 2 first student, 3 first attendance, 4 first fee payment. Each step needs the one before it.
+function funnelStage({ batches, students, attendance, payments }) {
+  let s = 0; if (insN(batches) > 0) { s = 1; if (insN(students) > 0) { s = 2; if (insN(attendance) > 0) { s = 3; if (insN(payments) > 0) s = 4; } } } return s;
+}
+const FUNNEL_LABELS = ['Registered', 'Created a batch', 'Added a student', 'Marked attendance', 'Recorded a fee payment'];
+// How long since the owner last used the account: ok within 30 days, then 30-59, 60-89 and 90 or more days. never = no sign-in recorded.
+function retentionBand(lastSeenMs, nowMs) {
+  if (!insN(lastSeenMs)) return 'never'; const d = Math.floor((nowMs - lastSeenMs) / 86400000); return d < 30 ? 'active' : d < 60 ? 'quiet30' : d < 90 ? 'quiet60' : 'quiet90';
+}
+// One account's row. c holds the counts read from its own records over the last 30 days.
+function accountInsight({ row, c, nowMs }) {
+  const u = row.usage || {}; const l = row.limits || {}; const studentsPct = insPct(u.activeStudents, l.activeStudents);
+  const stage = funnelStage({ batches: c.batches, students: c.students, attendance: c.attendance30, payments: c.paymentsPosted30 + c.paymentsPending30 });
+  return { tenantId: row.tenantId, type: row.type, name: row.name, status: row.status, planId: row.planId, ownerEmail: row.ownerEmail, conversion: row.conversion,
+    students: insN(c.students), studentLimit: insN(l.activeStudents), studentsPct, studentsLevel: insLevel(studentsPct), batches: insN(c.batches), batchLimit: insN(l.batches), teachers: insN(c.teachers), teacherLimit: insN(l.extraTeachers),
+    attendance30: insN(c.attendance30), lastAttendance: c.lastAttendance || '', paymentsPosted30: insN(c.paymentsPosted30), paymentsPending30: insN(c.paymentsPending30), collected30Paise: insN(c.collected30Paise),
+    exams30: insN(c.exams30), examsMarked30: insN(c.examsMarked30), stage, retention: retentionBand(row.lastSeenMs, nowMs), createdMs: insN(row.createdMs), lastSeenMs: insN(row.lastSeenMs),
+    usesAttendance: insN(c.attendance30) > 0, usesFees: insN(c.paymentsPosted30) + insN(c.paymentsPending30) > 0, usesExams: insN(c.exams30) > 0 };
+}
+// Totals across one type of account. Percentages are of accounts that are not suspended.
+function insightRollup(items) {
+  const live = items.filter((x) => x.status === 'active'); const n = live.length; const sum = (f) => live.reduce((t, x) => t + f(x), 0);
+  const funnel = FUNNEL_LABELS.map((label, i) => ({ label, accounts: live.filter((x) => x.stage >= i).length }));
+  const bands = { active: 0, quiet30: 0, quiet60: 0, quiet90: 0, never: 0 }; for (const x of live) bands[x.retention]++;
+  return { accounts: items.length, live: n, suspended: items.length - n, students: sum((x) => x.students), teachers: sum((x) => x.teachers), batches: sum((x) => x.batches), collected30Paise: sum((x) => x.collected30Paise),
+    attendancePct: insPct(live.filter((x) => x.usesAttendance).length, n), feesPct: insPct(live.filter((x) => x.usesFees).length, n), examsPct: insPct(live.filter((x) => x.usesExams).length, n),
+    nearStudentLimit: live.filter((x) => x.studentsLevel === 'near' || x.studentsLevel === 'full').length, pendingReceipts: sum((x) => x.paymentsPending30), funnel, retention: bands,
+    interested: items.filter((x) => x.conversion === 'interested').length, converted: items.filter((x) => x.conversion === 'converted').length };
+}
+// Attendance rate for one batch from its marks: present and late count as attended.
+function attendanceRate(marks) { let total = 0; let ok = 0; for (const m of marks || []) { total++; if (m.status === 'present' || m.status === 'late') ok++; } return { marks: total, pct: insPct(ok, total) }; }
+// --- insight rules end ---
+
+// Mark 2 batch B5 (SA-171 to SA-185): what is happening inside tuition and coaching accounts, read from their own records. Read-only: nothing here changes an account.
+async function insightCounts(tenantId, from, today) {
+  const col = (p) => db.collection('institutions/' + tenantId + '/' + p);
+  const [students, batches, teachers, att, lastAtt, pays, exams] = await Promise.all([
+    col('students').where('status', '==', 'active').count().get(), col('batches').where('status', '==', 'active').count().get(), col('teachers').where('status', '==', 'active').count().get(),
+    col('attendance').where('date', '>=', from).count().get(), col('attendance').orderBy('date', 'desc').limit(1).get(),
+    col('payments').where('paidOn', '>=', from).select('status', 'amountPaise').limit(2000).get(), col('exams').where('date', '>=', from).select('marksEntered').limit(500).get()]);
+  let posted = 0; let pending = 0; let paise = 0; for (const p of pays.docs) { const x = p.data(); if (x.status === 'posted') { posted++; paise += insN(x.amountPaise); } else if (x.status === 'pending') pending++; }
+  return { students: students.data().count, batches: batches.data().count, teachers: teachers.data().count, attendance30: att.data().count, lastAttendance: lastAtt.empty ? '' : String(lastAtt.docs[0].get('date') || ''), paymentsPosted30: posted, paymentsPending30: pending, collected30Paise: paise,
+    exams30: exams.size, examsMarked30: exams.docs.filter((e) => e.get('marksEntered') === true).length };
+}
+exports.adminInstitutionInsights = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  await requirePlatformAdmin(request); const type = text((request.data || {}).type, 10); if (!['tuition', 'coaching'].includes(type)) throw new HttpsError('invalid-argument', 'Choose tuition or coaching.');
+  const nowMs = Date.now(); const today = billIstDay(nowMs); const from = new Date(nowMs + 330 * 60000 - 30 * 86400000).toISOString().slice(0, 10);
+  const snap = await db.collection('institutions').where('type', '==', type).limit(301).get(); const docs = snap.docs.slice(0, 300); const items = []; let failed = 0; let next = 0;
+  const worker = async () => {
+    while (next < docs.length) {
+      const d = docs[next++]; const row = instRow(d.id, d.data());
+      try { items.push(accountInsight({ row, c: await insightCounts(d.id, from, today), nowMs })); } catch (error) { failed++; logger.warn('Could not read the records of one account', error); }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  items.sort((a, b) => a.name.localeCompare(b.name) || a.tenantId.localeCompare(b.tenantId));
+  return { type, items, rollup: insightRollup(items), funnelLabels: FUNNEL_LABELS, from, today, truncated: snap.size > 300, failedAccounts: failed, now: nowMs };
+});
+
+exports.adminInstitutionBatchReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const { tenantId, inst } = await adminTenant(request.data);
+  if (!['tuition', 'coaching'].includes(inst.type)) throw new HttpsError('failed-precondition', 'This is not a tuition or coaching account.');
+  const nowMs = Date.now(); const from = new Date(nowMs + 330 * 60000 - 30 * 86400000).toISOString().slice(0, 10); const col = (p) => db.collection('institutions/' + tenantId + '/' + p);
+  const [bSnap, sSnap, aSnap, eSnap] = await Promise.all([col('batches').where('status', '==', 'active').limit(200).get(), col('students').where('status', '==', 'active').select('batchId').limit(5001).get(),
+    col('attendance').where('date', '>=', from).select('batchId', 'status').limit(20001).get(), col('exams').where('date', '>=', from).select('batchId', 'marksEntered').limit(500).get()]);
+  const byBatch = {}; for (const s of sSnap.docs.slice(0, 5000)) { const k = s.get('batchId'); if (k) byBatch[k] = (byBatch[k] || 0) + 1; }
+  const marks = {}; for (const a of aSnap.docs.slice(0, 20000)) { const k = a.get('batchId'); (marks[k] = marks[k] || []).push({ status: a.get('status') }); }
+  const exams = {}; for (const e of eSnap.docs) { const k = e.get('batchId'); exams[k] = exams[k] || { held: 0, marked: 0 }; exams[k].held++; if (e.get('marksEntered') === true) exams[k].marked++; }
+  const rows = batchSeatRows(bSnap.docs.map((d) => ({ id: d.id, ...d.data() })), byBatch).map((r) => ({ ...r, attendance: attendanceRate(marks[r.id]), exams: exams[r.id] || { held: 0, marked: 0 } }));
+  const subjects = {}; for (const r of rows) for (const s of String(r.subject).split(',').map((x) => x.trim()).filter(Boolean)) { subjects[s] = subjects[s] || { batches: 0, students: 0 }; subjects[s].batches++; subjects[s].students += r.students; }
+  const p = inst.profile || {}; const row = instRow(tenantId, inst);
+  return { tenantId, type: inst.type, name: row.name, status: row.status, ownerEmail: row.ownerEmail, city: row.city, planId: row.planId, createdMs: row.createdMs, lastSeenMs: row.lastSeenMs, limits: row.limits, usage: row.usage, classes: Object.keys(p.classFees || {}).length,
+    batches: rows, subjects: Object.entries(subjects).map(([subject, v]) => ({ subject, ...v })).sort((a, b) => b.students - a.students || a.subject.localeCompare(b.subject)), truncated: sSnap.size > 5000 || aSnap.size > 20000, from, now: nowMs };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
