@@ -4860,6 +4860,74 @@ exports.adminBulkStatus = onCall({ memory: '512MiB', timeoutSeconds: 300 }, asyn
   return { ok: true, results, changed: results.filter((r) => r.result === 'changed').length };
 });
 
+// --- explorer rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// The explorer shows people and money records with the identifying parts hidden. A name keeps its first letters, a phone keeps its last two digits,
+// an email keeps its first letter and domain, an id keeps its first and last two characters. Nothing else about a person leaves the server.
+const mkWord = (w) => (w ? w.charAt(0) + '***' : '');
+const maskName = (v) => String(v == null ? '' : v).trim().split(/\s+/).filter(Boolean).slice(0, 4).map(mkWord).join(' ');
+const maskPhone = (v) => { const d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length < 4 ? (d ? '***' : '') : '*'.repeat(Math.min(8, d.length - 2)) + d.slice(-2); };
+const exMaskEmail = (v) => { const s = String(v == null ? '' : v).trim(); const at = s.indexOf('@'); return at < 1 ? '' : s.charAt(0) + '***' + s.slice(at); };
+const maskId = (v) => { const s = String(v == null ? '' : v); return s.length <= 6 ? (s ? s.charAt(0) + '***' : '') : s.slice(0, 2) + '...' + s.slice(-2); };
+const maskFile = (v) => { const s = String(v == null ? '' : v); const dot = s.lastIndexOf('.'); return (s.slice(0, 2) + '***' + (dot > 0 && s.length - dot <= 6 ? s.slice(dot) : '')).slice(0, 40); };
+const exN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const exS = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const EXPLORER_KINDS = ['students', 'guardians', 'teachers', 'staff', 'attendance', 'academic', 'finance', 'documents'];
+const EXPLORER_SOURCES = {
+  school: { students: { col: 'students' }, guardians: { col: 'students' }, teachers: { col: 'members', where: ['role', 'teacher'] }, staff: { col: 'staff' }, attendance: { col: 'attendance' }, academic: { col: 'marks' }, finance: { col: 'payments' }, documents: { col: 'storageRecords' } },
+  institution: { students: { col: 'students' }, guardians: { col: 'students' }, teachers: { col: 'teachers' }, attendance: { col: 'attendance' }, academic: { col: 'marks' }, finance: { col: 'payments' } },
+};
+const explorerSource = (family, kind) => (EXPLORER_SOURCES[family === 'school' ? 'school' : 'institution'] || {})[kind] || null;
+const EXPLORER_CURSOR = /^[A-Za-z0-9_.:-]{1,160}$/;
+function explorerRow(family, kind, id, d) {
+  const school = family === 'school';
+  switch (kind) {
+    case 'students': return { ref: maskId(id), name: maskName(d.name), status: exS(d.status, 20), guardian: maskName(d.guardianName), guardianPhone: maskPhone(d.guardianPhone || d.guardianMobile), group: exS(d.className, 40) };
+    case 'guardians': return { ref: maskId(id), guardian: maskName(d.guardianName), phone: maskPhone(d.guardianPhone || d.guardianMobile), email: exMaskEmail(d.guardianEmail), mother: maskName(d.motherName) };
+    case 'teachers': return school ? { ref: maskId(id), role: 'teacher', active: d.active === true } : { ref: maskId(id), name: maskName(d.name), email: exMaskEmail(d.email), status: exS(d.status, 20) };
+    case 'staff': return { ref: maskId(id), name: maskName(d.name), position: exS(d.position, 80), email: exMaskEmail(d.email) };
+    case 'attendance': return { ref: maskId(id), date: exS(d.date, 10), group: exS(d.classId || d.batchId, 40), status: exS(d.status, 20), student: maskId(d.studentId) };
+    case 'academic': return school ? { ref: maskId(id), exam: exS(d.examId || d.exam, 100), group: exS(d.classId || d.className, 40), subject: exS(d.subjectId || d.subject, 40), student: maskId(d.studentId || d.roll), score: exN(d.score), max: exN(d.maxMarks || d.maximum) }
+      : { ref: maskId(id), exam: exS(d.examId, 100), group: exS(d.batchId, 40), student: maskId(d.studentId), score: exN(d.marks) };
+    case 'finance': return school ? { ref: maskId(id), receipt: exS(d.receiptNo, 24), date: exS(d.date, 10), amountRupees: exN(d.amount), method: exS(d.method, 12), voided: d.voided === true, student: maskId(d.studentId) }
+      : { ref: maskId(id), receipt: exS(d.receiptNo, 24), date: exS(d.paidOn, 10), amountRupees: exN(d.amountPaise) / 100, method: exS(d.method, 12), voided: d.status === 'voided', student: maskId(d.studentId) };
+    case 'documents': return { ref: maskId(id), file: maskFile(d.name), kind: exS(d.kind, 20), sizeKb: exN(d.sizeKb), date: exS(d.date, 10) };
+    default: return null;
+  }
+}
+// A grant is a short, school-scoped pass (standard or sensitive) that is still in date.
+const grantValid = (grants, nowMs) => grants.some((g) => g && g.exists && Number(g.expiresAtMs) > nowMs);
+// --- explorer rules end ---
+
+// Mark 1 batch B6 (SA-161 to SA-168): the data explorer. One account at a time, one kind of record at a time, a page at a time, with the identifying
+// parts hidden. It needs a recent second factor, a reason, and (for a school) an unexpired access grant for that school. The audit entry is written
+// before any record is read, so a failed read still leaves evidence of the attempt.
+exports.adminExplorerList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {};
+  const family = text(d.family, 10); const id = text(d.id, 60); const kind = text(d.kind, 12); const reason = accessReason(d.reason);
+  if (!tenantKey(family, id)) throw new HttpsError('invalid-argument', 'Unknown account.');
+  const source = explorerSource(family, kind); if (!EXPLORER_KINDS.includes(kind) || !source) throw new HttpsError('invalid-argument', 'That kind of record is not available for this type of account.');
+  const size = Math.min(50, Math.max(1, Math.floor(Number(d.limit)) || 25));
+  const after = d.cursor === undefined || d.cursor === null || d.cursor === '' ? '' : String(d.cursor);
+  if (after && !EXPLORER_CURSOR.test(after)) throw new HttpsError('invalid-argument', 'This page link is not valid. Start again.');
+  const base = (family === 'school' ? 'schools/' : 'institutions/') + id;
+  const head = await db.doc(base).get();
+  if (!head.exists || (family !== 'school' && head.data().type !== family)) throw new HttpsError('not-found', 'Unknown account.');
+  if (family === 'school') {
+    const grants = await db.getAll(...['standard', 'sensitive'].map((tier) => db.doc('platformGrants/' + uid + '_' + id + '_' + tier)));
+    if (!grantValid(grants.map((g) => ({ exists: g.exists, expiresAtMs: g.exists && g.data().expiresAt && g.data().expiresAt.toMillis ? g.data().expiresAt.toMillis() : 0 })), Date.now())) {
+      try { await adminAudit(uid, email, 'denied-explorer-no-grant', id, reason, { kind }); } catch (error) { logger.error('Could not write the refusal to the audit log', error); }
+      throw new HttpsError('failed-precondition', 'Start an access pass for this school first (open the school and choose Request access), then try again.');
+    }
+  }
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'explorer-' + kind, schoolId: family === 'school' ? id : '', tenantId: family === 'school' ? '' : id, reason, detail: JSON.stringify({ kind, size, paged: !!after }), at: Timestamp.now() });
+  let ref = db.collection(base + '/' + source.col); if (source.where) ref = ref.where(source.where[0], '==', source.where[1]);
+  ref = ref.orderBy(FieldPath.documentId()); if (after) ref = ref.startAfter(after);
+  const snap = await ref.limit(size + 1).get();
+  const docs = snap.docs.slice(0, size);
+  return { family, id, kind, items: docs.map((x) => explorerRow(family, kind, x.id, x.data())), nextCursor: snap.size > size ? docs[docs.length - 1].id : '', masked: true, size };
+});
+
 // Mark 1 batch B2 (SA-151, SA-012, SA-013, SA-169): one directory of every school, tuition teacher and coaching centre, read a page at a time.
 // Pages are cut by document id, so the cost of a page does not grow with the number of tenants. Billing is read only for the schools on the page.
 exports.adminDirectoryList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
