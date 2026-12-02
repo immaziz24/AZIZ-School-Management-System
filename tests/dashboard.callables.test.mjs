@@ -29,7 +29,7 @@ beforeEach(async () => {
   await db.doc('schools/sch-a/invoices/i1').set({ amount: 1000, status: 'overdue', dueOn: '2026-11-05' });
   await db.doc('schools/sch-a/invoices/i2').set({ amount: 1000, status: 'paid', amountPaid: 1000, paidOn: istToday() });
   await db.doc('schools/sch-a/invoices/i3').set({ amount: 1000, status: 'paid', amountPaid: 1000, paidOn: '2020-01-05' });
-  await db.doc('schools/sch-b/invoices/j1').set({ amount: 300, status: 'due', dueOn: '2026-12-20' });
+  await db.doc('schools/sch-b/invoices/j1').set({ amount: 300, status: 'due', dueOn: '2999-01-01' });
   await db.doc('institutions/ins-t1').set(inst('tuition', 'Tuition One')); await db.doc('institutions/ins-t2').set(inst('tuition', 'Tuition Two', { status: 'suspended' }));
   await db.doc('institutions/ins-c1').set(inst('coaching', 'Coaching One', { usage: { activeStudents: 95, extraTeachers: 3 } }));
 });

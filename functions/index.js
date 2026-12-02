@@ -4493,9 +4493,11 @@ const dirStatusOk = (row, status) => !status || row.status === status;
 const DASH_ALERT_CAP = 100;
 const dashN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 function dashMonthStart(nowMs) { return new Date(nowMs + 330 * 60000).toISOString().slice(0, 8) + '01'; }
+const dashReceived = (p) => { const a = p && p.amountPaid; if (a !== undefined && a !== null && a !== '' && Number.isFinite(Number(a))) return Math.max(0, Number(a)); return p && p.status === 'paid' ? Math.max(0, dashN(p.amount)) : 0; };
 function dashStatus(s) { return s.archived ? 'archived' : (s.billing && s.billing.status) || 'no plan'; }
 // schools: [{ id, name, archived, billing, usage, unpaid: [{ amount, status }], paid: [{ amountPaid }] }]; institutions: [{ id, name, type, status, usage, limits }]
 function dashAggregate({ schools, institutions, nowMs }) {
+  const todayIst = new Date(nowMs + 330 * 60000).toISOString().slice(0, 10);
   const sc = { total: schools.length, archived: 0, active: 0, trial: 0, suspended: 0, cancelled: 0, noPlan: 0, students: 0, staff: 0 };
   const money = { mrr: 0, outstanding: 0, overdueCount: 0, collectedThisMonth: 0 };
   const alerts = [];
@@ -4505,9 +4507,9 @@ function dashAggregate({ schools, institutions, nowMs }) {
     sc.students += dashN(u.students); sc.staff += dashN(u.staff);
     if (st === 'active') money.mrr += dashN(b.monthlyPrice);
     const unpaid = s.unpaid || []; let overdueSum = 0; let overdueN = 0;
-    for (const i of unpaid) { money.outstanding += dashN(i.amount); if (i.status === 'overdue') { overdueN++; overdueSum += dashN(i.amount); } }
+    for (const i of unpaid) { const left = Math.max(0, dashN(i.amount) - dashReceived(i)); money.outstanding += left; if (i.status === 'overdue' || (i.dueOn && String(i.dueOn) < todayIst)) { overdueN++; overdueSum += left; } }
     money.overdueCount += overdueN;
-    for (const p of s.paid || []) money.collectedThisMonth += dashN(p.amountPaid);
+    for (const p of s.paid || []) money.collectedThisMonth += dashReceived(p);
     const at = (level, text) => alerts.push({ level, family: 'school', id: s.id, name: s.name || s.id, text });
     if (overdueN) at('bad', overdueN + ' overdue invoice(s), ₹' + overdueSum.toLocaleString('en-IN'));
     if ((st === 'suspended' || st === 'cancelled')) at('bad', 'School is ' + st);
@@ -4638,8 +4640,8 @@ exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }
       try {
         const base = db.collection('schools/' + s.id + '/invoices');
         const [unpaid, paid] = await Promise.all([
-          base.where('status', 'in', ['due', 'overdue']).select('amount', 'status').get(),
-          base.where('paidOn', '>=', monthStart).select('amountPaid').get(),
+          base.where('status', 'in', ['due', 'overdue']).select('amount', 'amountPaid', 'status', 'dueOn').get(),
+          base.where('paidOn', '>=', monthStart).select('amount', 'amountPaid', 'status').get(),
         ]);
         s.unpaid = unpaid.docs.map((x) => x.data()); s.paid = paid.docs.map((x) => x.data());
       } catch (error) { incomplete++; logger.warn('Dashboard could not read the invoices of one school', error); }
@@ -4653,6 +4655,8 @@ exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }
 
 // --- revenue rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const revN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+// Older paid invoices have no amountPaid field, only status "paid", so those count as paid in full.
+function revReceived(i) { const a = i && i.amountPaid; if (a !== undefined && a !== null && a !== '' && Number.isFinite(Number(a))) return Math.max(0, Number(a)); return i && i.status === 'paid' ? Math.max(0, revN(i.amount)) : 0; }
 const REV_DAY = 86400000;
 function revIst(nowMs) { return new Date(nowMs + 330 * 60000).toISOString(); }
 function revMonths(nowMs, count) {
@@ -4686,12 +4690,12 @@ function revAggregate({ schools, institutions, nowMs }) {
     const started = String(b.startedOn || '').slice(0, 7);
     if (paid && live && monthIndex.has(started)) byMonth[monthIndex.get(started)].newSubscriptions++;
     for (const i of s.invoices || []) {
-      const net = revN(i.amountPaid) - revN(i.refunded);
+      const net = revReceived(i) - revN(i.refunded);
       totalRevenue += net; refundedTotal += revN(i.refunded); if (row) row.collected += net;
       const paidMonth = String(i.paidOn || '').slice(0, 7);
       if (monthIndex.has(paidMonth)) { byMonth[monthIndex.get(paidMonth)].collected += net; if (paidMonth === thisMonth) collectedThisMonth += net; }
       if (live && i.status !== 'paid') {
-        const owing = Math.max(0, revN(i.amount) - revN(i.amountPaid)); if (!owing) continue;
+        const owing = Math.max(0, revN(i.amount) - revReceived(i)); if (!owing) continue;
         const due = revDayNumber(i.dueOn); const late = Number.isFinite(due) ? todayNo - due : 0;
         const bucket = ageing[revBucket(late)]; bucket.count++; bucket.amount += owing;
       }
@@ -4708,15 +4712,19 @@ function revAggregate({ schools, institutions, nowMs }) {
     trial: { converted, inTrial, lost, ratePct: trialBase ? Math.round(converted / trialBase * 100) : 0 },
     churn: { churned, lostMrr, ratePct: churnBase ? Math.round(churned / churnBase * 1000) / 10 : 0 },
     byPlan: [...planMap.values()].sort((a, c) => c.mrr - a.mrr || a.plan.localeCompare(c.plan)),
+    forecast: revForecast({ mrr, arps: paying ? Math.round(mrr / paying) : 0, inTrial, ratePct: trialBase ? Math.round(converted / trialBase * 100) : 0 }),
     ageing: ageingRows, receivable: ageingRows.reduce((t, r) => t + r.amount, 0), freeAccounts: free, today,
   };
 }
+// A plain projection, not a prediction: today's MRR plus the trials expected to convert at today's conversion rate. It assumes no growth and no churn.
+function revForecast({ mrr, arps, inTrial, ratePct }) { const nextMonthMrr = mrr + Math.round(inTrial * ratePct / 100 * arps); return { nextMonthMrr, next12Months: nextMonthMrr * 12, basis: 'Current MRR plus ' + inTrial + ' trial(s) at a ' + ratePct + '% conversion rate. No growth or churn assumed.' }; }
+// Money received in one month (YYYY-MM), after refunds, counted on the paid date.
+function revMonthCollected(schools, month) { let sum = 0; for (const s of schools) for (const i of s.invoices || []) if (String(i.paidOn || '').slice(0, 7) === month) sum += revReceived(i) - revN(i.refunded); return sum; }
 // --- revenue rules end ---
 
 // Mark 2 batch B1 (SA-051 to SA-058, SA-228): revenue and business numbers worked out on the server for every school (and the free tuition and coaching accounts counted beside them).
-exports.adminRevenueAnalytics = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
-  await requirePlatformAdmin(request);
-  const nowMs = Date.now();
+// Reads every school's plan and invoices (15 at a time) for the revenue numbers and for closing a period.
+async function loadRevenueSchools() {
   const [schoolSnap, instSnap] = await Promise.all([
     db.collection('schools').select('name', 'archived').limit(3001).get(),
     db.collection('institutions').select('type', 'status').limit(5001).get(),
@@ -4738,7 +4746,256 @@ exports.adminRevenueAnalytics = onCall({ memory: '512MiB', timeoutSeconds: 120 }
   };
   await Promise.all(Array.from({ length: 15 }, worker));
   const institutions = instSnap.docs.slice(0, 5000).map((d) => ({ type: d.get('type'), status: d.get('status') }));
-  return { ...revAggregate({ schools, institutions, nowMs }), now: nowMs, truncated: schoolSnap.size > 3000 || instSnap.size > 5000, incompleteSchools: incomplete };
+  return { schools, institutions, incomplete, truncated: schoolSnap.size > 3000 || instSnap.size > 5000 };
+}
+
+exports.adminRevenueAnalytics = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const nowMs = Date.now();
+  const data = await loadRevenueSchools();
+  const noteSnap = await db.collection('platformBillingNotes').select('kind', 'amount').limit(5001).get();
+  let credits = 0; let debits = 0; for (const n of noteSnap.docs.slice(0, 5000)) { if (n.get('kind') === 'credit') credits += Number(n.get('amount')) || 0; else debits += Number(n.get('amount')) || 0; }
+  const out = revAggregate({ schools: data.schools, institutions: data.institutions, nowMs });
+  return { ...out, notes: { credits, debits }, receivableAfterNotes: Math.max(0, out.receivable - credits + debits), now: nowMs, truncated: data.truncated || noteSnap.size > 5000, incompleteSchools: data.incomplete };
+});
+
+// --- billing rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const billN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const BILL_DAY = 86400000;
+const billDayNo = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / BILL_DAY) : NaN; };
+const billDate = (t) => { const n = billDayNo(t); return Number.isFinite(n) && new Date(n * BILL_DAY).toISOString().slice(0, 10) === t; };
+const billIstDay = (nowMs) => new Date(nowMs + 330 * 60000).toISOString().slice(0, 10);
+// Money received on an invoice. Older paid invoices have no amountPaid field, only status "paid", so those count as paid in full.
+function invReceived(inv) { const a = inv && inv.amountPaid; if (a !== undefined && a !== null && a !== '' && Number.isFinite(Number(a))) return Math.max(0, Number(a)); return inv && inv.status === 'paid' ? Math.max(0, billN(inv.amount)) : 0; }
+// The real state of an invoice today, from its due date and what was received (the stored status can be out of date).
+function invState(inv, today) {
+  const amount = Math.max(0, billN(inv.amount)); const received = invReceived(inv);
+  const owing = inv.status === 'paid' ? 0 : Math.max(0, amount - received);
+  const due = billDayNo(inv.dueOn); const daysLate = Number.isFinite(due) ? billDayNo(today) - due : 0;
+  const state = owing === 0 ? 'paid' : daysLate > 0 ? 'overdue' : received > 0 ? 'part' : 'due';
+  return { amount, received, owing, state, daysLate: Math.max(0, daysLate) };
+}
+const BILL_RANK = { invoice: 0, 'debit-note': 1, refund: 2, payment: 3, 'credit-note': 4 };
+// invoices: [{ id, period, amount, amountPaid, refunded, status, dueOn, paidOn }]; notes: [{ id, kind: 'credit'|'debit', amount, date, invoiceId, reason, couponCode }].
+// An invoice is a debit on its due date; money received is a credit on the paid date (or the due date if no paid date was saved); a refund is a debit.
+function buildStatement({ invoices, notes, from, to }) {
+  const lines = [];
+  for (const i of invoices || []) {
+    const date = billDate(i.dueOn) ? i.dueOn : (/^\d{4}-\d{2}$/.test(String(i.period || '')) ? i.period + '-01' : '');
+    if (!date) continue; const ref = String(i.id || '');
+    lines.push({ date, type: 'invoice', ref, text: 'Invoice ' + (i.period || ref), debit: Math.max(0, billN(i.amount)), credit: 0 });
+    const got = invReceived(i); if (got > 0) lines.push({ date: billDate(i.paidOn) ? i.paidOn : date, type: 'payment', ref, text: 'Payment received' + (billDate(i.paidOn) ? '' : ' (date not recorded)'), debit: 0, credit: got });
+    const back = Math.max(0, billN(i.refunded)); if (back > 0) lines.push({ date: billDate(i.paidOn) ? i.paidOn : date, type: 'refund', ref, text: 'Refund', debit: back, credit: 0 });
+  }
+  for (const n of notes || []) {
+    if (!billDate(n.date)) continue; const credit = n.kind === 'credit';
+    lines.push({ date: n.date, type: credit ? 'credit-note' : 'debit-note', ref: String(n.id || ''), text: (credit ? 'Credit note' : 'Debit note') + (n.couponCode ? ' (coupon ' + n.couponCode + ')' : '') + (n.invoiceId ? ' for ' + n.invoiceId : ''), debit: credit ? 0 : billN(n.amount), credit: credit ? billN(n.amount) : 0 });
+  }
+  lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : BILL_RANK[a.type] - BILL_RANK[b.type] || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)));
+  const lo = billDate(from) ? from : ''; const hi = billDate(to) ? to : '';
+  let opening = 0; const shown = [];
+  for (const l of lines) { if (lo && l.date < lo) opening += l.debit - l.credit; else if (!hi || l.date <= hi) shown.push({ ...l }); }
+  let run = opening; let debits = 0; let credits = 0;
+  for (const l of shown) { run += l.debit - l.credit; l.balance = run; debits += l.debit; credits += l.credit; }
+  return { opening, debits, credits, closing: run, lines: shown };
+}
+// Change of plan part-way through a month: credit for the unused days of the old price, charge for the same days at the new price. Days are counted inclusive.
+function prorate({ oldMonthly, newMonthly, changeOn }) {
+  if (!billDate(changeOn)) return { ok: false, error: 'Give the change date as YYYY-MM-DD.' };
+  const o = Math.round(billN(oldMonthly)); const n = Math.round(billN(newMonthly));
+  if (o < 0 || n < 0 || o > 10000000 || n > 10000000) return { ok: false, error: 'Prices must be whole rupees from 0 to 10,000,000.' };
+  const y = +changeOn.slice(0, 4); const m = +changeOn.slice(5, 7); const d = +changeOn.slice(8, 10);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate(); const left = days - d + 1;
+  const credit = Math.round(o * left / days); const charge = Math.round(n * left / days);
+  return { ok: true, daysInMonth: days, daysLeft: left, credit, charge, net: charge - credit, from: changeOn, to: changeOn.slice(0, 8) + String(days).padStart(2, '0') };
+}
+// GST on an amount. inclusive: the amount already contains the tax. Same state: tax is split into CGST and SGST; other state: IGST.
+function gstSplit({ amount, ratePct, inclusive, sameState }) {
+  const a = Math.max(0, Math.round(billN(amount))); const r = billN(ratePct);
+  const base = inclusive ? Math.round(a * 100 / (100 + r)) : a; const tax = inclusive ? a - base : Math.round(a * r / 100);
+  const out = { base, tax, total: base + tax, cgst: 0, sgst: 0, igst: 0 };
+  if (sameState) { out.cgst = Math.floor(tax / 2); out.sgst = tax - out.cgst; } else out.igst = tax;
+  return out;
+}
+const COUPON_CODE = /^[A-Z0-9]{4,20}$/;
+function cleanCoupon(d) {
+  const code = String((d && d.code) || '').trim().toUpperCase(); const kind = d && d.kind; const value = Number(d && d.value);
+  const maxUses = d && d.maxUses !== undefined && d.maxUses !== '' ? Number(d.maxUses) : 0; const expiresOn = String((d && d.expiresOn) || '').trim();
+  if (!COUPON_CODE.test(code)) return { ok: false, error: 'A coupon code is 4 to 20 letters and numbers.' };
+  if (kind !== 'percent' && kind !== 'fixed') return { ok: false, error: 'Choose percent or fixed amount.' };
+  if (!Number.isInteger(value) || value < 1 || (kind === 'percent' ? value > 100 : value > 1000000)) return { ok: false, error: kind === 'percent' ? 'A percentage is a whole number from 1 to 100.' : 'A fixed discount is whole rupees from 1 to 1,000,000.' };
+  if (!Number.isInteger(maxUses) || maxUses < 0 || maxUses > 100000) return { ok: false, error: 'Maximum uses is a whole number from 0 (no limit) to 100000.' };
+  if (expiresOn && !billDate(expiresOn)) return { ok: false, error: 'The expiry date must be YYYY-MM-DD.' };
+  return { ok: true, coupon: { code, kind, value, maxUses, expiresOn } };
+}
+// invoice: the state from invState, with the credit already given on it taken off. A coupon is a credit note, never a change to the invoice itself.
+function couponPlan(coupon, invoice, today) {
+  if (!coupon || coupon.active !== true) return { ok: false, error: 'This coupon is not active.' };
+  if (coupon.expiresOn && coupon.expiresOn < today) return { ok: false, error: 'This coupon has expired.' };
+  if (coupon.maxUses > 0 && billN(coupon.uses) >= coupon.maxUses) return { ok: false, error: 'This coupon has been used the most times allowed.' };
+  if (!(invoice.owing > 0)) return { ok: false, error: 'This invoice has nothing left to pay.' };
+  const raw = coupon.kind === 'percent' ? Math.floor(invoice.amount * coupon.value / 100) : coupon.value; const amount = Math.min(raw, invoice.owing);
+  if (amount < 1) return { ok: false, error: 'The discount would be less than one rupee.' };
+  return { ok: true, amount };
+}
+// closedMonths: ['YYYY-MM']. invoiceOwing is only given when the note is tied to an invoice, and already has earlier credit taken off.
+function noteCheck({ kind, amount, date, invoiceOwing, closedMonths }) {
+  if (kind !== 'credit' && kind !== 'debit') return { ok: false, error: 'Choose credit note or debit note.' };
+  if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) return { ok: false, error: 'The amount is whole rupees from 1 to 10,000,000.' };
+  if (!billDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' };
+  if ((closedMonths || []).includes(date.slice(0, 7))) return { ok: false, error: 'The period ' + date.slice(0, 7) + ' is closed. Reopen it first, or date the note in an open period.' };
+  if (kind === 'credit' && invoiceOwing !== undefined && invoiceOwing !== null && amount > invoiceOwing) return { ok: false, error: 'A credit note cannot be more than what is still owed on the invoice (Rs ' + invoiceOwing + ').' };
+  return { ok: true };
+}
+// Closing a period fixes a snapshot of its figures. Only a month that has fully ended can be closed.
+function periodPlan({ month, wantClosed, existingClosed, nowMs }) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return { ok: false, error: 'The month must be YYYY-MM.' };
+  if (typeof wantClosed !== 'boolean') return { ok: false, error: 'Choose close or reopen.' };
+  if (wantClosed && month >= billIstDay(nowMs).slice(0, 7)) return { ok: false, error: 'Only a month that has ended can be closed.' };
+  return { ok: true, change: (existingClosed === true) !== wantClosed };
+}
+const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
+function cleanTax(d) {
+  const gstin = String((d && d.gstin) || '').trim().toUpperCase(); const legalName = String((d && d.legalName) || '').trim().slice(0, 120);
+  const stateCode = String((d && d.stateCode) || '').trim(); const ratePct = Number(d && d.ratePct); const sac = String((d && d.sac) || '').trim().slice(0, 10);
+  if (gstin && !GSTIN.test(gstin)) return { ok: false, error: 'The GSTIN is not in the right shape (15 characters, for example 29ABCDE1234F1Z5).' };
+  if (!/^\d{2}$/.test(stateCode)) return { ok: false, error: 'The state code is two digits, for example 19 for West Bengal.' };
+  if (gstin && gstin.slice(0, 2) !== stateCode) return { ok: false, error: 'The first two digits of the GSTIN must match the state code.' };
+  if (!Number.isFinite(ratePct) || ratePct < 0 || ratePct > 28) return { ok: false, error: 'The GST rate is from 0 to 28 percent.' };
+  if (sac && !/^\d{4,8}$/.test(sac)) return { ok: false, error: 'The SAC code is 4 to 8 digits.' };
+  return { ok: true, tax: { gstin, legalName, stateCode, ratePct, inclusive: !!(d && d.inclusive), sac } };
+}
+// --- billing rules end ---
+
+// Mark 2 batch B2 (SA-044, SA-222 to SA-226, SA-229, SA-230): statements, credit and debit notes, coupons, plan-change quotes, GST settings and period closing.
+// Notes, coupons, tax settings and periods live in platform-only collections that have no browser rules, so only these functions can reach them. Invoices themselves are never changed here.
+const billSchoolId = (d) => { const id = text((d || {}).schoolId, 40); if (!NEW_SCHOOL_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown school.'); return id; };
+const billInvoiceId = (v) => { const id = text(v, 60); if (id && !/^[A-Za-z0-9_-]{1,60}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown invoice.'); return id; };
+const billReason = (v) => { const r = text(v, 300); if (r.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return r; };
+const noteRow = (d) => { const x = d.data(); return { id: d.id, schoolId: x.schoolId, kind: x.kind, amount: x.amount, date: x.date, invoiceId: x.invoiceId || '', couponCode: x.couponCode || '', reason: x.reason || '', createdAtMs: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0, by: x.byEmail || '' }; };
+const closedMonthsList = async () => (await db.collection('platformPeriods').where('closed', '==', true).get()).docs.map((d) => d.id);
+const taxConfig = async () => { const d = await db.doc('platformConfig/tax').get(); return d.exists ? d.data() : null; };
+const invoiceOwingAfterCredit = async (tx, schoolId, invoiceId, today) => {
+  const inv = await tx.get(db.doc('schools/' + schoolId + '/invoices/' + invoiceId)); if (!inv.exists) throw new HttpsError('not-found', 'That invoice does not exist.');
+  const state = invState(inv.data(), today);
+  const earlier = await tx.get(db.collection('platformBillingNotes').where('schoolId', '==', schoolId).where('invoiceId', '==', invoiceId));
+  let credited = 0; let debited = 0; for (const n of earlier.docs) { if (n.get('kind') === 'credit') credited += Number(n.get('amount')) || 0; else debited += Number(n.get('amount')) || 0; }
+  return { ...state, owing: Math.max(0, state.owing - credited + debited), amount: state.amount };
+};
+
+exports.adminAccountStatement = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const schoolId = billSchoolId(d); const from = text(d.from, 10); const to = text(d.to, 10);
+  if ((from && !billDate(from)) || (to && !billDate(to))) throw new HttpsError('invalid-argument', 'Dates must be YYYY-MM-DD.');
+  const [school, invs, notes, tax] = await Promise.all([db.doc('schools/' + schoolId).get(), db.collection('schools/' + schoolId + '/invoices').limit(2000).get(), db.collection('platformBillingNotes').where('schoolId', '==', schoolId).limit(2000).get(), taxConfig()]);
+  if (!school.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const statement = buildStatement({ invoices: invs.docs.map((x) => ({ id: x.id, ...x.data() })), notes: notes.docs.map((x) => ({ id: x.id, ...x.data() })), from, to });
+  let gst = null;
+  if (tax && tax.ratePct !== undefined) {
+    const billed = statement.lines.filter((l) => l.type === 'invoice').reduce((t, l) => t + l.debit, 0); const place = String(school.get('stateCode') || '');
+    gst = { ...gstSplit({ amount: billed, ratePct: tax.ratePct, inclusive: tax.inclusive === true, sameState: !place || place === tax.stateCode }), ratePct: tax.ratePct, inclusive: tax.inclusive === true, placeKnown: !!place, gstin: tax.gstin || '' };
+  }
+  return { school: { id: school.id, name: String(school.get('name') || '') }, from, to, ...statement, gst, today: billIstDay(Date.now()) };
+});
+
+exports.adminBillingNoteCreate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = billSchoolId(d); const invoiceId = billInvoiceId(d.invoiceId); const reason = billReason(d.reason);
+  const today = billIstDay(Date.now()); const date = text(d.date, 10) || today; const closed = await closedMonthsList();
+  const id = newEventId('N');
+  await db.runTransaction(async (tx) => {
+    if (!(await tx.get(db.doc('schools/' + schoolId))).exists) throw new HttpsError('not-found', 'Unknown school.');
+    const owing = invoiceId ? (await invoiceOwingAfterCredit(tx, schoolId, invoiceId, today)).owing : null;
+    const check = noteCheck({ kind: d.kind, amount: d.amount, date, invoiceOwing: owing, closedMonths: closed }); if (!check.ok) throw new HttpsError('failed-precondition', check.error);
+    const auditId = accessAudit(tx, uid, email, d.kind === 'credit' ? 'billing-credit-note' : 'billing-debit-note', schoolId, reason, { noteId: id, amount: d.amount, invoiceId, date });
+    tx.create(db.doc('platformBillingNotes/' + id), { schoolId, kind: d.kind, amount: d.amount, date, invoiceId, couponCode: '', reason, byUid: uid, byEmail: email, auditId, createdAt: Timestamp.now() });
+  });
+  return { ok: true, id };
+});
+
+exports.adminBillingNoteList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const schoolId = text((request.data || {}).schoolId, 40);
+  if (schoolId && !NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const snap = schoolId ? await db.collection('platformBillingNotes').where('schoolId', '==', schoolId).limit(300).get() : await db.collection('platformBillingNotes').orderBy('createdAt', 'desc').limit(100).get();
+  const items = snap.docs.map(noteRow).sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 100);
+  return { items };
+});
+
+exports.adminCouponSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = billReason(d.reason); const c = cleanCoupon(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const ref = db.doc('platformCoupons/' + c.coupon.code);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); const auditId = accessAudit(tx, uid, email, snap.exists ? 'coupon-update' : 'coupon-create', '', reason, c.coupon);
+    if (snap.exists) tx.update(ref, { ...c.coupon, active: d.active !== false, auditId, changedAt: Timestamp.now() });
+    else tx.create(ref, { ...c.coupon, active: d.active !== false, uses: 0, auditId, createdBy: email, createdAt: Timestamp.now() });
+  });
+  return { ok: true, code: c.coupon.code };
+});
+
+exports.adminCouponList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('platformCoupons').limit(200).get();
+  return { items: snap.docs.map((x) => { const v = x.data(); return { code: x.id, kind: v.kind, value: v.value, maxUses: v.maxUses || 0, uses: v.uses || 0, expiresOn: v.expiresOn || '', active: v.active === true }; }).sort((a, b) => a.code.localeCompare(b.code)) };
+});
+
+exports.adminCouponApply = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = billSchoolId(d); const invoiceId = billInvoiceId(d.invoiceId); const reason = billReason(d.reason);
+  const code = text(d.code, 20).toUpperCase(); if (!invoiceId || !COUPON_CODE.test(code)) throw new HttpsError('invalid-argument', 'Give an invoice and a coupon code.');
+  const today = billIstDay(Date.now()); const closed = await closedMonthsList(); const noteId = 'NC_' + schoolId + '_' + invoiceId;
+  return db.runTransaction(async (tx) => {
+    const cref = db.doc('platformCoupons/' + code); const coupon = await tx.get(cref); if (!coupon.exists) throw new HttpsError('not-found', 'No such coupon.');
+    if ((await tx.get(db.doc('platformBillingNotes/' + noteId))).exists) throw new HttpsError('already-exists', 'A coupon was already applied to this invoice.');
+    const inv = await invoiceOwingAfterCredit(tx, schoolId, invoiceId, today);
+    const plan = couponPlan({ ...coupon.data(), code }, inv, today); if (!plan.ok) throw new HttpsError('failed-precondition', plan.error);
+    const check = noteCheck({ kind: 'credit', amount: plan.amount, date: today, invoiceOwing: inv.owing, closedMonths: closed }); if (!check.ok) throw new HttpsError('failed-precondition', check.error);
+    const auditId = accessAudit(tx, uid, email, 'coupon-apply', schoolId, reason, { code, invoiceId, amount: plan.amount });
+    tx.create(db.doc('platformBillingNotes/' + noteId), { schoolId, kind: 'credit', amount: plan.amount, date: today, invoiceId, couponCode: code, reason, byUid: uid, byEmail: email, auditId, createdAt: Timestamp.now() });
+    tx.update(cref, { uses: (Number(coupon.data().uses) || 0) + 1 });
+    return { ok: true, amount: plan.amount, noteId };
+  });
+});
+
+// A quote only: nothing is written. The result can be issued as a credit note and a debit note if the owner agrees.
+exports.adminPlanChangeQuote = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const schoolId = billSchoolId(d);
+  const b = await db.doc('schools/' + schoolId + '/billing/main').get(); if (!b.exists) throw new HttpsError('not-found', 'This school has no billing record.');
+  const oldMonthly = Number(b.get('monthlyPrice')) || 0; const newMonthly = Number(d.newMonthly); const changeOn = text(d.changeOn, 10) || billIstDay(Date.now());
+  if (!Number.isFinite(newMonthly)) throw new HttpsError('invalid-argument', 'Give the new monthly price in whole rupees.');
+  const q = prorate({ oldMonthly, newMonthly, changeOn }); if (!q.ok) throw new HttpsError('invalid-argument', q.error);
+  return { schoolId, oldMonthly, newMonthly: Math.round(newMonthly), ...q };
+});
+
+exports.adminTaxGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { await requirePlatformAdmin(request); return { tax: await taxConfig() }; });
+exports.adminTaxSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = billReason(d.reason); const c = cleanTax(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  await db.runTransaction(async (tx) => { const auditId = accessAudit(tx, uid, email, 'tax-settings', '', reason, c.tax); tx.set(db.doc('platformConfig/tax'), { ...c.tax, auditId, changedBy: email, changedAt: Timestamp.now() }); });
+  return { ok: true, tax: c.tax };
+});
+
+exports.adminPeriodList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('platformPeriods').limit(120).get();
+  return { items: snap.docs.map((x) => { const v = x.data(); return { month: x.id, closed: v.closed === true, snapshot: v.snapshot || null, closedAtMs: v.closedAt && v.closedAt.toMillis ? v.closedAt.toMillis() : 0, closedBy: v.closedBy || '' }; }).sort((a, b) => (a.month < b.month ? 1 : -1)) };
+});
+
+exports.adminPeriodSet = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const month = text(d.month, 7); const reason = billReason(d.reason); const ref = db.doc('platformPeriods/' + month);
+  const existing = await ref.get(); const plan = periodPlan({ month, wantClosed: d.closed, existingClosed: existing.exists && existing.data().closed === true, nowMs: Date.now() });
+  if (!plan.ok) throw new HttpsError('invalid-argument', plan.error); if (!plan.change) return { ok: true, unchanged: true };
+  let snapshot = null;
+  if (d.closed) { const data = await loadRevenueSchools(); const out = revAggregate({ schools: data.schools, institutions: data.institutions, nowMs: Date.now() }); snapshot = { collected: revMonthCollected(data.schools, month), receivableAtClose: out.receivable, mrrAtClose: out.mrr, incompleteSchools: data.incomplete }; }
+  await db.runTransaction(async (tx) => {
+    const auditId = accessAudit(tx, uid, email, d.closed ? 'period-close' : 'period-reopen', '', reason, { month, snapshot });
+    if (d.closed) tx.set(ref, { closed: true, snapshot, closedAt: Timestamp.now(), closedBy: email, auditId });
+    else tx.set(ref, { closed: false, reopenedAt: Timestamp.now(), reopenedBy: email, auditId, snapshot: existing.exists ? existing.data().snapshot || null : null });
+  });
+  return { ok: true, unchanged: false, snapshot };
 });
 
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---

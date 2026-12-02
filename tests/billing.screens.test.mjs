@@ -1,0 +1,24 @@
+// Mark 2, batch B2: the Statements and notes screen is wired in everywhere it must be, only calls functions that exist, and never builds HTML from server text.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const ui = read('public/billing2-admin.mjs'); const admin = read('public/admin.mjs'); const html = read('public/admin.html'); const htaccess = read('.htaccess'); const fns = read('functions/index.js');
+
+test('the screen is registered: menu link, route, page title and the web-server whitelist', () => {
+  assert.match(html, /data-r="statements" href="#\/statements"/);
+  assert.match(admin, /name === 'statements'\) \{ const m = await import\('\.\/billing2-admin\.mjs/);
+  assert.match(admin, /NEW_TITLES = \{[^}]*statements: 'Statements and notes'/);
+  assert.match(htaccess, /\|billing2-admin\\\.mjs\|/);
+});
+test('every function the screen calls exists, and every new function is used by the screen', () => {
+  const used = [...new Set([...ui.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))];
+  for (const n of used) assert.ok(new RegExp('exports\\.' + n + ' = onCall').test(fns), n + ' exists');
+  for (const n of ['adminAccountStatement', 'adminBillingNoteCreate', 'adminBillingNoteList', 'adminCouponSave', 'adminCouponList', 'adminCouponApply', 'adminPlanChangeQuote', 'adminTaxGet', 'adminTaxSet', 'adminPeriodList', 'adminPeriodSet']) assert.ok(used.includes(n), n + ' is used');
+});
+test('server text is shown as plain text only, and the screen holds no secrets or script-injection paths', () => {
+  for (const bad of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function', 'localStorage', 'sessionStorage']) assert.ok(!ui.includes(bad), bad);
+  assert.ok(!/AIza|secret|apiKey/i.test(ui));
+  assert.match(ui, /from '\.\/firebase-client\.mjs'/);
+});
