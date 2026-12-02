@@ -1,0 +1,100 @@
+# AZIZ Super Admin 2.0 master tracker
+
+Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
+
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
+
+## How statuses are decided
+
+- **Verified completed**: the feature exists in the backend (rules or Cloud Function), has a UI, enforces who may use it, and a passing automated test covers the behaviour. Evidence is emulator tests plus reading the code. **Nothing here has been checked against production data**, and none of it has been re-checked live yet.
+- **Partially completed**: some of that exists, or it works but misses something the handbook requires (named in the row note).
+- **Not started**: no code found after searching the functions, rules, admin pages and tests.
+- **Blocked**: cannot progress without something outside the code (provider account, credentials, console setting) or an owner decision.
+- **Unverified**: code exists but I could not establish what it does or whether it is tested.
+
+## Totals (sum = 300)
+
+| Status | Count | % of 300 |
+|---|---|---|
+| Verified completed | 51 | 17.0% |
+| Partially completed | 124 | 41.3% |
+| Not started | 116 | 38.7% |
+| Blocked | 4 | 1.3% |
+| Unverified | 5 | 1.7% |
+| **Total** | **300** | |
+
+Overall verified percentage = 51 / 300 = **17.0%**.
+
+## By mark
+
+| Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
+|---|---|---|---|---|---|---|---|
+| 1 | 60 | 16 | 25 | 17 | 0 | 2 | 26.7% |
+| 2 | 65 | 16 | 27 | 21 | 1 | 0 | 24.6% |
+| 3 | 65 | 4 | 32 | 25 | 1 | 3 | 6.2% |
+| 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
+| 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
+
+## By module
+
+| Module | V | P | N | B | U |
+|---|---|---|---|---|---|
+| 01 Command Dashboard | 0 | 10 | 0 | 0 | 0 |
+| 02 School Registration & Management | 7 | 5 | 0 | 0 | 0 |
+| 03 School Owner & Account Management | 4 | 2 | 0 | 0 | 2 |
+| 04 Subscription Plans & Pricing | 7 | 3 | 0 | 0 | 0 |
+| 05 Billing, Payments & Invoices | 7 | 2 | 0 | 1 | 0 |
+| 06 Revenue & Business Analytics | 0 | 8 | 0 | 0 | 0 |
+| 07 School Website & Domain Management | 1 | 7 | 0 | 0 | 0 |
+| 08 Theme Marketplace | 0 | 4 | 0 | 0 | 2 |
+| 09 Feature Access & Permissions | 1 | 7 | 0 | 0 | 0 |
+| 10 Cloud Storage & Usage | 0 | 7 | 0 | 0 | 1 |
+| 11 Firebase & Infrastructure Monitoring | 0 | 6 | 0 | 0 | 0 |
+| 12 Security & Audit Logs | 5 | 3 | 0 | 0 | 0 |
+| 13 Backup & Disaster Recovery | 0 | 6 | 0 | 0 | 0 |
+| 14 Customer Support & Tickets | 4 | 2 | 0 | 0 | 0 |
+| 15 Notifications & Announcements | 1 | 5 | 0 | 0 | 0 |
+| 16 School Onboarding & Trials | 3 | 3 | 0 | 0 | 0 |
+| 17 Reports & Data Exports | 0 | 6 | 0 | 0 | 0 |
+| 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
+| 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
+| 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
+| 21 Institution 360 Management | 0 | 5 | 5 | 0 | 0 |
+| 22 Centralized Data Explorer | 0 | 2 | 8 | 0 | 0 |
+| 23 Tuition Teacher Administration | 1 | 5 | 4 | 0 | 0 |
+| 24 Coaching Centre Administration | 1 | 4 | 5 | 0 | 0 |
+| 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
+| 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
+| 27 AZIZ Business Expenses and Profitability | 0 | 1 | 9 | 0 | 0 |
+| 28 Advanced Billing and Financial Control | 0 | 2 | 8 | 0 | 0 |
+| 29 Sales CRM and Lead Management | 0 | 0 | 10 | 0 | 0 |
+| 30 Marketing and Customer Growth | 0 | 0 | 10 | 0 | 0 |
+| 31 Firebase FinOps and Cost Intelligence | 0 | 4 | 5 | 1 | 0 |
+| 32 Data Privacy and Governance | 0 | 3 | 7 | 0 | 0 |
+| 33 Platform Quality and Release Management | 0 | 2 | 8 | 0 | 0 |
+| 34 Communication and Messaging Centre | 0 | 1 | 7 | 2 | 0 |
+| 35 Executive Business Intelligence | 0 | 0 | 10 | 0 | 0 |
+
+## Capabilities listed more than once (tracked at each ID, counted once in effort)
+
+- SA-017 and SA-060: subdomains
+- SA-007 and SA-051: MRR
+- SA-029 and SA-095: sign-in history
+- SA-145 and SA-221: recurring renewal
+- SA-019 and SA-026: activation (school vs owner)
+- SA-021 and SA-170: administrative school access vs record inspection
+- SA-093, SA-214 and SA-259: infrastructure cost figures
+- SA-123 and SA-126: trial expiry and grace
+
+## Foundation dependencies used in the CSV
+
+- **FND-AUTH**: server-side authorization for every privileged function (actor, tenant, action, recent MFA), plus audit helper.
+- **FND-TENANT**: one typed directory and aggregate read model for schools, tuition and coaching.
+- **FND-LEDGER**: money in integer minor units, payment events, invoice state machine.
+- **FND-EVENTS**: activity and feature-usage events without sensitive payloads.
+
+## Batch log
+
+| Batch | Date | Scope | Result | Commit |
+|---|---|---|---|---|
+| Phase 0 | 2 Dec 2026 | Audit and tracker (no production changes) | Done | docs only |
