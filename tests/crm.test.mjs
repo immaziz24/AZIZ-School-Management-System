@@ -161,5 +161,5 @@ test('SA-236: a quotation is saved against a lead with the total worked out, mov
 });
 test('the sales collections have no database rule, so only the server can reach them, and nothing here creates a school or an invoice', () => {
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'); for (const c of ['platformLeads', 'platformQuotes', 'platformTargets']) assert.equal(rules.includes(c), false, c);
-  const body = src.slice(src.indexOf('// --- crm rules begin'), src.indexOf('// --- tenant 360 rules begin')); assert.equal(/schools\/|invoices|billing\/main|sendMail|emailOutbox/.test(body), false);
+  const body = src.slice(src.indexOf('// --- crm rules begin'), src.indexOf('// --- account money rules begin')); assert.equal(/schools\/|invoices|billing\/main|sendMail|emailOutbox/.test(body), false);
 });

@@ -5914,6 +5914,106 @@ exports.adminCostAttributionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 
   return { tuitionCoachingPct: pct };
 });
 
+// --- feature access rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B5 (SA-074 to SA-080): the same decision the Feature access screen makes in the browser, made again on the server so it can be explained,
+// previewed, checked against what is stored, and applied from one trusted place. A test keeps the two copies identical.
+const FC_ROLES = ['owner', 'principal', 'teacher', 'accountant', 'student', 'parent'];
+const fcRoll = (id) => [...String(id)].reduce((t, ch) => (t * 31 + ch.charCodeAt(0)) % 100, 7);
+function fcEval(school, f, override) {
+  const plan = school.plan || '';
+  if (f.state === 'off') return { on: false, code: 'global-off', why: 'Switched off for every school.' };
+  if (override === 'off') return { on: false, code: 'override-off', why: 'Switched off for this school by an override.' };
+  if (override === 'on') return { on: true, code: 'override-on', why: 'Switched on for this school by an override' + (f.state === 'beta' ? ' (beta access).' : '.') };
+  if (f.state === 'beta') return { on: false, code: 'beta-no-access', why: 'In beta, and this school has not been given access.' };
+  if (f.plans.length && !f.plans.includes(plan)) return { on: false, code: 'plan', why: 'The plan ' + (plan || '(none)') + ' does not include it. Included in: ' + f.plans.join(', ') + '.' };
+  if (f.rollout < 100 && fcRoll(school.id) >= f.rollout) return { on: false, code: 'rollout', why: 'Gradual rollout at ' + f.rollout + '%: this school sits at position ' + fcRoll(school.id) + ' of 100 and is not reached yet.' };
+  return { on: true, code: 'on', why: f.rollout < 100 ? 'Included by plan and reached by the ' + f.rollout + '% rollout (position ' + fcRoll(school.id) + ').' : 'Included.' };
+}
+function fcEntitlements(school, features, overrides) {
+  const off = []; const beta = []; const roles = {};
+  for (const f of features) { if (!fcEval(school, f, (overrides || {})[f.key]).on) off.push(f.key); if (f.state === 'beta') beta.push(f.key); if (f.roles.length) roles[f.key] = f.roles; }
+  return { off, beta, roles };
+}
+function fcNormal(e) { const x = e || {}; const arr = (v) => (Array.isArray(v) ? v.map(String).sort() : []); const roles = {}; for (const k of Object.keys(x.roles || {}).sort()) roles[k] = arr(x.roles[k]); return { off: arr(x.off), beta: arr(x.beta), roles }; }
+function fcDiff(stored, computed) {
+  if (!stored) return { same: false, missing: true, turnOn: [], turnOff: [], beta: [], roles: [] };
+  const a = fcNormal(stored); const b = fcNormal(computed); const set = (l) => new Set(l);
+  const turnOff = b.off.filter((k) => !set(a.off).has(k)); const turnOn = a.off.filter((k) => !set(b.off).has(k));
+  const betaChanged = [...new Set([...a.beta.filter((k) => !set(b.beta).has(k)), ...b.beta.filter((k) => !set(a.beta).has(k))])].sort();
+  const rolesChanged = [...new Set([...Object.keys(a.roles), ...Object.keys(b.roles)])].filter((k) => JSON.stringify(a.roles[k] || null) !== JSON.stringify(b.roles[k] || null)).sort();
+  return { same: !turnOn.length && !turnOff.length && !betaChanged.length && !rolesChanged.length, missing: false, turnOn: turnOn.sort(), turnOff: turnOff.sort(), beta: betaChanged, roles: rolesChanged };
+}
+function fcCleanDraft(d) {
+  const x = d || {}; const key = typeof x.key === 'string' ? x.key.trim() : ''; if (!/^[a-z][a-z0-9-]{1,29}$/.test(key)) return { ok: false, error: 'The key is 2 to 30 lowercase letters, numbers or dashes, starting with a letter.' };
+  if (!['live', 'beta', 'off'].includes(x.state)) return { ok: false, error: 'The state is live, beta or off.' };
+  if (!Number.isInteger(x.rollout) || x.rollout < 0 || x.rollout > 100) return { ok: false, error: 'Rollout is a whole number from 0 to 100.' };
+  const list = (v, max) => (Array.isArray(v) ? v.map((s) => String(s).trim()).filter(Boolean).slice(0, max) : null);
+  const plans = list(x.plans, 30); const roles = list(x.roles, 10); if (!plans || !roles) return { ok: false, error: 'Plans and roles are lists.' };
+  if (roles.some((r) => !FC_ROLES.includes(r))) return { ok: false, error: 'Roles must be from: ' + FC_ROLES.join(', ') + '.' };
+  return { ok: true, feature: { key, label: String(x.label || key).slice(0, 60), state: x.state, rollout: x.rollout, plans, roles } };
+}
+function fcPreview(schools, overridesById, before, after) {
+  let gain = 0; let lose = 0; let keep = 0; const gained = []; const lost = [];
+  for (const s of schools) { const ov = (overridesById[s.id] || {})[after.key]; const was = before ? fcEval(s, before, ov).on : true; const now = fcEval(s, after, ov).on; if (!was && now) { gain++; if (gained.length < 20) gained.push(s.id); } else if (was && !now) { lose++; if (lost.length < 20) lost.push(s.id); } else keep++; }
+  return { schools: schools.length, gain, lose, unchanged: keep, gained, lost, onAfter: schools.filter((s) => fcEval(s, after, (overridesById[s.id] || {})[after.key]).on).length };
+}
+// --- feature access rules end ---
+
+const fcLoad = async () => {
+  const [cat, sch] = await Promise.all([db.collection('featureCatalogue').limit(300).get(), db.collection('schools').limit(501).get()]);
+  const features = cat.docs.map((d) => { const x = d.data(); return { key: d.id, label: String(x.label || d.id), description: String(x.description || ''), state: x.state === 'beta' || x.state === 'off' ? x.state : 'live', rollout: Number.isInteger(x.rollout) ? x.rollout : 100, plans: Array.isArray(x.plans) ? x.plans.map(String) : [], roles: Array.isArray(x.roles) ? x.roles.map(String) : [] }; }).sort((a, b) => a.label.localeCompare(b.label));
+  const docs = sch.docs.slice(0, 500).filter((d) => d.data().archived !== true); const billings = docs.length ? await db.getAll(...docs.map((d) => db.doc('schools/' + d.id + '/billing/main'))) : [];
+  const schools = docs.map((d, i) => ({ id: d.id, name: String(d.data().name || ''), plan: billings[i] && billings[i].exists ? String(billings[i].data().plan || '') : '' }));
+  const overridesById = {}; await Promise.all(schools.map(async (s) => { const snap = await db.collection('schools/' + s.id + '/featureOverrides').get(); const m = {}; for (const d of snap.docs) m[d.id] = d.data().mode; overridesById[s.id] = m; }));
+  return { features, schools, overridesById, truncated: sch.size > 500 };
+};
+
+exports.adminFeatureExplain = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const schoolId = text((request.data || {}).schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const snap = await db.doc('schools/' + schoolId).get(); if (!snap.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const [cat, bill, ov, ent] = await Promise.all([db.collection('featureCatalogue').limit(300).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.collection('schools/' + schoolId + '/featureOverrides').get(), db.doc('schools/' + schoolId + '/entitlements/main').get()]);
+  const school = { id: schoolId, plan: bill.exists ? String(bill.data().plan || '') : '' }; const overrides = {}; for (const d of ov.docs) overrides[d.id] = d.data().mode;
+  const features = cat.docs.map((d) => { const x = d.data(); return { key: d.id, label: String(x.label || d.id), state: x.state === 'beta' || x.state === 'off' ? x.state : 'live', rollout: Number.isInteger(x.rollout) ? x.rollout : 100, plans: Array.isArray(x.plans) ? x.plans.map(String) : [], roles: Array.isArray(x.roles) ? x.roles.map(String) : [] }; }).sort((a, b) => a.label.localeCompare(b.label));
+  const rows = features.map((f) => { const e = fcEval(school, f, overrides[f.key]); return { key: f.key, label: f.label, state: f.state, rollout: f.rollout, plans: f.plans, roles: f.roles, override: overrides[f.key] || '', on: e.on, code: e.code, why: e.why }; });
+  const stored = ent.exists ? ent.data() : null; const drift = fcDiff(stored, fcEntitlements(school, features, overrides));
+  return { schoolId, name: String(snap.data().name || ''), plan: school.plan, bucket: fcRoll(schoolId), rows, drift, storedAtMs: stored && stored.at && stored.at.toMillis ? stored.at.toMillis() : 0 };
+});
+
+// What a change to one feature WOULD do, before it is saved. Nothing is written.
+exports.adminFeaturePreview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const c = fcCleanDraft((request.data || {}).draft); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const { features, schools, overridesById, truncated } = await fcLoad(); const before = features.find((f) => f.key === c.feature.key) || null;
+  return { key: c.feature.key, isNew: !before, ...fcPreview(schools, overridesById, before, c.feature), truncated };
+});
+
+// Compares what each school's app currently reads (entitlements/main) with what the rules give today. Nothing is written.
+exports.adminFeatureDrift = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const { features, schools, overridesById, truncated } = await fcLoad();
+  const ents = schools.length ? await db.getAll(...schools.map((s) => db.doc('schools/' + s.id + '/entitlements/main'))) : []; const items = [];
+  schools.forEach((s, i) => { const d = fcDiff(ents[i].exists ? ents[i].data() : null, fcEntitlements(s, features, overridesById[s.id])); if (!d.same) items.push({ schoolId: s.id, name: s.name, plan: s.plan, ...d }); });
+  return { schools: schools.length, features: features.length, drifted: items.length, items: items.slice(0, 100), truncated, now: Date.now() };
+});
+
+// Feature change history: every feature-* entry in the audit log, newest first, optionally for one feature key.
+exports.adminFeatureHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const key = text((request.data || {}).key, 30); if (key && !/^[a-z][a-z0-9-]{1,29}$/.test(key)) throw new HttpsError('invalid-argument', 'Unknown feature.');
+  const snap = await db.collection('platformAudit').where('action', '>=', 'feature-').where('action', '<=', 'feature-~').limit(500).get(); const ms = (v) => (v && v.toMillis ? v.toMillis() : 0);
+  const items = snap.docs.map((d) => d.data()).filter((x) => !key || String(x.detail || '').includes('"key":"' + key + '"') || String(x.detail || '').includes(key)).sort((a, b) => ms(b.at) - ms(a.at)).slice(0, 100).map((x) => ({ atMs: ms(x.at), actor: String(x.actorEmail || ''), action: String(x.action || ''), schoolId: String(x.schoolId || ''), reason: String(x.reason || ''), detail: String(x.detail || '').slice(0, 600) }));
+  return { items, key };
+});
+
+// Saves the entitlements the rules give today for every school that differs (or one named school), and writes one audit entry.
+exports.adminFeatureApply = onCall({ memory: '512MiB', timeoutSeconds: 180 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {};
+  const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error); const only = text(data.schoolId, 40); if (only && !NEW_SCHOOL_ID.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const { features, schools, overridesById, truncated } = await fcLoad(); const pick = only ? schools.filter((s) => s.id === only) : schools; if (only && !pick.length) throw new HttpsError('not-found', 'Unknown school.');
+  const ents = pick.length ? await db.getAll(...pick.map((s) => db.doc('schools/' + s.id + '/entitlements/main'))) : []; const todo = [];
+  pick.forEach((s, i) => { const computed = fcEntitlements(s, features, overridesById[s.id]); if (!fcDiff(ents[i].exists ? ents[i].data() : null, computed).same) todo.push([s.id, computed]); });
+  for (let i = 0; i < todo.length; i += 400) { const batch = db.batch(); for (const [id, e] of todo.slice(i, i + 400)) batch.set(db.doc('schools/' + id + '/entitlements/main'), { ...e, at: Timestamp.now() }); await batch.commit(); }
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'feature-apply', schoolId: only, reason: why.reason, detail: JSON.stringify({ updated: todo.length, checked: pick.length, source: 'server' }), at: Timestamp.now() });
+  return { checked: pick.length, updated: todo.length, truncated };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
