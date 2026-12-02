@@ -2308,7 +2308,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
@@ -2316,6 +2316,7 @@ async function route() {
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=p4-3'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
+    else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m2b2-1'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
     else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
