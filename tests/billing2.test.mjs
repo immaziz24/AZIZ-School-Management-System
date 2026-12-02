@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
-const S = new Function(pure('schedule rules') + '\nreturn { scheduleDates, scheduleState, cleanSchedule, schAddMonth, schAddDays, SCH_RANK };')();
+const S = new Function(pure('schedule rules') + '\nreturn { scheduleDates, scheduleState, cleanSchedule, schAddMonth, schAddMonths, schAddDays, SCH_RANK };')();
 const B = new Function(pure('bank rules') + '\nreturn { cleanBankRow, bankLineIds, suggestMatches, matchCheck };')();
 const DAY = 86400000;
 
@@ -58,9 +58,9 @@ test('SA-227: a line can only be matched while open, and the matched lines may n
 function makeDb(seed) {
   const store = new Map(Object.entries(seed || {})); const clock = { n: 0 };
   const snap = (p) => ({ id: p.split('/').pop(), exists: store.has(p), ref: { path: p }, data: () => (store.has(p) ? JSON.parse(JSON.stringify(store.get(p)), (k, v) => (v && v.__ts ? { toMillis: () => v.ms } : v)) : undefined), get: (k) => (store.has(p) ? store.get(p)[k] : undefined) });
-  const live = (p) => { const d = snap(p); const raw = store.get(p); d.data = () => ({ ...raw }); return d; };
+  const live = (p) => { const d = snap(p); const raw = store.get(p); d.data = () => ({ ...raw }); d.ref = { path: p, update: async (v) => { store.set(p, { ...(store.get(p) || {}), ...v }); } }; return d; };
   const query = (path, filters = [], ord = null, lim = 1e9) => ({
-    where: (f, op, v) => query(path, [...filters, [f, v, op]], ord, lim), orderBy: (f, dir) => query(path, filters, [f, dir], lim), limit: (n) => query(path, filters, ord, n), select: () => query(path, filters, ord, lim),
+    doc: (id) => ref(path + '/' + id), where: (f, op, v) => query(path, [...filters, [f, v, op]], ord, lim), orderBy: (f, dir) => query(path, filters, [f, dir], lim), limit: (n) => query(path, filters, ord, n), select: () => query(path, filters, ord, lim),
     count() { return { get: async () => { const r = await this.get(); return { data: () => ({ count: r.size }) }; } }; },
     async get() {
       const pre = path + '/'; let keys = [...store.keys()].filter((k) => k.startsWith(pre) && !k.slice(pre.length).includes('/'));
@@ -69,7 +69,7 @@ function makeDb(seed) {
       const docs = keys.slice(0, lim).map(live); return { docs, size: docs.length, empty: docs.length === 0 };
     } });
   const ref = (p) => ({ path: p, async get() { return live(p); },
-    async create(v) { if (store.has(p)) throw Object.assign(new Error('exists'), { code: 6 }); store.set(p, { ...v }); }, async set(v) { store.set(p, { ...v }); } });
+    async create(v) { if (store.has(p)) throw Object.assign(new Error('exists'), { code: 6 }); store.set(p, { ...v }); }, async set(v) { store.set(p, { ...v }); }, async update(v) { store.set(p, { ...(store.get(p) || {}), ...v }); } });
   const writeSet = (p, v, merge) => { store.set(p, merge ? { ...(store.get(p) || {}), ...v } : { ...v }); };
   const db = {
     store, collection: (p) => query(p), doc: ref, getAll: async (...r) => r.map((x) => live(x.path)),
@@ -189,4 +189,40 @@ test('SA-227: a match can be undone, an open line can be ignored, and an ignored
 });
 test('the B6 collections have no rule of their own, so only the server can reach them', () => {
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'); assert.equal(/platformBankLines/.test(rules), false); assert.equal(/match \/\{document=\*\*\}/.test(rules), false);
+});
+
+// ---------- SA-222: quarterly and yearly cycles in the real nightly job ----------
+const jobSrc = src.slice(src.indexOf('const addMonths = '), src.indexOf('async function billingRun'));
+function runJob(seedData, day) { const db = makeDb(seedData); const f = new Function('db', jobSrc + '\nreturn billSchool;')(db); return f('star-school', day).then((out) => ({ out, db })); }
+const bseed = (billing, invoices = {}) => ({ 'schools/star-school/billing/main': { autoBilling: true, status: 'active', monthlyPrice: 1000, graceDays: 7, ...billing }, ...Object.fromEntries(Object.entries(invoices).map(([k, v]) => ['schools/star-school/invoices/' + k, v])) });
+test('SA-222: the date step handles several months and clamps to the last day', () => {
+  assert.equal(S.schAddMonths('2026-11-30', 3), '2027-02-28'); assert.equal(S.schAddMonths('2027-03-15', 12), '2028-03-15'); assert.equal(S.schAddMonths('2027-11-15', 3), '2028-02-15'); assert.equal(S.schAddMonths('2026-12-31', 1), '2027-01-31');
+  assert.deepEqual(S.scheduleDates('2026-12-20', 3, 3).map((x) => x.renewsOn), ['2026-12-20', '2027-03-20', '2027-06-20']); assert.deepEqual(S.scheduleDates('2026-12-20', 2, 12).map((x) => x.period), ['2026-12', '2027-12']); assert.deepEqual(S.scheduleDates('2026-12-20', 2, 7).map((x) => x.renewsOn), ['2026-12-20', '2027-01-20'], 'an unknown cycle is monthly');
+});
+test('SA-222: the cycle can be set to 1, 3 or 12 months and nothing else', () => {
+  const b = { status: 'active', monthlyPrice: 500, renewsOn: '2026-12-20' }; const c = (d) => S.cleanSchedule({ autoBilling: true, ...d }, b, '2026-12-02');
+  assert.equal(c({ cycleMonths: 3 }).fields.cycleMonths, 3); assert.equal(c({ cycleMonths: 12 }).fields.cycleMonths, 12); assert.equal(c({ cycleMonths: 1 }).fields.cycleMonths, 1);
+  for (const bad of [2, 6, '3', 0, -1, 1.5]) assert.equal(c({ cycleMonths: bad }).ok, false, String(bad)); assert.equal('cycleMonths' in c({}).fields, false);
+});
+test('SA-222: the real nightly job invoices a quarter or a year at once, and monthly stays exactly as before', async () => {
+  const day = '2026-12-14';
+  let r = await runJob(bseed({ renewsOn: '2026-12-20' }), day); assert.equal(r.out.invoices, 1); assert.deepEqual(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12'), { period: '2026-12', amount: 1000, dueOn: '2026-12-20', status: 'due', note: 'Made automatically' });
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 3000);
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 12 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 12000);
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 5 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 1000, 'a bad stored value means monthly');
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }), day); const again = await new Function('db', jobSrc + '\nreturn billSchool;')(r.db)('star-school', day); assert.equal(again.invoices, 0, 'the same invoice is never made twice');
+});
+test('SA-222: a paid quarterly or yearly invoice moves the renewal date on by the whole cycle, never twice in one night', async () => {
+  const paid = { 'INV-AUTO-2026-12': { period: '2026-12', amount: 3000, dueOn: '2026-12-20', status: 'paid' } };
+  let r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }, paid), '2026-12-21'); assert.equal(r.db.store.get('schools/star-school/billing/main').renewsOn, '2027-03-20'); assert.equal(r.out.renewed, 1);
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 12 }, paid), '2026-12-21'); assert.equal(r.db.store.get('schools/star-school/billing/main').renewsOn, '2027-12-20');
+  r = await runJob(bseed({ renewsOn: '2026-12-20' }, paid), '2026-12-21'); assert.equal(r.db.store.get('schools/star-school/billing/main').renewsOn, '2027-01-20', 'monthly is unchanged');
+  r = await runJob(bseed({ renewsOn: '2026-12-31', cycleMonths: 3 }, { 'INV-AUTO-2026-12': { ...paid['INV-AUTO-2026-12'], dueOn: '2026-12-31' } }), '2027-01-01'); assert.equal(r.db.store.get('schools/star-school/billing/main').renewsOn, '2027-03-31');
+});
+test('SA-222: the overview and the schedule setter carry the cycle, and the audit records it before and after', async () => {
+  const { run, db } = build(seed()); const o = await run('adminBillingScheduleOverview', {}); assert.equal(o.items.find((x) => x.id === 'star-school').cycleMonths, 1);
+  const r = await run('adminBillingScheduleSet', { schoolId: 'star-school', autoBilling: true, cycleMonths: 3, reason: 'School pays every quarter' }); assert.equal(db.store.get('schools/star-school/billing/main').cycleMonths, 3); assert.equal(r.next[1].renewsOn, S.schAddMonths(d(20), 3));
+  const a = JSON.parse(db.store.get('platformAudit/' + r.auditId).detail); assert.equal(a.before.cycleMonths, 1); assert.equal(a.after.cycleMonths, 3);
+  assert.equal(await code(run('adminBillingScheduleSet', { schoolId: 'star-school', autoBilling: true, cycleMonths: 2, reason: 'Two months is not offered' })), 'failed-precondition');
+  assert.equal((await run('adminBillingScheduleOverview', {})).items.find((x) => x.id === 'star-school').cycleMonths, 3);
 });

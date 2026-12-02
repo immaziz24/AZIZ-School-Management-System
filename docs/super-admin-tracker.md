@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B6 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B7 are pending commit. Last full test run: **966 of 967 pass** (owner run, 2 Dec 2026, 11:43 IST; the one failure was a test-scope fault in a B5 screen test, fixed afterwards). Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -16,21 +16,21 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 81 | 27.0% |
-| Partially completed | 135 | 45.0% |
+| Verified completed | 119 | 39.7% |
+| Partially completed | 97 | 32.3% |
 | Not started | 77 | 25.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 81 / 300 = **27.0%**.
+Overall verified percentage = 119 / 300 = **39.7%**.
 
 ## By mark
 
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
-| 2 | 65 | 19 | 44 | 1 | 1 | 0 | 29.2% |
+| 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
 | 3 | 65 | 4 | 34 | 23 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
@@ -42,9 +42,9 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | 01 Command Dashboard | 10 | 0 | 0 | 0 | 0 |
 | 02 School Registration & Management | 10 | 2 | 0 | 0 | 0 |
 | 03 School Owner & Account Management | 6 | 2 | 0 | 0 | 0 |
-| 04 Subscription Plans & Pricing | 7 | 3 | 0 | 0 | 0 |
-| 05 Billing, Payments & Invoices | 7 | 2 | 0 | 1 | 0 |
-| 06 Revenue & Business Analytics | 0 | 8 | 0 | 0 | 0 |
+| 04 Subscription Plans & Pricing | 8 | 2 | 0 | 0 | 0 |
+| 05 Billing, Payments & Invoices | 8 | 1 | 0 | 1 | 0 |
+| 06 Revenue & Business Analytics | 8 | 0 | 0 | 0 | 0 |
 | 07 School Website & Domain Management | 1 | 7 | 0 | 0 | 0 |
 | 08 Theme Marketplace | 0 | 4 | 0 | 0 | 2 |
 | 09 Feature Access & Permissions | 1 | 7 | 0 | 0 | 0 |
@@ -54,19 +54,19 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | 13 Backup & Disaster Recovery | 0 | 6 | 0 | 0 | 0 |
 | 14 Customer Support & Tickets | 4 | 2 | 0 | 0 | 0 |
 | 15 Notifications & Announcements | 1 | 5 | 0 | 0 | 0 |
-| 16 School Onboarding & Trials | 3 | 3 | 0 | 0 | 0 |
+| 16 School Onboarding & Trials | 5 | 1 | 0 | 0 | 0 |
 | 17 Reports & Data Exports | 0 | 6 | 0 | 0 | 0 |
 | 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
 | 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
 | 21 Institution 360 Management | 7 | 3 | 0 | 0 | 0 |
 | 22 Centralized Data Explorer | 2 | 8 | 0 | 0 | 0 |
-| 23 Tuition Teacher Administration | 1 | 9 | 0 | 0 | 0 |
-| 24 Coaching Centre Administration | 1 | 5 | 4 | 0 | 0 |
+| 23 Tuition Teacher Administration | 6 | 4 | 0 | 0 | 0 |
+| 24 Coaching Centre Administration | 5 | 1 | 4 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
-| 27 AZIZ Business Expenses and Profitability | 0 | 10 | 0 | 0 | 0 |
-| 28 Advanced Billing and Financial Control | 0 | 10 | 0 | 0 | 0 |
+| 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |
+| 28 Advanced Billing and Financial Control | 7 | 3 | 0 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 0 | 0 | 10 | 0 | 0 |
 | 30 Marketing and Customer Growth | 0 | 0 | 10 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 0 | 4 | 5 | 1 | 0 |
@@ -113,3 +113,4 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | M2-B4 | 2 Dec 2026 | Plans and trials on the server: plan change with proration quote, contract check and entitlements refresh; trial extension; trial progress overview; plan limits report; entitlements publish; Plan tools screen (SA-037 to 039, 122, 124 built and kept Partial: storage uploads are not hard-stopped and the old browser plan-change path remains) | 18 tests pass here; emulator run pending | pending commit |
 | M2-B5 | 2 Dec 2026 | Tuition and coaching admin insights, read-only: setup funnel, seat use, attendance, fee records, receipts, exams, retention, per-batch and per-subject report; Tuition and coaching insights screen (SA-171 to 177, 179, 181, 183 to 185 built; SA-182 needs an owner decision because there is no branch data) | 12 tests pass here; emulator run pending | pending commit |
 | M2-B6 | 2 Dec 2026 | Invoice schedule and bank reconciliation: per-school automatic billing schedule view and controls; bank statement import, suggested matches, match, undo and ignore (records only, never marks an invoice paid) (SA-221 and SA-227 built and kept Partial) | 22 tests pass here; emulator run pending | pending commit |
+| M2-B7 | 2 Dec 2026 | Quarterly and yearly automatic invoices: the nightly job bills monthly price x 1, 3 or 12 months and moves the renewal date by the whole cycle; cycle set from the Invoice schedule screen (SA-222 stays Partial until seen live) | 5 new tests on the real nightly job code pass here; owner run pending | pending commit |

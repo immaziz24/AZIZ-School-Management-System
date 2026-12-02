@@ -454,13 +454,16 @@ exports.runHealthNow = onCall({ memory: '512MiB', timeoutSeconds: 240 }, async (
 // 3. moves the renewal date one month forward once that renewal's invoice is paid,
 // 4. makes the school read-only (status suspended) when an invoice is overdue by more than its grace days.
 // It never takes a payment. The result goes to platformJobs/billing-<date>.
-const addMonth = (text) => {
+const addMonths = (text, count) => {
   const [year, month, day] = text.split('-').map(Number);
-  const target = new Date(Date.UTC(year, month, 1));
+  const target = new Date(Date.UTC(year, month - 1 + count, 1));
   const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
   target.setUTCDate(Math.min(day, last));
   return target.toISOString().slice(0, 10);
 };
+const addMonth = (text) => addMonths(text, 1);
+// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly) or 12 (yearly).
+const billCycleMonths = (plan) => ([3, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
 const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
 
 async function billSchool(schoolId, day) {
@@ -477,7 +480,7 @@ async function billSchool(schoolId, day) {
   // 3. Renewal paid: move the date on (one month per night at most).
   const current = await invoices.doc(id).get();
   if (current.exists && current.data().status === 'paid' && renewsOn <= day) {
-    renewsOn = addMonth(renewsOn);
+    renewsOn = addMonths(renewsOn, billCycleMonths(plan));
     await billingRef.update({ renewsOn });
     out.renewed += 1;
   }
@@ -485,7 +488,7 @@ async function billSchool(schoolId, day) {
   const nextPeriod = renewsOn.slice(0, 7);
   const nextId = 'INV-AUTO-' + nextPeriod;
   if (renewsOn <= addDaysText(day, 7) && Number(plan.monthlyPrice) > 0) {
-    await invoices.doc(nextId).create({ period: nextPeriod, amount: Math.round(Number(plan.monthlyPrice)), dueOn: renewsOn, status: 'due', note: 'Made automatically' })
+    await invoices.doc(nextId).create({ period: nextPeriod, amount: Math.round(Number(plan.monthlyPrice)) * billCycleMonths(plan), dueOn: renewsOn, status: 'due', note: 'Made automatically' })
       .then(() => { out.invoices += 1; }).catch(() => {});
   }
   // 2 and 4. Overdue invoices, and suspension after the grace days.
@@ -5432,9 +5435,11 @@ const schN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const schDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
 const schAddDays = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
 // The same month step the nightly job uses: the same day next month, or the last day when that month is shorter.
-const schAddMonth = (text) => { const [y, m, d] = text.split('-').map(Number); const t = new Date(Date.UTC(y, m, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
+const schAddMonths = (text, n) => { const [y, m, d] = text.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
+const schAddMonth = (text) => schAddMonths(text, 1);
+const schCycle = (v) => ([3, 12].includes(Number(v)) ? Number(v) : 1);
 // The next renewals and the day each invoice is made (7 days ahead), as the nightly job will do them.
-function scheduleDates(renewsOn, count) { const out = []; let d = renewsOn; if (!schDate(d)) return out; for (let i = 0; i < count; i++) { out.push({ renewsOn: d, invoiceOn: schAddDays(d, -7), period: d.slice(0, 7) }); d = schAddMonth(d); } return out; }
+function scheduleDates(renewsOn, count, cycleMonths) { const out = []; if (!schDate(renewsOn)) return out; const c = schCycle(cycleMonths); for (let i = 0; i < count; i++) { const d = schAddMonths(renewsOn, i * c); out.push({ renewsOn: d, invoiceOn: schAddDays(d, -7), period: d.slice(0, 7) }); } return out; }
 // Where a school stands in the automatic billing cycle. autoInvoice: { exists, status } for INV-AUTO-<renewal month>; unpaid: [{ dueOn, status }].
 function scheduleState({ billing, autoInvoice, unpaid, day }) {
   if (!billing) return { state: 'none', why: 'No billing record.' }; const b = billing;
@@ -5456,6 +5461,7 @@ function cleanSchedule(d, billing, today) {
   if (typeof d.autoBilling !== 'boolean') return { ok: false, error: 'Say whether automatic billing is on or off.' }; out.autoBilling = d.autoBilling;
   const renews = d.renewsOn === undefined || d.renewsOn === '' ? b.renewsOn : d.renewsOn;
   if (d.renewsOn !== undefined && d.renewsOn !== '') { if (!schDate(d.renewsOn)) return { ok: false, error: 'The renewal date must be YYYY-MM-DD.' }; if (d.renewsOn < today || d.renewsOn > schAddDays(today, 400)) return { ok: false, error: 'The renewal date must be from today to 400 days ahead.' }; out.renewsOn = d.renewsOn; }
+  if (d.cycleMonths !== undefined && d.cycleMonths !== '') { if (![1, 3, 12].includes(d.cycleMonths)) return { ok: false, error: 'The billing cycle is 1, 3 or 12 months.' }; out.cycleMonths = d.cycleMonths; }
   if (d.graceDays !== undefined && d.graceDays !== '') { if (!Number.isInteger(d.graceDays) || d.graceDays < 0 || d.graceDays > 60) return { ok: false, error: 'Grace days are 0 to 60.' }; out.graceDays = d.graceDays; }
   if (d.autoBilling) { if (b.status !== 'active') return { ok: false, error: 'Only an active school can be billed automatically.' }; if (!(schN(b.monthlyPrice) > 0)) return { ok: false, error: 'Set a monthly price above 0 first.' }; if (!schDate(renews)) return { ok: false, error: 'Give the renewal date.' }; }
   return { ok: true, fields: out };
@@ -5516,7 +5522,7 @@ exports.adminBillingScheduleOverview = onCall({ memory: '512MiB', timeoutSeconds
         autoInvoice = { exists: ai.exists, status: ai.exists ? ai.data().status : '' }; unpaid = up.docs.map((d) => d.data());
       }
       const st = scheduleState({ billing: x, autoInvoice, unpaid, day });
-      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: schN(x.graceDays), state: st.state, why: st.why, next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3) : [] });
+      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: schN(x.graceDays), state: st.state, why: st.why, cycleMonths: schCycle(x.cycleMonths), next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3, x.cycleMonths) : [] });
     }
   };
   await Promise.all(Array.from({ length: 10 }, worker));
@@ -5532,8 +5538,8 @@ exports.adminBillingScheduleSet = onCall({ memory: '256MiB', timeoutSeconds: 60 
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'The school has no billing record.');
     const c = cleanSchedule(d, snap.data(), today); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
-    const auditId = accessAudit(tx, uid, email, 'billing-schedule', schoolId, reason, { before: { autoBilling: snap.data().autoBilling === true, renewsOn: snap.data().renewsOn || '', graceDays: snap.data().graceDays || 0 }, after: c.fields });
-    tx.update(ref, c.fields); return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3) : [] };
+    const auditId = accessAudit(tx, uid, email, 'billing-schedule', schoolId, reason, { before: { autoBilling: snap.data().autoBilling === true, renewsOn: snap.data().renewsOn || '', graceDays: snap.data().graceDays || 0, cycleMonths: schCycle(snap.data().cycleMonths) }, after: c.fields });
+    tx.update(ref, c.fields); return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3, c.fields.cycleMonths || snap.data().cycleMonths) : [] };
   });
 });
 
