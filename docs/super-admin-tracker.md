@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 and M2-B2 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1, M2-B2 and M2-B3 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 81 | 27.0% |
-| Partially completed | 120 | 40.0% |
-| Not started | 92 | 30.7% |
+| Partially completed | 129 | 43.0% |
+| Not started | 83 | 27.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
@@ -30,7 +30,7 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
-| 2 | 65 | 19 | 31 | 14 | 1 | 0 | 29.2% |
+| 2 | 65 | 19 | 40 | 5 | 1 | 0 | 29.2% |
 | 3 | 65 | 4 | 32 | 25 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
@@ -65,7 +65,7 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | 24 Coaching Centre Administration | 1 | 4 | 5 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
-| 27 AZIZ Business Expenses and Profitability | 0 | 1 | 9 | 0 | 0 |
+| 27 AZIZ Business Expenses and Profitability | 0 | 10 | 0 | 0 | 0 |
 | 28 Advanced Billing and Financial Control | 0 | 9 | 1 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 0 | 0 | 10 | 0 | 0 |
 | 30 Marketing and Customer Growth | 0 | 0 | 10 | 0 | 0 |
@@ -109,3 +109,4 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | M1 gate | 2 Dec 2026 | Owner full test run 859 pass, 0 fail. All B1-B8 functions deployed (29 new functions listed live). Live check as Super Admin: Dashboard shows real numbers, Directory lists 5 accounts (matches the Dashboard), Data explorer, Privacy and Security alerts open without errors, failed sign-in scan runs. Owner decision: Super Admin is desktop-only, so the 320 and 768 width check is not required. Still open: MFA requirement is switched off (1 authenticator is enrolled, not tested on a sensitive action) and the live Logging connection for failed sign-ins is unverified | Gate closed by owner, 2 Dec 2026 | d4d0659 |
 | M2-B1 | 2 Dec 2026 | Revenue analytics on the server: adminRevenueAnalytics (MRR, ARR, total revenue, monthly collections, new subscriptions, trial conversion, churn, plan-wise revenue, receivable ageing); Revenue analytics screen rebuilt; stale page titles fixed; dashboard retry message (SA-051 to 058 and SA-228 built, move to Verified after the owner emulator run) | 10 pure tests pass here; 3 emulator tests to run on the owner machine | pending commit |
 | M2-B2 | 2 Dec 2026 | Billing core: invoice state fixed (old paid invoices counted, past-due invoices shown overdue), account statements, credit and debit notes, coupons, plan-change proration quote, GST settings, month closing, revenue forecast; Statements and notes screen (SA-044, SA-222 to 226, SA-229, SA-230 built; they move to Verified after the owner emulator run) | 18 + 3 tests pass here; 6 emulator tests to run on the owner machine | pending commit |
+| M2-B3 | 2 Dec 2026 | AZIZ business expenses: expense ledger (add, void, list), recurring costs with a nightly job, category costs for hosting, domain, Firebase, salaries, contractors, marketing and commissions, cash-basis profit and loss with gross and operating margins and product rows; Business expenses screen (SA-211 to SA-220 built; they move to Verified after the owner emulator run) | 16 tests pass here; run on the owner machine next | pending commit |

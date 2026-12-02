@@ -133,8 +133,8 @@ function build(seed) {
   const newEventId = (p) => p + '-' + String(++counter).padStart(6, '0');
   const accessAudit = (tx, uid, email, action, schoolId, reason, detail) => { const id = newEventId('A'); tx.set(db.doc('platformAudit/' + id), { actor: uid, actorEmail: email, action, schoolId, reason, detail: JSON.stringify(detail) }); return id; };
   const Timestamp = { now: () => ({ ms: Date.now(), toMillis: () => Date.now() }) };
-  const onCall = (o, f) => ({ run: f }); const logger = { warn() {}, error() {} };
-  new Function('exports', 'onCall', 'db', 'requirePlatformAdmin', 'text', 'NEW_SCHOOL_ID', 'HttpsError', 'newEventId', 'accessAudit', 'Timestamp', 'logger', slice)(exportsObj, onCall, db, requirePlatformAdmin, text, /^[a-z0-9][a-z0-9-]{2,38}$/, HttpsError, newEventId, accessAudit, Timestamp, logger);
+  const onCall = (o, f) => ({ run: f }); const onSchedule = (o, f) => ({ run: f }); const logger = { warn() {}, error() {} };
+  new Function('exports', 'onCall', 'onSchedule', 'db', 'requirePlatformAdmin', 'text', 'NEW_SCHOOL_ID', 'HttpsError', 'newEventId', 'accessAudit', 'Timestamp', 'logger', slice)(exportsObj, onCall, onSchedule, db, requirePlatformAdmin, text, /^[a-z0-9][a-z0-9-]{2,38}$/, HttpsError, newEventId, accessAudit, Timestamp, logger);
   const run = (name, data, uid = 'admin1') => exportsObj[name].run({ auth: uid === null ? undefined : { uid }, data });
   return { db, run, seen };
 }

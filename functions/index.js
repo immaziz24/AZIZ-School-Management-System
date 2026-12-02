@@ -4720,6 +4720,12 @@ function revAggregate({ schools, institutions, nowMs }) {
 function revForecast({ mrr, arps, inTrial, ratePct }) { const nextMonthMrr = mrr + Math.round(inTrial * ratePct / 100 * arps); return { nextMonthMrr, next12Months: nextMonthMrr * 12, basis: 'Current MRR plus ' + inTrial + ' trial(s) at a ' + ratePct + '% conversion rate. No growth or churn assumed.' }; }
 // Money received in one month (YYYY-MM), after refunds, counted on the paid date.
 function revMonthCollected(schools, month) { let sum = 0; for (const s of schools) for (const i of s.invoices || []) if (String(i.paidOn || '').slice(0, 7) === month) sum += revReceived(i) - revN(i.refunded); return sum; }
+// Money received after refunds, by month and by plan, for the profit and loss report. Archived schools count: their money was received.
+function plRevenue(schools, months) {
+  const byMonth = {}; const byPlan = {}; const want = new Set(months);
+  for (const s of schools) { for (const i of s.invoices || []) { const m = String(i.paidOn || '').slice(0, 7); if (!want.has(m)) continue; const net = revReceived(i) - revN(i.refunded); byMonth[m] = (byMonth[m] || 0) + net; const p = String((s.billing && s.billing.plan) || 'none'); byPlan[p] = (byPlan[p] || 0) + net; } }
+  return { byMonth, byPlan };
+}
 // --- revenue rules end ---
 
 // Mark 2 batch B1 (SA-051 to SA-058, SA-228): revenue and business numbers worked out on the server for every school (and the free tuition and coaching accounts counted beside them).
@@ -4996,6 +5002,181 @@ exports.adminPeriodSet = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async
     else tx.set(ref, { closed: false, reopenedAt: Timestamp.now(), reopenedBy: email, auditId, snapshot: existing.exists ? existing.data().snapshot || null : null });
   });
   return { ok: true, unchanged: false, snapshot };
+});
+
+// --- expense rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const expN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const expDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const EXP_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+// direct = what it costs to run the service for customers (hosting, domain, Firebase); everything else is an operating cost.
+const EXP_CATEGORIES = [
+  { key: 'hosting', label: 'Hosting', group: 'direct' }, { key: 'domain', label: 'Domain names', group: 'direct' }, { key: 'firebase', label: 'Firebase and cloud', group: 'direct' },
+  { key: 'payroll', label: 'Employee salaries', group: 'operating' }, { key: 'contractor', label: 'Contractors', group: 'operating' }, { key: 'marketing', label: 'Marketing', group: 'operating' },
+  { key: 'commission', label: 'Sales commissions', group: 'operating' }, { key: 'tools', label: 'Software and tools', group: 'operating' }, { key: 'legal', label: 'Legal and accounting', group: 'operating' }, { key: 'other', label: 'Other', group: 'operating' }];
+const EXP_PRODUCTS = ['', 'schools', 'tuition', 'coaching'];
+const expCategory = (key) => EXP_CATEGORIES.find((c) => c.key === key);
+// d: { date, category, vendor, amount, note, product, schoolId, basis, ratePct }. Whole rupees. A commission with a rate must equal rate x basis, so the figure can be checked.
+function cleanExpense(d, today, closedMonths) {
+  d = d || {}; const date = String(d.date || '').trim(); const category = String(d.category || ''); const vendor = String(d.vendor || '').trim().slice(0, 80); const note = String(d.note || '').trim().slice(0, 200);
+  const product = String(d.product || ''); const amount = d.amount;
+  if (!expDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' };
+  if (date > today) return { ok: false, error: 'An expense cannot be dated in the future. Use a recurring expense for later months.' };
+  if (!expCategory(category)) return { ok: false, error: 'Choose a category.' };
+  if (!vendor) return { ok: false, error: 'Say who was paid.' };
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000000) return { ok: false, error: 'The amount is whole rupees from 1 to 100,000,000.' };
+  if (!EXP_PRODUCTS.includes(product)) return { ok: false, error: 'Choose schools, tuition, coaching or leave the product blank.' };
+  if ((closedMonths || []).includes(date.slice(0, 7))) return { ok: false, error: 'The period ' + date.slice(0, 7) + ' is closed. Reopen it first, or date the expense in an open period.' };
+  const out = { date, month: date.slice(0, 7), category, vendor, amount, note, product, schoolId: '', basis: 0, ratePct: 0 };
+  if (category === 'commission' && d.ratePct !== undefined && d.ratePct !== null && d.ratePct !== '') {
+    const rate = Number(d.ratePct); const basis = d.basis;
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 100) return { ok: false, error: 'The commission rate is above 0 and at most 100 percent.' };
+    if (!Number.isInteger(basis) || basis < 1) return { ok: false, error: 'Give the sales amount the commission is worked out on (whole rupees).' };
+    if (amount !== Math.round(basis * rate / 100)) return { ok: false, error: 'The amount should be ' + Math.round(basis * rate / 100) + ' (' + rate + '% of ' + basis + ').' };
+    out.basis = basis; out.ratePct = rate; out.schoolId = String(d.schoolId || '').trim().slice(0, 40);
+  }
+  return { ok: true, expense: out };
+}
+function cleanRecurring(d) {
+  d = d || {}; const category = String(d.category || ''); const vendor = String(d.vendor || '').trim().slice(0, 80); const amount = d.amount; const day = d.dayOfMonth; const start = String(d.startMonth || ''); const end = String(d.endMonth || ''); const product = String(d.product || '');
+  if (!expCategory(category)) return { ok: false, error: 'Choose a category.' };
+  if (!vendor) return { ok: false, error: 'Say who is paid.' };
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000000) return { ok: false, error: 'The amount is whole rupees from 1 to 100,000,000.' };
+  if (!Number.isInteger(day) || day < 1 || day > 28) return { ok: false, error: 'The day of the month is 1 to 28.' };
+  if (!EXP_MONTH.test(start)) return { ok: false, error: 'The first month must be YYYY-MM.' };
+  if (end && (!EXP_MONTH.test(end) || end < start)) return { ok: false, error: 'The last month must be YYYY-MM and not before the first.' };
+  if (!EXP_PRODUCTS.includes(product)) return { ok: false, error: 'Choose schools, tuition, coaching or leave the product blank.' };
+  return { ok: true, recurring: { category, vendor, amount, dayOfMonth: day, startMonth: start, endMonth: end, product } };
+}
+// The date a recurring expense falls on in a month, or '' when it is not due yet (or not at all).
+function recurringDue(rec, month, today) {
+  if (!rec || rec.active !== true || !EXP_MONTH.test(month)) return '';
+  if (month < rec.startMonth || (rec.endMonth && month > rec.endMonth)) return '';
+  const date = month + '-' + String(rec.dayOfMonth).padStart(2, '0'); return date <= today ? date : '';
+}
+function expMonthsBetween(from, to, max) {
+  if (!EXP_MONTH.test(from) || !EXP_MONTH.test(to) || from > to) return null; const out = []; let y = +from.slice(0, 4); let m = +from.slice(5, 7);
+  while ((y + '-' + String(m).padStart(2, '0')) <= to) { out.push(y + '-' + String(m).padStart(2, '0')); m++; if (m === 13) { m = 1; y++; } if (out.length > max) return null; }
+  return out;
+}
+const expPct = (part, whole) => (whole > 0 ? Math.round(part / whole * 1000) / 10 : null);
+// Profit and loss on a cash basis: revenue is money received (after refunds) in the month; costs are the expenses dated in the month. Voided entries are left out.
+// revenueByMonth: { 'YYYY-MM': rupees }; revenueByPlan: { plan: rupees } for the whole range; expenses: [{ month, category, amount, product, voided }].
+function plAggregate({ months, expenses, revenueByMonth, revenueByPlan }) {
+  const rows = months.map((month) => ({ month, revenue: expN((revenueByMonth || {})[month]), direct: 0, operating: 0 }));
+  const idx = new Map(months.map((m, k) => [m, k])); const cat = new Map(EXP_CATEGORIES.map((c) => [c.key, 0]));
+  const prod = { schools: 0, tuition: 0, coaching: 0 }; let shared = 0;
+  for (const e of expenses || []) {
+    if (e.voided === true || !idx.has(e.month)) continue; const c = expCategory(e.category); if (!c) continue; const amt = Math.max(0, expN(e.amount));
+    cat.set(c.key, cat.get(c.key) + amt); rows[idx.get(e.month)][c.group] += amt;
+    if (e.product && e.product in prod) prod[e.product] += amt; else shared += amt;
+  }
+  for (const r of rows) { r.gross = r.revenue - r.direct; r.net = r.gross - r.operating; }
+  const t = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, direct: a.direct + r.direct, operating: a.operating + r.operating }), { revenue: 0, direct: 0, operating: 0 });
+  const gross = t.revenue - t.direct; const net = gross - t.operating;
+  const schoolsRevenue = Object.values(revenueByPlan || {}).reduce((a, v) => a + expN(v), 0);
+  const products = [['schools', 'Schools (paid plans)', schoolsRevenue], ['tuition', 'Tuition teachers (free plan)', 0], ['coaching', 'Coaching centres (free plan)', 0]].map(([key, label, revenue]) => ({ key, label, revenue, expenses: prod[key], profit: revenue - prod[key] }));
+  return { months: rows, totals: { ...t, gross, net, grossMarginPct: expPct(gross, t.revenue), operatingMarginPct: expPct(net, t.revenue) },
+    categories: EXP_CATEGORIES.map((c) => ({ key: c.key, label: c.label, group: c.group, amount: cat.get(c.key) })), products, sharedExpenses: shared,
+    plans: Object.entries(revenueByPlan || {}).map(([plan, revenue]) => ({ plan, revenue })).sort((a, b) => b.revenue - a.revenue || a.plan.localeCompare(b.plan)),
+    basis: 'Cash basis: revenue is money received in the month after refunds, costs are expenses dated in the month. Costs without a product are shared and not split between products.' };
+}
+// --- expense rules end ---
+
+// Mark 2 batch B3 (SA-211 to SA-220): AZIZ's own business costs and profit. Expenses and recurring rules live in platform-only collections with no browser rules.
+// An expense is never edited: a wrong one is voided with a reason and entered again, so the audit trail stays whole.
+const expReason = (v) => { const r = text(v, 300); if (r.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return r; };
+const expRow = (d) => { const x = d.data(); return { id: d.id, date: x.date, month: x.month, category: x.category, vendor: x.vendor, amount: x.amount, note: x.note || '', product: x.product || '', ratePct: x.ratePct || 0, basis: x.basis || 0, recurringId: x.recurringId || '', voided: x.voided === true, voidReason: x.voidReason || '', by: x.byEmail || '' }; };
+
+exports.adminExpenseSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = expReason(d.reason); const today = billIstDay(Date.now());
+  const c = cleanExpense(d, today, await closedMonthsList()); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const id = newEventId('E');
+  await db.runTransaction(async (tx) => {
+    const auditId = accessAudit(tx, uid, email, 'expense-add', '', reason, { id, category: c.expense.category, amount: c.expense.amount, date: c.expense.date });
+    tx.create(db.doc('platformExpenses/' + id), { ...c.expense, voided: false, byUid: uid, byEmail: email, auditId, createdAt: Timestamp.now() });
+  });
+  return { ok: true, id };
+});
+
+exports.adminExpenseVoid = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const id = text(d.id, 60); const reason = expReason(d.reason); if (!/^[A-Za-z0-9_-]{3,80}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown expense.');
+  const closed = await closedMonthsList(); const ref = db.doc('platformExpenses/' + id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'Unknown expense.');
+    if (snap.data().voided === true) return { ok: true, unchanged: true };
+    if (closed.includes(snap.data().month)) throw new HttpsError('failed-precondition', 'The period ' + snap.data().month + ' is closed. Reopen it first.');
+    const auditId = accessAudit(tx, uid, email, 'expense-void', '', reason, { id, amount: snap.data().amount });
+    tx.update(ref, { voided: true, voidReason: reason, voidedBy: email, voidedAt: Timestamp.now(), voidAuditId: auditId });
+    return { ok: true, unchanged: false };
+  });
+});
+
+exports.adminExpenseList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const month = text(d.month, 7); const category = text(d.category, 20);
+  if (month && !EXP_MONTH.test(month)) throw new HttpsError('invalid-argument', 'The month must be YYYY-MM.');
+  if (category && !expCategory(category)) throw new HttpsError('invalid-argument', 'Unknown category.');
+  const snap = month ? await db.collection('platformExpenses').where('month', '==', month).limit(500).get() : await db.collection('platformExpenses').orderBy('createdAt', 'desc').limit(200).get();
+  const items = snap.docs.map(expRow).filter((x) => !category || x.category === category).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
+  const live = items.filter((x) => !x.voided);
+  return { items, total: live.reduce((t, x) => t + x.amount, 0), count: live.length, categories: EXP_CATEGORIES };
+});
+
+exports.adminRecurringSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = expReason(d.reason); const existingId = text(d.id, 60);
+  if (existingId && !/^[A-Za-z0-9_-]{3,80}$/.test(existingId)) throw new HttpsError('invalid-argument', 'Unknown recurring expense.');
+  const c = cleanRecurring(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const id = existingId || newEventId('R'); const ref = db.doc('platformRecurring/' + id);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (existingId && !snap.exists) throw new HttpsError('not-found', 'Unknown recurring expense.');
+    const auditId = accessAudit(tx, uid, email, existingId ? 'recurring-update' : 'recurring-add', '', reason, { id, ...c.recurring, active: d.active !== false });
+    if (snap.exists) tx.update(ref, { ...c.recurring, active: d.active !== false, auditId, changedAt: Timestamp.now() });
+    else tx.create(ref, { ...c.recurring, active: d.active !== false, byEmail: email, auditId, createdAt: Timestamp.now() });
+  });
+  return { ok: true, id };
+});
+
+exports.adminRecurringList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('platformRecurring').limit(200).get();
+  return { items: snap.docs.map((x) => ({ id: x.id, ...x.data(), createdAt: undefined, changedAt: undefined })).sort((a, b) => (a.category + a.vendor).localeCompare(b.category + b.vendor)) };
+});
+
+// Makes the entries that are due for one month. Each one has a fixed id (recurring id + month), so running it twice never doubles an expense.
+async function recurringGenerate(month, today, closed, actor) {
+  const recs = await db.collection('platformRecurring').where('active', '==', true).limit(500).get(); const out = { created: 0, existing: 0, skipped: 0 };
+  for (const r of recs.docs) {
+    const date = recurringDue({ ...r.data(), active: true }, month, today); if (!date) { out.skipped++; continue; }
+    if (closed.includes(month)) { out.skipped++; continue; } const x = r.data();
+    try { await db.doc('platformExpenses/RX_' + r.id + '_' + month).create({ date, month, category: x.category, vendor: x.vendor, amount: x.amount, note: 'Recurring', product: x.product || '', schoolId: '', basis: 0, ratePct: 0, recurringId: r.id, voided: false, byUid: 'system', byEmail: actor, createdAt: Timestamp.now() }); out.created++; }
+    catch (error) { if (error && (error.code === 6 || error.code === 'already-exists')) out.existing++; else throw error; }
+  }
+  return out;
+}
+exports.adminRecurringRun = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const month = text(d.month, 7); const reason = expReason(d.reason); const today = billIstDay(Date.now());
+  if (!EXP_MONTH.test(month) || month > today.slice(0, 7)) throw new HttpsError('invalid-argument', 'Choose this month or an earlier one (YYYY-MM).');
+  const out = await recurringGenerate(month, today, await closedMonthsList(), email);
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'recurring-run', schoolId: '', tenantId: '', reason, detail: JSON.stringify({ month, ...out }).slice(0, 1500), at: Timestamp.now() });
+  return { ok: true, ...out };
+});
+exports.expenseRecurringScheduled = onSchedule({ schedule: '10 4 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => {
+  try { const today = billIstDay(Date.now()); const out = await recurringGenerate(today.slice(0, 7), today, await closedMonthsList(), 'system'); await db.doc('platformJobs/expenses-' + today).set({ at: Timestamp.now(), ...out }); }
+  catch (error) { logger.error('Recurring expenses failed', error); }
+});
+
+exports.adminProfitLoss = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const now = billIstDay(Date.now()).slice(0, 7); const to = text(d.to, 7) || now; const from = text(d.from, 7) || (to.slice(0, 4) + '-01');
+  const months = expMonthsBetween(from, to, 24); if (!months) throw new HttpsError('invalid-argument', 'Choose a range of 1 to 24 months, as YYYY-MM.');
+  if (to > now) throw new HttpsError('invalid-argument', 'The range cannot end in the future.');
+  const [data, snap] = await Promise.all([loadRevenueSchools(), db.collection('platformExpenses').where('month', '>=', from).where('month', '<=', to).limit(5001).get()]);
+  const rev = plRevenue(data.schools, months);
+  const out = plAggregate({ months, expenses: snap.docs.slice(0, 5000).map((x) => x.data()), revenueByMonth: rev.byMonth, revenueByPlan: rev.byPlan });
+  return { ...out, from, to, truncated: data.truncated || snap.size > 5000, incompleteSchools: data.incomplete };
 });
 
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
