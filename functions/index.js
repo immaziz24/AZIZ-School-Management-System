@@ -1106,11 +1106,36 @@ exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, asyn
 // ---------------------------------------------------------------------------------------------------------------------
 const RESERVED_SCHOOL_IDS = ['www', 'admin', 'api', 'app', 'platform', 'school', 'aziz', 'public', 'support', 'demo', 'mail', 'ftp'];
 
-async function requirePlatformAdmin(request) {
+// --- platform access rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Recent-MFA check, the same rule as mfaOk() in firestore.rules: when platformConfig/security.requireMfa is on, a sensitive action needs a sign-in that
+// carried a second factor and is at most one hour old. While the switch is off this changes nothing, so nobody can be locked out by deploying it.
+const MFA_MAX_AGE_SECONDS = 3600;
+function mfaGate({ required, token, nowMs }) {
+  if (required !== true) return { ok: true, code: 'not-required' };
+  const factor = token && token.firebase && token.firebase.sign_in_second_factor;
+  if (!factor) return { ok: false, code: 'mfa-missing' };
+  const authTime = Number(token && token.auth_time);
+  if (!Number.isFinite(authTime) || authTime * 1000 <= nowMs - MFA_MAX_AGE_SECONDS * 1000) return { ok: false, code: 'mfa-stale' };
+  return { ok: true, code: 'mfa-ok' };
+}
+// --- platform access rules end ---
+
+// Sensitive platform actions call this after the administrator check. A refusal is written to platformAudit (without secrets) and the caller is told what to do.
+async function requireRecentMfa(request, uid, email) {
+  const cfg = await db.doc('platformConfig/security').get();
+  const verdict = mfaGate({ required: cfg.exists && cfg.data().requireMfa === true, token: request.auth.token, nowMs: Date.now() });
+  if (verdict.ok) return;
+  try { await adminAudit(uid, email, 'denied-' + verdict.code, '', 'A sensitive action was refused because the sign-in had no recent second factor.', { code: verdict.code }); } catch (error) { logger.error('Could not write the refusal to the audit log', error); }
+  throw new HttpsError('failed-precondition', 'This action needs a recent sign-in with your authenticator app. Sign out, sign in again with the second step, then try again.');
+}
+
+async function requirePlatformAdmin(request, options = {}) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const admin = await db.doc('platformAdmins/' + request.auth.uid).get();
   if (!admin.exists) throw new HttpsError('permission-denied', 'Only a platform administrator can register schools.');
-  return { uid: request.auth.uid, email: String(request.auth.token?.email || '') };
+  const who = { uid: request.auth.uid, email: String(request.auth.token?.email || '') };
+  if (options.sensitive === true) await requireRecentMfa(request, who.uid, who.email);
+  return who;
 }
 
 // --- registration rules begin (pure code: no database access, so the unit tests can run it on its own) ---
@@ -4464,7 +4489,7 @@ exports.adminInstitutionDetail = onCall({ memory: '256MiB', timeoutSeconds: 60 }
 
 // Control 10: suspend or reactivate with a reason. A suspended account can sign in but every action is refused (see requireMember).
 exports.adminInstitutionSetStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request); const { tenantId, ref, inst } = await adminTenant(request.data);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data);
   const status = (request.data || {}).status; if (!['active', 'suspended'].includes(status)) throw new HttpsError('invalid-argument', 'Choose suspend or reactivate.');
   const why = checkReasonOptional((request.data || {}).reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
   if ((inst.status || 'active') === status) return { ok: true, unchanged: true };
@@ -4476,7 +4501,7 @@ exports.adminInstitutionSetStatus = onCall({ memory: '256MiB', timeoutSeconds: 6
 
 // Controls 08 and 09: student, teacher, batch and storage quotas for one account. Each change bumps the entitlement version and keeps the old numbers in the history.
 exports.adminInstitutionSetLimits = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request); const { tenantId, ref, inst } = await adminTenant(request.data);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data);
   const c = checkLimits((request.data || {}).limits); if (!c.ok) throw new HttpsError('invalid-argument', Object.values(c.errors)[0], { errors: c.errors });
   const why = checkReasonOptional((request.data || {}).reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
   if (inst.type === 'tuition' && c.limits.extraTeachers > 0) throw new HttpsError('invalid-argument', 'Tuition accounts have no extra teachers.', { errors: { extraTeachers: 'Tuition accounts have no extra teachers.' } });
@@ -4492,7 +4517,7 @@ exports.adminInstitutionSetLimits = onCall({ memory: '256MiB', timeoutSeconds: 6
 
 // Control 07 (one account): switch individual free-plan features on or off for one account.
 exports.adminInstitutionSetFeatures = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request); const { tenantId, ref, inst } = await adminTenant(request.data);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data);
   const why = checkReasonOptional((request.data || {}).reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
   const features = cleanFeatures(inst.type, (request.data || {}).features); const version = (inst.entitlementVersion || 1) + 1;
   await adminAudit(uid, email, 'institution-features-changed', tenantId, why.reason, { before: inst.features || {}, after: features, version });
@@ -4521,7 +4546,7 @@ exports.adminInstitutionPlanGet = onCall({ memory: '256MiB', timeoutSeconds: 30 
   return out;
 });
 exports.adminInstitutionPlanSave = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request); const data = request.data || {}; const type = text(data.type, 10);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const type = text(data.type, 10);
   if (!INSTITUTION_TYPES.includes(type)) throw new HttpsError('invalid-argument', 'Choose Tuition or Coaching.');
   const c = checkLimits(data.limits); if (!c.ok) throw new HttpsError('invalid-argument', Object.values(c.errors)[0], { errors: c.errors });
   if (type === 'tuition' && c.limits.extraTeachers > 0) throw new HttpsError('invalid-argument', 'Tuition accounts have no extra teachers.', { errors: { extraTeachers: 'Tuition accounts have no extra teachers.' } });
@@ -4572,7 +4597,7 @@ exports.adminInstitutionCost = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 
 // Private records: a reason is required and is written to platformAudit BEFORE anything is returned. Names and amounts only, at most 100 rows, no passwords.
 exports.adminInstitutionPrivateAccess = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request); const { tenantId, ref } = await adminTenant(request.data);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref } = await adminTenant(request.data);
   const kind = (request.data || {}).kind; if (!['students', 'fees'].includes(kind)) throw new HttpsError('invalid-argument', 'Choose students or fees.');
   const why = checkReason((request.data || {}).reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
   await adminAudit(uid, email, 'private-access-' + kind, tenantId, why.reason, { kind });
@@ -4715,7 +4740,7 @@ exports.getRegistrationStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 },
 
 // Activation is a recorded status. It needs the owner's consent and a verified school, and it is audited. Only a platform administrator can do it.
 exports.activateSchool = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { uid, email } = await requirePlatformAdmin(request);
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
   const d = request.data || {};
   const schoolId = text(d.schoolId, 40);
   const reason = text(d.reason, 300);

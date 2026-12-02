@@ -300,7 +300,7 @@ test('Mark 5: the server functions that must be admin-only all check the role fi
     const at = src.indexOf('exports.' + name + ' = ');
     assert.ok(at > 0, name);
     const body = src.slice(at, at + 400);
-    assert.ok(/requirePlatformAdmin\(request\)/.test(body), name + ' must check the platform admin first');
+    assert.ok(/requirePlatformAdmin\(request(, \{ sensitive: true \})?\)/.test(body), name + ' must check the platform admin first');
   }
   // The two owner-side functions require the school's own owner, never an admin.
   for (const name of ['getConsentStatus', 'acceptSchoolConsent']) assert.ok(/requireOwner\(request\)/.test(src.slice(src.indexOf('exports.' + name + ' = '), src.indexOf('exports.' + name + ' = ') + 300)), name);

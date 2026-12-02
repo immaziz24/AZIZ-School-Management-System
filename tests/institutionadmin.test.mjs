@@ -51,7 +51,7 @@ test('new accounts start from the saved free plan version, and the default plan 
 });
 
 test('every admin function checks the platform administrator first and changes need a reason and an audit record', () => {
-  for (const n of ADMIN_CALLS) assert.match(bodyOf(n), /requirePlatformAdmin\(request\)/, n);
+  for (const n of ADMIN_CALLS) assert.match(bodyOf(n), /requirePlatformAdmin\(request(, \{ sensitive: true \})?\)/, n);
   for (const n of ['adminInstitutionSetStatus', 'adminInstitutionSetLimits', 'adminInstitutionSetFeatures', 'adminInstitutionPlanSave', 'adminInstitutionPrivateAccess']) { assert.match(bodyOf(n), /checkReason/, n); assert.match(bodyOf(n), /adminAudit\(/, n); }
   assert.match(bodyOf('adminInstitutionSetConversion'), /adminAudit\(/);
   assert.match(src, /const adminAudit = [\s\S]*platformAudit\/[\s\S]*actorEmail/);

@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batch M1-B1 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
 
 ## How statuses are decided
 
@@ -16,20 +16,20 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Last full test ru
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 51 | 17.0% |
-| Partially completed | 124 | 41.3% |
+| Verified completed | 53 | 17.7% |
+| Partially completed | 122 | 40.7% |
 | Not started | 116 | 38.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 5 | 1.7% |
 | **Total** | **300** | |
 
-Overall verified percentage = 51 / 300 = **17.0%**.
+Overall verified percentage = 53 / 300 = **17.7%**.
 
 ## By mark
 
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
-| 1 | 60 | 16 | 25 | 17 | 0 | 2 | 26.7% |
+| 1 | 60 | 18 | 23 | 17 | 0 | 2 | 30.0% |
 | 2 | 65 | 16 | 27 | 21 | 1 | 0 | 24.6% |
 | 3 | 65 | 4 | 32 | 25 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
@@ -40,7 +40,7 @@ Overall verified percentage = 51 / 300 = **17.0%**.
 | Module | V | P | N | B | U |
 |---|---|---|---|---|---|
 | 01 Command Dashboard | 0 | 10 | 0 | 0 | 0 |
-| 02 School Registration & Management | 7 | 5 | 0 | 0 | 0 |
+| 02 School Registration & Management | 8 | 4 | 0 | 0 | 0 |
 | 03 School Owner & Account Management | 4 | 2 | 0 | 0 | 2 |
 | 04 Subscription Plans & Pricing | 7 | 3 | 0 | 0 | 0 |
 | 05 Billing, Payments & Invoices | 7 | 2 | 0 | 1 | 0 |
@@ -60,7 +60,7 @@ Overall verified percentage = 51 / 300 = **17.0%**.
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
 | 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
 | 21 Institution 360 Management | 0 | 5 | 5 | 0 | 0 |
-| 22 Centralized Data Explorer | 0 | 2 | 8 | 0 | 0 |
+| 22 Centralized Data Explorer | 1 | 1 | 8 | 0 | 0 |
 | 23 Tuition Teacher Administration | 1 | 5 | 4 | 0 | 0 |
 | 24 Coaching Centre Administration | 1 | 4 | 5 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
@@ -98,3 +98,4 @@ Overall verified percentage = 51 / 300 = **17.0%**.
 | Batch | Date | Scope | Result | Commit |
 |---|---|---|---|---|
 | Phase 0 | 2 Dec 2026 | Audit and tracker (no production changes) | Done | docs only |
+| M1-B1 | 2 Dec 2026 | Server-side recent-MFA check for six sensitive admin functions (SA-021, SA-170 verified; SA-096, SA-144 still partial) | Tests written; owner to run tests, then deploy | pending commit |
