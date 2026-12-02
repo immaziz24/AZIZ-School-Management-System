@@ -2293,7 +2293,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
@@ -2306,6 +2306,7 @@ async function route() {
     else if (name === 'sales') { const m = await import('./sales-admin.mjs?v=m3b1-1'); await m.viewSales({ h, show, toast, parts }); }
     else if (name === 'accountmoney') { const m = await import('./accounts-money-admin.mjs?v=m3b2-1'); await m.viewAccountMoney({ h, show, toast, parts }); }
     else if (name === 'activity') { const m = await import('./activity-admin.mjs?v=m3b3-1'); await m.viewActivity({ h, show, toast, parts }); }
+    else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
     else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=m2b4-1'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m2b3-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m2b2-1'); await m.viewBilling2({ h, show, toast, parts }); }
