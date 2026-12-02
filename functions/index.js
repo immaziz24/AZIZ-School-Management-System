@@ -5756,6 +5756,59 @@ exports.adminQuoteList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async 
   return { items: snap.docs.slice(0, 100).map((q) => { const x = q.data(); return { id: q.id, label: x.label, monthlyPrice: x.monthlyPrice, months: x.months, discountPct: x.discountPct, total: x.total, validUntil: x.validUntil, status: x.status, expired: x.status !== 'accepted' && x.validUntil < today }; }).sort((a, b) => (a.id < b.id ? 1 : -1)) };
 });
 
+// --- account money rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const amN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const amIsDate = (t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t || ''));
+const amDaysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+// The last n months ending with the month of today, oldest first, as YYYY-MM.
+function amMonths(today, n) { const [y, m] = today.slice(0, 7).split('-').map(Number); const out = []; for (let i = n - 1; i >= 0; i--) out.push(new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7)); return out; }
+// Active students per class, biggest class first. A student with no class goes under "No class".
+function classDistribution(students) { const m = new Map(); for (const s of students || []) { const k = String(s.className || '').trim() || 'No class'; m.set(k, (m.get(k) || 0) + 1); } const total = (students || []).length; return [...m.entries()].map(([className, count]) => ({ className, count, pct: total ? Math.round((count / total) * 100) : 0 })).sort((a, b) => b.count - a.count || a.className.localeCompare(b.className)); }
+// Fees: what is still owed (and how late), and what was collected, in paise. charges are the ones with a balance; payments are every payment since the first month shown.
+function feeOverview({ charges, payments, today, months }) {
+  const ageing = { notDue: 0, d30: 0, d60: 0, d90: 0, d90p: 0 }; let outstanding = 0; let overdue = 0; const debtors = new Set(); const late = new Set();
+  for (const c of charges || []) { const bal = amN(c.amountPaise) - amN(c.paidPaise); if (bal <= 0) continue; outstanding += bal; debtors.add(c.studentId);
+    const late_ = amIsDate(c.dueDate) ? amDaysBetween(c.dueDate, today) : 0; if (late_ <= 0) ageing.notDue += bal; else { overdue += bal; late.add(c.studentId); if (late_ <= 30) ageing.d30 += bal; else if (late_ <= 60) ageing.d60 += bal; else if (late_ <= 90) ageing.d90 += bal; else ageing.d90p += bal; } }
+  const byMonth = Object.fromEntries(months.map((m) => [m, 0])); let collected30 = 0; let pending = 0; let posted = 0; const from30 = new Date(Date.parse(today) - 30 * 86400000).toISOString().slice(0, 10);
+  for (const p of payments || []) { if (p.status === 'pending') { pending++; continue; } if (p.status !== 'posted' || p.kind === 'advance-use') continue; posted++; const m = String(p.paidOn || '').slice(0, 7); if (m in byMonth) byMonth[m] += amN(p.amountPaise); if (String(p.paidOn || '') >= from30 && String(p.paidOn || '') <= today) collected30 += amN(p.amountPaise); }
+  return { outstandingPaise: outstanding, overduePaise: overdue, debtors: debtors.size, overdueDebtors: late.size, ageing, collectedByMonth: months.map((m) => ({ month: m, paise: byMonth[m] })), collected30Paise: collected30, pendingReceipts: pending, postedPayments: posted };
+}
+// Money out: salaries and expenses paid per month and in total, and expenses by category. Only posted entries count; reversed ones are left out.
+function expenseSummary({ expenses, salaries, months }) {
+  const rows = months.map((m) => ({ month: m, salariesPaise: 0, expensesPaise: 0 })); const idx = Object.fromEntries(months.map((m, i) => [m, i])); const cats = new Map(); let salaryTotal = 0; let expenseTotal = 0; let salaryCount = 0; let expenseCount = 0;
+  for (const s of salaries || []) { if (s.status !== 'posted') continue; salaryCount++; salaryTotal += amN(s.amountPaise); const i = idx[String(s.paidOn || '').slice(0, 7)]; if (i !== undefined) rows[i].salariesPaise += amN(s.amountPaise); }
+  for (const e of expenses || []) { if (e.status !== 'posted') continue; expenseCount++; expenseTotal += amN(e.amountPaise); const i = idx[String(e.date || '').slice(0, 7)]; if (i !== undefined) rows[i].expensesPaise += amN(e.amountPaise); const k = String(e.category || '').trim() || 'Other'; const c = cats.get(k) || { category: k, paise: 0, count: 0 }; c.paise += amN(e.amountPaise); c.count++; cats.set(k, c); }
+  return { rows, salariesPaise: salaryTotal, expensesPaise: expenseTotal, outPaise: salaryTotal + expenseTotal, salaryPayments: salaryCount, expenseEntries: expenseCount, byCategory: [...cats.values()].sort((a, b) => b.paise - a.paise || a.category.localeCompare(b.category)) };
+}
+// Coaching growth across the platform: new centres per month, the running total, how many are live and quiet now, and the students they hold. items are instRow records.
+function growthSeries(items, nowMs, months) {
+  const today = new Date(nowMs + 330 * 60000).toISOString().slice(0, 10); const list = amMonths(today, months); const inst = (i) => new Date(i.createdMs + 330 * 60000).toISOString().slice(0, 7); const known = items.filter((i) => i.createdMs > 0);
+  const before = known.filter((i) => inst(i) < list[0]).length; let running = before;
+  const rows = list.map((m) => { const n = known.filter((i) => inst(i) === m).length; running += n; return { month: m, newCentres: n, totalCentres: running }; });
+  const live = items.filter((i) => i.status === 'active'); const quiet = live.filter((i) => !(i.lastSeenMs > 0 && nowMs - i.lastSeenMs <= 30 * 86400000)).length;
+  const students = live.reduce((t, i) => t + amN((i.usage || {}).activeStudents), 0);
+  const last = rows[rows.length - 1]; const prev = rows.length > 1 ? rows[rows.length - 2] : null;
+  return { rows, total: items.length, live: live.length, suspended: items.filter((i) => i.status !== 'active').length, activeNow: live.length - quiet, quiet, students, undated: items.length - known.length, monthOnMonthPct: prev && prev.newCentres > 0 ? Math.round(((last.newCentres - prev.newCentres) / prev.newCentres) * 100) : null };
+}
+// --- account money rules end ---
+
+// Mark 3 batch B2 (SA-186 to SA-188, SA-190): read-only money and growth reports for tuition and coaching accounts. Nothing here writes any record.
+exports.adminAccountMoneyReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const { tenantId, inst } = await adminTenant(request.data);
+  if (!['tuition', 'coaching'].includes(inst.type)) throw new HttpsError('failed-precondition', 'This is not a tuition or coaching account.');
+  const nowMs = Date.now(); const today = billIstDay(nowMs); const months = amMonths(today, 6); const from = months[0] + '-01'; const col = (p) => db.collection('institutions/' + tenantId + '/' + p);
+  const [stu, ch, pay, exp, sal] = await Promise.all([col('students').where('status', '==', 'active').select('className').limit(5001).get(), col('feeCharges').where('balancePaise', '>', 0).select('studentId', 'amountPaise', 'paidPaise', 'dueDate').limit(5001).get(),
+    col('payments').where('paidOn', '>=', from).select('status', 'amountPaise', 'paidOn', 'kind').limit(4001).get(), col('expenses').where('date', '>=', from).select('status', 'amountPaise', 'date', 'category').limit(4001).get(), col('salaryPayments').where('paidOn', '>=', from).select('status', 'amountPaise', 'paidOn').limit(4001).get()]);
+  const row = instRow(tenantId, inst); const data = (s, n) => s.docs.slice(0, n).map((d) => d.data());
+  return { tenantId, type: inst.type, name: row.name, status: row.status, today, months, classes: classDistribution(data(stu, 5000)), activeStudents: Math.min(stu.size, 5000), fees: feeOverview({ charges: data(ch, 5000), payments: data(pay, 4000), today, months }), money: expenseSummary({ expenses: data(exp, 4000), salaries: data(sal, 4000), months }),
+    truncated: stu.size > 5000 || ch.size > 5000 || pay.size > 4000 || exp.size > 4000 || sal.size > 4000, now: nowMs };
+});
+
+exports.adminCoachingGrowth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const snap = await db.collection('institutions').where('type', '==', 'coaching').limit(2001).get();
+  const items = snap.docs.slice(0, 2000).map((d) => instRow(d.id, d.data())); return { ...growthSeries(items, nowMs, 12), truncated: snap.size > 2000, now: nowMs };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
