@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batch M1-B1 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1 and M1-B2 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
 
 ## How statuses are decided
 
@@ -99,3 +99,4 @@ Overall verified percentage = 53 / 300 = **17.7%**.
 |---|---|---|---|---|
 | Phase 0 | 2 Dec 2026 | Audit and tracker (no production changes) | Done | docs only |
 | M1-B1 | 2 Dec 2026 | Server-side recent-MFA check for six sensitive admin functions (SA-021, SA-170 verified; SA-096, SA-144 still partial) | Tests written; owner to run tests, then deploy | pending commit |
+| M1-B2 | 2 Dec 2026 | Unified paged directory: adminDirectoryList, #/directory screen, search and filters (SA-151, 012, 013, 169 built; still Partial until the emulator tests pass on the owner run) | 8 pure tests pass here; 8 emulator tests written, not run here | pending commit |

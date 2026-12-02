@@ -11,7 +11,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, Timestamp, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { getMessaging } = require('firebase-admin/messaging');
 
@@ -4466,6 +4466,108 @@ const adminTenant = async (data) => {
 const instRow = (id, d) => ({ tenantId: id, type: d.type, name: d.name || '', ownerEmail: d.ownerEmail || '', status: d.status || 'active', planId: d.planId || '', createdMs: d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : 0,
   lastSeenMs: d.lastSeenAt && d.lastSeenAt.toMillis ? d.lastSeenAt.toMillis() : 0, usage: d.usage || {}, limits: d.limits || {}, conversion: d.conversion || 'none', entitlementVersion: d.entitlementVersion || 1, limitsCustom: d.limitsCustom === true,
   city: (d.profile && (d.profile.locality || d.profile.address)) || '' });
+
+// --- directory rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const DIR_FAMILIES = ['all', 'school', 'tuition', 'coaching'];
+function dirPageSize(n) { const v = Math.floor(Number(n)); if (!Number.isFinite(v)) return 25; return Math.min(50, Math.max(1, v)); }
+function dirSegments(family) {
+  if (family === 'school') return [{ coll: 'schools' }];
+  if (family === 'tuition' || family === 'coaching') return [{ coll: 'institutions', type: family }];
+  return [{ coll: 'schools' }, { coll: 'institutions' }];
+}
+function dirCursorEncode(cursor) { return Buffer.from(JSON.stringify({ s: cursor.seg, a: cursor.after }), 'utf8').toString('base64url'); }
+// Returns null for anything that is not a cursor this server made, so a tampered cursor is refused and never used in a query.
+function dirCursorDecode(raw, segmentCount) {
+  if (raw === undefined || raw === null || raw === '') return { seg: 0, after: '' };
+  if (typeof raw !== 'string' || raw.length > 240) return null;
+  try {
+    const o = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!o || !Number.isInteger(o.s) || o.s < 0 || o.s >= segmentCount || typeof o.a !== 'string' || o.a.length > 120 || o.a.includes('/')) return null;
+    return { seg: o.s, after: o.a };
+  } catch (e) { return null; }
+}
+// The database search is case sensitive, so a typed name is tried as typed, in lower case, in upper case and with capital letters.
+function dirSearchVariants(q) {
+  const t = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!t) return [];
+  const title = t.toLowerCase().replace(/(^|\s)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const first = t.charAt(0).toUpperCase() + t.slice(1);
+  return Array.from(new Set([t, t.toLowerCase(), t.toUpperCase(), title, first]));
+}
+const dirMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : 0);
+const dirCut = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+function dirRow(coll, id, d, billing) {
+  if (coll === 'schools') {
+    return { family: 'school', id, name: dirCut(d.name), ownerEmail: dirCut(d.contactEmail), city: dirCut(d.address),
+      status: d.archived ? 'archived' : (billing && billing.status) || 'no plan', plan: dirCut(billing && billing.plan), createdMs: dirMs(d.createdAt) };
+  }
+  const p = d.profile || {};
+  return { family: d.type === 'coaching' ? 'coaching' : 'tuition', id, name: dirCut(d.name), ownerEmail: dirCut(d.ownerEmail), city: dirCut(p.locality || p.address),
+    status: d.status || 'active', plan: dirCut(d.planId), createdMs: dirMs(d.createdAt) };
+}
+const dirStatusOk = (row, status) => !status || row.status === status;
+// --- directory rules end ---
+
+// Mark 1 batch B2 (SA-151, SA-012, SA-013, SA-169): one directory of every school, tuition teacher and coaching centre, read a page at a time.
+// Pages are cut by document id, so the cost of a page does not grow with the number of tenants. Billing is read only for the schools on the page.
+exports.adminDirectoryList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {};
+  const family = DIR_FAMILIES.includes(d.family) ? d.family : 'all';
+  const status = text(d.status, 20).toLowerCase();
+  const q = text(d.q, 40);
+  const size = dirPageSize(d.limit);
+  const segs = dirSegments(family);
+  const cursor = dirCursorDecode(d.cursor, segs.length);
+  if (!cursor) throw new HttpsError('invalid-argument', 'This page link is not valid. Reload the list.');
+  const enrich = async (coll, docs) => {
+    if (coll !== 'schools' || !docs.length) return docs.map((x) => dirRow(coll, x.id, x.data(), null));
+    const bills = await db.getAll(...docs.map((x) => db.doc('schools/' + x.id + '/billing/main')));
+    return docs.map((x, i) => dirRow(coll, x.id, x.data(), bills[i].exists ? bills[i].data() : null));
+  };
+  const out = { items: [], nextCursor: '', family, status, q };
+  if (q) {
+    // Search: every variant of the typed name, plus an exact id, per list. Results are not paged; the answer is capped at 50.
+    const seen = new Map(); const variants = dirSearchVariants(q);
+    for (const seg of segs) {
+      const ref = db.collection(seg.coll); // no type filter in the query: type plus a name range would need an extra database index, so the type is checked below
+      const snaps = await Promise.all(variants.map((v) => ref.where('name', '>=', v).where('name', '<=', v + '').limit(25).get()));
+      const found = new Map();
+      snaps.forEach((s) => s.docs.forEach((x) => { if (!seg.type || x.data().type === seg.type) found.set(x.id, x); }));
+      if (/^[A-Za-z0-9_-]{3,40}$/.test(q) && !found.has(q)) { const byId = await db.doc(seg.coll + '/' + q).get(); if (byId.exists && (!seg.type || byId.data().type === seg.type)) found.set(q, byId); }
+      for (const row of await enrich(seg.coll, [...found.values()])) if (dirStatusOk(row, status)) seen.set(seg.coll + '/' + row.id, row);
+    }
+    out.items = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 50);
+    out.searched = true;
+    return out;
+  }
+  let seg = cursor.seg; let after = cursor.after; let scanned = 0;
+  while (seg < segs.length && out.items.length < size && scanned < 20) {
+    const s = segs[seg];
+    let ref = s.type ? db.collection(s.coll).where('type', '==', s.type) : db.collection(s.coll);
+    ref = ref.orderBy(FieldPath.documentId());
+    if (after) ref = ref.startAfter(after);
+    const snap = await ref.limit(Math.max(size, 25)).get(); scanned++;
+    if (snap.empty) { seg++; after = ''; continue; }
+    const rows = await enrich(s.coll, snap.docs);
+    let stoppedAt = -1;
+    for (let i = 0; i < rows.length; i++) {
+      if (!dirStatusOk(rows[i], status)) continue;
+      out.items.push(rows[i]);
+      if (out.items.length >= size) { stoppedAt = i; break; }
+    }
+    if (stoppedAt >= 0) { after = snap.docs[stoppedAt].id; if (stoppedAt === snap.size - 1 && snap.size < Math.max(size, 25)) { seg++; after = ''; } break; }
+    after = snap.docs[snap.size - 1].id;
+    if (snap.size < Math.max(size, 25)) { seg++; after = ''; }
+  }
+  if (seg < segs.length) out.nextCursor = dirCursorEncode({ seg, after });
+  if (!d.cursor) {
+    const n = async (coll, type) => (await (type ? db.collection(coll).where('type', '==', type) : db.collection(coll)).count().get()).data().count;
+    const [schools, tuition, coaching] = await Promise.all([n('schools'), n('institutions', 'tuition'), n('institutions', 'coaching')]);
+    out.totals = { schools, tuition, coaching, all: schools + tuition + coaching };
+  }
+  return out;
+});
 
 // Controls 01 to 06 and 12: the two directories, filters, totals, activity and conversion counts. Filtering and search run in the browser on this list.
 exports.adminInstitutionList = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
