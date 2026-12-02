@@ -2307,6 +2307,7 @@ async function route() {
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
+    else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
     else if (name === 'compare') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewCompare({ h, show, toast, parts }); }
     else if (name === 'duplicates') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewDuplicates({ h, show, toast }); }
