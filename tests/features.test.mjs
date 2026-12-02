@@ -135,5 +135,5 @@ test('applying is sensitive, needs a reason, saves only the schools that differ,
 });
 test('the explain, preview, drift and history functions never write; only apply writes, and it writes only entitlements and one audit entry', () => {
   const read = src.slice(src.indexOf('exports.adminFeatureExplain'), src.indexOf('exports.adminFeatureApply')); for (const bad of ['.set(', '.update(', '.create(', '.delete(', 'runTransaction', 'batch()', 'accessAudit']) assert.equal(read.includes(bad), false, bad);
-  const apply = src.slice(src.indexOf('exports.adminFeatureApply'), src.indexOf('// --- tenant 360 rules begin')); assert.equal((apply.match(/batch\.set\(/g) || []).length, 1); assert.match(apply, /schools\/' \+ id \+ '\/entitlements\/main/); assert.equal((apply.match(/\.set\(/g) || []).length, 2);
+  const apply = src.slice(src.indexOf('exports.adminFeatureApply'), src.indexOf('// --- domain health rules begin')); assert.equal((apply.match(/batch\.set\(/g) || []).length, 1); assert.match(apply, /schools\/' \+ id \+ '\/entitlements\/main/); assert.equal((apply.match(/\.set\(/g) || []).length, 2);
 });

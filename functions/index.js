@@ -6014,6 +6014,99 @@ exports.adminFeatureApply = onCall({ memory: '512MiB', timeoutSeconds: 180 }, as
   return { checked: pick.length, updated: todo.length, truncated };
 });
 
+// --- domain health rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B6 (SA-061 to SA-064): real DNS and HTTPS certificate checks made from the server, instead of the browser's guess.
+const DM_BASES = ['azizschoolmanagementsystem.com', 'azizschoolmanagement.plateria.in']; const DM_WARN_DAYS = 14;
+function dmIsPublicIp(ip) {
+  const s = String(ip || '').trim().toLowerCase();
+  const v4 = s.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) { const [a, b] = [Number(v4[1]), Number(v4[2])]; if ([v4[1], v4[2], v4[3], v4[4]].some((x) => Number(x) > 255)) return false;
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19))); }
+  if (s.includes(':')) return !(s === '::' || s === '::1' || s.startsWith('fe8') || s.startsWith('fe9') || s.startsWith('fea') || s.startsWith('feb') || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('ff') || s.startsWith('::ffff:'));
+  return false;
+}
+const dmTrim = (h) => String(h || '').trim().toLowerCase().replace(/\.$/, '');
+function dmDnsVerdict({ host, cnames, a, aaaa, baseA }) {
+  const c = (cnames || []).map(dmTrim); const addr = (a || []).map(String); const base = (baseA || []).map(String);
+  const ours = (x) => DM_BASES.some((b) => x === b || x.endsWith('.' + b));
+  if (c.some(ours)) return { ok: true, kind: 'cname', detail: 'CNAME to ' + c.find(ours) };
+  if (addr.length && base.length && addr.some((x) => base.includes(x))) return { ok: true, kind: 'a', detail: 'A record ' + addr.find((x) => base.includes(x)) + ' matches our own address' };
+  if (!c.length && !addr.length && !(aaaa || []).length) return { ok: false, kind: 'none', detail: 'No DNS record found for ' + host + ' yet.' };
+  return { ok: false, kind: 'wrong', detail: 'It points somewhere else: ' + [...c.map((x) => 'CNAME ' + x), ...addr.map((x) => 'A ' + x)].slice(0, 4).join(', ') + '.' };
+}
+function dmTlsVerdict(t, nowMs) {
+  if (!t || t.reached !== true) return { state: 'unreachable', daysLeft: null, detail: (t && t.error) || 'Could not open a secure connection on port 443.' };
+  const days = Number.isFinite(t.validToMs) ? Math.floor((t.validToMs - nowMs) / 86400000) : null;
+  if (days !== null && days < 0) return { state: 'expired', daysLeft: days, detail: 'The certificate expired ' + (-days) + ' day(s) ago.' };
+  if (t.hostMatches === false) return { state: 'invalid', daysLeft: days, detail: 'The certificate is not issued for this address.' };
+  if (t.authorized === false) return { state: 'invalid', daysLeft: days, detail: 'The certificate is not trusted' + (t.error ? ' (' + t.error + ')' : '') + '.' };
+  if (days !== null && days <= DM_WARN_DAYS) return { state: 'expiring', daysLeft: days, detail: 'The certificate ends in ' + days + ' day(s).' };
+  return { state: 'active', daysLeft: days, detail: days === null ? 'The certificate is valid.' : 'The certificate is valid for ' + days + ' more day(s).' };
+}
+function dmStatus(dns, tls) { if (!dns.ok) return dns.kind === 'none' ? 'dns-missing' : 'dns-wrong'; if (tls.state === 'active') return 'healthy'; return 'tls-' + tls.state; }
+function dmOverview({ requests, map, checks, nowMs }) {
+  const rows = []; const inMap = new Set(Object.keys(map || {})); const seen = new Set();
+  for (const r of requests || []) { seen.add(r.domain); const c = (checks || {})[r.domain]; const live = r.status === 'verified'; const published = inMap.has(r.domain) && map[r.domain] === r.schoolId;
+    let state = 'not-checked'; if (c) state = c.status; const ageDays = c ? Math.floor((nowMs - c.checkedMs) / 86400000) : null; const problems = [];
+    if (live && !published) problems.push('Marked verified but not published in the address map.'); if (!live && published) problems.push('Published in the address map but the request is not verified.');
+    if (live && !c) problems.push('Never checked from the server.'); if (live && c && c.status !== 'healthy') problems.push(c.detail || state); if (live && c && ageDays > 3) problems.push('Last server check is ' + ageDays + ' days old.');
+    rows.push({ domain: r.domain, schoolId: r.schoolId, schoolName: r.schoolName || '', requestId: r.requestId, requestStatus: r.status, published, state, daysLeft: c ? c.daysLeft : null, checkedMs: c ? c.checkedMs : 0, problems }); }
+  const orphans = [...inMap].filter((h) => !seen.has(h)).map((h) => ({ domain: h, schoolId: map[h] }));
+  const order = (x) => (x.problems.length ? 0 : 1);
+  return { rows: rows.sort((a, b) => order(a) - order(b) || String(a.domain).localeCompare(String(b.domain))), orphans, counts: { total: rows.length, problems: rows.filter((x) => x.problems.length).length, healthy: rows.filter((x) => x.state === 'healthy').length, expiring: rows.filter((x) => x.state === 'tls-expiring').length } };
+}
+// --- domain health rules end ---
+
+// Looks up DNS and the certificate for one address. It only ever connects to a PUBLIC address it has just looked up, on port 443, so a stored name can never be used to reach a private network.
+async function probeDomain(host, nowMs) {
+  const dns = require('dns').promises; const tlsMod = require('tls'); const attempt = async (fn) => { try { return await fn(); } catch { return []; } };
+  const [cnames, a, aaaa, ...baseLists] = await Promise.all([attempt(() => dns.resolveCname(host)), attempt(() => dns.resolve4(host)), attempt(() => dns.resolve6(host)), ...DM_BASES.map((b) => attempt(() => dns.resolve4(b)))]);
+  const baseA = [].concat(...baseLists); const dnsV = dmDnsVerdict({ host, cnames, a, aaaa, baseA }); let tlsRaw = { reached: false, error: 'No public address to connect to.' };
+  const target = (a || []).find(dmIsPublicIp); if (!target && (a || []).length) tlsRaw = { reached: false, error: 'The name points to a private address, so it was not contacted.' };
+  if (target) tlsRaw = await new Promise((resolve) => {
+    let done = false; const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const socket = tlsMod.connect({ host: target, port: 443, servername: host, rejectUnauthorized: false, timeout: 7000 }, () => {
+        try { const cert = socket.getPeerCertificate(); const exp = cert && cert.valid_to ? Date.parse(cert.valid_to) : NaN; const mismatch = cert && Object.keys(cert).length ? tlsMod.checkServerIdentity(host, cert) : new Error('no certificate');
+          finish({ reached: true, authorized: socket.authorized === true, error: socket.authorizationError ? String(socket.authorizationError).slice(0, 80) : '', validToMs: Number.isFinite(exp) ? exp : NaN, hostMatches: !mismatch, issuer: cert && cert.issuer ? String(cert.issuer.O || cert.issuer.CN || '').slice(0, 60) : '' }); } catch (e) { finish({ reached: false, error: 'Could not read the certificate.' }); }
+        socket.end();
+      });
+      socket.on('error', (e) => finish({ reached: false, error: String((e && e.code) || (e && e.message) || 'error').slice(0, 60) })); socket.on('timeout', () => { finish({ reached: false, error: 'Timed out.' }); socket.destroy(); });
+    } catch (e) { finish({ reached: false, error: 'Could not connect.' }); }
+  });
+  const tlsV = dmTlsVerdict(tlsRaw, nowMs);
+  return { host, checkedMs: nowMs, status: dmStatus(dnsV, tlsV), dns: dnsV, tls: { ...tlsV, issuer: tlsRaw.issuer || '', validToMs: Number.isFinite(tlsRaw.validToMs) ? tlsRaw.validToMs : 0 }, detail: dnsV.ok ? tlsV.detail : dnsV.detail, daysLeft: tlsV.daysLeft };
+}
+const dmSave = (r, schoolId, requestId) => db.doc('platformDomainChecks/' + r.host).set({ host: r.host, schoolId, requestId, checkedMs: r.checkedMs, status: r.status, detail: r.detail, daysLeft: r.daysLeft, dns: r.dns, tls: r.tls });
+
+// Checks one school's domain request from the server and saves the result for the overview. It changes nothing on the school or the request.
+exports.adminDomainCheck = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const schoolId = text(d.schoolId, 40); const requestId = text(d.requestId, 60);
+  if (!NEW_SCHOOL_ID.test(schoolId) || !requestId || requestId.includes('/')) throw new HttpsError('invalid-argument', 'Unknown domain request.');
+  const snap = await db.doc('schools/' + schoolId + '/domainRequests/' + requestId).get(); if (!snap.exists) throw new HttpsError('not-found', 'Unknown domain request.');
+  const host = dmTrim(snap.data().domain); if (!DOMAIN_NAME.test(host)) throw new HttpsError('failed-precondition', 'The stored address is not a valid domain name.');
+  const r = await probeDomain(host, Date.now()); await dmSave(r, schoolId, requestId); return r;
+});
+
+// Every domain request of every school with its last server check, and the problems found.
+exports.adminDomainOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now();
+  const [sch, mapSnap] = await Promise.all([db.collection('schools').limit(501).get(), db.collection('domainMap').limit(1001).get()]);
+  const requests = []; await Promise.all(sch.docs.slice(0, 500).map(async (s) => { const q = await db.collection('schools/' + s.id + '/domainRequests').get(); for (const d of q.docs) { const x = d.data(); if (DOMAIN_NAME.test(dmTrim(x.domain))) requests.push({ domain: dmTrim(x.domain), schoolId: s.id, schoolName: String(s.data().name || ''), requestId: d.id, status: String(x.status || '') }); } }));
+  const map = {}; for (const d of mapSnap.docs) map[d.id] = d.data().schoolId; const checks = {}; const hosts = [...new Set(requests.map((r) => r.domain))];
+  if (hosts.length) { const got = await db.getAll(...hosts.map((h) => db.doc('platformDomainChecks/' + h))); got.forEach((g, i) => { if (g.exists) checks[hosts[i]] = g.data(); }); }
+  return { ...dmOverview({ requests, map, checks, nowMs }), truncated: sch.size > 500 || mapSnap.size > 1000, now: nowMs };
+});
+
+// Every night: re-check up to 40 published addresses, oldest check first, so an expiring certificate or a changed DNS record shows up on the overview before visitors see it.
+exports.domainWatch = onSchedule({ schedule: '20 5 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const nowMs = Date.now(); const map = await db.collection('domainMap').limit(1001).get(); const items = map.docs.map((d) => ({ host: d.id, schoolId: d.data().schoolId }));
+  const got = items.length ? await db.getAll(...items.map((i) => db.doc('platformDomainChecks/' + i.host))) : []; const age = (g) => (g.exists ? Number(g.data().checkedMs) || 0 : 0);
+  const todo = items.map((i, n) => ({ ...i, at: age(got[n]) })).sort((a, b) => a.at - b.at).slice(0, 40); let done = 0;
+  for (const i of todo) { try { await dmSave(await probeDomain(i.host, Date.now()), i.schoolId, ''); done++; } catch (e) { logger.warn('domain check failed', i.host, String((e && e.message) || e).slice(0, 80)); } }
+  logger.info('domain watch', done, nowMs);
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
