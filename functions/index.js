@@ -5612,6 +5612,150 @@ exports.adminBankRelease = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
   });
 });
 
+// --- crm rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const CRM_STAGES = ['new', 'contacted', 'demo-scheduled', 'demo-done', 'proposal', 'negotiation', 'won', 'lost'];
+const CRM_NEXT = { new: ['contacted', 'lost'], contacted: ['demo-scheduled', 'proposal', 'lost'], 'demo-scheduled': ['demo-done', 'contacted', 'lost'], 'demo-done': ['proposal', 'demo-scheduled', 'lost'], proposal: ['negotiation', 'won', 'lost'], negotiation: ['won', 'proposal', 'lost'], won: [], lost: ['contacted'] };
+const CRM_SOURCES = ['website', 'referral', 'social', 'call', 'event', 'partner', 'other'];
+const CRM_TYPES = ['school', 'tuition', 'coaching'];
+const CRM_LOST = ['price', 'no-budget', 'competitor', 'no-response', 'not-ready', 'other'];
+const CRM_QUOTE_STATUS = ['draft', 'sent', 'accepted', 'rejected'];
+const crmTxt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const crmIsDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const crmAddDays = (t, n) => new Date(Date.parse(t) + n * 86400000).toISOString().slice(0, 10);
+const crmInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const crmOpen = (l) => l.stage !== 'won' && l.stage !== 'lost';
+// A new lead, or the changed fields of one (partial). Returns { ok, fields } or { ok: false, error }.
+function cleanLead(d, today, partial) {
+  d = d || {}; const f = {}; const has = (k) => d[k] !== undefined;
+  if (!partial || has('name')) { const v = crmTxt(d.name, 80); if (v.length < 2) return { ok: false, error: 'Give the school or centre name (2 to 80 characters).' }; f.name = v; }
+  if (!partial || has('contactName')) f.contactName = crmTxt(d.contactName, 60);
+  if (!partial || has('phone')) { const v = crmTxt(d.phone, 20); if (v && !/^\+?[0-9 -]{7,18}$/.test(v)) return { ok: false, error: 'The phone number looks wrong.' }; f.phone = v; }
+  if (!partial || has('email')) { const v = crmTxt(d.email, 100).toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return { ok: false, error: 'The email looks wrong.' }; f.email = v; }
+  if (!partial || has('type')) { if (!CRM_TYPES.includes(d.type)) return { ok: false, error: 'Choose school, tuition or coaching.' }; f.type = d.type; }
+  if (!partial || has('city')) f.city = crmTxt(d.city, 60);
+  if (!partial || has('source')) { if (!CRM_SOURCES.includes(d.source)) return { ok: false, error: 'Choose a lead source.' }; f.source = d.source; }
+  if (!partial || has('value')) { const v = d.value === undefined || d.value === '' ? 0 : d.value; if (!crmInt(v, 0, 10000000)) return { ok: false, error: 'The expected monthly value is whole rupees from 0 to 10,000,000.' }; f.value = v; }
+  if (has('nextFollowUp')) { if (d.nextFollowUp === '') f.nextFollowUp = ''; else { if (!crmIsDate(d.nextFollowUp)) return { ok: false, error: 'The follow-up date must be YYYY-MM-DD.' }; if (d.nextFollowUp < today) return { ok: false, error: 'The follow-up date is in the past.' }; if (d.nextFollowUp > crmAddDays(today, 365)) return { ok: false, error: 'The follow-up date is more than a year away.' }; f.nextFollowUp = d.nextFollowUp; } }
+  else if (!partial) f.nextFollowUp = '';
+  if (!partial || has('notes')) f.notes = crmTxt(d.notes, 500);
+  return { ok: true, fields: f };
+}
+// Moving a lead to a new stage. Returns { ok, fields, text } where fields are written on the lead.
+function crmStageChange({ lead, to, data, today }) {
+  data = data || {}; if (!CRM_STAGES.includes(to)) return { ok: false, error: 'Unknown stage.' };
+  if (!(CRM_NEXT[lead.stage] || []).includes(to)) return { ok: false, error: 'A lead in "' + lead.stage + '" cannot move to "' + to + '".' };
+  const f = { stage: to, stageOn: today }; let text = 'Moved to ' + to;
+  if (to === 'demo-scheduled') { if (!crmIsDate(data.demoOn) || data.demoOn < today || data.demoOn > crmAddDays(today, 180)) return { ok: false, error: 'Give the demo date (today to 180 days ahead).' }; const t = data.demoTime === undefined || data.demoTime === '' ? '' : data.demoTime; if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) return { ok: false, error: 'The demo time must be HH:MM.' }; f.demoOn = data.demoOn; f.demoTime = t; text += ' for ' + data.demoOn + (t ? ' ' + t : ''); }
+  if (to === 'lost') { if (!CRM_LOST.includes(data.lostReason)) return { ok: false, error: 'Choose why the deal was lost.' }; f.lostReason = data.lostReason; f.nextFollowUp = ''; text += ' (' + data.lostReason + ')'; }
+  if (to === 'won') { f.wonOn = today; f.nextFollowUp = ''; }
+  if (lead.stage === 'lost') f.lostReason = '';
+  if ((lead.stage === 'demo-scheduled') && to !== 'demo-done' && to !== 'demo-scheduled') { f.demoOn = ''; f.demoTime = ''; }
+  return { ok: true, fields: f, text };
+}
+const crmPct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : null);
+function pipelineSummary(leads) { const out = CRM_STAGES.map((s) => ({ stage: s, count: 0, value: 0 })); for (const l of leads) { const r = out[CRM_STAGES.indexOf(l.stage)]; if (r) { r.count++; r.value += l.value || 0; } } return { stages: out, open: leads.filter(crmOpen).length, openValue: leads.filter(crmOpen).reduce((t, l) => t + (l.value || 0), 0) }; }
+function conversionStats(leads, today) {
+  const won = leads.filter((l) => l.stage === 'won'); const lost = leads.filter((l) => l.stage === 'lost'); const group = (key, keys) => keys.map((k) => { const g = leads.filter((l) => (l[key] || '') === k); const w = g.filter((l) => l.stage === 'won').length; const x = g.filter((l) => l.stage === 'lost').length; return { key: k, leads: g.length, won: w, lost: x, rate: crmPct(w, w + x) }; }).filter((r) => r.leads > 0);
+  const days = won.filter((l) => crmIsDate(l.createdDay) && crmIsDate(l.wonOn)).map((l) => Math.round((Date.parse(l.wonOn) - Date.parse(l.createdDay)) / 86400000));
+  const owners = [...new Set(leads.map((l) => l.owner || ''))].sort(); const months = []; for (let i = 5; i >= 0; i--) { const [y, m] = today.slice(0, 7).split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7); months.push({ month: d, won: won.filter((l) => String(l.wonOn || '').slice(0, 7) === d).length, value: won.filter((l) => String(l.wonOn || '').slice(0, 7) === d).reduce((t, l) => t + (l.value || 0), 0) }); }
+  const reasons = CRM_LOST.map((r) => ({ reason: r, count: lost.filter((l) => l.lostReason === r).length })).filter((r) => r.count > 0).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  return { leads: leads.length, won: won.length, lost: lost.length, rate: crmPct(won.length, won.length + lost.length), avgDaysToWin: days.length ? Math.round(days.reduce((t, n) => t + n, 0) / days.length) : null, bySource: group('source', CRM_SOURCES), byOwner: group('owner', owners), byType: group('type', CRM_TYPES), months, lostReasons: reasons };
+}
+function followUps(leads, today) {
+  const open = leads.filter((l) => crmOpen(l) && crmIsDate(l.nextFollowUp)); const row = (l) => ({ id: l.id, name: l.name, owner: l.owner || '', stage: l.stage, on: l.nextFollowUp });
+  const by = (a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.name.localeCompare(b.name));
+  return { overdue: open.filter((l) => l.nextFollowUp < today).map(row).sort(by), today: open.filter((l) => l.nextFollowUp === today).map(row).sort(by), soon: open.filter((l) => l.nextFollowUp > today && l.nextFollowUp <= crmAddDays(today, 7)).map(row).sort(by), none: leads.filter((l) => crmOpen(l) && !crmIsDate(l.nextFollowUp)).length };
+}
+function upcomingDemos(leads, today) { return leads.filter((l) => l.stage === 'demo-scheduled' && crmIsDate(l.demoOn) && l.demoOn >= today).map((l) => ({ id: l.id, name: l.name, owner: l.owner || '', on: l.demoOn, time: l.demoTime || '' })).sort((a, b) => (a.on + a.time < b.on + b.time ? -1 : a.on + a.time > b.on + b.time ? 1 : a.name.localeCompare(b.name))); }
+function cleanTarget(d) {
+  d = d || {}; if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(d.month || ''))) return { ok: false, error: 'Choose the month.' };
+  const rep = crmTxt(d.rep, 100).toLowerCase(); if (!rep || (rep !== 'all' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rep))) return { ok: false, error: 'Choose "all" or a team member email.' };
+  const wc = d.wonCount === undefined || d.wonCount === '' ? 0 : d.wonCount; const wv = d.wonValue === undefined || d.wonValue === '' ? 0 : d.wonValue;
+  if (!crmInt(wc, 0, 1000) || !crmInt(wv, 0, 100000000)) return { ok: false, error: 'The deal target is 0 to 1000 and the value target is whole rupees up to 100,000,000.' }; if (wc === 0 && wv === 0) return { ok: false, error: 'Set a deal target or a value target.' };
+  return { ok: true, target: { month: d.month, rep, wonCount: wc, wonValue: wv } };
+}
+function targetProgress(target, leads) {
+  const got = leads.filter((l) => l.stage === 'won' && String(l.wonOn || '').slice(0, 7) === target.month && (target.rep === 'all' || (l.owner || '') === target.rep)); const value = got.reduce((t, l) => t + (l.value || 0), 0);
+  return { month: target.month, rep: target.rep, wonCount: target.wonCount, wonValue: target.wonValue, wonActual: got.length, valueActual: value, countPct: crmPct(got.length, target.wonCount), valuePct: crmPct(value, target.wonValue) };
+}
+function cleanQuote(d, today) {
+  d = d || {}; const label = crmTxt(d.label, 80); if (label.length < 2) return { ok: false, error: 'Give the quotation a name, such as the plan.' };
+  if (!crmInt(d.monthlyPrice, 1, 10000000)) return { ok: false, error: 'The monthly price is whole rupees above 0.' }; if (![1, 3, 12].includes(d.months)) return { ok: false, error: 'The quotation covers 1, 3 or 12 months.' };
+  const disc = d.discountPct === undefined || d.discountPct === '' ? 0 : d.discountPct; if (!crmInt(disc, 0, 100)) return { ok: false, error: 'The discount is 0 to 100 percent.' };
+  if (!crmIsDate(d.validUntil) || d.validUntil < today || d.validUntil > crmAddDays(today, 120)) return { ok: false, error: 'The quotation must be valid until a date from today to 120 days ahead.' };
+  return { ok: true, quote: { label, monthlyPrice: d.monthlyPrice, months: d.months, discountPct: disc, validUntil: d.validUntil, total: Math.round(d.monthlyPrice * d.months * (100 - disc) / 100) } };
+}
+// --- crm rules end ---
+
+// Mark 3 batch B1 (SA-231 to SA-240): the sales CRM. Leads, quotations and targets live in server-only collections, so no browser can read or write them directly. Nothing here sends an email, takes a payment or creates a school.
+const crmRep = async (email) => { const v = crmTxt(email, 100).toLowerCase(); if (!v) return ''; const [s, a] = await Promise.all([db.collection('platformStaff').where('email', '==', v).limit(5).get(), db.collection('platformAdmins').where('email', '==', v).limit(5).get()]); if (s.docs.some((x) => x.get('status') !== 'revoked') || !a.empty) return v; throw new HttpsError('failed-precondition', 'That person is not a team member.'); };
+const crmId = (v, p) => { const id = text(v, 60); if (!new RegExp('^' + p + '-[A-Za-z0-9-]{4,40}$').test(id)) throw new HttpsError('invalid-argument', 'Unknown record.'); return id; };
+const crmLead = (d) => { const x = d.data(); return { id: d.id, name: x.name || '', contactName: x.contactName || '', phone: x.phone || '', email: x.email || '', type: x.type || '', city: x.city || '', source: x.source || '', value: schN(x.value), stage: x.stage || 'new', owner: x.owner || '', nextFollowUp: x.nextFollowUp || '', demoOn: x.demoOn || '', demoTime: x.demoTime || '', lostReason: x.lostReason || '', wonOn: x.wonOn || '', createdDay: x.createdDay || '', stageOn: x.stageOn || '', notes: x.notes || '', history: Array.isArray(x.history) ? x.history : [] }; };
+const crmHist = (list, by, textLine) => [...(Array.isArray(list) ? list : []), { at: Date.now(), by, text: textLine }].slice(-40);
+async function crmLoadLeads() { const snap = await db.collection('platformLeads').limit(2001).get(); return { leads: snap.docs.slice(0, 2000).map(crmLead), truncated: snap.size > 2000 }; }
+
+exports.adminLeadSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const today = billIstDay(Date.now()); const update = d.leadId !== undefined && d.leadId !== '';
+  const c = cleanLead(d, today, update); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const owner = d.owner !== undefined ? await crmRep(d.owner) : undefined;
+  if (!update) {
+    const id = newEventId('L'); const ref = db.doc('platformLeads/' + id);
+    await db.runTransaction(async (tx) => { const auditId = accessAudit(tx, uid, email, 'lead-create', '', 'Sales lead added', { leadId: id, source: c.fields.source }); tx.create(ref, { ...c.fields, stage: 'new', stageOn: today, owner: owner || '', createdDay: today, createdAt: Timestamp.now(), createdBy: email, history: crmHist([], email, 'Lead added'), auditId }); });
+    return { ok: true, id };
+  }
+  const id = crmId(d.leadId, 'L'); const ref = db.doc('platformLeads/' + id);
+  await db.runTransaction(async (tx) => { const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'Unknown lead.'); const x = snap.data(); if (x.stage === 'won' || x.stage === 'lost') { if (c.fields.nextFollowUp) throw new HttpsError('failed-precondition', 'A closed lead has no follow-up.'); }
+    const fields = { ...c.fields, ...(owner !== undefined ? { owner } : {}) }; const auditId = accessAudit(tx, uid, email, owner !== undefined && owner !== (x.owner || '') ? 'lead-assign' : 'lead-update', '', 'Sales lead changed', { leadId: id, fields: Object.keys(fields) });
+    tx.update(ref, { ...fields, history: crmHist(x.history, email, owner !== undefined && owner !== (x.owner || '') ? 'Assigned to ' + (owner || 'nobody') : 'Details changed'), auditId, updatedAt: Timestamp.now() }); });
+  return { ok: true, id };
+});
+
+exports.adminLeadStage = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const id = crmId(d.leadId, 'L'); const today = billIstDay(Date.now()); const note = text(d.note, 200);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(db.doc('platformLeads/' + id)); if (!snap.exists) throw new HttpsError('not-found', 'Unknown lead.');
+    const lead = { ...snap.data(), id }; const c = crmStageChange({ lead, to: text(d.to, 20), data: d, today }); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    const auditId = accessAudit(tx, uid, email, 'lead-stage', '', 'Sales lead moved', { leadId: id, from: lead.stage, to: c.fields.stage });
+    tx.update(snap.ref, { ...c.fields, history: crmHist(lead.history, email, c.text + (note ? ': ' + note : '')), auditId, updatedAt: Timestamp.now() }); return { ok: true, stage: c.fields.stage };
+  });
+});
+
+exports.adminLeadList = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const stage = text(d.stage, 20); const source = text(d.source, 20); const owner = text(d.owner, 100).toLowerCase(); const q = text(d.q, 60).toLowerCase();
+  if (stage && !CRM_STAGES.includes(stage)) throw new HttpsError('invalid-argument', 'Unknown stage.'); if (source && !CRM_SOURCES.includes(source)) throw new HttpsError('invalid-argument', 'Unknown source.');
+  const { leads, truncated } = await crmLoadLeads();
+  const items = leads.filter((l) => (!stage || l.stage === stage) && (!source || l.source === source) && (!owner || (owner === 'none' ? !l.owner : l.owner === owner)) && (!q || (l.name + ' ' + l.contactName + ' ' + l.city + ' ' + l.phone + ' ' + l.email).toLowerCase().includes(q)))
+    .sort((a, b) => (a.stageOn < b.stageOn ? 1 : a.stageOn > b.stageOn ? -1 : a.name.localeCompare(b.name))).slice(0, 300);
+  return { items, total: leads.length, truncated, stages: CRM_STAGES, sources: CRM_SOURCES, lostReasons: CRM_LOST };
+});
+
+exports.adminSalesOverview = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const today = billIstDay(Date.now()); const { leads, truncated } = await crmLoadLeads(); const month = today.slice(0, 7);
+  const ts = await db.collection('platformTargets').where('month', '==', month).limit(100).get();
+  return { today, truncated, pipeline: pipelineSummary(leads), conversion: conversionStats(leads, today), followUps: followUps(leads, today), demos: upcomingDemos(leads, today), targets: ts.docs.map((t) => targetProgress(t.data(), leads)).sort((a, b) => a.rep.localeCompare(b.rep)) };
+});
+
+exports.adminTargetSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const reason = schReason(d.reason); const c = cleanTarget(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  if (c.target.rep !== 'all') await crmRep(c.target.rep); const id = c.target.month + '_' + c.target.rep.replace(/[^a-z0-9]/g, '-'); const ref = db.doc('platformTargets/' + id);
+  return db.runTransaction(async (tx) => { const before = await tx.get(ref); const auditId = accessAudit(tx, uid, email, 'sales-target', '', reason, { id, before: before.exists ? { wonCount: before.data().wonCount, wonValue: before.data().wonValue } : null, after: { wonCount: c.target.wonCount, wonValue: c.target.wonValue } }); tx.set(ref, { ...c.target, setBy: email, auditId, at: Timestamp.now() }); return { ok: true, id, auditId }; });
+});
+
+exports.adminQuoteSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const today = billIstDay(Date.now()); const leadId = crmId(d.leadId, 'L');
+  if (d.quoteId !== undefined && d.quoteId !== '') { const id = crmId(d.quoteId, 'Q'); const status = text(d.status, 10); if (!CRM_QUOTE_STATUS.includes(status)) throw new HttpsError('invalid-argument', 'Unknown status.');
+    return db.runTransaction(async (tx) => { const q = await tx.get(db.doc('platformQuotes/' + id)); if (!q.exists || q.data().leadId !== leadId) throw new HttpsError('not-found', 'Unknown quotation.'); const x = q.data(); if (x.status === 'accepted' || x.status === 'rejected') throw new HttpsError('failed-precondition', 'A finished quotation cannot change.'); if (status === 'draft' && x.status !== 'draft') throw new HttpsError('failed-precondition', 'A sent quotation cannot go back to draft.'); if (status === x.status) return { ok: true, unchanged: true };
+      const auditId = accessAudit(tx, uid, email, 'quote-status', '', 'Quotation status changed', { quoteId: id, from: x.status, to: status }); tx.update(q.ref, { status, auditId, updatedAt: Timestamp.now() }); return { ok: true, unchanged: false }; }); }
+  const c = cleanQuote(d, today); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const id = newEventId('Q');
+  return db.runTransaction(async (tx) => { const lead = await tx.get(db.doc('platformLeads/' + leadId)); if (!lead.exists) throw new HttpsError('not-found', 'Unknown lead.'); const auditId = accessAudit(tx, uid, email, 'quote-create', '', 'Quotation saved', { quoteId: id, leadId, total: c.quote.total });
+    tx.create(db.doc('platformQuotes/' + id), { ...c.quote, leadId, status: 'draft', createdBy: email, createdAt: Timestamp.now(), auditId }); return { ok: true, id, total: c.quote.total }; });
+});
+
+exports.adminQuoteList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const leadId = crmId((request.data || {}).leadId, 'L'); const snap = await db.collection('platformQuotes').where('leadId', '==', leadId).limit(101).get(); const today = billIstDay(Date.now());
+  return { items: snap.docs.slice(0, 100).map((q) => { const x = q.data(); return { id: q.id, label: x.label, monthlyPrice: x.monthlyPrice, months: x.months, discountPct: x.discountPct, total: x.total, validUntil: x.validUntil, status: x.status, expired: x.status !== 'accepted' && x.validUntil < today }; }).sort((a, b) => (a.id < b.id ? 1 : -1)) };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
