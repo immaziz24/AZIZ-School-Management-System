@@ -4670,6 +4670,196 @@ exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }
   return { ...result, now: nowMs, truncated: schoolSnap.size > 3000 || instSnap.size > 5000, incompleteSchools: incomplete };
 });
 
+// --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
+const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
+const tenantKey = (family, id) => (TENANT_FAMILIES.includes(family) && TENANT360_ID.test(String(id)) ? family + '_' + id : '');
+function tenantKeyParse(key) {
+  const m = /^(school|tuition|coaching)_([A-Za-z0-9_-]{3,60})$/.exec(String(key));
+  return m ? { family: m[1], id: m[2] } : null;
+}
+// Tags are short lower-case labels, up to 10 per account, so the directory can be filtered by them.
+function cleanTags(input) {
+  if (!Array.isArray(input)) return { ok: false, error: 'Tags must be a list.' };
+  const tags = [];
+  for (const raw of input) {
+    const t = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, '-');
+    if (!t) continue;
+    if (!/^[a-z0-9][a-z0-9-]{1,23}$/.test(t)) return { ok: false, error: 'A tag uses letters, numbers and dashes, 2 to 24 characters: "' + String(raw).slice(0, 30) + '" does not.' };
+    if (!tags.includes(t)) tags.push(t);
+  }
+  if (tags.length > 10) return { ok: false, error: 'Use at most 10 tags.' };
+  return { ok: true, tags };
+}
+// A plain, visible rule set (not a prediction): start at 100 and take points off for each warning sign. The reasons are returned so nothing is hidden.
+function healthScore(s, nowMs) {
+  let score = 100; const reasons = []; const take = (n, why) => { score -= n; reasons.push('-' + n + ': ' + why); };
+  const day = 86400000;
+  if (s.status === 'suspended' || s.status === 'cancelled') take(50, 'account is ' + s.status);
+  else if (s.status === 'archived') take(40, 'account is archived');
+  else if (s.status === 'no plan') take(10, 'no plan is set');
+  if (s.status === 'trial' && s.trialEndsMs) { const days = Math.ceil((s.trialEndsMs - nowMs) / day); if (days < 0) take(20, 'trial ended ' + (-days) + ' day(s) ago'); else if (days <= 7) take(10, 'trial ends in ' + days + ' day(s)'); }
+  if (s.overdueCount > 0) { const extra = Math.min(25, 5 * (s.overdueCount - 1)); take(15 + extra, s.overdueCount + ' overdue invoice(s)'); }
+  if (s.family !== 'school') { if (!s.lastSeenMs) take(15, 'owner has not signed in yet'); else if (nowMs - s.lastSeenMs > 30 * day) take(20, 'no sign-in for over 30 days'); }
+  if (s.studentLimit > 0 && s.students / s.studentLimit >= 0.9) take(5, 'students at ' + Math.round(s.students / s.studentLimit * 100) + '% of the limit');
+  if (s.storageLimitMb > 0 && s.storageMb / s.storageLimitMb >= 0.9) take(5, 'storage at ' + Math.round(s.storageMb / s.storageLimitMb * 100) + '% of the limit');
+  score = Math.max(0, Math.min(100, score));
+  return { score, band: score >= 75 ? 'Healthy' : score >= 50 ? 'Watch' : 'At risk', reasons };
+}
+const dupName = (v) => String(v || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// list: [{ family, id, name, email, phone }] -> groups of two or more different accounts that share a name, an owner email or a phone number.
+function duplicateGroups(list) {
+  const by = { name: new Map(), 'owner-email': new Map(), phone: new Map() };
+  const add = (kind, key, item) => { if (!key) return; const m = by[kind]; if (!m.has(key)) m.set(key, new Map()); m.get(key).set(item.family + '/' + item.id, { family: item.family, id: item.id, name: String(item.name || '').slice(0, 120) }); };
+  for (const it of list) {
+    add('name', dupName(it.name).length >= 4 ? dupName(it.name) : '', it);
+    add('owner-email', String(it.email || '').trim().toLowerCase(), it);
+    const digits = String(it.phone || '').replace(/\D/g, ''); add('phone', digits.length >= 10 ? digits.slice(-10) : '', it);
+  }
+  const groups = [];
+  for (const kind of Object.keys(by)) for (const [key, members] of by[kind]) if (members.size >= 2) groups.push({ kind, key: kind === 'phone' ? '...' + key.slice(-4) : key, members: [...members.values()].slice(0, 20), size: members.size });
+  return groups.sort((a, b) => b.size - a.size || a.kind.localeCompare(b.kind)).slice(0, 200);
+}
+// Bulk status change: a reviewed list, one fixed word plus the exact count must be typed, and at most 50 accounts at a time.
+function bulkPlan({ items, status, confirm }) {
+  if (status !== 'suspended' && status !== 'active') return { ok: false, error: 'Choose suspend or activate.' };
+  if (!Array.isArray(items) || !items.length) return { ok: false, error: 'Choose at least one account.' };
+  if (items.length > 50) return { ok: false, error: 'At most 50 accounts at a time.' };
+  const seen = new Set(); const clean = [];
+  for (const it of items) { const key = tenantKey(it && it.family, it && it.id); if (!key) return { ok: false, error: 'One of the chosen accounts is not valid.' }; if (!seen.has(key)) { seen.add(key); clean.push({ family: it.family, id: it.id }); } }
+  const phrase = (status === 'suspended' ? 'SUSPEND ' : 'ACTIVATE ') + clean.length;
+  return { ok: true, items: clean, phrase, confirmed: String(confirm || '').trim().toUpperCase() === phrase };
+}
+// --- tenant 360 rules end ---
+
+// Mark 1 batch B5 (SA-154 to SA-160): Institution 360. Tags and notes live in platformTenantMeta (no browser rules, so only these functions can reach them).
+const tenantFrom = (d) => {
+  const family = text((d || {}).family, 10); const id = text((d || {}).id, 60); const key = tenantKey(family, id);
+  if (!key) throw new HttpsError('invalid-argument', 'Unknown account.');
+  return { family, id, key };
+};
+// One normalised picture of any account, school or institution, so profile, comparison and health use the same numbers.
+async function tenantSnapshot(family, id) {
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+  if (family === 'school') {
+    const [s, b, u, inv] = await Promise.all([db.doc('schools/' + id).get(), db.doc('schools/' + id + '/billing/main').get(), db.doc('schools/' + id + '/usage/main').get(),
+      db.collection('schools/' + id + '/invoices').where('status', 'in', ['due', 'overdue']).select('amount', 'status').get()]);
+    if (!s.exists) return null;
+    const x = s.data(); const bill = b.exists ? b.data() : {}; const use = u.exists ? u.data() : {};
+    const unpaid = inv.docs.map((i) => i.data()); const overdue = unpaid.filter((i) => i.status === 'overdue');
+    return { family, id, name: String(x.name || ''), ownerEmail: String(x.contactEmail || ''), phone: String(x.phone || ''), city: String(x.address || '').slice(0, 120), ownerUid: '',
+      status: x.archived ? 'archived' : bill.status || 'no plan', plan: String(bill.plan || ''), createdMs: ms(x.createdAt), students: Number(use.students) || 0, staff: Number(use.staff) || 0,
+      studentLimit: Number(bill.studentLimit) || 0, storageMb: Number(use.storageMb) || 0, storageLimitMb: Number(bill.storageMb) || 0, trialEndsMs: ms(bill.trialEnds), lastSeenMs: 0,
+      overdueCount: overdue.length, overdueAmount: overdue.reduce((t, i) => t + (Number(i.amount) || 0), 0), outstanding: unpaid.reduce((t, i) => t + (Number(i.amount) || 0), 0) };
+  }
+  const i = await db.doc('institutions/' + id).get();
+  if (!i.exists || i.data().type !== family) return null;
+  const x = i.data(); const use = x.usage || {}; const lim = x.limits || {}; const p = x.profile || {};
+  return { family, id, name: String(x.name || ''), ownerEmail: String(x.ownerEmail || ''), phone: '', city: String(p.locality || p.address || '').slice(0, 120), ownerUid: String(x.ownerUid || ''),
+    status: x.status || 'active', plan: String(x.planId || ''), createdMs: ms(x.createdAt), students: Number(use.activeStudents) || 0, staff: Number(use.extraTeachers) || 0,
+    studentLimit: Number(lim.activeStudents) || 0, storageMb: (Number(use.storageBytes) || 0) / 1048576, storageLimitMb: (Number(lim.storageBytes) || 0) / 1048576, trialEndsMs: 0, lastSeenMs: ms(x.lastSeenAt),
+    overdueCount: 0, overdueAmount: 0, outstanding: 0 };
+}
+const tenantExists = async (family, id) => { if (family === 'school') return (await db.doc('schools/' + id).get()).exists; const i = await db.doc('institutions/' + id).get(); return i.exists && i.data().type === family; };
+const metaTags = async (keys) => { const docs = keys.length ? await db.getAll(...keys.map((k) => db.doc('platformTenantMeta/' + k))) : []; return docs.map((m) => (m.exists && Array.isArray(m.data().tags) ? m.data().tags : [])); };
+
+exports.adminTenantProfile = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const { family, id, key } = tenantFrom(request.data);
+  const snap = await tenantSnapshot(family, id); if (!snap) throw new HttpsError('not-found', 'Unknown account.');
+  const now = Date.now();
+  const [tags, notes, byEmail, byUid, schoolByEmail] = await Promise.all([metaTags([key]),
+    db.collection('platformTenantMeta/' + key + '/notes').orderBy('at', 'desc').limit(30).get(),
+    snap.ownerEmail ? db.collection('institutions').where('ownerEmail', '==', snap.ownerEmail).limit(20).select('name', 'type').get() : { docs: [] },
+    snap.ownerUid ? db.collection('institutions').where('ownerUid', '==', snap.ownerUid).limit(20).select('name', 'type').get() : { docs: [] },
+    snap.ownerEmail ? db.collection('schools').where('contactEmail', '==', snap.ownerEmail).limit(20).select('name').get() : { docs: [] }]);
+  const related = new Map();
+  const addRel = (fam, rid, name, why) => { if (fam === family && rid === id) return; const k = fam + '/' + rid; if (!related.has(k)) related.set(k, { family: fam, id: rid, name: String(name || ''), why: [] }); const r = related.get(k); if (!r.why.includes(why)) r.why.push(why); };
+  byEmail.docs.forEach((x) => addRel(x.get('type') === 'coaching' ? 'coaching' : 'tuition', x.id, x.get('name'), 'same owner email'));
+  byUid.docs.forEach((x) => addRel(x.get('type') === 'coaching' ? 'coaching' : 'tuition', x.id, x.get('name'), 'same owner sign-in'));
+  schoolByEmail.docs.forEach((x) => addRel('school', x.id, x.get('name'), 'same contact email'));
+  return { ...snap, ownerUid: undefined, tags: tags[0], health: healthScore(snap, now), now,
+    notes: notes.docs.map((n) => ({ id: n.id, text: String(n.get('text') || ''), by: String(n.get('byEmail') || ''), atMs: n.get('at') && n.get('at').toMillis ? n.get('at').toMillis() : 0 })),
+    related: [...related.values()] };
+});
+
+exports.adminTenantTagsSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request);
+  const { family, id, key } = tenantFrom(request.data);
+  const clean = cleanTags((request.data || {}).tags); if (!clean.ok) throw new HttpsError('invalid-argument', clean.error);
+  if (!(await tenantExists(family, id))) throw new HttpsError('not-found', 'Unknown account.');
+  const before = (await metaTags([key]))[0];
+  const batch = db.batch();
+  batch.set(db.doc('platformTenantMeta/' + key), { family, tenantId: id, tags: clean.tags, updatedAt: Timestamp.now(), updatedBy: uid }, { merge: true });
+  batch.set(db.doc('platformAudit/' + newEventId('A')), { actor: uid, actorEmail: email, action: 'tenant-tags', schoolId: family === 'school' ? id : '', tenantId: family === 'school' ? '' : id, reason: '', detail: JSON.stringify({ before, after: clean.tags }).slice(0, 1500), at: Timestamp.now() });
+  await batch.commit();
+  return { ok: true, tags: clean.tags };
+});
+
+exports.adminTenantNoteAdd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request);
+  const { family, id, key } = tenantFrom(request.data);
+  const body = text((request.data || {}).text, 1000);
+  if (body.length < 3) throw new HttpsError('invalid-argument', 'Write a note of at least 3 characters.');
+  if (!(await tenantExists(family, id))) throw new HttpsError('not-found', 'Unknown account.');
+  const noteId = newEventId('N');
+  await db.doc('platformTenantMeta/' + key + '/notes/' + noteId).set({ text: body, by: uid, byEmail: email, at: Timestamp.now() });
+  return { ok: true, id: noteId };
+});
+
+exports.adminTenantCompare = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const items = (request.data || {}).items;
+  if (!Array.isArray(items) || items.length < 2 || items.length > 4) throw new HttpsError('invalid-argument', 'Choose 2 to 4 accounts to compare.');
+  const picked = items.map((x) => tenantFrom(x)); const now = Date.now();
+  const snaps = await Promise.all(picked.map((p) => tenantSnapshot(p.family, p.id)));
+  const tags = await metaTags(picked.map((p) => p.key));
+  return { now, items: snaps.map((s, i) => (s ? { ...s, ownerUid: undefined, tags: tags[i], health: healthScore(s, now) } : { family: picked[i].family, id: picked[i].id, missing: true })) };
+});
+
+exports.adminDuplicateScan = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const [schools, insts] = await Promise.all([db.collection('schools').select('name', 'contactEmail', 'phone').limit(3001).get(), db.collection('institutions').select('name', 'type', 'ownerEmail').limit(5001).get()]);
+  const list = [...schools.docs.slice(0, 3000).map((d) => ({ family: 'school', id: d.id, name: d.get('name'), email: d.get('contactEmail'), phone: d.get('phone') })),
+    ...insts.docs.slice(0, 5000).map((d) => ({ family: d.get('type') === 'coaching' ? 'coaching' : 'tuition', id: d.id, name: d.get('name'), email: d.get('ownerEmail'), phone: '' }))];
+  return { groups: duplicateGroups(list), scanned: list.length, truncated: schools.size > 3000 || insts.size > 5000 };
+});
+
+exports.adminBulkStatus = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {};
+  const plan = bulkPlan({ items: d.items, status: d.status, confirm: d.confirm }); if (!plan.ok) throw new HttpsError('invalid-argument', plan.error);
+  const reason = accessReason(d.reason); const status = d.status;
+  if (d.dryRun === true) {
+    const snaps = await Promise.all(plan.items.map((p) => tenantSnapshot(p.family, p.id)));
+    return { dryRun: true, phrase: plan.phrase, items: plan.items.map((p, i) => ({ ...p, name: snaps[i] ? snaps[i].name : '', current: snaps[i] ? snaps[i].status : 'missing', willChange: !!snaps[i] && (status === 'suspended' ? snaps[i].status !== 'suspended' : snaps[i].status === 'suspended' || snaps[i].status === 'archived') })) };
+  }
+  if (!plan.confirmed) throw new HttpsError('failed-precondition', 'Type ' + plan.phrase + ' to confirm.');
+  const results = [];
+  for (const p of plan.items) {
+    try {
+      const snap = await tenantSnapshot(p.family, p.id);
+      if (!snap) { results.push({ ...p, result: 'missing' }); continue; }
+      const wasArchived = snap.status === 'archived';
+      if (status === 'suspended' ? snap.status === 'suspended' : (snap.status !== 'suspended' && !wasArchived)) { results.push({ ...p, result: 'unchanged' }); continue; }
+      const batch = db.batch(); const now = Timestamp.now();
+      if (p.family === 'school') {
+        const bref = db.doc('schools/' + p.id + '/billing/main'); const bill = await bref.get();
+        if (bill.exists) batch.update(bref, { status }); else batch.set(bref, { plan: 'trial', status, studentLimit: 50, staffLimit: 10 });
+        if (status === 'active' && wasArchived) batch.update(db.doc('schools/' + p.id), { archived: false, archivedOn: '' });
+      } else {
+        const ref = db.doc('institutions/' + p.id);
+        batch.update(ref, { status, statusReason: reason, statusChangedAt: now });
+        batch.set(ref.collection('audit').doc(newEventId('A')), { actor: uid, action: 'admin-' + status, at: now });
+      }
+      batch.set(db.doc('platformAudit/' + newEventId('A')), { actor: uid, actorEmail: email, action: p.family === 'school' ? (status === 'suspended' ? 'suspend-school' : 'activate-school') : (status === 'suspended' ? 'institution-suspended' : 'institution-reactivated'), schoolId: p.family === 'school' ? p.id : '', tenantId: p.family === 'school' ? '' : p.id, reason, detail: JSON.stringify({ bulk: true, before: snap.status, after: status }), at: now });
+      await batch.commit(); results.push({ ...p, result: 'changed' });
+    } catch (error) { logger.error('Bulk status change failed for one account', error); results.push({ ...p, result: 'failed' }); }
+  }
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'bulk-status', schoolId: '', tenantId: '', reason, detail: JSON.stringify({ status, count: plan.items.length, changed: results.filter((r) => r.result === 'changed').length, ids: plan.items.map((p) => p.family + '/' + p.id) }).slice(0, 1500), at: Timestamp.now() });
+  return { ok: true, results, changed: results.filter((r) => r.result === 'changed').length };
+});
+
 // Mark 1 batch B2 (SA-151, SA-012, SA-013, SA-169): one directory of every school, tuition teacher and coaching centre, read a page at a time.
 // Pages are cut by document id, so the cost of a page does not grow with the number of tenants. Billing is read only for the schools on the page.
 exports.adminDirectoryList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -4687,7 +4877,18 @@ exports.adminDirectoryList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
     const bills = await db.getAll(...docs.map((x) => db.doc('schools/' + x.id + '/billing/main')));
     return docs.map((x, i) => dirRow(coll, x.id, x.data(), bills[i].exists ? bills[i].data() : null));
   };
-  const out = { items: [], nextCursor: '', family, status, q };
+  const tag = text(d.tag, 24).toLowerCase();
+  const out = { items: [], nextCursor: '', family, status, q, tag };
+  if (tag) {
+    // Segment by tag: the labelled accounts are found in the tag records, then read by id (no cursor; at most 100).
+    const metas = await db.collection('platformTenantMeta').where('tags', 'array-contains', tag).limit(100).get();
+    const picked = metas.docs.map((m) => tenantKeyParse(m.id)).filter((k) => k && (family === 'all' || k.family === family));
+    const docs = picked.length ? await db.getAll(...picked.map((k) => db.doc((k.family === 'school' ? 'schools/' : 'institutions/') + k.id))) : [];
+    const keep = (coll) => docs.filter((x, i) => x.exists && (coll === 'schools' ? picked[i].family === 'school' : picked[i].family !== 'school' && x.data().type === picked[i].family));
+    const rows = [...await enrich('schools', keep('schools')), ...await enrich('institutions', keep('institutions'))].filter((r) => dirStatusOk(r, status));
+    out.items = rows.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100); out.searched = true;
+    return out;
+  }
   if (q) {
     // Search: every variant of the typed name, plus an exact id, per list. Results are not paged; the answer is capped at 50.
     const seen = new Map(); const variants = dirSearchVariants(q);

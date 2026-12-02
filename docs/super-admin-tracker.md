@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1, M1-B2, M1-B3 and M1-B4 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1, M1-B2, M1-B3, M1-B4 and M1-B5 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1, M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 53 | 17.7% |
-| Partially completed | 124 | 41.3% |
-| Not started | 116 | 38.7% |
+| Partially completed | 129 | 43.0% |
+| Not started | 111 | 37.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
@@ -29,7 +29,7 @@ Overall verified percentage = 53 / 300 = **17.7%**.
 
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
-| 1 | 60 | 18 | 25 | 17 | 0 | 0 | 30.0% |
+| 1 | 60 | 18 | 30 | 12 | 0 | 0 | 30.0% |
 | 2 | 65 | 16 | 27 | 21 | 1 | 0 | 24.6% |
 | 3 | 65 | 4 | 32 | 25 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
@@ -59,7 +59,7 @@ Overall verified percentage = 53 / 300 = **17.7%**.
 | 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
 | 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
-| 21 Institution 360 Management | 0 | 5 | 5 | 0 | 0 |
+| 21 Institution 360 Management | 0 | 10 | 0 | 0 | 0 |
 | 22 Centralized Data Explorer | 1 | 1 | 8 | 0 | 0 |
 | 23 Tuition Teacher Administration | 1 | 5 | 4 | 0 | 0 |
 | 24 Coaching Centre Administration | 1 | 4 | 5 | 0 | 0 |
@@ -102,3 +102,4 @@ Overall verified percentage = 53 / 300 = **17.7%**.
 | M1-B2 | 2 Dec 2026 | Unified paged directory: adminDirectoryList, #/directory screen, search and filters (SA-151, 012, 013, 169 built; still Partial until the emulator tests pass on the owner run) | 8 pure tests pass here; 8 emulator tests written, not run here | pending commit |
 | M1-B3 | 2 Dec 2026 | Dashboard on the server: adminDashboardSummary covers schools, tuition and coaching (SA-001 to 010 built; still Partial until the emulator tests pass) | 9 pure tests pass here; 5 emulator tests written, not run here | pending commit |
 | M1-B4 | 2 Dec 2026 | Staff revoke and owner changes on the server with sign-out (SA-144, SA-028 built; SA-025 tested; SA-027, SA-030 examined and moved to Partial) | 12 pure tests pass here; 5 emulator tests written, not run here | pending commit |
+| M1-B5 | 2 Dec 2026 | Institution 360: tags, notes, health score, compare, duplicate scan, relationships, confirmed bulk status (SA-154 to 160 built; still Partial until the emulator tests pass) | 10 pure tests pass here; 8 emulator tests written, not run here | pending commit |
