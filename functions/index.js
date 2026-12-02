@@ -4898,6 +4898,143 @@ function explorerRow(family, kind, id, d) {
 const grantValid = (grants, nowMs) => grants.some((g) => g && g.exists && Number(g.expiresAtMs) > nowMs);
 // --- explorer rules end ---
 
+// --- privacy rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const PRIVACY_KINDS = ['access', 'correction', 'deletion'];
+const PRIVACY_REQUESTERS = ['guardian', 'student', 'staff', 'owner', 'other'];
+const PRIVACY_OPEN = ['received', 'verified', 'in-progress'];
+const PRIVACY_FLOW = { received: ['verified', 'rejected'], verified: ['in-progress', 'rejected'], 'in-progress': ['completed', 'rejected'], completed: [], rejected: [] };
+const PRIVACY_DAYS = 30;
+const PRIVACY_ID = /^P-[A-Z0-9]{6,24}$/;
+// Moving a request one step. Rejecting needs a stated reason, finishing needs a description of what was done, and a deletion cannot be finished
+// until the person confirms that records which must be kept (fees, audit trail) were checked first.
+function privacyTransition(kind, from, to, { note = '', retentionChecked = false } = {}) {
+  if (!PRIVACY_KINDS.includes(kind)) return { ok: false, error: 'Unknown request type.' };
+  if (!Object.prototype.hasOwnProperty.call(PRIVACY_FLOW, from)) return { ok: false, error: 'This request has an unknown status.' };
+  if (!PRIVACY_FLOW[from].includes(to)) return { ok: false, error: from === to ? 'The request is already ' + to + '.' : 'A request cannot move from ' + from + ' to ' + to + '.' };
+  const n = String(note || '').trim();
+  if (to === 'rejected' && n.length < 10) return { ok: false, error: 'Say why the request is rejected (at least 10 characters).' };
+  if (to === 'completed' && n.length < 20) return { ok: false, error: 'Describe what was done (at least 20 characters).' };
+  if (to === 'completed' && kind === 'deletion' && retentionChecked !== true) return { ok: false, error: 'Confirm that records which must be kept (fees, audit trail) were checked before a deletion is closed.' };
+  return { ok: true };
+}
+const privacyDueMs = (createdMs) => createdMs + PRIVACY_DAYS * 86400000;
+function privacyRow(id, d, nowMs) {
+  const created = d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : 0; const due = d.dueAtMs || privacyDueMs(created); const open = PRIVACY_OPEN.includes(d.status);
+  return { id, kind: d.kind, family: d.family, tenantId: d.tenantId, status: d.status, requesterType: d.requesterType, subjectRef: d.subjectRef, summary: d.summary, createdAtMs: created, dueAtMs: due,
+    overdue: open && nowMs > due, daysLeft: open ? Math.ceil((due - nowMs) / 86400000) : null,
+    events: (Array.isArray(d.events) ? d.events : []).slice(-40).map((e) => ({ status: e.status, atMs: e.atMs, by: e.by, note: String(e.note || '') })) };
+}
+// A school owner must accept the current terms and privacy agreement; schools registered before that rule existed are not asked.
+function consentStatus({ required, terms, privacy }, current) {
+  if (!required) return 'not-required'; if (!terms && !privacy) return 'pending';
+  return terms === current.terms && privacy === current.privacy ? 'current' : 'outdated';
+}
+const PRIVACY_INVENTORY = [
+  { key: 'student-identity', label: 'Student identity and contact', sensitivity: 'personal', family: ['school', 'institution'], school: ['students'], institution: ['students'], holds: 'Name, date of birth, class, admission number, address and guardian contact details.', platformView: 'Masked in the data explorer' },
+  { key: 'family-links', label: 'Parent and guardian access', sensitivity: 'personal', family: ['school'], school: ['familyAccess'], institution: [], holds: 'Which signed-in guardian may see which student.', platformView: 'Not shown to the platform' },
+  { key: 'staff-profiles', label: 'Staff and teacher profiles', sensitivity: 'personal', family: ['school'], school: ['members', 'staffProfiles', 'staffDirectory'], institution: [], holds: 'Role, contact details and employment details of staff.', platformView: 'Masked in the data explorer' },
+  { key: 'staff-documents', label: 'Staff documents and uploaded files', sensitivity: 'sensitive', family: ['school'], school: ['staffDocuments', 'storageRecords'], institution: [], holds: 'Identity and employment documents and other uploads (the file itself is in storage).', platformView: 'File names only, masked' },
+  { key: 'health', label: 'Health and medical records', sensitivity: 'sensitive', family: ['school'], school: ['healthRecords'], institution: [], holds: 'Student health notes entered by the school.', platformView: 'Never shown in the explorer; needs the private-access flow' },
+  { key: 'attendance', label: 'Attendance', sensitivity: 'personal', family: ['school', 'institution'], school: ['attendance', 'staffAttendance'], institution: ['attendance'], holds: 'Daily presence of students and staff.', platformView: 'Masked in the data explorer' },
+  { key: 'academic', label: 'Marks and academic records', sensitivity: 'personal', family: ['school', 'institution'], school: ['marks', 'enrollments', 'exams'], institution: ['marks'], holds: 'Exam scores, class placement and results.', platformView: 'Masked in the data explorer' },
+  { key: 'fees', label: 'Fees and payments', sensitivity: 'financial', family: ['school', 'institution'], school: ['payments', 'feeStructures', 'concessions'], institution: ['payments'], holds: 'Receipts, amounts and payment methods (no card or bank numbers are kept).', platformView: 'Masked in the data explorer' },
+  { key: 'payroll', label: 'Staff payroll', sensitivity: 'financial', family: ['school'], school: ['payroll'], institution: [], holds: 'Salary and payroll entries for staff.', platformView: 'Not shown to the platform' },
+  { key: 'messages', label: 'Messages and notice acknowledgements', sensitivity: 'personal', family: ['school'], school: ['messages', 'noticeAcks'], institution: [], holds: 'Messages between school and families, and who read which notice.', platformView: 'Not shown to the platform' },
+  { key: 'consent', label: 'Consent records', sensitivity: 'personal', family: ['school', 'institution'], school: ['consentForms', 'consentResponses', 'consents'], institution: [], holds: 'Owner acceptance of the terms and privacy agreement, and consent forms sent to families.', platformView: 'Consent console in this screen' },
+  { key: 'school-audit', label: 'School audit trail', sensitivity: 'operational', family: ['school'], school: ['auditLog'], institution: [], holds: 'Who changed what inside the school.', platformView: 'Not shown to the platform' },
+];
+// --- privacy rules end ---
+
+// Mark 1 batch B7 (SA-261 to SA-265): privacy workflows. Requests live in platformPrivacyRequests, which browsers cannot read or write (no rules), so only
+// these functions reach them. A request is a tracked ticket with a 30 day due date and a history; this workflow does not erase or change records by itself.
+// Request ids count down from a fixed point in time, so a normal ascending scan of ids lists the newest request first (Firestore cannot scan ids in descending order).
+const privacyNewId = () => 'P-' + (8e12 - Date.now()).toString(36).toUpperCase().padStart(9, '0') + nodeCrypto.randomBytes(2).toString('hex').toUpperCase();
+
+exports.adminPrivacyInventory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const family = text(d.family, 10); const id = text(d.id, 60);
+  const scoped = family || id ? tenantKey(family, id) : '';
+  if ((family || id) && !scoped) throw new HttpsError('invalid-argument', 'Unknown account.');
+  if (scoped && !(await tenantExists(family, id))) throw new HttpsError('not-found', 'Unknown account.');
+  const side = family === 'school' ? 'school' : 'institution';
+  const items = PRIVACY_INVENTORY.filter((x) => !scoped || x.family.includes(side)).map((x) => ({ key: x.key, label: x.label, sensitivity: x.sensitivity, holds: x.holds, platformView: x.platformView, collections: scoped ? x[side] : [...new Set([...x.school, ...x.institution])] }));
+  if (scoped) {
+    const base = (family === 'school' ? 'schools/' : 'institutions/') + id + '/';
+    await Promise.all(items.map(async (x) => { x.counts = await Promise.all(x.collections.map(async (c) => { try { return { collection: c, count: (await db.collection(base + c).count().get()).data().count }; } catch (error) { logger.warn('privacy count failed', c); return { collection: c, count: null }; } })); }));
+  }
+  return { scope: scoped ? { family, id } : null, items, note: 'Counts show how many records exist, never their content. No automatic retention rule is set yet.' };
+});
+
+exports.adminConsentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const family = text(d.family, 10);
+  if (!['school', 'tuition', 'coaching'].includes(family)) throw new HttpsError('invalid-argument', 'Choose schools, tuition teachers or coaching centres.');
+  const size = Math.min(100, Math.max(1, Math.floor(Number(d.limit)) || 50)); const after = d.cursor === undefined || d.cursor === null || d.cursor === '' ? '' : String(d.cursor);
+  if (after && !EXPLORER_CURSOR.test(after)) throw new HttpsError('invalid-argument', 'This page link is not valid. Start again.');
+  let q = family === 'school' ? db.collection('schools') : db.collection('institutions').where('type', '==', family);
+  q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); q = q.limit(size + 1);
+  const docs = (await q.get()).docs; const page = docs.slice(0, size); const rows = [];
+  if (family === 'school') {
+    const refs = page.flatMap((s) => [db.doc('schools/' + s.id + '/registration/main'), db.doc('schools/' + s.id + '/registration/consent')]); const got = refs.length ? await db.getAll(...refs) : [];
+    page.forEach((s, i) => { const main = got[i * 2]; const c = got[i * 2 + 1]; const cd = c.exists ? c.data() : {};
+      rows.push({ family, id: s.id, name: String(s.data().name || s.id), status: consentStatus({ required: main.exists && !!main.data().consent, terms: cd.termsVersion, privacy: cd.privacyVersion }, { terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy }),
+        termsVersion: cd.termsVersion || '', privacyVersion: cd.privacyVersion || '', acceptedAtMs: cd.at && cd.at.toMillis ? cd.at.toMillis() : 0, acceptedBy: exMaskEmail(cd.acceptedEmail) }); });
+  } else {
+    page.forEach((s) => { const x = s.data(); const c = x.consent || {};
+      rows.push({ family, id: s.id, name: String(x.name || s.id), status: consentStatus({ required: true, terms: c.terms, privacy: c.privacy }, { terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy }),
+        termsVersion: c.terms || '', privacyVersion: c.privacy || '', acceptedAtMs: c.acceptedAt && c.acceptedAt.toMillis ? c.acceptedAt.toMillis() : 0, acceptedBy: exMaskEmail(x.ownerEmail) }); });
+  }
+  return { family, items: rows, nextCursor: docs.length > size ? page[page.length - 1].id : '', current: { terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy } };
+});
+
+exports.adminPrivacyRequestCreate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request);
+  const d = request.data || {}; const kind = text(d.kind, 12); const family = text(d.family, 10); const tenantId = text(d.id, 60); const requesterType = text(d.requesterType, 12);
+  const subjectRef = text(d.subjectRef, 120); const summary = text(d.summary, 500);
+  if (!PRIVACY_KINDS.includes(kind)) throw new HttpsError('invalid-argument', 'Choose access, correction or deletion.');
+  if (!PRIVACY_REQUESTERS.includes(requesterType)) throw new HttpsError('invalid-argument', 'Say who is asking: guardian, student, staff, owner or other.');
+  if (!tenantKey(family, tenantId)) throw new HttpsError('invalid-argument', 'Unknown account.');
+  if (subjectRef.length < 3) throw new HttpsError('invalid-argument', 'Give a reference for the person (an admission number or staff id, not a full name).');
+  if (summary.length < 10) throw new HttpsError('invalid-argument', 'Describe the request in at least 10 characters.');
+  if (!(await tenantExists(family, tenantId))) throw new HttpsError('not-found', 'Unknown account.');
+  const id = privacyNewId(); const now = Timestamp.now(); const dueAtMs = privacyDueMs(now.toMillis());
+  const batch = db.batch();
+  batch.set(db.doc('platformPrivacyRequests/' + id), { kind, family, tenantId, requesterType, subjectRef, summary, status: 'received', createdAt: now, createdBy: uid, dueAtMs, events: [{ status: 'received', atMs: now.toMillis(), by: email, note: '' }] });
+  accessAudit(batch, uid, email, 'privacy-request-' + kind, family === 'school' ? tenantId : '', 'Privacy ' + kind + ' request logged', { requestId: id, family, tenantId });
+  await batch.commit();
+  return { ok: true, id, dueAtMs };
+});
+
+exports.adminPrivacyRequestList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const status = text(d.status, 12); const kind = text(d.kind, 12);
+  if (status && !Object.prototype.hasOwnProperty.call(PRIVACY_FLOW, status)) throw new HttpsError('invalid-argument', 'Unknown status.');
+  if (kind && !PRIVACY_KINDS.includes(kind)) throw new HttpsError('invalid-argument', 'Unknown request type.');
+  const size = Math.min(50, Math.max(1, Math.floor(Number(d.limit)) || 25)); const after = d.cursor === undefined || d.cursor === null || d.cursor === '' ? '' : String(d.cursor);
+  if (after && !PRIVACY_ID.test(after)) throw new HttpsError('invalid-argument', 'This page link is not valid. Start again.');
+  let q = db.collection('platformPrivacyRequests'); if (status) q = q.where('status', '==', status); if (kind) q = q.where('kind', '==', kind);
+  q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); q = q.limit(size + 1);
+  const docs = (await q.get()).docs; const page = docs.slice(0, size); const nowMs = Date.now();
+  const counts = {}; await Promise.all(Object.keys(PRIVACY_FLOW).map(async (s) => { counts[s] = (await db.collection('platformPrivacyRequests').where('status', '==', s).count().get()).data().count; }));
+  return { items: page.map((x) => privacyRow(x.id, x.data(), nowMs)), nextCursor: docs.length > size ? page[page.length - 1].id : '', counts, dueDays: PRIVACY_DAYS };
+});
+
+exports.adminPrivacyRequestUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const id = text(d.requestId, 40); const to = text(d.to, 12); const note = text(d.note, 500);
+  if (!PRIVACY_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown request.');
+  const ref = db.doc('platformPrivacyRequests/' + id);
+  const out = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'Unknown request.');
+    const cur = snap.data(); const plan = privacyTransition(cur.kind, cur.status, to, { note, retentionChecked: d.retentionChecked === true }); if (!plan.ok) throw new HttpsError('failed-precondition', plan.error);
+    const now = Timestamp.now(); const events = (Array.isArray(cur.events) ? cur.events : []).concat([{ status: to, atMs: now.toMillis(), by: email, note }]).slice(-40);
+    accessAudit(tx, uid, email, 'privacy-' + cur.kind + '-' + to, cur.family === 'school' ? cur.tenantId : '', note || 'Privacy request moved to ' + to, { requestId: id, family: cur.family, tenantId: cur.tenantId, from: cur.status, to });
+    tx.update(ref, { status: to, events, changedAt: now, ...(to === 'completed' || to === 'rejected' ? { closedAt: now } : {}) });
+    return { from: cur.status, to };
+  });
+  return { ok: true, ...out };
+});
+
 // Mark 1 batch B6 (SA-161 to SA-168): the data explorer. One account at a time, one kind of record at a time, a page at a time, with the identifying
 // parts hidden. It needs a recent second factor, a reason, and (for a school) an unexpired access grant for that school. The audit entry is written
 // before any record is read, so a failed read still leaves evidence of the attempt.
