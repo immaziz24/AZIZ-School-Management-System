@@ -4651,6 +4651,96 @@ exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }
   return { ...result, now: nowMs, truncated: schoolSnap.size > 3000 || instSnap.size > 5000, incompleteSchools: incomplete };
 });
 
+// --- revenue rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const revN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const REV_DAY = 86400000;
+function revIst(nowMs) { return new Date(nowMs + 330 * 60000).toISOString(); }
+function revMonths(nowMs, count) {
+  const now = revIst(nowMs); let y = Number(now.slice(0, 4)); let m = Number(now.slice(5, 7)); const out = [];
+  for (let k = 0; k < count; k++) { out.unshift(y + '-' + String(m).padStart(2, '0')); m--; if (m === 0) { m = 12; y--; } }
+  return out;
+}
+function revDayNumber(text) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || '')); return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / REV_DAY) : NaN; }
+const REV_AGEING = [['notDue', 'Not yet due'], ['d1', '1 to 30 days late'], ['d31', '31 to 60 days late'], ['d61', '61 to 90 days late'], ['d90', 'Over 90 days late']];
+function revBucket(daysLate) { return daysLate <= 0 ? 'notDue' : daysLate <= 30 ? 'd1' : daysLate <= 60 ? 'd31' : daysLate <= 90 ? 'd61' : 'd90'; }
+// schools: [{ id, name, archived, billing: { plan, status, monthlyPrice, startedOn } | null, invoices: [{ amount, amountPaid, refunded, status, dueOn, paidOn }] }]
+// institutions: [{ type, status }]. All money is whole rupees, as the plans and invoices store it. Archived schools never count as paying, but money they paid still counts as revenue.
+function revAggregate({ schools, institutions, nowMs }) {
+  const months = revMonths(nowMs, 6); const monthIndex = new Map(months.map((m, k) => [m, k]));
+  const today = revIst(nowMs).slice(0, 10); const todayNo = revDayNumber(today);
+  const byMonth = months.map((month) => ({ month, collected: 0, newSubscriptions: 0 }));
+  const planMap = new Map(); const ageing = {}; for (const [key] of REV_AGEING) ageing[key] = { count: 0, amount: 0 };
+  let mrr = 0; let paying = 0; let totalRevenue = 0; let refundedTotal = 0; let collectedThisMonth = 0;
+  let converted = 0; let inTrial = 0; let lost = 0; let churned = 0; let lostMrr = 0;
+  const thisMonth = months[months.length - 1];
+  for (const s of schools) {
+    const b = s.billing; if (!b) continue;
+    const live = !s.archived; const paid = b.plan !== 'trial'; const price = revN(b.monthlyPrice);
+    const planKey = live ? String(b.plan || 'none') : '';
+    let row = null; if (planKey) { row = planMap.get(planKey) || { plan: planKey, schools: 0, mrr: 0, collected: 0 }; row.schools++; planMap.set(planKey, row); }
+    if (live && b.status === 'active' && paid) { mrr += price; paying++; if (row) row.mrr += price; }
+    if (live && paid && (b.status === 'active' || b.status === 'suspended')) converted++;
+    if (live && b.status === 'trial') inTrial++;
+    if (!paid && b.status === 'cancelled') lost++;
+    if (paid && b.status === 'cancelled') { churned++; lostMrr += price; }
+    const started = String(b.startedOn || '').slice(0, 7);
+    if (paid && live && monthIndex.has(started)) byMonth[monthIndex.get(started)].newSubscriptions++;
+    for (const i of s.invoices || []) {
+      const net = revN(i.amountPaid) - revN(i.refunded);
+      totalRevenue += net; refundedTotal += revN(i.refunded); if (row) row.collected += net;
+      const paidMonth = String(i.paidOn || '').slice(0, 7);
+      if (monthIndex.has(paidMonth)) { byMonth[monthIndex.get(paidMonth)].collected += net; if (paidMonth === thisMonth) collectedThisMonth += net; }
+      if (live && i.status !== 'paid') {
+        const owing = Math.max(0, revN(i.amount) - revN(i.amountPaid)); if (!owing) continue;
+        const due = revDayNumber(i.dueOn); const late = Number.isFinite(due) ? todayNo - due : 0;
+        const bucket = ageing[revBucket(late)]; bucket.count++; bucket.amount += owing;
+      }
+    }
+  }
+  const trialBase = converted + inTrial + lost; const churnBase = paying + churned;
+  const free = { tuition: 0, coaching: 0 };
+  for (const i of institutions || []) { if (i.status === 'active' || !i.status) free[i.type === 'coaching' ? 'coaching' : 'tuition']++; }
+  const ageingRows = REV_AGEING.map(([key, label]) => ({ key, label, count: ageing[key].count, amount: ageing[key].amount }));
+  return {
+    mrr, arr: mrr * 12, payingSchools: paying, arps: paying ? Math.round(mrr / paying) : 0,
+    totalRevenue, refundedTotal, collectedThisMonth, months: byMonth,
+    newSubscriptionsSixMonths: byMonth.reduce((t, m) => t + m.newSubscriptions, 0),
+    trial: { converted, inTrial, lost, ratePct: trialBase ? Math.round(converted / trialBase * 100) : 0 },
+    churn: { churned, lostMrr, ratePct: churnBase ? Math.round(churned / churnBase * 1000) / 10 : 0 },
+    byPlan: [...planMap.values()].sort((a, c) => c.mrr - a.mrr || a.plan.localeCompare(c.plan)),
+    ageing: ageingRows, receivable: ageingRows.reduce((t, r) => t + r.amount, 0), freeAccounts: free, today,
+  };
+}
+// --- revenue rules end ---
+
+// Mark 2 batch B1 (SA-051 to SA-058, SA-228): revenue and business numbers worked out on the server for every school (and the free tuition and coaching accounts counted beside them).
+exports.adminRevenueAnalytics = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const nowMs = Date.now();
+  const [schoolSnap, instSnap] = await Promise.all([
+    db.collection('schools').select('name', 'archived').limit(3001).get(),
+    db.collection('institutions').select('type', 'status').limit(5001).get(),
+  ]);
+  const schools = schoolSnap.docs.slice(0, 3000).map((d) => ({ id: d.id, name: String(d.get('name') || ''), archived: d.get('archived') === true, billing: null, invoices: [] }));
+  let incomplete = 0;
+  for (let i = 0; i < schools.length; i += 300) {
+    const part = schools.slice(i, i + 300);
+    const docs = part.length ? await db.getAll(...part.map((s) => db.doc('schools/' + s.id + '/billing/main'))) : [];
+    part.forEach((s, k) => { if (docs[k].exists) { const x = docs[k].data(); s.billing = { plan: String(x.plan || ''), status: String(x.status || ''), monthlyPrice: x.monthlyPrice, startedOn: String(x.startedOn || '') }; } });
+  }
+  const priced = schools.filter((s) => s.billing); let next = 0;
+  const worker = async () => {
+    while (next < priced.length) {
+      const s = priced[next++];
+      try { s.invoices = (await db.collection('schools/' + s.id + '/invoices').select('amount', 'amountPaid', 'refunded', 'status', 'dueOn', 'paidOn').get()).docs.map((x) => x.data()); }
+      catch (error) { incomplete++; logger.warn('Revenue could not read the invoices of one school', error); }
+    }
+  };
+  await Promise.all(Array.from({ length: 15 }, worker));
+  const institutions = instSnap.docs.slice(0, 5000).map((d) => ({ type: d.get('type'), status: d.get('status') }));
+  return { ...revAggregate({ schools, institutions, nowMs }), now: nowMs, truncated: schoolSnap.size > 3000 || instSnap.size > 5000, incompleteSchools: incomplete };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

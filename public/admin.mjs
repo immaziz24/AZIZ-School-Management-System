@@ -891,41 +891,41 @@ function barRow(label, value, max, text) {
 }
 async function viewAnalytics() {
   setCrumbs('Revenue analytics');
-  view().replaceChildren(loading('Working out the numbers.'));
-  await Promise.all([loadInvoices(), loadPlans()]);
-  const live = S.schools.filter((s) => !s.archived);
-  const paying = live.filter((s) => s.billing && s.billing.status === 'active' && s.billing.plan !== 'trial');
-  const mrr = paying.reduce((t, s) => t + (Number(s.billing.monthlyPrice) || 0), 0);
-  const arps = paying.length ? Math.round(mrr / paying.length) : 0;
-  // New subscriptions: schools whose paid plan started in each of the last six months.
-  const months = Array.from({ length: 6 }, (_, k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - k)); return d.toISOString().slice(0, 7); });
-  const started = months.map((m) => live.filter((s) => s.billing && s.billing.startedOn && s.billing.startedOn.slice(0, 7) === m).length);
-  const converted = live.filter((s) => s.billing && s.billing.plan !== 'trial' && ['active', 'suspended'].includes(s.billing.status)).length;
-  const inTrial = live.filter((s) => s.billing && s.billing.status === 'trial').length;
-  const lost = S.schools.filter((s) => s.billing && s.billing.plan === 'trial' && s.billing.status === 'cancelled').length;
-  const rate = converted + inTrial + lost ? Math.round(converted / (converted + inTrial + lost) * 100) : 0;
-  const byPlan = new Map();
-  for (const s of live) {
-    const planId = s.billing ? s.billing.plan : 'none';
-    const row = byPlan.get(planId) || { schools: 0, mrr: 0, collected: 0 };
-    row.schools += 1;
-    if (s.billing && s.billing.status === 'active') row.mrr += Number(s.billing.monthlyPrice) || 0;
-    row.collected += (s.invoices || []).reduce((t, i) => t + (Number(i.amountPaid) || 0) - (Number(i.refunded) || 0), 0);
-    byPlan.set(planId, row);
+  view().replaceChildren(loading('Working out the numbers on the server.'));
+  let r;
+  try { r = await serverCall('adminRevenueAnalytics'); }
+  catch (e) {
+    view().replaceChildren(h('h2', {}, 'Revenue analytics'), h('div', { class: 'card' }, h('p', {}, 'The revenue numbers could not be loaded: ' + e.message),
+      h('button', { class: 'btn gold', onclick: () => { viewAnalytics().catch(() => {}); } }, 'Try again')));
+    return;
   }
-  const planRows = [...byPlan.entries()].sort((a, b) => b[1].mrr - a[1].mrr);
-  const maxMrr = Math.max(1, ...planRows.map(([, r]) => r.mrr));
-  const maxNew = Math.max(1, ...started);
+  const maxNew = Math.max(1, ...r.months.map((m) => m.newSubscriptions)); const maxCol = Math.max(1, ...r.months.map((m) => m.collected));
+  const maxMrr = Math.max(1, ...r.byPlan.map((p) => p.mrr)); const maxAge = Math.max(1, ...r.ageing.map((b) => b.amount));
+  const notes = [];
+  if (r.truncated) notes.push('The list is very large, so only the first schools are counted.');
+  if (r.incompleteSchools) notes.push(num(r.incompleteSchools) + ' school(s) could not be read for invoices, so revenue may be a little low.');
   view().replaceChildren(h('h2', {}, 'Revenue analytics'),
-    h('p', { class: 'muted' }, 'Worked out live from each school\'s plan and invoices. Only active, paying schools count toward revenue.'),
-    h('div', { class: 'grid' }, stat('MRR (monthly recurring revenue)', money(mrr)), stat('ARR (annual run rate)', money(mrr * 12), 'MRR times 12'), stat('Paying schools', num(paying.length)),
-      stat('Average revenue per school', money(arps), 'MRR divided by paying schools'), stat('Trial conversion', rate + '%', converted + ' paid, ' + inTrial + ' in trial, ' + lost + ' lost')),
+    h('p', { class: 'muted' }, 'Worked out on the server from every school\'s plan and invoices. Only active, paying, non-archived schools count toward recurring revenue. Free tuition and coaching accounts are not revenue: ' + num(r.freeAccounts.tuition) + ' tuition and ' + num(r.freeAccounts.coaching) + ' coaching accounts are active.'),
+    ...(notes.length ? [h('div', { class: 'card' }, notes.map((n) => h('div', { class: 'muted' }, n)))] : []),
+    h('div', { class: 'grid' },
+      stat('MRR (monthly recurring revenue)', money(r.mrr)), stat('ARR (annual run rate)', money(r.arr), 'MRR times 12'), stat('Paying schools', num(r.payingSchools)),
+      stat('Average revenue per school', money(r.arps), 'MRR divided by paying schools'),
+      stat('Total revenue received', money(r.totalRevenue), 'after ' + money(r.refundedTotal) + ' refunds'), stat('Collected this month', money(r.collectedThisMonth)),
+      stat('New subscriptions', num(r.newSubscriptionsSixMonths), 'last 6 months'),
+      stat('Trial conversion', r.trial.ratePct + '%', r.trial.converted + ' paid, ' + r.trial.inTrial + ' in trial, ' + r.trial.lost + ' lost'),
+      stat('Churn', r.churn.ratePct + '%', r.churn.churned + ' cancelled paid school(s), ' + money(r.churn.lostMrr) + ' a month lost'),
+      stat('Receivable', money(r.receivable), 'unpaid balances on live schools')),
     h('div', { class: 'two' },
-      h('div', { class: 'card' }, h('h3', {}, 'New subscriptions, last 6 months'), ...months.map((m, k) => barRow(m, started[k], maxNew, String(started[k]))),
-        h('p', { class: 'muted' }, 'Counted from the start date saved when a school moves onto a paid plan. Schools that paid before this batch have no start date and do not appear here.')),
-      h('div', { class: 'card' }, h('h3', {}, 'Revenue by plan'), planRows.length ? planRows.map(([planId, r]) => barRow(planId + ' (' + r.schools + ')', r.mrr, maxMrr, money(r.mrr) + '/mo')) : h('div', { class: 'empty' }, 'No schools yet.'),
-        planRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Schools', 'MRR', 'Collected to date'].map((t) => h('th', {}, t)))),
-          h('tbody', {}, planRows.map(([planId, r]) => h('tr', {}, h('td', {}, planId), h('td', {}, num(r.schools)), h('td', {}, money(r.mrr)), h('td', {}, money(r.collected)))))) : null)));
+      h('div', { class: 'card' }, h('h3', {}, 'Money collected, last 6 months'), ...r.months.map((m) => barRow(m.month, m.collected, maxCol, money(m.collected))),
+        h('p', { class: 'muted' }, 'Counted in the month an invoice was fully settled, after refunds. A part payment shows in total revenue but joins a month only when the invoice is settled.')),
+      h('div', { class: 'card' }, h('h3', {}, 'New subscriptions, last 6 months'), ...r.months.map((m) => barRow(m.month, m.newSubscriptions, maxNew, String(m.newSubscriptions))),
+        h('p', { class: 'muted' }, 'Counted from the start date saved when a school moves onto a paid plan. Schools that paid before this date was saved do not appear here.'))),
+    h('div', { class: 'two' },
+      h('div', { class: 'card' }, h('h3', {}, 'Revenue by plan'), r.byPlan.length ? r.byPlan.map((p) => barRow(p.plan + ' (' + p.schools + ')', p.mrr, maxMrr, money(p.mrr) + '/mo')) : h('div', { class: 'empty' }, 'No schools yet.'),
+        r.byPlan.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Schools', 'MRR', 'Collected to date'].map((x) => h('th', {}, x)))),
+          h('tbody', {}, r.byPlan.map((p) => h('tr', {}, h('td', {}, p.plan), h('td', {}, num(p.schools)), h('td', {}, money(p.mrr)), h('td', {}, money(p.collected)))))) : null),
+      h('div', { class: 'card' }, h('h3', {}, 'Receivable ageing'), ...r.ageing.map((b) => barRow(b.label + ' (' + b.count + ')', b.amount, maxAge, money(b.amount))),
+        h('p', { class: 'muted' }, 'Counted from each unpaid invoice\'s due date, as of ' + r.today + '.'))));
 }
 
 // ---------- notifications ----------
