@@ -115,5 +115,5 @@ test('SA-190: coaching growth reads coaching accounts only', async () => {
   assert.deepEqual([g.total, g.live, g.suspended, g.students, g.activeNow], [2, 1, 1, 3, 1], 'tuition accounts are not counted, a suspended centre has no live students'); assert.equal(g.rows.length, 12); assert.equal(g.rows.at(-1).totalCentres, 2); assert.equal(g.rows.reduce((t, x) => t + x.newCentres, 0), 2);
 });
 test('B2 never writes: the report code holds no write call, and the plain money fields stay in paise', () => {
-  const body = src.slice(src.indexOf('exports.adminAccountMoneyReport'), src.indexOf('// --- tenant 360 rules begin')); for (const bad of ['.set(', '.update(', '.create(', '.delete(', 'runTransaction', 'batch()', 'accessAudit']) assert.equal(body.includes(bad), false, bad);
+  const body = src.slice(src.indexOf('exports.adminAccountMoneyReport'), src.indexOf('// --- activity rules begin')); for (const bad of ['.set(', '.update(', '.create(', '.delete(', 'runTransaction', 'batch()', 'accessAudit']) assert.equal(body.includes(bad), false, bad);
 });

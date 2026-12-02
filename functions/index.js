@@ -2758,7 +2758,7 @@ exports.registerInstitution = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const memberships = await db.collection('memberships').where('uid', '==', request.auth.uid).limit(10).get();
-  const items = [];
+  const items = []; const seen = [];
   for (const m of memberships.docs) {
     const d = m.data();
     if (d.status !== 'active' || !TENANT_ID.test(String(d.tenantId || ''))) continue;
@@ -2766,8 +2766,10 @@ exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 },
     if (!inst.exists) continue;
     const i = inst.data();
     if (d.role === 'owner' && (!i.lastSeenAt || Date.now() - i.lastSeenAt.toMillis() > 6 * 3600000)) { try { await inst.ref.update({ lastSeenAt: Timestamp.now() }); } catch { /* tracking only */ } }
+    seen.push({ uid: request.auth.uid, tenantId: d.tenantId, role: d.role, type: i.type });
     items.push(d.role === 'owner' ? { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, planId: i.planId, limits: i.limits, usage: i.usage, profile: i.profile || {} } : { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, teacherId: d.teacherId || '' });
   }
+  const nowMs = Date.now(); await Promise.all(seen.map((w) => recordActivity(w, nowMs)));
   return { institutions: items, emailVerified: request.auth.token.email_verified === true };
 });
 
@@ -5807,6 +5809,56 @@ exports.adminAccountMoneyReport = onCall({ memory: '512MiB', timeoutSeconds: 120
 exports.adminCoachingGrowth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   await requirePlatformAdmin(request); const nowMs = Date.now(); const snap = await db.collection('institutions').where('type', '==', 'coaching').limit(2001).get();
   const items = snap.docs.slice(0, 2000).map((d) => instRow(d.id, d.data())); return { ...growthSeries(items, nowMs, 12), truncated: snap.size > 2000, now: nowMs };
+});
+
+// --- activity rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B3 (SA-191 to SA-195): one small record per user, per account, per day, written when that user opens the app.
+// A "session" starts when the user comes back after 30 quiet minutes. All of it is an estimate from sign-in opens, not a stopwatch.
+const ACT_GAP_MS = 30 * 60000; const ACT_TOUCH_MS = 10 * 60000; const ACT_KEEP_DAYS = 120;
+const actDay = (ms) => new Date((Number(ms) || 0) + 330 * 60000).toISOString().slice(0, 10);
+const actClean = (v) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 128);
+const actId = (day, tenantId, uid) => day + '_' + actClean(tenantId) + '_' + actClean(uid);
+function actNext(cur, nowMs, who) {
+  if (!cur) return { create: { day: actDay(nowMs), uid: actClean(who.uid), tenantId: actClean(who.tenantId), role: actClean(who.role).slice(0, 20) || 'unknown', type: actClean(who.type).slice(0, 20), firstMs: nowMs, lastMs: nowMs, opens: 1, sessions: 1 } };
+  const last = Number(cur.lastMs) || 0; if (nowMs - last < ACT_TOUCH_MS) return null;
+  return { update: { lastMs: nowMs, opens: (Number(cur.opens) || 0) + 1, sessions: (Number(cur.sessions) || 0) + (nowMs - last > ACT_GAP_MS ? 1 : 0) } };
+}
+const actDays = (nowMs, n) => { const out = []; for (let i = n - 1; i >= 0; i--) out.push(actDay(nowMs - i * 86400000)); return out; };
+function activityStats(rows, nowMs) {
+  const list = (rows || []).filter((r) => r && typeof r.day === 'string' && r.uid); const days30 = actDays(nowMs, 30); const today = days30[29]; const d7 = new Set(days30.slice(23)); const d30 = new Set(days30);
+  const users = (pred) => new Set(list.filter(pred).map((r) => r.uid)); const count = (pred) => users(pred).size;
+  const daily = days30.map((day) => ({ day, activeUsers: count((r) => r.day === day), sessions: list.filter((r) => r.day === day).reduce((t, r) => t + (Number(r.sessions) || 0), 0), centres: new Set(list.filter((r) => r.day === day).map((r) => r.tenantId)).size }));
+  const dau = count((r) => r.day === today); const wau = count((r) => d7.has(r.day)); const mau = count((r) => d30.has(r.day));
+  const activeNow = count((r) => nowMs - (Number(r.lastMs) || 0) <= ACT_GAP_MS && nowMs >= (Number(r.lastMs) || 0));
+  const roleNames = [...new Set(list.filter((r) => d30.has(r.day)).map((r) => r.role || 'unknown'))].sort();
+  const byRole = roleNames.map((role) => ({ role, today: count((r) => r.role === role && r.day === today), week: count((r) => r.role === role && d7.has(r.day)), month: count((r) => r.role === role && d30.has(r.day)), lastMs: list.filter((r) => r.role === role).reduce((m, r) => Math.max(m, Number(r.lastMs) || 0), 0) })).sort((a, b) => b.month - a.month || a.role.localeCompare(b.role));
+  const byType = ['tuition', 'coaching'].map((type) => ({ type, today: count((r) => r.type === type && r.day === today), week: count((r) => r.type === type && d7.has(r.day)), month: count((r) => r.type === type && d30.has(r.day)) }));
+  const sessionsToday = list.filter((r) => r.day === today).reduce((t, r) => t + (Number(r.sessions) || 0), 0);
+  return { today, dau, wau, mau, stickinessPct: mau ? Math.round((dau / mau) * 100) : 0, activeNow, sessionsToday, sessionsPerUserToday: dau ? Math.round((sessionsToday / dau) * 10) / 10 : 0, centresToday: new Set(list.filter((r) => r.day === today).map((r) => r.tenantId)).size, centresWeek: new Set(list.filter((r) => d7.has(r.day)).map((r) => r.tenantId)).size, centresMonth: new Set(list.filter((r) => d30.has(r.day)).map((r) => r.tenantId)).size, daily, byRole, byType, firstDay: list.reduce((m, r) => (!m || r.day < m ? r.day : m), '') };
+}
+// --- activity rules end ---
+
+// Records that this person opened the app today. It only ever writes the platformActivity records, never anything the school can see, and a failure never stops sign-in.
+const recordActivity = async (who, nowMs) => {
+  try {
+    const ref = db.doc('platformActivity/' + actId(actDay(nowMs), who.tenantId, who.uid));
+    await db.runTransaction(async (tx) => { const s = await tx.get(ref); const w = actNext(s.exists ? s.data() : null, nowMs, who); if (!w) return; if (w.create) tx.create(ref, w.create); else tx.update(ref, w.update); });
+  } catch (e) { logger.warn('activity not recorded', String((e && e.message) || e).slice(0, 120)); }
+};
+
+exports.adminActivityReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const data = request.data || {}; const wanted = text(data.tenantId, 40);
+  if (wanted && !TENANT_ID.test(wanted)) throw new HttpsError('invalid-argument', 'Unknown institution.');
+  const from = actDays(nowMs, 30)[0]; const snap = await db.collection('platformActivity').where('day', '>=', from).limit(20001).get();
+  const rows = snap.docs.slice(0, 20000).map((d) => d.data()).filter((r) => !wanted || r.tenantId === wanted);
+  return { ...activityStats(rows, nowMs), tenantId: wanted, truncated: snap.size > 20000, now: nowMs };
+});
+
+// Old daily records are removed every night; 120 days is kept so a longer view can be added later.
+exports.activityPrune = onSchedule({ schedule: '45 4 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const cutoff = actDay(Date.now() - ACT_KEEP_DAYS * 86400000); let removed = 0;
+  for (let i = 0; i < 20; i++) { const snap = await db.collection('platformActivity').where('day', '<=', cutoff).limit(400).get(); if (snap.empty) break; const batch = db.batch(); snap.docs.forEach((d) => batch.delete(d.ref)); await batch.commit(); removed += snap.size; if (snap.size < 400) break; }
+  logger.info('activity pruned', removed);
 });
 
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---

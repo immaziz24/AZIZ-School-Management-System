@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B2 are pending commit. Last full test run: **1000 of 1000 pass** (owner run, 2 Dec 2026, after M3-B1; M3-B2 adds 13 more, not yet run on the PC; the one failure was a pinned rules-file size in a guard test, fixed afterwards). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B3 are pending commit. Last full test run: **1000 of 1000 pass** (owner run, 2 Dec 2026, after M3-B1; M3-B2 and M3-B3 add 29 more, not yet run on the PC; the one failure was a pinned rules-file size in a guard test, fixed afterwards). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 119 | 39.7% |
-| Partially completed | 110 | 36.7% |
-| Not started | 64 | 21.3% |
+| Partially completed | 115 | 38.3% |
+| Not started | 59 | 19.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
@@ -31,7 +31,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
 | 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
-| 3 | 65 | 4 | 47 | 10 | 1 | 3 | 6.2% |
+| 3 | 65 | 4 | 52 | 5 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
@@ -63,7 +63,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 22 Centralized Data Explorer | 2 | 8 | 0 | 0 | 0 |
 | 23 Tuition Teacher Administration | 6 | 4 | 0 | 0 | 0 |
 | 24 Coaching Centre Administration | 5 | 4 | 1 | 0 | 0 |
-| 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
+| 25 Platform User and Activity Intelligence | 0 | 5 | 5 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |
 | 28 Advanced Billing and Financial Control | 7 | 3 | 0 | 0 | 0 |
@@ -117,3 +117,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M2-B8 | 2 Dec 2026 | Billing rule fix and plan-change path: the billing rule accepts the cycle field (1, 3 or 12), the old browser Change plan button goes to Plan tools, and the old plan form merges instead of overwriting (SA-039 and SA-222 stay Partial) | 4 tests pass here; 3 emulator rule tests pending owner run | pending commit |
 | M3-B1 | 2 Dec 2026 | Sales CRM: lead directory, eight-stage pipeline, demo scheduling, follow-up reminders (in-screen), rep assignment, quotations (records only), lead sources, conversion analytics, lost reasons and monthly targets; Sales CRM screen (SA-231 to SA-240 built, kept Partial until the owner run) | 21 tests pass here; owner run pending | pending commit |
 | M3-B2 | 2 Dec 2026 | Account money and coaching growth, read-only: class-wise students, fee ageing and collections, salary and expense summaries for one tuition or coaching account, and monthly growth of coaching centres; Account money screen (SA-186 to SA-188 and SA-190 built, kept Partial until seen live) | 13 tests pass here (10 on the real functions with mutation checks, 3 on the screen); owner run pending | not committed |
+| M3-B3 | 2 Dec 2026 | Activity pipeline: each app open by a tuition or coaching user is recorded as one small server-only record per person, account and day; nightly clean-up after 120 days; daily, weekly and monthly active users, people online now, session estimates and last activity by role; User activity screen (SA-191 to SA-195 built, kept Partial until live data shows) | 16 tests pass here (13 on the real sign-in hook and report with break-tests, 3 on the screen); owner run pending | not committed |
