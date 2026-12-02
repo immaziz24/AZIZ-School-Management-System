@@ -191,7 +191,14 @@ async function viewDashboard() {
   setCrumbs('Dashboard');
   view().replaceChildren(loading('Working out the numbers on the server.'));
   const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-  const r = await httpsCallable(getFunctions(app, 'asia-south1'), 'adminDashboardSummary')({}).then((x) => x.data);
+  let r;
+  try { r = await httpsCallable(getFunctions(app, 'asia-south1'), 'adminDashboardSummary')({}).then((x) => x.data); }
+  catch (e) {
+    view().replaceChildren(h('h2', {}, 'Command dashboard'), h('div', { class: 'card' },
+      h('p', {}, 'The dashboard numbers could not be loaded. The server update may still be going out, or the internet may be down.'),
+      h('button', { class: 'btn gold', onclick: () => { viewDashboard().catch(() => {}); } }, 'Try again')));
+    return;
+  }
   const sc = r.schools; const tu = r.institutions.tuition; const co = r.institutions.coaching;
   // The bell counts these alerts too, so it is right on the first page without loading every school.
   S.alerts = r.alerts.map((a) => ({ level: a.level, text: a.text, school: { id: a.id, name: a.name }, family: a.family }));
@@ -2300,6 +2307,9 @@ async function route() {
   }
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
+  // Page titles for the newer screens, set before they load so the title never shows the previous screen.
+  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
