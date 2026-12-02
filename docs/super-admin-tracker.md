@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B5 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B6 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 81 | 27.0% |
-| Partially completed | 134 | 44.7% |
-| Not started | 78 | 26.0% |
+| Partially completed | 135 | 45.0% |
+| Not started | 77 | 25.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 3 | 1.0% |
 | **Total** | **300** | |
@@ -30,7 +30,7 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
-| 2 | 65 | 19 | 43 | 2 | 1 | 0 | 29.2% |
+| 2 | 65 | 19 | 44 | 1 | 1 | 0 | 29.2% |
 | 3 | 65 | 4 | 34 | 23 | 1 | 3 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
@@ -66,7 +66,7 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | 25 Platform User and Activity Intelligence | 0 | 0 | 10 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 0 | 10 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 0 | 10 | 0 | 0 | 0 |
-| 28 Advanced Billing and Financial Control | 0 | 9 | 1 | 0 | 0 |
+| 28 Advanced Billing and Financial Control | 0 | 10 | 0 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 0 | 0 | 10 | 0 | 0 |
 | 30 Marketing and Customer Growth | 0 | 0 | 10 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 0 | 4 | 5 | 1 | 0 |
@@ -112,3 +112,4 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | M2-B3 | 2 Dec 2026 | AZIZ business expenses: expense ledger (add, void, list), recurring costs with a nightly job, category costs for hosting, domain, Firebase, salaries, contractors, marketing and commissions, cash-basis profit and loss with gross and operating margins and product rows; Business expenses screen (SA-211 to SA-220 built; they move to Verified after the owner emulator run) | 16 tests pass here; run on the owner machine next | pending commit |
 | M2-B4 | 2 Dec 2026 | Plans and trials on the server: plan change with proration quote, contract check and entitlements refresh; trial extension; trial progress overview; plan limits report; entitlements publish; Plan tools screen (SA-037 to 039, 122, 124 built and kept Partial: storage uploads are not hard-stopped and the old browser plan-change path remains) | 18 tests pass here; emulator run pending | pending commit |
 | M2-B5 | 2 Dec 2026 | Tuition and coaching admin insights, read-only: setup funnel, seat use, attendance, fee records, receipts, exams, retention, per-batch and per-subject report; Tuition and coaching insights screen (SA-171 to 177, 179, 181, 183 to 185 built; SA-182 needs an owner decision because there is no branch data) | 12 tests pass here; emulator run pending | pending commit |
+| M2-B6 | 2 Dec 2026 | Invoice schedule and bank reconciliation: per-school automatic billing schedule view and controls; bank statement import, suggested matches, match, undo and ignore (records only, never marks an invoice paid) (SA-221 and SA-227 built and kept Partial) | 22 tests pass here; emulator run pending | pending commit |

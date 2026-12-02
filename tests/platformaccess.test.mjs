@@ -69,9 +69,9 @@ test('with the switch on, ordinary admin calls (reading lists) still work withou
   assert.equal((await requirePlatformAdmin(req('boss'))).uid, 'boss');
 });
 
-test('exactly the twenty-four sensitive functions ask for the recent-MFA check; the read-only ones do not', () => {
+test('exactly the twenty-eight sensitive functions ask for the recent-MFA check; the read-only ones do not', () => {
   const bodyOf = (name) => { const i = src.indexOf('exports.' + name + ' = '); assert.ok(i > 0, name); const j = src.indexOf('\nexports.', i + 10); return src.slice(i, j > 0 ? j : undefined); };
-  const sensitive = ['activateSchool', 'adminInstitutionSetStatus', 'adminInstitutionSetLimits', 'adminInstitutionSetFeatures', 'adminInstitutionPlanSave', 'adminInstitutionPrivateAccess', 'adminStaffSetStatus', 'adminOwnerSetActive', 'adminOwnerTransferComplete', 'adminBulkStatus', 'adminExplorerList', 'adminPrivacyRequestUpdate', 'adminBillingNoteCreate', 'adminCouponSave', 'adminCouponApply', 'adminTaxSet', 'adminPeriodSet', 'adminExpenseSave', 'adminExpenseVoid', 'adminRecurringSave', 'adminRecurringRun', 'adminSchoolPlanChange', 'adminTrialExtend', 'adminEntitlementsPublish'];
+  const sensitive = ['activateSchool', 'adminInstitutionSetStatus', 'adminInstitutionSetLimits', 'adminInstitutionSetFeatures', 'adminInstitutionPlanSave', 'adminInstitutionPrivateAccess', 'adminStaffSetStatus', 'adminOwnerSetActive', 'adminOwnerTransferComplete', 'adminBulkStatus', 'adminExplorerList', 'adminPrivacyRequestUpdate', 'adminBillingNoteCreate', 'adminCouponSave', 'adminCouponApply', 'adminTaxSet', 'adminPeriodSet', 'adminExpenseSave', 'adminExpenseVoid', 'adminRecurringSave', 'adminRecurringRun', 'adminSchoolPlanChange', 'adminTrialExtend', 'adminEntitlementsPublish', 'adminBillingScheduleSet', 'adminBankImport', 'adminBankMatch', 'adminBankRelease'];
   for (const n of sensitive) assert.match(bodyOf(n), /requirePlatformAdmin\(request, \{ sensitive: true \}\)/, n);
   for (const n of ['adminInstitutionList', 'adminInstitutionDetail', 'adminInstitutionPlanGet', 'adminInstitutionCost']) assert.doesNotMatch(bodyOf(n), /sensitive: true/, n);
   assert.equal((src.match(/sensitive: true/g) || []).length, sensitive.length);

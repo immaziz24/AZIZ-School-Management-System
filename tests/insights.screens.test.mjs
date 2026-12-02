@@ -16,7 +16,7 @@ test('every function the screen calls exists, both new functions are used, and t
   const used = [...new Set([...ui.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))];
   for (const n of used) assert.ok(new RegExp('exports\\.' + n + ' = onCall').test(fns), n + ' exists');
   assert.deepEqual(used.sort(), ['adminInstitutionBatchReport', 'adminInstitutionInsights']);
-  const body = fns.slice(fns.indexOf('exports.adminInstitutionInsights'), fns.indexOf('// --- tenant 360 rules begin'));
+  const body = fns.slice(fns.indexOf('exports.adminInstitutionInsights'), fns.indexOf('// --- schedule rules begin'));
   for (const bad of ['.set(', '.update(', '.create(', '.delete(', 'runTransaction', 'batch()']) assert.ok(!body.includes(bad), 'the insight functions never write: ' + bad);
 });
 test('server text is shown as plain text only, and the screen holds no secrets or script-injection paths', () => {

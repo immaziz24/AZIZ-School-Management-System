@@ -5427,6 +5427,185 @@ exports.adminInstitutionBatchReport = onCall({ memory: '512MiB', timeoutSeconds:
     batches: rows, subjects: Object.entries(subjects).map(([subject, v]) => ({ subject, ...v })).sort((a, b) => b.students - a.students || a.subject.localeCompare(b.subject)), truncated: sSnap.size > 5000 || aSnap.size > 20000, from, now: nowMs };
 });
 
+// --- schedule rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const schN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const schDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const schAddDays = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
+// The same month step the nightly job uses: the same day next month, or the last day when that month is shorter.
+const schAddMonth = (text) => { const [y, m, d] = text.split('-').map(Number); const t = new Date(Date.UTC(y, m, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
+// The next renewals and the day each invoice is made (7 days ahead), as the nightly job will do them.
+function scheduleDates(renewsOn, count) { const out = []; let d = renewsOn; if (!schDate(d)) return out; for (let i = 0; i < count; i++) { out.push({ renewsOn: d, invoiceOn: schAddDays(d, -7), period: d.slice(0, 7) }); d = schAddMonth(d); } return out; }
+// Where a school stands in the automatic billing cycle. autoInvoice: { exists, status } for INV-AUTO-<renewal month>; unpaid: [{ dueOn, status }].
+function scheduleState({ billing, autoInvoice, unpaid, day }) {
+  if (!billing) return { state: 'none', why: 'No billing record.' }; const b = billing;
+  if (b.autoBilling !== true) return { state: 'off', why: 'Automatic billing is switched off.' };
+  if (b.status !== 'active') return { state: 'inactive', why: 'The school is ' + (b.status || 'without a status') + ', so no invoice is made.' };
+  if (!schDate(b.renewsOn)) return { state: 'misconfigured', why: 'No valid renewal date is set.' };
+  if (!(schN(b.monthlyPrice) > 0)) return { state: 'misconfigured', why: 'The monthly price is 0, so no invoice is made.' };
+  if ((unpaid || []).some((x) => String(x.dueOn || '') < day)) return { state: 'overdue', why: 'An invoice is past its due date.' };
+  const ai = autoInvoice || {};
+  if (ai.exists && ai.status === 'paid' && b.renewsOn <= day) return { state: 'will-renew', why: 'The renewal is paid; the next night moves the date on.' };
+  if (ai.exists && ai.status !== 'paid') return { state: 'waiting-payment', why: 'The renewal invoice is made and unpaid.' };
+  if (b.renewsOn <= schAddDays(day, 7)) return { state: 'invoice-due', why: 'The invoice is made tonight.' };
+  return { state: 'scheduled', why: 'Next invoice on ' + schAddDays(b.renewsOn, -7) + '.' };
+}
+const SCH_RANK = { misconfigured: 0, overdue: 1, inactive: 2, 'waiting-payment': 3, 'invoice-due': 4, 'will-renew': 5, scheduled: 6, off: 7, none: 8 };
+// What the Super Admin may set: switch on or off, the renewal date (today up to 400 days ahead) and the grace days (0 to 60).
+function cleanSchedule(d, billing, today) {
+  d = d || {}; const b = billing || {}; const out = {};
+  if (typeof d.autoBilling !== 'boolean') return { ok: false, error: 'Say whether automatic billing is on or off.' }; out.autoBilling = d.autoBilling;
+  const renews = d.renewsOn === undefined || d.renewsOn === '' ? b.renewsOn : d.renewsOn;
+  if (d.renewsOn !== undefined && d.renewsOn !== '') { if (!schDate(d.renewsOn)) return { ok: false, error: 'The renewal date must be YYYY-MM-DD.' }; if (d.renewsOn < today || d.renewsOn > schAddDays(today, 400)) return { ok: false, error: 'The renewal date must be from today to 400 days ahead.' }; out.renewsOn = d.renewsOn; }
+  if (d.graceDays !== undefined && d.graceDays !== '') { if (!Number.isInteger(d.graceDays) || d.graceDays < 0 || d.graceDays > 60) return { ok: false, error: 'Grace days are 0 to 60.' }; out.graceDays = d.graceDays; }
+  if (d.autoBilling) { if (b.status !== 'active') return { ok: false, error: 'Only an active school can be billed automatically.' }; if (!(schN(b.monthlyPrice) > 0)) return { ok: false, error: 'Set a monthly price above 0 first.' }; if (!schDate(renews)) return { ok: false, error: 'Give the renewal date.' }; }
+  return { ok: true, fields: out };
+}
+// --- schedule rules end ---
+
+// --- bank rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const bnkDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const bnkHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36).padStart(7, '0'); };
+const bnkWords = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length >= 3);
+// One pasted bank statement row. Only credits (money in) are kept. amount is rupees with up to 2 decimals, stored as paise.
+function cleanBankRow(r, today) {
+  r = r || {}; const date = String(r.date || '').trim(); const raw = String(r.amount === undefined || r.amount === null ? '' : r.amount).replace(/[,\s₹]/g, ''); const description = String(r.description || '').trim().slice(0, 200); const reference = String(r.reference || '').trim().slice(0, 60);
+  if (!bnkDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' }; if (date > today) return { ok: false, error: 'The date is in the future.' };
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(raw)) return { ok: false, error: 'The amount must be a positive number of rupees.' }; const amountPaise = Math.round(Number(raw) * 100); if (amountPaise < 1) return { ok: false, error: 'The amount must be above 0.' };
+  if (!description && !reference) return { ok: false, error: 'Give a description or a reference.' };
+  return { ok: true, row: { date, amountPaise, description, reference } };
+}
+// The id of a line. Identical rows in one import get 1, 2, 3 so none is lost, and importing the same file again produces the same ids, so nothing is doubled.
+function bankLineIds(rows) { const seen = new Map(); return rows.map((r) => { const base = r.date.replace(/-/g, '') + '_' + r.amountPaise + '_' + bnkHash(r.reference + '|' + r.description); const n = (seen.get(base) || 0) + 1; seen.set(base, n); return 'BL_' + base + '_' + n; }); }
+// Suggests invoices for a line. invoices: [{ schoolId, schoolName, invoiceId, period, owing }] (whole rupees owing). Exact amount is the main signal; the school's name or id and the invoice id or period in the text add to it.
+function suggestMatches(line, invoices) {
+  const text = bnkWords(line.description + ' ' + line.reference); const raw = (line.description + ' ' + line.reference).toLowerCase(); const out = [];
+  for (const inv of invoices || []) {
+    let score = 0; const reasons = [];
+    if (line.amountPaise === inv.owing * 100) { score += 60; reasons.push('amount equals what is owing'); }
+    else if (line.amountPaise < inv.owing * 100 && line.amountPaise % 100 === 0) { score += 10; reasons.push('part payment of what is owing'); }
+    const nameWords = bnkWords(inv.schoolName); const hit = nameWords.filter((w) => text.includes(w)).length;
+    if (nameWords.length && hit === nameWords.length) { score += 30; reasons.push('school name found'); } else if (hit > 0) { score += 15; reasons.push('part of the school name found'); }
+    if (raw.includes(String(inv.schoolId).toLowerCase())) { score += 30; reasons.push('school id found'); }
+    if (inv.invoiceId && raw.includes(String(inv.invoiceId).toLowerCase())) { score += 10; reasons.push('invoice number found'); }
+    if (score >= 40) out.push({ schoolId: inv.schoolId, schoolName: inv.schoolName, invoiceId: inv.invoiceId, period: inv.period, owing: inv.owing, score, reasons });
+  }
+  return out.sort((a, b) => b.score - a.score || a.schoolName.localeCompare(b.schoolName) || a.invoiceId.localeCompare(b.invoiceId)).slice(0, 5);
+}
+// Can this line be matched to the invoice? The matched lines for the invoice plus this one may not exceed what is owing (in paise).
+function matchCheck({ line, owing, alreadyMatchedPaise }) {
+  if (!line || line.status !== 'open') return { ok: false, error: 'This line is already ' + ((line && line.status) || 'missing') + '.' };
+  if (!(owing > 0)) return { ok: false, error: 'This invoice has nothing owing.' };
+  if (alreadyMatchedPaise + line.amountPaise > owing * 100) return { ok: false, error: 'Together with the lines already matched, this is more than the ' + owing + ' rupees owing.' };
+  return { ok: true };
+}
+// --- bank rules end ---
+
+// Mark 2 batch B6 (SA-221, SA-227): the automatic billing schedule made visible and controllable, and bank statement reconciliation. Reconciliation only records matches: it never marks an invoice paid.
+const schReason = (v) => { const r = text(v, 300); if (r.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return r; };
+
+exports.adminBillingScheduleOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const day = billIstDay(Date.now());
+  const snap = await db.collection('schools').select('name', 'archived').limit(3001).get(); const all = snap.docs.slice(0, 3000).filter((s) => s.get('archived') !== true);
+  const bills = []; for (let i = 0; i < all.length; i += 300) bills.push(...(await db.getAll(...all.slice(i, i + 300).map((s) => db.doc('schools/' + s.id + '/billing/main')))));
+  const priced = all.map((s, k) => ({ s, b: bills[k] })).filter((x) => x.b.exists); const items = []; let next = 0;
+  const worker = async () => {
+    while (next < priced.length) {
+      const { s, b } = priced[next++]; const x = b.data(); let autoInvoice = { exists: false }; let unpaid = [];
+      if (x.autoBilling === true && schDate(x.renewsOn)) {
+        const [ai, up] = await Promise.all([db.doc('schools/' + s.id + '/invoices/INV-AUTO-' + x.renewsOn.slice(0, 7)).get(), db.collection('schools/' + s.id + '/invoices').where('status', 'in', ['due', 'overdue']).select('dueOn', 'status').get()]);
+        autoInvoice = { exists: ai.exists, status: ai.exists ? ai.data().status : '' }; unpaid = up.docs.map((d) => d.data());
+      }
+      const st = scheduleState({ billing: x, autoInvoice, unpaid, day });
+      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: schN(x.graceDays), state: st.state, why: st.why, next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3) : [] });
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, worker));
+  items.sort((a, b) => SCH_RANK[a.state] - SCH_RANK[b.state] || a.name.localeCompare(b.name));
+  const jobs = await db.getAll(db.doc('platformJobs/billing-' + day), db.doc('platformJobs/billing-' + schAddDays(day, -1))); const j = jobs.find((x) => x.exists);
+  const counts = {}; for (const it of items) counts[it.state] = (counts[it.state] || 0) + 1;
+  return { items, counts, lastRun: j ? { day: j.id.replace('billing-', ''), invoices: schN(j.data().invoices), overdue: schN(j.data().overdue), renewed: schN(j.data().renewed), suspended: schN(j.data().suspended), failed: (j.data().failed || []).length } : null, today: day, truncated: snap.size > 3000 };
+});
+
+exports.adminBillingScheduleSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = text(d.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.'); const reason = schReason(d.reason); const ref = db.doc('schools/' + schoolId + '/billing/main'); const today = billIstDay(Date.now());
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'The school has no billing record.');
+    const c = cleanSchedule(d, snap.data(), today); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    const auditId = accessAudit(tx, uid, email, 'billing-schedule', schoolId, reason, { before: { autoBilling: snap.data().autoBilling === true, renewsOn: snap.data().renewsOn || '', graceDays: snap.data().graceDays || 0 }, after: c.fields });
+    tx.update(ref, c.fields); return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3) : [] };
+  });
+});
+
+// Every invoice with money owing, across live schools, for matching. Whole rupees owing = amount less what has been received.
+async function loadOwingInvoices() {
+  const snap = await db.collection('schools').select('name', 'archived').limit(3001).get(); const all = snap.docs.slice(0, 3000).filter((s) => s.get('archived') !== true); const out = []; let next = 0;
+  const worker = async () => {
+    while (next < all.length) {
+      const s = all[next++];
+      try { const inv = await db.collection('schools/' + s.id + '/invoices').where('status', 'in', ['due', 'overdue']).select('amount', 'amountPaid', 'status', 'period').get();
+        for (const i of inv.docs) { const x = i.data(); const owing = Math.max(0, schN(x.amount) - schN(x.amountPaid)); if (owing > 0) out.push({ schoolId: s.id, schoolName: String(s.get('name') || ''), invoiceId: i.id, period: String(x.period || ''), owing }); } }
+      catch (error) { logger.warn('Could not read the invoices of one school for reconciliation', error); }
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, worker)); return out;
+}
+const bnkRow = (d) => { const x = d.data(); return { id: d.id, date: x.date, amountPaise: x.amountPaise, description: x.description || '', reference: x.reference || '', status: x.status, schoolId: x.schoolId || '', invoiceId: x.invoiceId || '', note: x.note || '' }; };
+
+exports.adminBankImport = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = schReason(d.reason); const today = billIstDay(Date.now());
+  if (!Array.isArray(d.rows) || !d.rows.length || d.rows.length > 500) throw new HttpsError('invalid-argument', 'Send 1 to 500 rows.');
+  const clean = []; const rejected = []; d.rows.forEach((r, i) => { const c = cleanBankRow(r, today); if (c.ok) clean.push(c.row); else rejected.push({ row: i + 1, error: c.error }); });
+  const ids = bankLineIds(clean); let created = 0; let duplicates = 0;
+  for (let i = 0; i < clean.length; i++) {
+    try { await db.doc('platformBankLines/' + ids[i]).create({ ...clean[i], status: 'open', schoolId: '', invoiceId: '', byEmail: email, createdAt: Timestamp.now() }); created++; }
+    catch (error) { if (error && (error.code === 6 || error.code === 'already-exists')) duplicates++; else throw error; }
+  }
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'bank-import', schoolId: '', tenantId: '', reason, detail: JSON.stringify({ created, duplicates, rejected: rejected.length }), at: Timestamp.now() });
+  return { ok: true, created, duplicates, rejected: rejected.slice(0, 50), rejectedCount: rejected.length };
+});
+
+exports.adminBankList = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const status = text((request.data || {}).status, 10) || 'open'; if (!['open', 'matched', 'ignored'].includes(status)) throw new HttpsError('invalid-argument', 'Unknown status.');
+  const snap = await db.collection('platformBankLines').where('status', '==', status).limit(301).get(); const lines = snap.docs.slice(0, 300).map(bnkRow).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1));
+  let items = lines;
+  if (status === 'open' && lines.length) { const owing = await loadOwingInvoices(); items = lines.map((l) => ({ ...l, suggestions: suggestMatches(l, owing) })); }
+  if (status === 'matched' && lines.length) {
+    const refs = lines.map((l) => db.doc('schools/' + l.schoolId + '/invoices/' + l.invoiceId)); const docs = await db.getAll(...refs);
+    items = lines.map((l, i) => { const x = docs[i].exists ? docs[i].data() : null; const left = x ? Math.max(0, schN(x.amount) - schN(x.amountPaid)) : 0; return { ...l, invoiceOwing: left, paymentRecorded: !!x && (x.status === 'paid' || left * 100 < l.amountPaise || left === 0) }; });
+  }
+  const sum = async (st) => { const s = await db.collection('platformBankLines').where('status', '==', st).limit(2000).get(); return { count: s.size, paise: s.docs.reduce((t, x) => t + schN(x.get('amountPaise')), 0) }; };
+  const [o, m, g] = await Promise.all([sum('open'), sum('matched'), sum('ignored')]);
+  return { items, summary: { open: o, matched: m, ignored: g }, truncated: snap.size > 300 };
+});
+
+exports.adminBankMatch = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const lineId = text(d.lineId, 80); const schoolId = text(d.schoolId, 40); const invoiceId = text(d.invoiceId, 80); const reason = schReason(d.reason);
+  if (!/^BL_[A-Za-z0-9_]{5,70}$/.test(lineId) || !NEW_SCHOOL_ID.test(schoolId) || !/^[A-Za-z0-9_-]{3,80}$/.test(invoiceId)) throw new HttpsError('invalid-argument', 'Choose a line and an invoice.');
+  const others = await db.collection('platformBankLines').where('status', '==', 'matched').where('invoiceId', '==', invoiceId).limit(200).get(); const sameSchool = others.docs.filter((x) => x.get('schoolId') === schoolId); const matchedPaise = sameSchool.reduce((t, x) => t + schN(x.get('amountPaise')), 0);
+  return db.runTransaction(async (tx) => {
+    const [line, inv] = await Promise.all([tx.get(db.doc('platformBankLines/' + lineId)), tx.get(db.doc('schools/' + schoolId + '/invoices/' + invoiceId))]);
+    if (!line.exists) throw new HttpsError('not-found', 'Unknown line.'); if (!inv.exists) throw new HttpsError('not-found', 'Unknown invoice.');
+    const x = inv.data(); const owing = Math.max(0, schN(x.amount) - schN(x.amountPaid)); const c = matchCheck({ line: line.data(), owing, alreadyMatchedPaise: matchedPaise }); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    const auditId = accessAudit(tx, uid, email, 'bank-match', schoolId, reason, { lineId, invoiceId, amountPaise: line.data().amountPaise });
+    tx.update(line.ref, { status: 'matched', schoolId, invoiceId, note: reason, matchedBy: email, matchedAt: Timestamp.now(), auditId }); return { ok: true, owing, auditId };
+  });
+});
+
+exports.adminBankRelease = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const lineId = text(d.lineId, 80); const reason = schReason(d.reason); const to = d.ignore === true ? 'ignored' : 'open';
+  if (!/^BL_[A-Za-z0-9_]{5,70}$/.test(lineId)) throw new HttpsError('invalid-argument', 'Choose a line.');
+  return db.runTransaction(async (tx) => {
+    const line = await tx.get(db.doc('platformBankLines/' + lineId)); if (!line.exists) throw new HttpsError('not-found', 'Unknown line.');
+    const st = line.data().status; if (st === to) return { ok: true, unchanged: true }; if (to === 'ignored' && st !== 'open') throw new HttpsError('failed-precondition', 'Only an open line can be ignored. Undo its match first.');
+    const auditId = accessAudit(tx, uid, email, to === 'ignored' ? 'bank-ignore' : 'bank-unmatch', line.data().schoolId || '', reason, { lineId, from: st });
+    tx.update(line.ref, { status: to, schoolId: '', invoiceId: '', note: to === 'ignored' ? reason : '', auditId }); return { ok: true, unchanged: false };
+  });
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
