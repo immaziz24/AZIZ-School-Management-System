@@ -61,7 +61,7 @@ test('bulk plan: reviewed list, exact typed phrase with the count, 50 at most, n
 
 // ---- the real callable code against a stand-in database ----
 class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
-const callText = src.slice(src.indexOf('const tenantFrom = '), src.indexOf('// Mark 1 batch B2 (SA-151'));
+const callText = src.slice(src.indexOf('const tenantFrom = '), src.indexOf('// Mark 1 batch B8 (SA-097'));
 const accessText = src.slice(src.indexOf('const accessReason = '), src.indexOf('const accessAudit'));
 function world(seed = {}, { admins = ['admin1'] } = {}) {
   const store = new Map(Object.entries(seed)); const audits = []; let n = 0;

@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1, M1-B2, M1-B3, M1-B4, M1-B5, M1-B6 and M1-B7 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Batches M1-B1, M1-B2, M1-B3, M1-B4, M1-B5, M1-B6, M1-B7 and M1-B8 changes are pending commit. Last full test run on the working tree before that commit: **739 pass, 0 fail** (1 Dec 2026, 12:22 IST).
 
 ## How statuses are decided
 
@@ -105,3 +105,4 @@ Overall verified percentage = 53 / 300 = **17.7%**.
 | M1-B5 | 2 Dec 2026 | Institution 360: tags, notes, health score, compare, duplicate scan, relationships, confirmed bulk status (SA-154 to 160 built; still Partial until the emulator tests pass) | 10 pure tests pass here; 8 emulator tests written, not run here | pending commit |
 | M1-B6 | 2 Dec 2026 | Data explorer: adminExplorerList, #/explorer screen; masked per-account views of students, guardians, teachers, staff, attendance, academic, finance, documents (SA-161 to 168 built; still Partial until the emulator tests pass; no global cross-account list) | 12 pure tests pass here; 7 emulator tests written, not run here | pending commit |
 | M1-B7 | 2 Dec 2026 | Privacy workflows: data inventory, consent console, access, correction and deletion request tracking with 30 day due dates (SA-261 to 265 built; still Partial until the emulator tests pass; no automatic erasure or retention) | 7 pure tests pass here; 6 emulator tests written, not run here | pending commit |
+| M1-B8 | 2 Dec 2026 | Security detection: failed sign-in rules, audit-trail scan every 30 minutes, alerts screen with acknowledge and resolve (SA-097, SA-101 built; still Partial; the live sign-in log connection is unverified) | 8 pure tests pass here; 5 emulator tests written, not run here | pending commit |

@@ -664,27 +664,8 @@ async function scanFailedLogins() {
       pageToken = body.nextPageToken;
       if (!pageToken) break;
     }
-    const byEmail = new Map();
-    const hours = new Map();
-    for (const entry of entries) {
-      const payload = entry.protoPayload || {};
-      const method = String(payload.methodName || '');
-      if (!/VerifyPassword|SignInWithPassword|SignInWithEmail/i.test(method)) continue;
-      result.attempts += 1;
-      const code = payload.status && payload.status.code ? Number(payload.status.code) : 0;
-      const message = String((payload.status && payload.status.message) || '');
-      if (!code && !/INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|TOO_MANY_ATTEMPTS|USER_DISABLED/i.test(message)) continue;
-      result.failed += 1;
-      const request = payload.request || {};
-      const who = maskEmail(request.email || request.identifier || (payload.authenticationInfo && payload.authenticationInfo.principalEmail));
-      byEmail.set(who, (byEmail.get(who) || 0) + 1);
-      const hour = String(entry.timestamp || '').slice(0, 13);
-      hours.set(hour, (hours.get(hour) || 0) + 1);
-      if (!result.shape) result.shape = Object.keys(payload).slice(0, 12).join(',');
-    }
-    result.byEmail = [...byEmail.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([email, count]) => ({ email, count }));
-    result.suspicious = result.byEmail.filter((row) => row.count >= 5);
-    result.hours = [...hours.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 24).map(([hour, count]) => ({ hour, count }));
+    const det = loginDetect(entries); Object.assign(result, { attempts: det.attempts, failed: det.failed, byEmail: det.byEmail, suspicious: det.suspicious, hours: det.hours }); if (det.shape) result.shape = det.shape;
+    result.alerts = await upsertSecurityFindings(det.findings);
     result.ok = true;
     if (!entries.length) result.note = 'No sign-in activity is in the log yet. Check that User activity logging is switched on in Identity Platform settings.';
   } catch (error) {
@@ -4897,6 +4878,117 @@ function explorerRow(family, kind, id, d) {
 // A grant is a short, school-scoped pass (standard or sensitive) that is still in date.
 const grantValid = (grants, nowMs) => grants.some((g) => g && g.exists && Number(g.expiresAtMs) > nowMs);
 // --- explorer rules end ---
+
+// --- security detection rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const SEC_EMAIL_DAY = 5; const SEC_BURST_N = 5; const SEC_BURST_MIN = 10; const SEC_SPRAY_EMAILS = 8; const SEC_SPRAY_FAILS = 15; const SEC_DENIED_N = 3; const SEC_DENIED_MIN = 60; const SEC_BULK_N = 20; const SEC_BULK_MIN = 10;
+const SEC_SEVERITY = ['low', 'medium', 'high'];
+const SEC_OFFHOURS_ACTIONS = ['suspend-school', 'activate-school', 'institution-suspended', 'institution-reactivated', 'activate-owner', 'deactivate-owner', 'staff-revoke', 'staff-restore', 'complete-ownership-transfer'];
+const secMask = (value) => { const t = String(value || '').toLowerCase(); const at = t.indexOf('@'); return at < 1 ? 'unknown' : t.slice(0, Math.min(2, at)) + '***' + t.slice(at); };
+const secDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+// Largest number of events inside any window of windowMs; times is a list of millisecond timestamps.
+function secMaxWindow(times, windowMs) {
+  const t = times.slice().sort((a, b) => a - b); let best = { count: 0, startMs: 0, endMs: 0 }; let lo = 0;
+  for (let hi = 0; hi < t.length; hi++) { while (t[hi] - t[lo] > windowMs) lo++; if (hi - lo + 1 > best.count) best = { count: hi - lo + 1, startMs: t[lo], endMs: t[hi] }; }
+  return best;
+}
+const secFinding = (kind, severity, subject, label, w, text, total) => ({ key: kind + '|' + subject + '|' + secDay(w.startMs), kind, severity, subject, label, count: total === undefined ? w.count : total, firstAtMs: w.startMs, lastAtMs: w.endMs, text });
+// Raw identitytoolkit log entries in, counts and findings out. Only masked emails are kept.
+function loginDetect(entries) {
+  const out = { attempts: 0, failed: 0, byEmail: [], suspicious: [], hours: [], findings: [], shape: '' }; const per = new Map(); const hours = new Map(); const all = [];
+  for (const entry of entries) {
+    const payload = entry.protoPayload || {}; const method = String(payload.methodName || '');
+    if (!/VerifyPassword|SignInWithPassword|SignInWithEmail/i.test(method)) continue;
+    out.attempts += 1; const code = payload.status && payload.status.code ? Number(payload.status.code) : 0; const message = String((payload.status && payload.status.message) || '');
+    if (!code && !/INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|TOO_MANY_ATTEMPTS|USER_DISABLED/i.test(message)) continue;
+    out.failed += 1; const request = payload.request || {}; const who = secMask(request.email || request.identifier || (payload.authenticationInfo && payload.authenticationInfo.principalEmail));
+    const at = Date.parse(entry.timestamp || '') || 0; if (!per.has(who)) per.set(who, []); per.get(who).push(at); all.push({ who, at });
+    const hour = String(entry.timestamp || '').slice(0, 13); hours.set(hour, (hours.get(hour) || 0) + 1); if (!out.shape) out.shape = Object.keys(payload).slice(0, 12).join(',');
+  }
+  out.byEmail = [...per.entries()].map(([email, t]) => ({ email, count: t.length })).sort((a, b) => b.count - a.count).slice(0, 15); out.suspicious = out.byEmail.filter((r) => r.count >= SEC_EMAIL_DAY);
+  out.hours = [...hours.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 24).map(([hour, count]) => ({ hour, count }));
+  for (const [who, times] of per) {
+    const burst = secMaxWindow(times, SEC_BURST_MIN * 60000);
+    if (burst.count >= SEC_BURST_N) out.findings.push(secFinding('failed-login-burst', 'high', who, who, burst, burst.count + ' failed sign-ins for ' + who + ' within ' + SEC_BURST_MIN + ' minutes'));
+    else if (times.length >= SEC_EMAIL_DAY) { const w = secMaxWindow(times, 86400000); out.findings.push(secFinding('failed-login-repeat', 'medium', who, who, w, times.length + ' failed sign-ins for ' + who + ' in the last day')); }
+  }
+  const hourWin = all.length ? (() => { const sorted = all.slice().sort((a, b) => a.at - b.at); let best = null; let lo = 0;
+    for (let hi = 0; hi < sorted.length; hi++) { while (sorted[hi].at - sorted[lo].at > 3600000) lo++; const slice = sorted.slice(lo, hi + 1); const emails = new Set(slice.map((x) => x.who)).size; if (emails >= SEC_SPRAY_EMAILS && slice.length >= SEC_SPRAY_FAILS && (!best || slice.length > best.total)) best = { total: slice.length, emails, startMs: sorted[lo].at, endMs: sorted[hi].at }; } return best; })() : null;
+  if (hourWin) out.findings.push(secFinding('failed-login-spray', 'high', 'many', 'many accounts', hourWin, hourWin.total + ' failed sign-ins across ' + hourWin.emails + ' different accounts within an hour', hourWin.total));
+  return out;
+}
+// Rows from the admin audit trail: [{ actor, actorEmail, action, atMs }].
+function auditDetect(rows) {
+  const by = new Map(); for (const r of rows) { if (!r.actor || !r.atMs) continue; if (!by.has(r.actor)) by.set(r.actor, { email: r.actorEmail || r.actor, rows: [] }); by.get(r.actor).rows.push(r); }
+  const findings = [];
+  for (const [actor, g] of by) {
+    const label = g.email;
+    const denied = g.rows.filter((r) => String(r.action).startsWith('denied-')); const dw = secMaxWindow(denied.map((r) => r.atMs), SEC_DENIED_MIN * 60000);
+    if (dw.count >= SEC_DENIED_N) findings.push(secFinding('repeated-denials', 'high', actor, label, dw, dw.count + ' refused attempts by ' + label + ' within ' + SEC_DENIED_MIN + ' minutes'));
+    const reads = g.rows.filter((r) => String(r.action).startsWith('explorer-')); const rw = secMaxWindow(reads.map((r) => r.atMs), SEC_BULK_MIN * 60000);
+    if (rw.count >= SEC_BULK_N) findings.push(secFinding('bulk-record-reading', 'medium', actor, label, rw, rw.count + ' record pages opened by ' + label + ' within ' + SEC_BULK_MIN + ' minutes'));
+    const odd = g.rows.filter((r) => SEC_OFFHOURS_ACTIONS.includes(r.action) && new Date(r.atMs + 19800000).getUTCHours() < 5);
+    if (odd.length) { const t = odd.map((r) => r.atMs); const w = { count: odd.length, startMs: Math.min(...t), endMs: Math.max(...t) }; findings.push(secFinding('off-hours-sensitive', 'low', actor, label, w, odd.length + ' sensitive change' + (odd.length === 1 ? '' : 's') + ' by ' + label + ' between midnight and 5 am (India time)')); }
+  }
+  return findings.sort((a, b) => SEC_SEVERITY.indexOf(b.severity) - SEC_SEVERITY.indexOf(a.severity) || b.lastAtMs - a.lastAtMs);
+}
+const SEC_ALERT_ID = /^S-[A-Z0-9]{6,24}$/;
+const SEC_ALERT_FLOW = { open: ['acknowledged', 'resolved'], acknowledged: ['resolved'], resolved: [] };
+// --- security detection rules end ---
+
+// Mark 1 batch B8 (SA-097, SA-101): detections become alerts in platformSecurityAlerts, which browsers cannot read or write (no rules). One alert per kind, subject
+// and day, so a repeated scan updates the same alert and never piles up copies. Alert ids count down from a fixed time so a plain ascending scan lists the newest first.
+const securityNewId = () => 'S-' + (8e12 - Date.now()).toString(36).toUpperCase().padStart(9, '0') + nodeCrypto.randomBytes(2).toString('hex').toUpperCase();
+async function upsertSecurityFindings(findings) {
+  let created = 0; let updated = 0;
+  for (const f of findings) {
+    const found = await db.collection('platformSecurityAlerts').where('key', '==', f.key).limit(1).get(); const now = Timestamp.now();
+    if (!found.empty) { await found.docs[0].ref.update({ count: f.count, lastAtMs: f.lastAtMs, text: f.text, seenAt: now }); updated++; continue; }
+    await db.doc('platformSecurityAlerts/' + securityNewId()).set({ key: f.key, kind: f.kind, severity: f.severity, subject: f.subject, label: f.label, count: f.count, firstAtMs: f.firstAtMs, lastAtMs: f.lastAtMs, text: f.text, status: 'open', createdAt: now, seenAt: now }); created++;
+  }
+  return { created, updated };
+}
+async function scanAuditTrail() {
+  const since = Timestamp.fromMillis(Date.now() - 24 * 3600000);
+  const snap = await db.collection('platformAudit').where('at', '>=', since).orderBy('at').limit(3000).get();
+  const findings = auditDetect(snap.docs.map((x) => { const v = x.data(); return { actor: v.actor, actorEmail: v.actorEmail, action: v.action, atMs: v.at && v.at.toMillis ? v.at.toMillis() : 0 }; }));
+  return { scanned: snap.size, truncated: snap.size >= 3000, findings, ...(await upsertSecurityFindings(findings)) };
+}
+exports.securityScanScheduled = onSchedule({ schedule: '20,50 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => { try { await scanAuditTrail(); } catch (error) { logger.error('Security scan failed', error); } });
+exports.adminSecurityScan = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request);
+  const audit = await scanAuditTrail(); const login = await scanFailedLogins();
+  await adminAudit(uid, email, 'security-scan', '', 'Ran the security scan', { auditFindings: audit.findings.length, failedLogins: login.failed });
+  return { audit: { scanned: audit.scanned, truncated: audit.truncated, found: audit.findings.length, created: audit.created, updated: audit.updated }, login };
+});
+exports.adminSecurityAlertList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const status = text(d.status, 14);
+  if (status && !Object.prototype.hasOwnProperty.call(SEC_ALERT_FLOW, status)) throw new HttpsError('invalid-argument', 'Unknown status.');
+  const size = Math.min(50, Math.max(1, Math.floor(Number(d.limit)) || 25)); const after = d.cursor === undefined || d.cursor === null || d.cursor === '' ? '' : String(d.cursor);
+  if (after && !SEC_ALERT_ID.test(after)) throw new HttpsError('invalid-argument', 'This page link is not valid. Start again.');
+  let q = db.collection('platformSecurityAlerts'); if (status) q = q.where('status', '==', status);
+  q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); q = q.limit(size + 1);
+  const docs = (await q.get()).docs; const page = docs.slice(0, size);
+  const counts = {}; await Promise.all(Object.keys(SEC_ALERT_FLOW).map(async (s) => { counts[s] = (await db.collection('platformSecurityAlerts').where('status', '==', s).count().get()).data().count; }));
+  const job = await db.doc('platformJobs/failedLogins').get(); const j = job.exists ? job.data() : null;
+  return { items: page.map((x) => { const v = x.data(); return { id: x.id, kind: v.kind, severity: v.severity, label: v.label, count: v.count, text: v.text, status: v.status, firstAtMs: v.firstAtMs, lastAtMs: v.lastAtMs, note: v.note || '', handledBy: v.handledBy || '' }; }),
+    nextCursor: docs.length > size ? page[page.length - 1].id : '', counts,
+    loginScan: j ? { atMs: j.at && j.at.toMillis ? j.at.toMillis() : 0, ok: j.ok === true, attempts: j.attempts || 0, failed: j.failed || 0, error: j.error || '', hint: j.hint || '', note: j.note || '' } : null };
+});
+exports.adminSecurityAlertSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request);
+  const d = request.data || {}; const id = text(d.alertId, 40); const to = text(d.to, 14); const note = text(d.note, 500);
+  if (!SEC_ALERT_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown alert.');
+  if (to === 'resolved' && note.length < 10) throw new HttpsError('invalid-argument', 'Say what you found or did (at least 10 characters).');
+  const ref = db.doc('platformSecurityAlerts/' + id);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'Unknown alert.');
+    const cur = snap.data(); if (!Object.prototype.hasOwnProperty.call(SEC_ALERT_FLOW, to) || !SEC_ALERT_FLOW[cur.status].includes(to)) throw new HttpsError('failed-precondition', 'An alert cannot move from ' + cur.status + ' to ' + (to || 'that'));
+    accessAudit(tx, uid, email, 'security-alert-' + to, '', note || 'Alert ' + to, { alertId: id, kind: cur.kind, from: cur.status });
+    tx.update(ref, { status: to, note, handledBy: email, handledAt: Timestamp.now() });
+  });
+  return { ok: true };
+});
 
 // --- privacy rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const PRIVACY_KINDS = ['access', 'correction', 'deletion'];
