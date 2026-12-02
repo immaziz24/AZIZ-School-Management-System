@@ -2299,12 +2299,15 @@ async function route() {
     if (name !== first) { location.hash = '#/' + first; return; }
   }
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
-  for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : name));
+  for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=p4-3'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
-    else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b2-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
+    else if (name === 'compare') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewCompare({ h, show, toast, parts }); }
+    else if (name === 'duplicates') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewDuplicates({ h, show, toast }); }
     else if (name === 'school') await viewSchool(decodeURIComponent(parts[1] || ''));
     else if (name === 'owners') await viewOwners();
     else if (name === 'plans') await viewPlans();
