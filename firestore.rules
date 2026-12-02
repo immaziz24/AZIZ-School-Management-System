@@ -2856,7 +2856,7 @@ service cloud.firestore {
 
     function validBilling(item) {
       return item.keys().hasOnly(['plan', 'status', 'trialEnds', 'graceDays', 'studentLimit', 'staffLimit', 'storageMb',
-          'monthlyPrice', 'renewsOn', 'legalHold', 'autoBilling', 'note', 'startedOn', 'storageCheckedMb', 'storageCheckedOn'])
+          'monthlyPrice', 'renewsOn', 'legalHold', 'autoBilling', 'note', 'startedOn', 'storageCheckedMb', 'storageCheckedOn', 'cycleMonths'])
         && item.keys().hasAll(['plan', 'status'])
         && item.plan is string && item.plan.matches('[a-z][a-z0-9-]{1,29}')
         && item.status in ['trial', 'active', 'suspended', 'cancelled', 'pending']
@@ -2866,6 +2866,7 @@ service cloud.firestore {
         && optInt(item, 'staffLimit', 0, 1000000)
         && optInt(item, 'storageMb', 0, 10000000)
         && optInt(item, 'monthlyPrice', 0, 10000000)
+        && (!('cycleMonths' in item) || (item.cycleMonths is int && item.cycleMonths in [1, 3, 12]))
         && optDate(item, 'renewsOn')
         && (!('legalHold' in item) || item.legalHold is bool)
         && (!('autoBilling' in item) || item.autoBilling is bool)

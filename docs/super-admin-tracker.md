@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B7 are pending commit. Last full test run: **966 of 967 pass** (owner run, 2 Dec 2026, 11:43 IST; the one failure was a test-scope fault in a B5 screen test, fixed afterwards). Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 are pending commit. Last full test run: **966 of 967 pass** (owner run, 2 Dec 2026, 11:43 IST; the one failure was a test-scope fault in a B5 screen test, fixed afterwards). Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -114,3 +114,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M2-B5 | 2 Dec 2026 | Tuition and coaching admin insights, read-only: setup funnel, seat use, attendance, fee records, receipts, exams, retention, per-batch and per-subject report; Tuition and coaching insights screen (SA-171 to 177, 179, 181, 183 to 185 built; SA-182 needs an owner decision because there is no branch data) | 12 tests pass here; emulator run pending | pending commit |
 | M2-B6 | 2 Dec 2026 | Invoice schedule and bank reconciliation: per-school automatic billing schedule view and controls; bank statement import, suggested matches, match, undo and ignore (records only, never marks an invoice paid) (SA-221 and SA-227 built and kept Partial) | 22 tests pass here; emulator run pending | pending commit |
 | M2-B7 | 2 Dec 2026 | Quarterly and yearly automatic invoices: the nightly job bills monthly price x 1, 3 or 12 months and moves the renewal date by the whole cycle; cycle set from the Invoice schedule screen (SA-222 stays Partial until seen live) | 5 new tests on the real nightly job code pass here; owner run pending | pending commit |
+| M2-B8 | 2 Dec 2026 | Billing rule fix and plan-change path: the billing rule accepts the cycle field (1, 3 or 12), the old browser Change plan button goes to Plan tools, and the old plan form merges instead of overwriting (SA-039 and SA-222 stay Partial) | 4 tests pass here; 3 emulator rule tests pending owner run | pending commit |
