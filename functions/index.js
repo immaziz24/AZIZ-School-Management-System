@@ -5179,6 +5179,170 @@ exports.adminProfitLoss = onCall({ memory: '512MiB', timeoutSeconds: 120 }, asyn
   return { ...out, from, to, truncated: data.truncated || snap.size > 5000, incompleteSchools: data.incomplete };
 });
 
+// --- plan rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const plnN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const plnDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const plnAddMonths = (date, n) => { const y = +date.slice(0, 4); const m = +date.slice(5, 7) - 1 + n; const first = new Date(Date.UTC(y + Math.floor(m / 12), ((m % 12) + 12) % 12, 1)); const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(); return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(+date.slice(8, 10), last))).toISOString().slice(0, 10); };
+// Works out what a plan change writes. billing: the school's current billing record (or null); plan: the plans/{id} record; usage: the school's usage record.
+// A move to a cheaper plan before the contract end needs confirmEarly. Limits below current use are reported, not blocked.
+function planChangePlan({ billing, plan, today, contractMonths, confirmEarly, usage }) {
+  const b = billing || {}; const u = usage || {}; const months = contractMonths === undefined || contractMonths === null || contractMonths === '' ? 0 : contractMonths;
+  if (!plan || plan.active !== true) return { ok: false, error: 'That plan is not available.' };
+  for (const k of ['monthlyPrice', 'studentLimit', 'staffLimit', 'storageMb']) if (!Number.isFinite(Number(plan[k])) || Number(plan[k]) < 0) return { ok: false, error: 'The plan has an invalid ' + k + '.' };
+  if (!Number.isInteger(months) || months < 0 || months > 36) return { ok: false, error: 'The contract length is 0 to 36 months.' };
+  if (billing && b.plan === plan.id && b.status !== 'trial') return { ok: false, error: 'The school is already on this plan.' };
+  const oldPrice = plnN(b.monthlyPrice); const newPrice = plnN(plan.monthlyPrice);
+  const early = !!b.contractEndsOn && String(b.contractEndsOn) > today && newPrice < oldPrice;
+  if (early && confirmEarly !== true) return { ok: false, contract: true, error: 'The contract runs until ' + b.contractEndsOn + '. Moving to a cheaper plan now needs your confirmation.' };
+  const fields = { plan: plan.id, studentLimit: plnN(plan.studentLimit), staffLimit: plnN(plan.staffLimit), storageMb: plnN(plan.storageMb), monthlyPrice: newPrice };
+  if (!billing || b.plan === 'trial' || !b.startedOn) fields.startedOn = today;
+  if (billing && b.status === 'trial') fields.status = 'active';
+  if (months > 0) fields.contractEndsOn = plnAddMonths(today, months);
+  const over = [];
+  if (plnN(plan.studentLimit) > 0 && plnN(u.students) > plnN(plan.studentLimit)) over.push('students');
+  if (plnN(plan.staffLimit) > 0 && plnN(u.staff) > plnN(plan.staffLimit)) over.push('staff');
+  if (plnN(plan.storageMb) > 0 && plnN(u.storageMb) > plnN(plan.storageMb)) over.push('storage');
+  return { ok: true, fields, early, overLimit: over, oldMonthly: oldPrice, newMonthly: newPrice };
+}
+// Extends a trial. The new end is counted from the later of the current end and now, and may be at most 120 days from now.
+function trialExtendPlan({ status, trialEndsMs, nowMs, days }) {
+  if (status !== 'trial') return { ok: false, error: 'Only a school on trial can have its trial extended.' };
+  if (!Number.isInteger(days) || days < 1 || days > 90) return { ok: false, error: 'Extend by 1 to 90 days.' };
+  const base = Math.max(plnN(trialEndsMs), nowMs); const end = base + days * 86400000;
+  if (end - nowMs > 120 * 86400000) return { ok: false, error: 'A trial cannot run more than 120 days from today.' };
+  return { ok: true, newEndsMs: end };
+}
+// The six onboarding steps and how far a trial school has got.
+function trialProgressOf({ school, ownerJoined, usage, trialEndsMs, nowMs }) {
+  const s = school || {}; const u = usage || {};
+  const steps = [['Owner joined', ownerJoined === true], ['Profile filled in', !!(s.contactEmail && s.phone && s.address)], ['Classes set up', plnN(u.classes) > 0], ['Staff added', plnN(u.staff) > 0], ['Students added', plnN(u.students) > 0], ['First payment recorded', plnN(u.payments) > 0]].map(([label, done]) => ({ label, done }));
+  const done = steps.filter((x) => x.done).length; const days = plnN(trialEndsMs) > 0 ? Math.ceil((trialEndsMs - nowMs) / 86400000) : null;
+  return { steps, done, total: steps.length, daysLeft: days, atRisk: days !== null && days <= 7 && done < 4 };
+}
+// Plan limits against use. level: ok, warn from 80 percent, over from 100 percent. A limit of 0 means no limit is set.
+function limitRowOf({ billing, usage }) {
+  const b = billing || {}; const u = usage || {}; const mk = (used, limit) => { const l = plnN(limit); const x = plnN(used); const pct = l > 0 ? Math.round(x / l * 100) : null; return { used: x, limit: l, pct, level: pct === null ? 'none' : pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok' }; };
+  const students = mk(u.students, b.studentLimit); const staff = mk(u.staff, b.staffLimit); const storage = mk(u.storageMb, b.storageMb);
+  const rank = { none: 0, ok: 1, warn: 2, over: 3 }; const worst = [students, staff, storage].reduce((a, x) => (rank[x.level] > rank[a] ? x.level : a), 'none');
+  return { students, staff, storage, worst, worstPct: Math.max(students.pct || 0, staff.pct || 0, storage.pct || 0) };
+}
+const plnRoll = (id) => [...String(id)].reduce((t, ch) => (t * 31 + ch.charCodeAt(0)) % 100, 7);
+// Which features a school may use: the same decision the Feature access screen makes, now made on the server. features: [{ key, state, rollout, plans, roles }]; overrides: { key: 'on' | 'off' }.
+function entitlementsOf({ schoolId, plan, features, overrides }) {
+  const off = []; const beta = []; const roles = {}; const ov = overrides || {};
+  for (const f of features || []) {
+    const o = ov[f.key]; let on;
+    if (f.state === 'off') on = false; else if (o === 'off') on = false; else if (o === 'on') on = true; else if (f.state === 'beta') on = false;
+    else if ((f.plans || []).length && !f.plans.includes(plan)) on = false; else if (plnN(f.rollout) < 100 && plnRoll(schoolId) >= plnN(f.rollout)) on = false; else on = true;
+    if (!on) off.push(f.key); if (f.state === 'beta') beta.push(f.key); if ((f.roles || []).length) roles[f.key] = f.roles;
+  }
+  return { off, beta, roles };
+}
+// --- plan rules end ---
+
+// Mark 2 batch B4 (SA-037 to SA-039, SA-122, SA-124): plan changes, trial length, trial progress, plan limits and entitlements, decided on the server.
+const plnReason = (v) => { const r = text(v, 300); if (r.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return r; };
+const plnSchoolId = (v) => { const id = text(v, 40); if (!NEW_SCHOOL_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown school.'); return id; };
+const plnMs = (t) => (t && t.toMillis ? t.toMillis() : 0);
+
+// Saves the entitlements of the given schools from the feature catalogue, the plan and the per-school overrides.
+async function entitlementsPublish(schoolIds) {
+  const catalogue = (await db.collection('featureCatalogue').limit(500).get()).docs.map((d) => { const x = d.data(); return { key: d.id, state: x.state, rollout: x.rollout, plans: Array.isArray(x.plans) ? x.plans : [], roles: Array.isArray(x.roles) ? x.roles : [] }; });
+  let done = 0; let next = 0;
+  const worker = async () => {
+    while (next < schoolIds.length) {
+      const id = schoolIds[next++];
+      const [bill, ovs] = await Promise.all([db.doc('schools/' + id + '/billing/main').get(), db.collection('schools/' + id + '/featureOverrides').limit(200).get()]);
+      const overrides = {}; for (const d of ovs.docs) overrides[d.id] = d.data().mode;
+      const e = entitlementsOf({ schoolId: id, plan: bill.exists ? String(bill.data().plan || '') : '', features: catalogue, overrides });
+      await db.doc('schools/' + id + '/entitlements/main').set({ ...e, at: Timestamp.now() }); done++;
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, worker));
+  return done;
+}
+
+exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = plnSchoolId(d.schoolId); const planId = text(d.plan, 30); const reason = plnReason(d.reason); const today = billIstDay(Date.now());
+  const result = await db.runTransaction(async (tx) => {
+    const [school, bill, usage, plan] = await Promise.all([tx.get(db.doc('schools/' + schoolId)), tx.get(db.doc('schools/' + schoolId + '/billing/main')), tx.get(db.doc('schools/' + schoolId + '/usage/main')), tx.get(db.doc('plans/' + planId))]);
+    if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); if (!plan.exists) throw new HttpsError('not-found', 'Unknown plan.');
+    const p = planChangePlan({ billing: bill.exists ? bill.data() : null, plan: { id: plan.id, ...plan.data() }, today, contractMonths: d.contractMonths, confirmEarly: d.confirmEarly === true, usage: usage.exists ? usage.data() : null });
+    if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+    const prorated = bill.exists && bill.data().plan !== 'trial' && p.oldMonthly > 0 ? prorate({ oldMonthly: p.oldMonthly, newMonthly: p.newMonthly, changeOn: today }) : null;
+    const auditId = accessAudit(tx, uid, email, 'change-plan', schoolId, reason, { before: bill.exists ? bill.data().plan || null : null, after: plan.id, early: p.early, overLimit: p.overLimit, net: prorated && prorated.ok ? prorated.net : null });
+    if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
+    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId };
+  });
+  let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
+  return { ...result, entitlementsUpdated };
+});
+
+exports.adminTrialExtend = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = plnSchoolId(d.schoolId); const reason = plnReason(d.reason); const ref = db.doc('schools/' + schoolId + '/billing/main');
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'The school has no billing record.');
+    const x = snap.data(); const p = trialExtendPlan({ status: x.status, trialEndsMs: plnMs(x.trialEnds), nowMs: Date.now(), days: d.days });
+    if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+    const auditId = accessAudit(tx, uid, email, 'trial-extend', schoolId, reason, { days: d.days, before: plnMs(x.trialEnds), after: p.newEndsMs });
+    tx.update(ref, { trialEnds: Timestamp.fromMillis(p.newEndsMs) });
+    return { ok: true, trialEndsMs: p.newEndsMs, auditId };
+  });
+});
+
+exports.adminTrialOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now();
+  const snap = await db.collection('schools').select('name', 'archived', 'contactEmail', 'phone', 'address').limit(3001).get(); const all = snap.docs.slice(0, 3000).filter((s) => s.get('archived') !== true);
+  const bills = []; for (let i = 0; i < all.length; i += 300) bills.push(...(await db.getAll(...all.slice(i, i + 300).map((s) => db.doc('schools/' + s.id + '/billing/main')))));
+  const trials = []; let converted = 0; let lost = 0;
+  all.forEach((s, k) => { const b = bills[k]; if (!b.exists) return; const x = b.data(); if (x.status === 'trial') trials.push({ s, x }); else if (x.plan !== 'trial' && ['active', 'suspended'].includes(x.status)) converted++; else if (x.plan === 'trial' && x.status === 'cancelled') lost++; });
+  const shown = trials.slice(0, 300); const items = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < shown.length) {
+      const { s, x } = shown[next++]; const [usage, owners] = await Promise.all([db.doc('schools/' + s.id + '/usage/main').get(), db.collection('schools/' + s.id + '/members').where('role', '==', 'owner').where('active', '==', true).limit(1).get()]);
+      const p = trialProgressOf({ school: { contactEmail: s.get('contactEmail'), phone: s.get('phone'), address: s.get('address') }, ownerJoined: owners.size > 0, usage: usage.exists ? usage.data() : {}, trialEndsMs: plnMs(x.trialEnds), nowMs });
+      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', ...p });
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, worker));
+  items.sort((a, b) => (a.daysLeft === null ? 9999 : a.daysLeft) - (b.daysLeft === null ? 9999 : b.daysLeft) || a.name.localeCompare(b.name));
+  const total = converted + trials.length + lost;
+  return { items, trialCount: trials.length, converted, lost, conversionPct: total ? Math.round(converted / total * 100) : 0, atRisk: items.filter((x) => x.atRisk).length, truncated: trials.length > 300 || snap.size > 3000, now: nowMs };
+});
+
+exports.adminLimitsReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('schools').select('name', 'archived').limit(3001).get(); const all = snap.docs.slice(0, 3000).filter((s) => s.get('archived') !== true);
+  const rows = [];
+  for (let i = 0; i < all.length; i += 150) {
+    const part = all.slice(i, i + 150); const docs = await db.getAll(...part.flatMap((s) => [db.doc('schools/' + s.id + '/billing/main'), db.doc('schools/' + s.id + '/usage/main')]));
+    part.forEach((s, k) => { const b = docs[k * 2]; if (!b.exists) return; const u = docs[k * 2 + 1]; rows.push({ id: s.id, name: String(s.get('name') || ''), plan: b.data().plan || '', ...limitRowOf({ billing: b.data(), usage: u.exists ? u.data() : {} }) }); });
+  }
+  rows.sort((a, b) => b.worstPct - a.worstPct || a.name.localeCompare(b.name));
+  const count = (lvl) => rows.filter((r) => r.worst === lvl).length;
+  return { items: rows.slice(0, 200), over: count('over'), warn: count('warn'), total: rows.length, truncated: snap.size > 3000,
+    note: 'Student and staff limits are enforced by the database rules. The storage limit is enforced for records saved in the database; file uploads to Cloud Storage are checked for size and type only, so storage use here is a report, not a hard stop.' };
+});
+
+exports.adminEntitlementsPublish = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const reason = plnReason(d.reason); let ids;
+  if (d.schoolId) { const id = plnSchoolId(d.schoolId); if (!(await db.doc('schools/' + id).get()).exists) throw new HttpsError('not-found', 'Unknown school.'); ids = [id]; }
+  else { const snap = await db.collection('schools').select('archived').limit(3001).get(); ids = snap.docs.slice(0, 3000).filter((s) => s.get('archived') !== true).map((s) => s.id); }
+  const count = await entitlementsPublish(ids);
+  await db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action: 'entitlements-publish', schoolId: d.schoolId ? ids[0] : '', tenantId: '', reason, detail: JSON.stringify({ schools: count }).slice(0, 500), at: Timestamp.now() });
+  return { ok: true, schools: count };
+});
+
+exports.adminPlanList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('plans').limit(200).get();
+  return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || d.id), active: x.active === true, monthlyPrice: plnN(x.monthlyPrice), studentLimit: plnN(x.studentLimit), staffLimit: plnN(x.staffLimit), storageMb: plnN(x.storageMb) }; }).sort((a, b) => a.monthlyPrice - b.monthlyPrice || a.id.localeCompare(b.id)) };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

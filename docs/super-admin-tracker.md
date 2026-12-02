@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1, M2-B2 and M2-B3 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B4 are pending commit. Last full test run: **859 pass, 0 fail** (owner run, 2 Dec 2026, about 10:35 IST; M2-B1 not yet included).
 
 ## How statuses are decided
 
@@ -110,3 +110,4 @@ Overall verified percentage = 81 / 300 = **27.0%**.
 | M2-B1 | 2 Dec 2026 | Revenue analytics on the server: adminRevenueAnalytics (MRR, ARR, total revenue, monthly collections, new subscriptions, trial conversion, churn, plan-wise revenue, receivable ageing); Revenue analytics screen rebuilt; stale page titles fixed; dashboard retry message (SA-051 to 058 and SA-228 built, move to Verified after the owner emulator run) | 10 pure tests pass here; 3 emulator tests to run on the owner machine | pending commit |
 | M2-B2 | 2 Dec 2026 | Billing core: invoice state fixed (old paid invoices counted, past-due invoices shown overdue), account statements, credit and debit notes, coupons, plan-change proration quote, GST settings, month closing, revenue forecast; Statements and notes screen (SA-044, SA-222 to 226, SA-229, SA-230 built; they move to Verified after the owner emulator run) | 18 + 3 tests pass here; 6 emulator tests to run on the owner machine | pending commit |
 | M2-B3 | 2 Dec 2026 | AZIZ business expenses: expense ledger (add, void, list), recurring costs with a nightly job, category costs for hosting, domain, Firebase, salaries, contractors, marketing and commissions, cash-basis profit and loss with gross and operating margins and product rows; Business expenses screen (SA-211 to SA-220 built; they move to Verified after the owner emulator run) | 16 tests pass here; run on the owner machine next | pending commit |
+| M2-B4 | 2 Dec 2026 | Plans and trials on the server: plan change with proration quote, contract check and entitlements refresh; trial extension; trial progress overview; plan limits report; entitlements publish; Plan tools screen (SA-037 to 039, 122, 124 built and kept Partial: storage uploads are not hard-stopped and the old browser plan-change path remains) | 18 tests pass here; emulator run pending | pending commit |
