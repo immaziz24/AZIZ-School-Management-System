@@ -536,11 +536,10 @@ admin.billing.addEventListener('submit', (event) => {
   for (const k of ['graceDays', 'studentLimit', 'staffLimit', 'storageMb', 'monthlyPrice']) if (f[k].value !== '') data[k] = Number(f[k].value);
   if (f.trialEnds.value) data.trialEnds = Timestamp.fromDate(new Date(f.trialEnds.value + 'T23:59:59'));
   if (f.renewsOn.value) data.renewsOn = f.renewsOn.value;
-  if (f.legalHold.checked) data.legalHold = true;
-  if (f.autoBilling.checked) data.autoBilling = true;
+  data.legalHold = f.legalHold.checked; data.autoBilling = f.autoBilling.checked;
   if (f.note.value.trim()) data.note = f.note.value.trim();
   if (['suspended', 'cancelled'].includes(data.status) && !confirm('Make this school read-only for its owner?')) return;
-  run(admin.status, async () => { await setDoc(doc(db, 'schools', chosenSchool, 'billing', 'main'), data); await loadAdmin(); await openSchool(chosenSchool); }, 'Plan saved.');
+  run(admin.status, async () => { await setDoc(doc(db, 'schools', chosenSchool, 'billing', 'main'), data, { merge: true }); await loadAdmin(); await openSchool(chosenSchool); }, 'Plan saved.');
 });
 admin.invoiceForm.addEventListener('submit', (event) => {
   event.preventDefault();

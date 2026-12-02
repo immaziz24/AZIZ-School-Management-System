@@ -437,26 +437,11 @@ async function editSchool(school) {
   return true;
 }
 
-async function applyPlan(school) {
-  if (!S.plans.length) { toast('Create a plan first (Plans and pricing).'); return false; }
-  const v = await formDialog({
-    title: 'Change plan for ' + school.name, ok: 'Apply plan',
-    note: 'The school\'s student, staff and storage limits and monthly price are set from the plan.',
-    fields: [{ key: 'plan', label: 'Plan', type: 'select', options: S.plans.filter((p) => p.active).map((p) => [p.id, p.name + ' (' + money(p.monthlyPrice) + '/month)']), value: school.billing ? school.billing.plan : undefined }, REASON],
-  });
-  if (!v) return false;
-  const plan = S.plans.find((p) => p.id === v.plan);
-  const fields = { plan: plan.id, studentLimit: plan.studentLimit, staffLimit: plan.staffLimit, storageMb: plan.storageMb, monthlyPrice: plan.monthlyPrice };
-  if (!school.billing || school.billing.plan === 'trial' || !school.billing.startedOn) fields.startedOn = today();
-  if (school.billing && school.billing.status === 'trial') fields.status = 'active';
-  const batch = writeBatch(db);
-  const ref = doc(db, 'schools', school.id, 'billing', 'main');
-  if (school.billing) batch.update(ref, fields); else batch.set(ref, { ...fields, status: 'active' });
-  audit(batch, 'change-plan', school.id, v.reason, JSON.stringify({ before: school.billing ? school.billing.plan : null, after: plan.id }));
-  await batch.commit();
-  try { await publishEntitlements([school], await loadCatalogue()); } catch { /* the plan change stands; Apply to all schools fixes it */ }
-  toast('Plan applied.');
-  return true;
+// Plan changes are made on the server (Plan tools), which checks the contract, the limits and the proration. This old browser path no longer writes the plan.
+async function applyPlan() {
+  toast('Plan changes are made in Plan tools, which checks the contract and limits on the server.');
+  location.hash = '#/plantools';
+  return false;
 }
 
 async function setStatus(school, status) {
