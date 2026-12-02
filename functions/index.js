@@ -5861,6 +5861,59 @@ exports.activityPrune = onSchedule({ schedule: '45 4 * * *', timeZone: 'Asia/Kol
   logger.info('activity pruned', removed);
 });
 
+// --- cost attribution rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B4 (SA-251 to SA-255): Google only reports Firestore, Functions and sign-in numbers for the whole project, never per account.
+// So each account is given a SHARE of the project figures, worked out from how much it is used (app opens), and every figure here is an estimate.
+const CA_RATES = { reads: 0.03, writes: 0.09, deletes: 0.01 };
+const caRound = (n, d) => { const m = Math.pow(10, d); return Math.round((Number(n) || 0) * m) / m; };
+const caSum = (list, key) => (list || []).reduce((t, x) => t + (Number(x && x[key]) || 0), 0);
+function caShares(tenants) {
+  const rows = tenants || []; const opens = caSum(rows, 'opens'); const users = caSum(rows, 'users'); const records = caSum(rows, 'records');
+  const basis = opens > 0 ? 'activity' : (records > 0 ? 'records' : 'none');
+  return rows.map((t) => ({ tenantId: t.tenantId, usage: basis === 'activity' ? (Number(t.opens) || 0) / opens : (basis === 'records' ? (Number(t.records) || 0) / records : 0), people: users > 0 ? (Number(t.users) || 0) / users : (basis === 'records' && records > 0 ? (Number(t.records) || 0) / records : 0), basis }));
+}
+function caServiceCosts(services) {
+  const pick = (re) => caRound((services || []).filter((s) => re.test(String(s.name || ''))).reduce((t, s) => t + (Number(s.cost) || 0), 0), 2);
+  return { firestore: pick(/firestore/i), functions: pick(/functions|cloud run/i), auth: pick(/identity platform|authentication/i) };
+}
+function costAttribution({ tenants, usage, services, tcPct }) {
+  const u = { reads: Number((usage || {}).reads) || 0, writes: Number((usage || {}).writes) || 0, deletes: Number((usage || {}).deletes) || 0 };
+  const tc = (Number.isInteger(tcPct) && tcPct >= 1 && tcPct <= 100 ? tcPct : 100) / 100; const cost = caServiceCosts(services);
+  const w = { reads: u.reads * CA_RATES.reads, writes: u.writes * CA_RATES.writes, deletes: u.deletes * CA_RATES.deletes }; const wt = w.reads + w.writes + w.deletes;
+  const part = (k) => (wt > 0 ? w[k] / wt : 0); const shares = caShares(tenants); const byId = new Map((tenants || []).map((t) => [t.tenantId, t]));
+  const rows = shares.map((s) => { const t = byId.get(s.tenantId) || {};
+    const r = { tenantId: s.tenantId, name: t.name || '', type: t.type || '', sharePct: caRound(s.usage * 100, 2), reads: Math.round(u.reads * tc * s.usage), writes: Math.round(u.writes * tc * s.usage), deletes: Math.round(u.deletes * tc * s.usage),
+      readCost: caRound(cost.firestore * tc * part('reads') * s.usage, 2), writeCost: caRound(cost.firestore * tc * part('writes') * s.usage, 2), deleteCost: caRound(cost.firestore * tc * part('deletes') * s.usage, 2), functionsCost: caRound(cost.functions * tc * s.usage, 2), authCost: caRound(cost.auth * tc * s.people, 2) };
+    r.totalCost = caRound(r.readCost + r.writeCost + r.deleteCost + r.functionsCost + r.authCost, 2); return r; })
+    .sort((a, b) => b.totalCost - a.totalCost || b.reads - a.reads || String(a.tenantId).localeCompare(String(b.tenantId)));
+  const allocated = { reads: caSum(rows, 'reads'), writes: caSum(rows, 'writes'), deletes: caSum(rows, 'deletes'), cost: caRound(caSum(rows, 'totalCost'), 2) };
+  return { rows, basis: shares.length ? shares[0].basis : 'none', project: { ...u, firestoreCost: cost.firestore, functionsCost: cost.functions, authCost: cost.auth }, allocated, tcPct: Math.round(tc * 100) };
+}
+// --- cost attribution rules end ---
+
+const COST_ATTR_DOC = 'platformConfig/costAttribution';
+exports.adminCostAttribution = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const from = actDays(nowMs, 30)[0];
+  const [usageSnap, costSnap, cfgSnap, instSnap, actSnap] = await Promise.all([db.doc('platformJobs/usage').get(), db.doc('platformJobs/cost').get(), db.doc(COST_ATTR_DOC).get(), db.collection('institutions').limit(2001).get(), db.collection('platformActivity').where('day', '>=', from).limit(20001).get()]);
+  const usageDoc = usageSnap.exists ? usageSnap.data() : null; const costDoc = costSnap.exists ? costSnap.data() : null; const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+  const days = usageDoc && usageDoc.ok ? (usageDoc.days || []).slice(0, 30) : []; const usage = { reads: caSum(days, 'reads'), writes: caSum(days, 'writes'), deletes: caSum(days, 'deletes') };
+  const opens = new Map(); const people = new Map();
+  for (const d of actSnap.docs.slice(0, 20000)) { const r = d.data(); if (!r.tenantId) continue; opens.set(r.tenantId, (opens.get(r.tenantId) || 0) + (Number(r.opens) || 0)); if (!people.has(r.tenantId)) people.set(r.tenantId, new Set()); people.get(r.tenantId).add(r.uid); }
+  const tenants = instSnap.docs.slice(0, 2000).map((d) => { const x = d.data(); return { tenantId: d.id, name: x.name || '', type: x.type, opens: opens.get(d.id) || 0, users: people.has(d.id) ? people.get(d.id).size : 0, records: estimateRecords(x.usage).records }; }).filter((t) => t.type === 'tuition' || t.type === 'coaching');
+  const out = costAttribution({ tenants, usage, services: costDoc && costDoc.ok ? costDoc.services : [], tcPct: cfg.tuitionCoachingPct });
+  const currency = costDoc && costDoc.ok && costDoc.months && costDoc.months[0] ? costDoc.months[0].currency || '' : '';
+  return { ...out, rows: out.rows.slice(0, 100), accounts: out.rows.length, currency, haveUsage: days.length > 0, usageDays: days.length, haveCost: !!(costDoc && costDoc.ok && (costDoc.services || []).length), costHint: costDoc && !costDoc.ok ? String(costDoc.hint || costDoc.error || '').slice(0, 300) : '', usageHint: usageDoc && !usageDoc.ok ? String(usageDoc.hint || usageDoc.error || '').slice(0, 300) : '', tcPctSet: Number.isInteger(cfg.tuitionCoachingPct), truncated: actSnap.size > 20000 || instSnap.size > 2000, now: nowMs };
+});
+
+// The share of the project's Firestore, Functions and sign-in use that belongs to tuition and coaching accounts (the rest is schools and the platform itself).
+exports.adminCostAttributionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {};
+  const pct = data.tuitionCoachingPct; if (!Number.isInteger(pct) || pct < 1 || pct > 100) throw new HttpsError('invalid-argument', 'The share is a whole number from 1 to 100.');
+  const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  await db.runTransaction(async (tx) => { tx.set(db.doc(COST_ATTR_DOC), { tuitionCoachingPct: pct, changedBy: uid, changedAt: Timestamp.now() }, { merge: true }); accessAudit(tx, uid, email, 'cost-share-set', '', why.reason, { tuitionCoachingPct: pct }); });
+  return { tuitionCoachingPct: pct };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
