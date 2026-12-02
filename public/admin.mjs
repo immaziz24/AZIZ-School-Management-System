@@ -165,7 +165,7 @@ function buildAlerts() {
     if (b.storageMb && s.usage && s.usage.storageMb && s.usage.storageMb / b.storageMb >= 0.9) alerts.push({ level: 'warn', school: s, text: 'Storage is at ' + Math.round(s.usage.storageMb / b.storageMb * 100) + '% of its limit' });
     if (b.studentLimit && s.usage && s.usage.students && s.usage.students / b.studentLimit >= 0.9) alerts.push({ level: 'warn', school: s, text: 'Students are at ' + Math.round(s.usage.students / b.studentLimit * 100) + '% of the plan limit' });
   }
-  S.alerts = alerts;
+  S.alerts = alerts; S.alertsTotal = null;
   updateBell();
 }
 function fillSwitcher() {
@@ -183,32 +183,40 @@ function stat(label, value, hint) { return h('div', { class: 'card stat' }, h('b
 
 async function viewDashboard() {
   setCrumbs('Dashboard');
-  view().replaceChildren(loading('Loading schools and billing.'));
-  await loadSchools();
-  const count = (status) => S.schools.filter((s) => !s.archived && statusOf(s) === status).length;
-  const students = S.schools.reduce((t, s) => t + (s.usage ? Number(s.usage.students) || 0 : 0), 0);
-  const staff = S.schools.reduce((t, s) => t + (s.usage ? Number(s.usage.staff) || 0 : 0), 0);
-  const mrr = S.schools.reduce((t, s) => t + (!s.archived && s.billing && s.billing.status === 'active' ? Number(s.billing.monthlyPrice) || 0 : 0), 0);
-  const outstanding = S.schools.reduce((t, s) => t + s.unpaid.reduce((a, i) => a + (Number(i.amount) || 0), 0), 0);
-  const overdueN = S.schools.reduce((t, s) => t + s.unpaid.filter((i) => i.status === 'overdue').length, 0);
-  const suspended = count('suspended') + count('cancelled');
+  view().replaceChildren(loading('Working out the numbers on the server.'));
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+  const r = await httpsCallable(getFunctions(app, 'asia-south1'), 'adminDashboardSummary')({}).then((x) => x.data);
+  const sc = r.schools; const tu = r.institutions.tuition; const co = r.institutions.coaching;
+  // The bell counts these alerts too, so it is right on the first page without loading every school.
+  S.alerts = r.alerts.map((a) => ({ level: a.level, text: a.text, school: { id: a.id, name: a.name }, family: a.family }));
+  S.alertsTotal = r.alertCount; updateBell();
+  const alertLink = (a) => (a.family === 'school' ? '#/school/' + encodeURIComponent(a.id) : '#/institutions/' + encodeURIComponent(a.id));
+  const notes = [];
+  if (r.truncated) notes.push('The list is very large, so only the first accounts are counted. Ask for the next dashboard batch.');
+  if (r.incompleteSchools) notes.push(num(r.incompleteSchools) + ' school(s) could not be read for invoices, so payment figures may be a little low.');
   view().replaceChildren(
     h('h2', {}, 'Command dashboard'),
-    h('p', { class: 'muted' }, 'Live numbers from every registered school.'),
+    h('p', { class: 'muted' }, 'Live numbers from every school, tuition teacher and coaching centre.'),
+    ...(notes.length ? [h('div', { class: 'card' }, notes.map((n) => h('div', { class: 'muted' }, n)))] : []),
     h('div', { class: 'grid' },
-      stat('Total schools', num(S.schools.length)),
-      stat('Active schools', num(count('active'))),
-      stat('Trial schools', num(count('trial'))),
-      stat('Suspended or cancelled', num(suspended)),
-      stat('Archived', num(S.schools.filter((s) => s.archived).length)),
-      stat('Students', num(students), 'from each school\'s usage record'),
-      stat('Teachers and staff', num(staff), 'staff profiles, teachers included'),
-      stat('Monthly recurring revenue', money(mrr), 'active schools, monthly price'),
-      stat('Outstanding payments', money(outstanding), overdueN + ' overdue invoice(s)'),
-      stat('Alerts', num(S.alerts.length))),
+      stat('All accounts', num(r.totals.tenants), 'schools, tuition and coaching'),
+      stat('Total schools', num(sc.total)),
+      stat('Active schools', num(sc.active)),
+      stat('Trial schools', num(sc.trial)),
+      stat('Suspended or cancelled', num(sc.suspended + sc.cancelled)),
+      stat('Archived', num(sc.archived)),
+      stat('Tuition teachers', num(tu.total), num(tu.active) + ' active, ' + num(tu.suspended) + ' suspended'),
+      stat('Coaching centres', num(co.total), num(co.active) + ' active, ' + num(co.suspended) + ' suspended'),
+      stat('Students', num(r.totals.students), 'schools ' + num(sc.students) + ', tuition ' + num(tu.students) + ', coaching ' + num(co.students)),
+      stat('Teachers and staff', num(sc.staff + tu.teachers + co.teachers), 'school staff plus extra teachers on tuition and coaching'),
+      stat('Monthly recurring revenue', money(r.money.mrr), 'active schools, monthly price (tuition and coaching not included yet)'),
+      stat('Collected this month', money(r.money.collectedThisMonth), 'school invoices paid since ' + r.monthStart),
+      stat('Outstanding payments', money(r.money.outstanding), num(r.money.overdueCount) + ' overdue invoice(s)'),
+      stat('Alerts', num(r.alertCount))),
     h('div', { class: 'card' }, h('h3', {}, 'Alerts'),
-      S.alerts.length ? S.alerts.slice(0, 50).map((a) => h('div', { class: 'alert' }, h('span', { class: 'pill ' + a.level }, a.level === 'bad' ? 'Act' : 'Watch'),
-        h('a', { href: '#/school/' + a.school.id }, a.school.name), h('span', { class: 'muted' }, a.text))) : h('div', { class: 'empty' }, 'No alerts. Every school looks healthy.')),
+      r.alerts.length ? r.alerts.map((a) => h('div', { class: 'alert' }, h('span', { class: 'pill ' + a.level }, a.level === 'bad' ? 'Act' : 'Watch'),
+        h('a', { href: alertLink(a) }, a.name), h('span', { class: 'muted' }, (a.family === 'school' ? '' : (a.family === 'coaching' ? 'Coaching: ' : 'Tuition: ')) + a.text))) : h('div', { class: 'empty' }, 'No alerts. Every account looks healthy.'),
+      r.alertCount > r.alerts.length ? h('div', { class: 'muted' }, 'Showing the first ' + r.alerts.length + ' of ' + num(r.alertCount) + ' alerts.') : null),
     ...((S.opsAlerts || []).length ? [h('div', { class: 'card' }, h('h3', {}, 'Operations alerts'), S.opsAlerts.map((a) => h('div', { class: 'alert' }, h('span', { class: 'pill ' + a.level }, a.level === 'bad' ? 'Act' : 'Watch'), h('a', { href: a.href }, a.text))))] : []));
 }
 
@@ -1538,7 +1546,7 @@ function firstAllowedRoute() {
   return ['support', 'billing', 'reports', 'audit', 'incidents', 'infra', 'backups'].find(routeAllowed) || 'denied';
 }
 function updateBell() {
-  const total = S.alerts.length + (S.opsAlerts ? S.opsAlerts.length : 0);
+  const total = (S.alertsTotal === null || S.alertsTotal === undefined ? S.alerts.length : S.alertsTotal) + (S.opsAlerts ? S.opsAlerts.length : 0);
   const bell = $('bellN'); bell.textContent = total; bell.hidden = total === 0;
 }
 

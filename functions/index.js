@@ -4508,6 +4508,89 @@ function dirRow(coll, id, d, billing) {
 const dirStatusOk = (row, status) => !status || row.status === status;
 // --- directory rules end ---
 
+// --- dashboard rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const DASH_ALERT_CAP = 100;
+const dashN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+function dashMonthStart(nowMs) { return new Date(nowMs + 330 * 60000).toISOString().slice(0, 8) + '01'; }
+function dashStatus(s) { return s.archived ? 'archived' : (s.billing && s.billing.status) || 'no plan'; }
+// schools: [{ id, name, archived, billing, usage, unpaid: [{ amount, status }], paid: [{ amountPaid }] }]; institutions: [{ id, name, type, status, usage, limits }]
+function dashAggregate({ schools, institutions, nowMs }) {
+  const sc = { total: schools.length, archived: 0, active: 0, trial: 0, suspended: 0, cancelled: 0, noPlan: 0, students: 0, staff: 0 };
+  const money = { mrr: 0, outstanding: 0, overdueCount: 0, collectedThisMonth: 0 };
+  const alerts = [];
+  for (const s of schools) {
+    const st = dashStatus(s); const b = s.billing || {}; const u = s.usage || {};
+    if (st === 'archived') sc.archived++; else if (st === 'no plan') sc.noPlan++; else if (st in sc) sc[st]++;
+    sc.students += dashN(u.students); sc.staff += dashN(u.staff);
+    if (st === 'active') money.mrr += dashN(b.monthlyPrice);
+    const unpaid = s.unpaid || []; let overdueSum = 0; let overdueN = 0;
+    for (const i of unpaid) { money.outstanding += dashN(i.amount); if (i.status === 'overdue') { overdueN++; overdueSum += dashN(i.amount); } }
+    money.overdueCount += overdueN;
+    for (const p of s.paid || []) money.collectedThisMonth += dashN(p.amountPaid);
+    const at = (level, text) => alerts.push({ level, family: 'school', id: s.id, name: s.name || s.id, text });
+    if (overdueN) at('bad', overdueN + ' overdue invoice(s), ₹' + overdueSum.toLocaleString('en-IN'));
+    if ((st === 'suspended' || st === 'cancelled')) at('bad', 'School is ' + st);
+    if (st === 'trial' && b.trialEndsMs) { const days = Math.ceil((dashN(b.trialEndsMs) - nowMs) / 86400000); if (days <= 7) at('warn', days < 0 ? 'Trial ended ' + (-days) + ' day(s) ago' : 'Trial ends in ' + days + ' day(s)'); }
+    if (b.storageMb && u.storageMb && u.storageMb / b.storageMb >= 0.9) at('warn', 'Storage is at ' + Math.round(u.storageMb / b.storageMb * 100) + '% of its limit');
+    if (b.studentLimit && u.students && u.students / b.studentLimit >= 0.9) at('warn', 'Students are at ' + Math.round(u.students / b.studentLimit * 100) + '% of the plan limit');
+  }
+  const blank = () => ({ total: 0, active: 0, suspended: 0, other: 0, students: 0, teachers: 0 });
+  const ins = { tuition: blank(), coaching: blank() };
+  for (const i of institutions) {
+    const fam = i.type === 'coaching' ? 'coaching' : 'tuition'; const g = ins[fam]; const u = i.usage || {}; const l = i.limits || {};
+    const status = i.status || 'active';
+    g.total++; if (status === 'active') g.active++; else if (status === 'suspended') g.suspended++; else g.other++;
+    g.students += dashN(u.activeStudents); g.teachers += dashN(u.extraTeachers);
+    if (status === 'suspended') alerts.push({ level: 'bad', family: fam, id: i.id, name: i.name || i.id, text: 'Account is suspended' });
+    if (l.activeStudents && u.activeStudents && u.activeStudents / l.activeStudents >= 0.9) alerts.push({ level: 'warn', family: fam, id: i.id, name: i.name || i.id, text: 'Students are at ' + Math.round(u.activeStudents / l.activeStudents * 100) + '% of the plan limit' });
+  }
+  alerts.sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1));
+  return { schools: sc, institutions: ins, totals: { tenants: sc.total + ins.tuition.total + ins.coaching.total, students: sc.students + ins.tuition.students + ins.coaching.students },
+    money, alertCount: alerts.length, alerts: alerts.slice(0, DASH_ALERT_CAP), monthStart: dashMonthStart(nowMs) };
+}
+// --- dashboard rules end ---
+
+// Mark 1 batch B3 (SA-001 to SA-010): the dashboard numbers are worked out on the server in one call, for schools and for tuition and coaching accounts.
+// Schools are read by id in batches (no per-school round trips from the browser). Money stays in whole rupees, as the plans and invoices store it.
+exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const nowMs = Date.now(); const monthStart = dashMonthStart(nowMs);
+  const [schoolSnap, instSnap] = await Promise.all([
+    db.collection('schools').select('name', 'archived').limit(3001).get(),
+    db.collection('institutions').select('name', 'type', 'status', 'usage', 'limits').limit(5001).get(),
+  ]);
+  const schoolDocs = schoolSnap.docs.slice(0, 3000); let incomplete = 0;
+  const schools = schoolDocs.map((d) => ({ id: d.id, name: String(d.get('name') || ''), archived: d.get('archived') === true, billing: null, usage: null, unpaid: [], paid: [] }));
+  for (let i = 0; i < schools.length; i += 300) {
+    const part = schools.slice(i, i + 300);
+    const refs = part.flatMap((s) => [db.doc('schools/' + s.id + '/billing/main'), db.doc('schools/' + s.id + '/usage/main')]);
+    const docs = refs.length ? await db.getAll(...refs) : [];
+    part.forEach((s, k) => {
+      const b = docs[k * 2]; const u = docs[k * 2 + 1];
+      if (b.exists) { const x = b.data(); s.billing = { status: x.status, plan: x.plan, monthlyPrice: x.monthlyPrice, storageMb: x.storageMb, studentLimit: x.studentLimit, trialEndsMs: x.trialEnds && x.trialEnds.toMillis ? x.trialEnds.toMillis() : 0 }; }
+      if (u.exists) s.usage = u.data();
+    });
+  }
+  let next = 0;
+  const worker = async () => {
+    while (next < schools.length) {
+      const s = schools[next++];
+      try {
+        const base = db.collection('schools/' + s.id + '/invoices');
+        const [unpaid, paid] = await Promise.all([
+          base.where('status', 'in', ['due', 'overdue']).select('amount', 'status').get(),
+          base.where('paidOn', '>=', monthStart).select('amountPaid').get(),
+        ]);
+        s.unpaid = unpaid.docs.map((x) => x.data()); s.paid = paid.docs.map((x) => x.data());
+      } catch (error) { incomplete++; logger.warn('Dashboard could not read the invoices of one school', error); }
+    }
+  };
+  await Promise.all(Array.from({ length: 15 }, worker));
+  const institutions = instSnap.docs.slice(0, 5000).map((d) => ({ id: d.id, name: String(d.get('name') || ''), type: d.get('type'), status: d.get('status'), usage: d.get('usage') || {}, limits: d.get('limits') || {} }));
+  const result = dashAggregate({ schools, institutions, nowMs });
+  return { ...result, now: nowMs, truncated: schoolSnap.size > 3000 || instSnap.size > 5000, incompleteSchools: incomplete };
+});
+
 // Mark 1 batch B2 (SA-151, SA-012, SA-013, SA-169): one directory of every school, tuition teacher and coaching centre, read a page at a time.
 // Pages are cut by document id, so the cost of a page does not grow with the number of tenants. Billing is read only for the schools on the page.
 exports.adminDirectoryList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
