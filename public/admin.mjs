@@ -181,6 +181,12 @@ function setCrumbs(...parts) {
 }
 function stat(label, value, hint) { return h('div', { class: 'card stat' }, h('b', {}, value), h('span', {}, label), hint ? h('div', { class: 'muted', style: 'font-size:.78rem' }, hint) : null); }
 
+// Server functions used for access changes. They check the platform administrator and a recent second factor, and write the audit entry themselves.
+async function serverCall(name, data) {
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+  try { return (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data; }
+  catch (e) { throw new Error(e && e.message && !/^internal$/i.test(e.message) ? String(e.message).replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.'); }
+}
 async function viewDashboard() {
   setCrumbs('Dashboard');
   view().replaceChildren(loading('Working out the numbers on the server.'));
@@ -366,6 +372,7 @@ async function viewSchool(id) {
     h('td', {}, h('div', { class: 'row' },
       o.kind === 'invite' ? h('button', { class: 'btn sm red', onclick: () => guarded(async () => { if (await revokeInvite(school, o)) await refresh(); }) }, 'Revoke') : [
         h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await toggleOwner(school, o)) await refresh(); }) }, o.active ? 'Deactivate' : 'Activate'),
+        o.active && owners.filter((x) => x.kind === 'member' && x.active).length > 1 ? h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await completeTransfer(school, o)) await refresh(); }) }, 'Keep only this owner') : null,
         o.email ? h('button', { class: 'btn sm', onclick: () => guarded(() => resetPassword(school, o)) }, 'Send password reset') : null]))));
   const ownersCard = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { style: 'flex:1' }, 'Owners'),
     h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await inviteOwner(school, false)) await refresh(); }) }, 'Invite owner'),
@@ -477,7 +484,7 @@ async function archiveSchool(school) {
 async function inviteOwner(school, transfer) {
   const v = await formDialog({
     title: transfer ? 'Transfer ownership of ' + school.name : 'Invite an owner to ' + school.name, ok: 'Send invitation',
-    note: transfer ? 'The new owner signs in, verifies the email and accepts. After that, deactivate the previous owner here.' : 'The person signs in with this email, verifies it and accepts.',
+    note: transfer ? 'The new owner signs in, verifies the email and accepts. After that, open the school and press "Keep only this owner" on the new owner to finish.' : 'The person signs in with this email, verifies it and accepts.',
     fields: [{ key: 'email', label: 'New owner email', type: 'email', required: true, pattern: /^[^@\sA-Z]+@[^@\sA-Z]+$/, patternText: 'Use a lowercase email address.' }, REASON],
   });
   if (!v) return false;
@@ -505,11 +512,17 @@ async function toggleOwner(school, owner) {
   const v = await formDialog({ title: (next ? 'Activate' : 'Deactivate') + ' owner ' + (owner.email || owner.uid.slice(0, 8)), ok: next ? 'Activate' : 'Deactivate',
     note: next ? '' : 'This owner can no longer use ' + school.name + '. Make sure another active owner exists first.', fields: [REASON] });
   if (!v) return false;
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'schools', school.id, 'members', owner.uid), { active: next });
-  audit(batch, next ? 'activate-owner' : 'deactivate-owner', school.id, v.reason, JSON.stringify({ owner: owner.uid, email: owner.email }));
-  await batch.commit();
-  toast('Owner ' + (next ? 'activated.' : 'deactivated.'));
+  const r = await serverCall('adminOwnerSetActive', { schoolId: school.id, ownerUid: owner.uid, active: next, reason: v.reason });
+  toast('Owner ' + (next ? 'activated.' : 'deactivated' + (r.sessionsRevoked ? ' and signed out everywhere.' : '.')));
+  return true;
+}
+
+async function completeTransfer(school, keep) {
+  const v = await formDialog({ title: 'Make ' + (keep.email || keep.uid.slice(0, 8)) + ' the only owner of ' + school.name, ok: 'Complete transfer',
+    note: 'Every other active owner of this school is deactivated and signed out. Do this after the new owner has accepted the invitation.', fields: [REASON] });
+  if (!v) return false;
+  const r = await serverCall('adminOwnerTransferComplete', { schoolId: school.id, keepUid: keep.uid, reason: v.reason });
+  toast(r.deactivated ? 'Transfer complete. ' + r.deactivated + ' previous owner(s) deactivated.' : 'Nothing to do: this is already the only active owner.');
   return true;
 }
 
@@ -1911,10 +1924,8 @@ async function viewStaff() {
   const setStatus = (m, status) => guarded(async () => {
     const v = await formDialog({ title: (status === 'revoked' ? 'Revoke access for ' : 'Restore access for ') + m.email, note: status === 'revoked' ? 'They lose all access at once. Their past actions stay in the audit log.' : 'They get back the role and permissions they had.', ok: status === 'revoked' ? 'Revoke access' : 'Restore access', fields: [REASON] });
     if (!v) return;
-    const batch = writeBatch(db);
-    const auditId = audit(batch, status === 'revoked' ? 'staff-revoke' : 'staff-restore', '', v.reason, m.email);
-    batch.update(doc(db, 'platformStaff', m.uid), { status, revokedAt: status === 'revoked' ? serverTimestamp() : deleteField(), changedAt: serverTimestamp(), auditId });
-    await batch.commit(); toast(status === 'revoked' ? 'Access revoked.' : 'Access restored.'); await viewStaff();
+    const r = await serverCall('adminStaffSetStatus', { staffUid: m.uid, status, reason: v.reason });
+    toast(status === 'revoked' ? (r.sessionsRevoked ? 'Access revoked and the person was signed out everywhere.' : 'Access revoked. Signing them out everywhere did not complete; they cannot use the admin pages either way.') : 'Access restored.'); await viewStaff();
   });
   const setInvite = (i, status) => guarded(async () => {
     const batch = writeBatch(db);

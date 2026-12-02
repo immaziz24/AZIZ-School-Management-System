@@ -4550,6 +4550,85 @@ function dashAggregate({ schools, institutions, nowMs }) {
 }
 // --- dashboard rules end ---
 
+// --- account access rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const ACCESS_UID = /^[A-Za-z0-9_-]{6,128}$/;
+function staffStatusPlan(current, wanted) {
+  if (wanted !== 'active' && wanted !== 'revoked') return { ok: false, error: 'Choose revoke or restore.' };
+  if (current !== 'active' && current !== 'revoked') return { ok: false, error: 'This staff record has an unknown status.' };
+  if (current === wanted) return { ok: true, change: false, revokeSessions: false };
+  return { ok: true, change: true, revokeSessions: wanted === 'revoked' };
+}
+// members: [{ uid, role, active }]. Turning off the only active owner is refused, so a school is never left with nobody in charge.
+function ownerChangePlan(members, targetUid, wantActive) {
+  const owners = members.filter((m) => m.role === 'owner'); const target = owners.find((m) => m.uid === targetUid);
+  if (!target) return { ok: false, error: 'That person is not an owner of this school.' };
+  if ((target.active === true) === (wantActive === true)) return { ok: true, change: false, revokeSessions: false };
+  if (wantActive !== true && !owners.some((m) => m.active === true && m.uid !== targetUid)) return { ok: false, error: 'This is the only active owner. Invite or activate another owner first.' };
+  return { ok: true, change: true, revokeSessions: wantActive !== true };
+}
+// Completing a transfer: one owner stays, every other active owner is switched off in the same step.
+function transferPlan(members, keepUid) {
+  const owners = members.filter((m) => m.role === 'owner'); const keep = owners.find((m) => m.uid === keepUid);
+  if (!keep || keep.active !== true) return { ok: false, error: 'The owner to keep must be an active owner of this school.' };
+  return { ok: true, deactivate: owners.filter((m) => m.active === true && m.uid !== keepUid).map((m) => m.uid) };
+}
+// --- account access rules end ---
+
+// Mark 1 batch B4 (SA-144, SA-028): staff and owner access changes made on the server. Each one is audited, needs a recent second factor,
+// and signs the affected person out (their refresh tokens are revoked) so a revoked person cannot keep a session going.
+const revokeSessions = async (uid) => { try { await getAuth().revokeRefreshTokens(uid); return true; } catch (error) { logger.error('Could not sign the person out everywhere', error); return false; } };
+const accessReason = (value) => { const reason = text(value, 300); if (reason.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return reason; };
+const accessAudit = (tx, uid, email, action, schoolId, reason, detail) => { const id = newEventId('A'); tx.set(db.doc('platformAudit/' + id), { actor: uid, actorEmail: email, action, schoolId, tenantId: '', reason, detail: JSON.stringify(detail).slice(0, 1500), at: Timestamp.now() }); return id; };
+
+exports.adminStaffSetStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const staffUid = text(d.staffUid, 128); const status = text(d.status, 10); const reason = accessReason(d.reason);
+  if (!ACCESS_UID.test(staffUid)) throw new HttpsError('invalid-argument', 'Unknown staff member.');
+  const ref = db.doc('platformStaff/' + staffUid);
+  const out = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'Unknown staff member.');
+    const plan = staffStatusPlan(snap.data().status, status); if (!plan.ok) throw new HttpsError('invalid-argument', plan.error);
+    if (!plan.change) return { unchanged: true, revokeSessions: false };
+    const auditId = accessAudit(tx, uid, email, status === 'revoked' ? 'staff-revoke' : 'staff-restore', '', reason, { staffUid, email: String(snap.data().email || '') });
+    tx.update(ref, { status, revokedAt: status === 'revoked' ? Timestamp.now() : FieldValue.delete(), changedAt: Timestamp.now(), auditId });
+    return { unchanged: false, revokeSessions: plan.revokeSessions };
+  });
+  const sessionsRevoked = out.revokeSessions ? await revokeSessions(staffUid) : false;
+  return { ok: true, unchanged: out.unchanged, sessionsRevoked };
+});
+
+const ownersOf = async (tx, schoolId) => (await tx.get(db.collection('schools/' + schoolId + '/members').where('role', '==', 'owner'))).docs.map((m) => ({ uid: m.id, role: 'owner', active: m.data().active === true }));
+
+exports.adminOwnerSetActive = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = text(d.schoolId, 40); const ownerUid = text(d.ownerUid, 128); const reason = accessReason(d.reason);
+  if (!NEW_SCHOOL_ID.test(schoolId) || !ACCESS_UID.test(ownerUid) || typeof d.active !== 'boolean') throw new HttpsError('invalid-argument', 'Unknown school or owner.');
+  const out = await db.runTransaction(async (tx) => {
+    const plan = ownerChangePlan(await ownersOf(tx, schoolId), ownerUid, d.active); if (!plan.ok) throw new HttpsError('failed-precondition', plan.error);
+    if (!plan.change) return { unchanged: true, revokeSessions: false };
+    const auditId = accessAudit(tx, uid, email, d.active ? 'activate-owner' : 'deactivate-owner', schoolId, reason, { owner: ownerUid });
+    tx.update(db.doc('schools/' + schoolId + '/members/' + ownerUid), { active: d.active });
+    return { unchanged: false, revokeSessions: plan.revokeSessions, auditId };
+  });
+  const sessionsRevoked = out.revokeSessions ? await revokeSessions(ownerUid) : false;
+  return { ok: true, unchanged: out.unchanged, sessionsRevoked };
+});
+
+exports.adminOwnerTransferComplete = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  const d = request.data || {}; const schoolId = text(d.schoolId, 40); const keepUid = text(d.keepUid, 128); const reason = accessReason(d.reason);
+  if (!NEW_SCHOOL_ID.test(schoolId) || !ACCESS_UID.test(keepUid)) throw new HttpsError('invalid-argument', 'Unknown school or owner.');
+  const dropped = await db.runTransaction(async (tx) => {
+    const plan = transferPlan(await ownersOf(tx, schoolId), keepUid); if (!plan.ok) throw new HttpsError('failed-precondition', plan.error);
+    if (!plan.deactivate.length) return [];
+    accessAudit(tx, uid, email, 'complete-ownership-transfer', schoolId, reason, { keep: keepUid, deactivated: plan.deactivate });
+    plan.deactivate.forEach((ownerUid) => tx.update(db.doc('schools/' + schoolId + '/members/' + ownerUid), { active: false }));
+    return plan.deactivate;
+  });
+  let signedOut = 0; for (const ownerUid of dropped) if (await revokeSessions(ownerUid)) signedOut++;
+  return { ok: true, deactivated: dropped.length, signedOut };
+});
+
 // Mark 1 batch B3 (SA-001 to SA-010): the dashboard numbers are worked out on the server in one call, for schools and for tuition and coaching accounts.
 // Schools are read by id in batches (no per-school round trips from the browser). Money stays in whole rupees, as the plans and invoices store it.
 exports.adminDashboardSummary = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
