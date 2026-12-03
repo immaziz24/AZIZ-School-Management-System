@@ -7208,6 +7208,81 @@ exports.recordSignupSource = onCall({ memory: '256MiB', timeoutSeconds: 30 }, as
   return { ok: true, recorded };
 });
 
+// --- monitor rules begin (pure code first, then the callables) ---
+const MN_SITE = 'https://azizschoolmanagementsystem.com';
+const MN_PATHS = ['/', '/features', '/pricing', '/about', '/contact', '/register', '/security', '/privacy', '/terms', '/admin', '/tuition', '/coaching'];
+const MN_KEEP = 56; const MN_SLOW_MS = 3000; const MN_TIMEOUT_MS = 8000; const MN_MIN_GAP_MS = 60000;
+const MN_BROWSERS = ['chrome', 'edge', 'firefox', 'safari', 'samsung', 'opera', 'ie', 'other']; const MN_OSES = ['windows', 'android', 'ios', 'macos', 'linux', 'chromeos', 'other']; const MN_DEVICES = ['mobile', 'tablet', 'desktop']; const MN_SCREENS = ['under600', 'w600', 'w1024', 'w1440', 'unknown'];
+const MN_OLD = { chrome: 90, edge: 90, firefox: 90, safari: 14, samsung: 14, opera: 76 };
+function mnUa(ua) {
+  if (typeof ua !== 'string' || !ua.trim() || /bot|crawl|spider|monitor|headless/i.test(ua)) return null; const s = ua.slice(0, 400); const ver = (re) => { const m = s.match(re); return m ? parseInt(m[1], 10) : 0; };
+  let browser = 'other'; let major = 0;
+  if (/MSIE |Trident\//.test(s)) { browser = 'ie'; major = 0; } else if (/Edg(e|A|iOS)?\//.test(s)) { browser = 'edge'; major = ver(/Edg(?:e|A|iOS)?\/(\d+)/); } else if (/OPR\/|Opera/.test(s)) { browser = 'opera'; major = ver(/OPR\/(\d+)/); } else if (/SamsungBrowser\//.test(s)) { browser = 'samsung'; major = ver(/SamsungBrowser\/(\d+)/); }
+  else if (/Firefox\/|FxiOS\//.test(s)) { browser = 'firefox'; major = ver(/(?:Firefox|FxiOS)\/(\d+)/); } else if (/CriOS\/|Chrome\//.test(s)) { browser = 'chrome'; major = ver(/(?:CriOS|Chrome)\/(\d+)/); } else if (/Safari\//.test(s) && /Version\//.test(s)) { browser = 'safari'; major = ver(/Version\/(\d+)/); }
+  let os = 'other'; if (/iPhone|iPad|iPod/.test(s)) os = 'ios'; else if (/Android/.test(s)) os = 'android'; else if (/CrOS/.test(s)) os = 'chromeos'; else if (/Windows NT/.test(s)) os = 'windows'; else if (/Mac OS X/.test(s)) os = 'macos'; else if (/Linux/.test(s)) os = 'linux';
+  let device = 'desktop'; if (/iPad|Tablet/.test(s) || (/Android/.test(s) && !/Mobile/.test(s))) device = 'tablet'; else if (/Mobi|iPhone|Android/.test(s)) device = 'mobile';
+  const old = browser === 'ie' || (MN_OLD[browser] !== undefined && major > 0 && major < MN_OLD[browser]);
+  return { browser, os, device, old };
+}
+function mnScreen(w) { const n = Number(w); if (!Number.isFinite(n) || n < 200 || n > 10000) return 'unknown'; return n < 600 ? 'under600' : n < 1024 ? 'w600' : n < 1440 ? 'w1024' : 'w1440'; }
+const mnPct = (sorted, p) => (sorted.length ? sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] : 0);
+function mnStats(history, nowMs) {
+  const rows = (Array.isArray(history) ? history : []).filter((e) => e && Array.isArray(e.results) && Number(e.atMs) > nowMs - 7 * 86400000); const by = {}; const dbl = [];
+  for (const e of rows) { if (Number.isFinite(e.dbMs) && e.dbMs >= 0) dbl.push(e.dbMs); for (const r of e.results) { if (!r || typeof r.p !== 'string') continue; (by[r.p] = by[r.p] || []).push({ at: e.atMs, s: Number(r.s) || 0, ms: Number(r.ms) || 0 }); } }
+  const routes = Object.keys(by).sort().map((p) => { const l = by[p].sort((a, b) => a.at - b.at); const good = l.filter((x) => x.s >= 200 && x.s < 300); const ms = good.map((x) => x.ms).sort((a, b) => a - b); const last = l[l.length - 1]; const prev = l[l.length - 2];
+    const lastOk = last.s >= 200 && last.s < 300; const p95 = mnPct(ms, 0.95);
+    return { path: p, checks: l.length, ok: good.length, uptimePct: Math.round((good.length / l.length) * 1000) / 10, p50: mnPct(ms, 0.5), p95, lastStatus: last.s, lastMs: last.ms, state: !lastOk ? (prev && !(prev.s >= 200 && prev.s < 300) ? 'broken' : 'failing') : p95 > MN_SLOW_MS ? 'slow' : 'ok' }; });
+  const dbs = dbl.slice().sort((a, b) => a - b); const total = routes.reduce((a, r) => a + r.checks, 0); const okAll = routes.reduce((a, r) => a + r.ok, 0);
+  return { checks: rows.length, lastCheckMs: rows.length ? Math.max(...rows.map((e) => Number(e.atMs) || 0)) : 0, routes, broken: routes.filter((r) => r.state === 'broken' || r.state === 'failing').map((r) => r.path), slow: routes.filter((r) => r.state === 'slow').map((r) => r.path), uptimePct: total ? Math.round((okAll / total) * 1000) / 10 : 0, db: { p50: mnPct(dbs, 0.5), p95: mnPct(dbs, 0.95), samples: dbs.length } };
+}
+function mnCompat(docs, nowMs, days) {
+  const from = actDays(nowMs, days)[0]; const sum = { people: 0, old: 0, browser: {}, os: {}, device: {}, screen: {} };
+  for (const d of Array.isArray(docs) ? docs : []) { if (!d || typeof d.day !== 'string' || d.day < from) continue; sum.people += Number(d.total) || 0; sum.old += Number(d.old) || 0; for (const k of ['browser', 'os', 'device', 'screen']) for (const [n, c] of Object.entries(d[k] || {})) sum[k][n] = (sum[k][n] || 0) + (Number(c) || 0); }
+  const rank = (m) => Object.entries(m).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, n]) => ({ name, n, pct: sum.people ? Math.round((n / sum.people) * 100) : 0 }));
+  return { people: sum.people, old: sum.old, oldPct: sum.people ? Math.round((sum.old / sum.people) * 100) : 0, browser: rank(sum.browser), os: rank(sum.os), device: rank(sum.device), screen: rank(sum.screen) };
+}
+async function mnProbe(fetchFn, path) {
+  const t0 = Date.now(); const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), MN_TIMEOUT_MS);
+  try { const res = await fetchFn(MN_SITE + path, { method: 'GET', redirect: 'follow', signal: ctl.signal, headers: { 'user-agent': 'AZIZ-monitor/1' } }); await res.arrayBuffer(); return { p: path, s: Number(res.status) || 0, ms: Date.now() - t0 }; } catch (e) { return { p: path, s: 0, ms: Date.now() - t0 }; } finally { clearTimeout(timer); }
+}
+async function mnRun(fetchFn) {
+  const results = []; for (let i = 0; i < MN_PATHS.length; i += 4) results.push(...await Promise.all(MN_PATHS.slice(i, i + 4).map((p) => mnProbe(fetchFn, p))));
+  const t0 = Date.now(); let dbMs = -1; try { await db.doc('platformJobs/health').get(); dbMs = Date.now() - t0; } catch (e) { dbMs = -1; }
+  const nowMs = Date.now(); const ref = db.doc('platformJobs/routes'); const entry = { atMs: nowMs, dbMs, results };
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref); const old = s.exists && Array.isArray(s.data().history) ? s.data().history : []; tx.set(ref, { history: [...old, entry].slice(-MN_KEEP), updatedMs: nowMs }); });
+  return entry;
+}
+// --- monitor rules end ---
+
+exports.routeWatch = onSchedule({ schedule: '20 */3 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => { const e = await mnRun(fetch); logger.info('route watch', e.results.filter((r) => !(r.s >= 200 && r.s < 300)).length); });
+
+exports.adminRouteCheckNow = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const s = await db.doc('platformJobs/routes').get(); if (s.exists && Date.now() - (Number(s.data().updatedMs) || 0) < MN_MIN_GAP_MS) throw new HttpsError('resource-exhausted', 'A check ran less than a minute ago. Wait a little and try again.');
+  const e = await mnRun(fetch); return { ok: true, failed: e.results.filter((r) => !(r.s >= 200 && r.s < 300)).length, checked: e.results.length };
+});
+
+exports.adminMonitorOverview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const [r, c] = await Promise.all([db.doc('platformJobs/routes').get(), db.collection('platformCompat').where('day', '>=', actDays(nowMs, 30)[0]).limit(60).get()]);
+  return { site: MN_SITE, watched: MN_PATHS.length, stats: mnStats(r.exists ? r.data().history : [], nowMs), compat: mnCompat(c.docs.map((d) => d.data()), nowMs, 30), slowMs: MN_SLOW_MS, now: nowMs };
+});
+
+exports.recordClientInfo = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireMember(request, request.data, ['owner', 'teacher']); const raw = request.rawRequest; const cls = mnUa(raw && raw.headers ? raw.headers['user-agent'] : '');
+  if (!cls) return { ok: true, recorded: false };
+  const nowMs = Date.now(); const day = actDay(nowMs); const seenRef = db.doc('platformCompatSeen/' + day + '_' + nodeCrypto.createHash('sha256').update(ctx.uid + ':' + ctx.tenantId + ':' + day).digest('hex').slice(0, 24)); const dayRef = db.doc('platformCompat/' + day); let done = false; const screen = mnScreen((request.data || {}).w);
+  await db.runTransaction(async (tx) => {
+    const [seen, cur] = await Promise.all([tx.get(seenRef), tx.get(dayRef)]); if (seen.exists) return; const d = cur.exists ? cur.data() : { day, total: 0, old: 0, browser: {}, os: {}, device: {}, screen: {} }; const bump = (m, k) => ({ ...(m || {}), [k]: ((m || {})[k] || 0) + 1 });
+    tx.set(dayRef, { day, total: (d.total || 0) + 1, old: (d.old || 0) + (cls.old ? 1 : 0), browser: bump(d.browser, cls.browser), os: bump(d.os, cls.os), device: bump(d.device, cls.device), screen: bump(d.screen, screen) }); tx.set(seenRef, { day }); done = true;
+  });
+  return { ok: true, recorded: done };
+});
+
+exports.compatPrune = onSchedule({ schedule: '55 4 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const cutoff = actDay(Date.now() - ACT_KEEP_DAYS * 86400000); let removed = 0;
+  for (const col of ['platformCompatSeen', 'platformCompat']) for (let i = 0; i < 20; i++) { const snap = await db.collection(col).where('day', '<=', cutoff).limit(400).get(); if (snap.empty) break; const batch = db.batch(); snap.docs.forEach((d) => batch.delete(d.ref)); await batch.commit(); removed += snap.size; if (snap.size < 400) break; }
+  logger.info('compat pruned', removed);
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

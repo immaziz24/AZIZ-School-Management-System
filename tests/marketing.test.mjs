@@ -76,7 +76,7 @@ function makeDb(seed) {
   return db;
 }
 const lineOf = (m) => src.slice(src.indexOf(m), src.indexOf('\n', src.indexOf(m)) + 1);
-const slice = lineOf('const TENANT_ID =') + src.slice(src.indexOf('async function requireMember'), src.indexOf('const requireInstitution')) + src.slice(src.indexOf('// --- marketing rules begin'), src.indexOf('// --- tenant 360 rules begin'));
+const slice = lineOf('const TENANT_ID =') + src.slice(src.indexOf('async function requireMember'), src.indexOf('const requireInstitution')) + src.slice(src.indexOf('// --- marketing rules begin'), src.indexOf('// --- monitor rules begin'));
 class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
 function build(seed) {
   const db = makeDb(seed); const exportsObj = {}; const seen = []; let counter = 0;

@@ -118,11 +118,18 @@ function reportUse(inst, section) {
   if (lastUse.key === key && now - lastUse.at < 300000) return; lastUse = { key, at: now };
   try { httpsCallable(fns, 'recordFeatureUse')({ tenantId: inst.tenantId, features: [section] }).catch(() => {}); } catch { /* counting only */ }
 }
+// Browser and device counting (Mark 4, batch B8): once per page load the server is told the screen width; it works out the browser group itself and keeps only counts. A failure is never shown.
+let clientSent = false;
+function reportClient(inst) {
+  if (clientSent) return; clientSent = true;
+  try { httpsCallable(fns, 'recordClientInfo')({ tenantId: inst.tenantId, w: Math.round(window.innerWidth || 0) }).catch(() => {}); } catch { /* counting only */ }
+}
 function render(mode) {
   const inst = list[chosen];
   const isTeacher = inst.role === 'teacher'; const nav = isTeacher ? NAV.teacher : NAV[inst.type];
   if (!nav.includes(current)) current = 'Dashboard';
   reportUse(inst, current);
+  reportClient(inst);
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
   const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
   const layout = h('div', { class: 'layout' });
