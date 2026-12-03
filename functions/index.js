@@ -11,7 +11,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, Timestamp, FieldValue, FieldPath } = require('firebase-admin/firestore');
+const { getFirestore, Timestamp, FieldValue, FieldPath, AggregateField } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { getMessaging } = require('firebase-admin/messaging');
 
@@ -8463,4 +8463,226 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
   const target = GATEWAY_NAME.test(name) ? exports[name] : null;
   if (!target || typeof target.run !== 'function' || !target.__endpoint || !target.__endpoint.callableTrigger) throw new HttpsError('unimplemented', 'Unknown action.');
   return target.run({ ...request, data: d.args && typeof d.args === 'object' ? d.args : {} });
+});
+
+// ===================================================================================================================================
+// Mark 1, batch B9 (SA-161 to SA-168, SA-159, SA-153, SA-030, SA-027): the Global Explorer. It has four parts: an overview built from nightly totals (so a
+// page view costs one read, not a scan of every school), an exact-value search across all accounts (masked rows only), a single-record reveal that needs a
+// reason, a recent second factor and, for a school, a sensitive access pass, and a drill-down for one account. Nothing here can export records in bulk.
+// ===================================================================================================================================
+// --- global rules begin (pure code first; the callables follow it) ---
+const GX_MAX = 600; const GX_PAGE = 25; const GX_FOUND = 25; const GX_REVEALS_PER_HOUR = 20; const GX_MIN_GAP_MS = 300000; const GX_GROUPS_MAX = 100; const GX_GROUP_MEMBERS = 50;
+const GX_KIND_LIST = ['students', 'guardians', 'teachers', 'staff', 'attendance', 'academic', 'finance', 'documents'];
+const GX_SORTS = ['name', 'plan', 'status', 'createdMs', ...GX_KIND_LIST];
+const GX_BY = { students: ['id', 'phone', 'email'], guardians: ['phone', 'email', 'id'], teachers: ['id', 'email'], staff: ['id', 'email'], attendance: ['studentId'], academic: ['studentId'], finance: ['studentId', 'receipt'], documents: ['file'] };
+const GX_ID = /^[A-Za-z0-9_.:-]{1,60}$/; const GX_GROUP_ID = /^G-[A-Za-z0-9]{6,20}$/;
+function gxYears(nowMs) { const d = actDay(nowMs); const y = Number(d.slice(0, 4)); const start = Number(d.slice(5, 7)) >= 4 ? y : y - 1; return [0, 1, 2].map((i) => { const s = start - i; return { label: s + '-' + String(s + 1).slice(2), from: s + '-04-01', to: (s + 1) + '-03-31' }; }); }
+function gxTerm(by, raw) {
+  const v = typeof raw === 'string' ? raw.trim() : '';
+  if (by === 'phone') { const dg = v.replace(/\D/g, ''); if (dg.length < 7 || dg.length > 15) return { ok: false, error: 'Type the full phone number (7 to 15 digits).' }; const ten = dg.slice(-10); return { ok: true, values: [...new Set([v.slice(0, 20), dg, ten, '+91' + ten, '91' + ten])].slice(0, 10) }; }
+  if (by === 'email') { const e = v.toLowerCase(); if (!/^[^\s@]{1,64}@[^\s@]{1,120}\.[^\s@]{2,20}$/.test(e)) return { ok: false, error: 'Type the full email address.' }; return { ok: true, values: [...new Set([e, v])] }; }
+  if (by === 'file') { if (v.length < 3 || v.length > 120) return { ok: false, error: 'Type the full file name.' }; return { ok: true, values: [v] }; }
+  if (!GX_ID.test(v)) return { ok: false, error: 'Type the exact ID (letters, numbers, dash, dot or underscore, up to 60 characters).' };
+  return { ok: true, values: [v] };
+}
+const gxShown = (by, v) => (by === 'phone' ? maskPhone(v) : by === 'email' ? exMaskEmail(v) : maskId(v));
+function gxOps(family, kind, by, values) {
+  const src = explorerSource(family, kind); if (!src || !Array.isArray(values) || !values.length || !(GX_BY[kind] || []).includes(by)) return []; const school = family === 'school';
+  if (kind === 'students' || kind === 'guardians') { if (by === 'id') return [{ t: 'doc', col: 'students' }]; if (by === 'phone') return [{ t: 'q', col: 'students', field: 'guardianPhone' }, { t: 'q', col: 'students', field: 'guardianMobile' }]; return by === 'email' ? [{ t: 'q', col: 'students', field: 'guardianEmail' }] : []; }
+  if (kind === 'teachers') { if (by === 'id') return [{ t: 'doc', col: src.col, role: school ? 'teacher' : '' }]; return by === 'email' && !school ? [{ t: 'q', col: 'teachers', field: 'email' }] : []; }
+  if (kind === 'staff') { if (by === 'id') return [{ t: 'doc', col: 'staff' }]; return by === 'email' ? [{ t: 'q', col: 'staff', field: 'email' }] : []; }
+  if (kind === 'attendance' || kind === 'academic') return by === 'studentId' ? [{ t: 'q', col: src.col, field: 'studentId' }] : [];
+  if (kind === 'finance') return by === 'studentId' ? [{ t: 'q', col: src.col, field: 'studentId' }] : by === 'receipt' ? [{ t: 'q', col: src.col, field: 'receiptNo' }] : [];
+  return by === 'file' ? [{ t: 'q', col: src.col, field: 'name' }] : [];
+}
+// What a reveal may show: a fixed list of fields per kind. Passwords, tokens, fingerprint data, file links and storage paths are never on any list.
+function gxFull(kind, family, id, d) {
+  const school = family === 'school';
+  switch (kind) {
+    case 'students': return { id, name: exS(d.name, 80), class: exS(d.className, 40), status: exS(d.status, 20), guardian: exS(d.guardianName, 80), guardianPhone: exS(d.guardianPhone || d.guardianMobile, 20), guardianEmail: exS(d.guardianEmail, 100) };
+    case 'guardians': return { studentId: id, guardian: exS(d.guardianName, 80), phone: exS(d.guardianPhone || d.guardianMobile, 20), email: exS(d.guardianEmail, 100), mother: exS(d.motherName, 80) };
+    case 'teachers': return school ? { id, role: 'teacher', active: d.active === true } : { id, name: exS(d.name, 80), email: exS(d.email, 100), phone: exS(d.phone || d.mobile, 20), status: exS(d.status, 20) };
+    case 'staff': return { id, name: exS(d.name, 80), position: exS(d.position, 80), email: exS(d.email, 100), phone: exS(d.phone || d.mobile, 20) };
+    case 'attendance': return { id, date: exS(d.date, 10), group: exS(d.classId || d.batchId, 40), status: exS(d.status, 20), studentId: exS(d.studentId, 60) };
+    case 'academic': return { id, exam: exS(d.examId || d.exam, 100), group: exS(d.classId || d.className || d.batchId, 40), subject: exS(d.subjectId || d.subject, 40), studentId: exS(d.studentId || d.roll, 60), score: exN(d.score !== undefined ? d.score : d.marks), max: exN(d.maxMarks || d.maximum) };
+    case 'finance': return { id, receipt: exS(d.receiptNo, 24), date: exS(d.date || d.paidOn, 10), amountRupees: school ? exN(d.amount) : exN(d.amountPaise) / 100, method: exS(d.method, 12), voided: d.voided === true || d.status === 'voided', studentId: exS(d.studentId, 60) };
+    case 'documents': return { id, file: exS(d.name, 120), kind: exS(d.kind, 20), sizeKb: exN(d.sizeKb), date: exS(d.date, 10) };
+    default: return null;
+  }
+}
+function gxList(rows, o, groupMap) {
+  const q = String(o.q || '').trim().toLowerCase().slice(0, 40); const gm = groupMap || {};
+  const list = (Array.isArray(rows) ? rows : []).filter((r) => r && (!o.family || r.f === o.family) && (!o.status || r.status === o.status) && (!o.plan || r.plan === o.plan) && (!o.groupId || (gm[o.groupId] || []).includes(r.f + '_' + r.id)) && (!q || [r.name, r.id, r.plan].some((v) => String(v || '').toLowerCase().includes(q))));
+  const key = GX_SORTS.includes(o.sort) ? o.sort : 'name'; const dir = o.dir === 'desc' ? -1 : 1; const val = (r) => (['name', 'plan', 'status'].includes(key) ? String(r[key] || '').toLowerCase() : key === 'createdMs' ? Number(r.createdMs) || 0 : Number((r.c || {})[key]) || 0);
+  list.sort((a, b) => { const x = val(a); const y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+  const pages = Math.max(1, Math.ceil(list.length / GX_PAGE)); const page = Math.min(Math.max(0, Math.floor(Number(o.page)) || 0), pages - 1);
+  return { total: list.length, pages, page, items: list.slice(page * GX_PAGE, (page + 1) * GX_PAGE) };
+}
+function gxSummary(rows, groups) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean); const totals = Object.fromEntries(GX_KIND_LIST.map((k) => [k, 0])); let rupees = 0; let kb = 0; const fam = {}; const sta = {}; const pla = {}; const yr = {};
+  const bump = (m, k, r) => { const e = (m[k] = m[k] || { name: k, accounts: 0, students: 0, teachers: 0 }); e.accounts += 1; e.students += Number((r.c || {}).students) || 0; e.teachers += Number((r.c || {}).teachers) || 0; };
+  for (const r of list) { for (const k of GX_KIND_LIST) totals[k] += Number((r.c || {})[k]) || 0; rupees += Number((r.m || {}).rupees) || 0; kb += Number((r.m || {}).kb) || 0; bump(fam, r.f, r); bump(sta, r.status || 'unknown', r); bump(pla, r.plan || 'none', r);
+    for (const [label, y] of Object.entries(r.y || {})) { const e = (yr[label] = yr[label] || { label, attendance: 0, payments: 0, amountRupees: 0 }); e.attendance += Number(y.a) || 0; e.payments += Number(y.p) || 0; e.amountRupees += Number(y.r) || 0; } }
+  const rank = (m) => Object.values(m).sort((a, b) => b.accounts - a.accounts || String(a.name).localeCompare(String(b.name)));
+  const byGroup = (Array.isArray(groups) ? groups : []).map((g) => { const keys = new Set(g.keys || []); const mine = list.filter((r) => keys.has(r.f + '_' + r.id)); return { id: g.id, name: g.name, accounts: mine.length, students: mine.reduce((t, r) => t + (Number((r.c || {}).students) || 0), 0), teachers: mine.reduce((t, r) => t + (Number((r.c || {}).teachers) || 0), 0), attendance: mine.reduce((t, r) => t + (Number((r.c || {}).attendance) || 0), 0), finance: mine.reduce((t, r) => t + (Number((r.c || {}).finance) || 0), 0), amountRupees: mine.reduce((t, r) => t + (Number((r.m || {}).rupees) || 0), 0) }; }).sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name));
+  return { accounts: list.length, totals, amountRupees: Math.round(rupees * 100) / 100, storageKb: Math.round(kb), byFamily: rank(fam), byStatus: rank(sta), byPlan: rank(pla), byYear: Object.values(yr).sort((a, b) => b.label.localeCompare(a.label)), byGroup };
+}
+const GX_ACTIONS = { 'activate-school': 'Activated', 'set-verification-status': 'Verification changed', 'school-plan-change': 'Plan changed', 'institution-features-changed': 'Features changed', 'institution-status-changed': 'Status changed', 'institution-limits-changed': 'Limits changed', 'open-school-access': 'Support access pass opened', 'send-password-reset': 'Password reset sent' };
+function gxTimeline(row, audits) {
+  const ev = []; if (row && Number(row.createdMs) > 0) ev.push({ atMs: Number(row.createdMs), label: 'Registered', who: '', reason: '' });
+  for (const a of Array.isArray(audits) ? audits : []) { if (!a || !(Number(a.at) > 0)) continue; const act = String(a.action || ''); ev.push({ atMs: Number(a.at), label: GX_ACTIONS[act] || act.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), who: String(a.actor || ''), reason: String(a.reason || ''), detail: String(a.detail || '') }); }
+  return ev.sort((x, y) => y.atMs - x.atMs).slice(0, 100);
+}
+function gxOwnerRows(rows, o) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean); const keyOf = (r) => (r.u ? 'u:' + r.u : r.e ? 'e:' + String(r.e).toLowerCase() : ''); const by = new Map();
+  for (const r of list) { const k = keyOf(r); if (!k) continue; by.set(k, [...(by.get(k) || []), r]); }
+  const q = String((o && o.q) || '').trim().toLowerCase().slice(0, 60);
+  const mine = list.filter((r) => !q || [r.e, r.n, r.id].some((v) => String(v || '').toLowerCase().includes(q))).sort((a, b) => String(a.e || a.n).toLowerCase().localeCompare(String(b.e || b.n).toLowerCase()) || String(a.id).localeCompare(String(b.id)));
+  const pages = Math.max(1, Math.ceil(mine.length / GX_PAGE)); const page = Math.min(Math.max(0, Math.floor(Number(o && o.page)) || 0), pages - 1);
+  return { total: mine.length, pages, page, items: mine.slice(page * GX_PAGE, (page + 1) * GX_PAGE).map((r) => ({ kind: r.k, email: r.e || '', active: r.a === true, family: r.f, id: r.id, name: r.n || '', lastSignInMs: Number(r.ls) || 0, others: (by.get(keyOf(r)) || []).filter((x) => !(x.f === r.f && x.id === r.id)).slice(0, 6).map((x) => ({ family: x.f, id: x.id, name: x.n || '' })) })) };
+}
+// --- global rules end ---
+
+const gxBase = (family, id) => (family === 'school' ? 'schools/' : 'institutions/') + id;
+const gxAudit = (tx, uid, email, action, family, id, reason, detail) => { const aid = newEventId('A'); tx.set(db.doc('platformAudit/' + aid), { actor: uid, actorEmail: email, action, schoolId: family === 'school' ? id : '', tenantId: family === 'school' ? '' : id, reason, detail: JSON.stringify(detail).slice(0, 1500), at: Timestamp.now() }); return aid; };
+async function gxTable() { const s = await db.doc('platformGlobalStats/_table').get(); return s.exists ? s.data() : null; }
+async function gxAgg(path, where, spec) { let q = db.collection(path); for (const w of where || []) q = q.where(w[0], w[1], w[2]); return (await q.aggregate(spec).get()).data(); }
+async function gxAccountRow(family, id, head, nowMs) {
+  const school = family === 'school'; const base = gxBase(family, id); const src = EXPLORER_SOURCES[school ? 'school' : 'institution']; let errors = 0;
+  const safe = async (p, fallback) => { try { return await p; } catch (error) { errors += 1; return fallback; } };
+  const cnt = (col, where) => safe(gxAgg(base + '/' + col, where, { n: AggregateField.count() }).then((r) => Number(r.n) || 0), 0);
+  const paySrc = src.finance; const amountField = school ? 'amount' : 'amountPaise'; const dateField = school ? 'date' : 'paidOn'; const voidedWhere = school ? ['voided', '==', true] : ['status', '==', 'voided'];
+  const sum = (where) => safe(gxAgg(base + '/' + paySrc.col, where, { n: AggregateField.count(), t: AggregateField.sum(amountField) }).then((r) => ({ n: Number(r.n) || 0, t: (Number(r.t) || 0) / (school ? 1 : 100) })), { n: 0, t: 0 });
+  const years = gxYears(nowMs);
+  const [students, teachers, staff, attendance, academic, docs, all, voided, ...yr] = await Promise.all([cnt(src.students.col), cnt(src.teachers.col, src.teachers.where ? [[src.teachers.where[0], '==', src.teachers.where[1]]] : []), src.staff ? cnt(src.staff.col) : 0, cnt(src.attendance.col), cnt(src.academic.col),
+    src.documents ? safe(gxAgg(base + '/' + src.documents.col, [], { n: AggregateField.count(), t: AggregateField.sum('sizeKb') }).then((r) => ({ n: Number(r.n) || 0, t: Number(r.t) || 0 })), { n: 0, t: 0 }) : { n: 0, t: 0 }, sum([]), sum([voidedWhere]),
+    ...years.flatMap((y) => [cnt(src.attendance.col, [['date', '>=', y.from], ['date', '<=', y.to]]), sum([[dateField, '>=', y.from], [dateField, '<=', y.to]]), sum([[dateField, '>=', y.from], [dateField, '<=', y.to], voidedWhere])])]);
+  const yrs = {}; years.forEach((y, i) => { const all3 = yr[i * 3 + 1]; const void3 = yr[i * 3 + 2]; yrs[y.label] = { a: yr[i * 3], p: all3.n - void3.n, r: Math.round((all3.t - void3.t) * 100) / 100 }; });
+  return { f: family, id, name: String(head.name || '').slice(0, 80), plan: String(head.plan || '').slice(0, 40), status: String(head.status || '').slice(0, 20), createdMs: Number(head.createdMs) || 0,
+    c: { students, guardians: students, teachers, staff, attendance, academic, finance: all.n, documents: docs.n }, m: { rupees: Math.round((all.t - voided.t) * 100) / 100, kb: Math.round(docs.t) }, y: yrs, e: errors };
+}
+async function gxRefresh() {
+  const nowMs = Date.now(); const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+  const [sch, ins] = await Promise.all([db.collection('schools').limit(GX_MAX + 1).get(), db.collection('institutions').limit(GX_MAX + 1).get()]);
+  const heads = []; const owners = [];
+  const bills = await Promise.all(sch.docs.slice(0, GX_MAX).map((d) => db.doc('schools/' + d.id + '/billing/main').get().catch(() => null)));
+  sch.docs.slice(0, GX_MAX).forEach((d, i) => { const x = d.data(); if (x.archived === true) return; const b = bills[i] && bills[i].exists ? bills[i].data() : {}; heads.push({ family: 'school', id: d.id, name: x.name, plan: b.plan, status: b.status || 'no plan', createdMs: ms(x.createdAt) }); });
+  ins.docs.slice(0, GX_MAX).forEach((d) => { const x = d.data(); if (!['tuition', 'coaching'].includes(x.type)) return; heads.push({ family: x.type, id: d.id, name: x.name, plan: x.planId, status: x.status || 'active', createdMs: ms(x.createdAt) }); owners.push({ k: 'institution', f: x.type, id: d.id, n: String(x.name || '').slice(0, 80), u: String(x.ownerUid || ''), e: String(x.ownerEmail || '').slice(0, 100), a: x.status !== 'suspended' }); });
+  const truncated = sch.size > GX_MAX || ins.size > GX_MAX; const live = heads.slice(0, GX_MAX); const rows = [];
+  for (let i = 0; i < live.length; i += 10) rows.push(...await Promise.all(live.slice(i, i + 10).map((h) => gxAccountRow(h.family, h.id, h, nowMs))));
+  // owners of schools, with the sign-in email and last sign-in kept by the sign-in system
+  const schoolRows = rows.filter((r) => r.f === 'school'); const memberRows = [];
+  for (let i = 0; i < schoolRows.length; i += 10) await Promise.all(schoolRows.slice(i, i + 10).map(async (r) => { try { (await db.collection('schools/' + r.id + '/members').where('role', '==', 'owner').get()).docs.forEach((m) => memberRows.push({ k: 'member', f: 'school', id: r.id, n: r.name, u: m.id, e: '', a: m.data().active === true })); } catch (error) { logger.error('owner read failed', r.id); } }));
+  try { (await db.collection('invites').where('role', '==', 'owner').where('status', '==', 'pending').limit(1000).get()).docs.forEach((i) => { const x = i.data(); const s = rows.find((r) => r.f === 'school' && r.id === x.schoolId); if (s) memberRows.push({ k: 'invite', f: 'school', id: s.id, n: s.name, u: '', e: String(x.email || '').slice(0, 100), a: false }); }); } catch (error) { logger.error('invite read failed'); }
+  const uids = [...new Set(memberRows.map((r) => r.u).filter(Boolean))];
+  for (let i = 0; i < uids.length; i += 100) { try { const got = await getAuth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid }))); for (const u of got.users) memberRows.filter((r) => r.u === u.uid).forEach((r) => { r.e = String(u.email || '').slice(0, 100); r.ls = u.metadata && u.metadata.lastSignInTime ? Date.parse(u.metadata.lastSignInTime) || 0 : 0; }); } catch (error) { logger.error('owner emails failed'); } }
+  await Promise.all([db.doc('platformGlobalStats/_table').set({ rows, updatedMs: nowMs, truncated, years: gxYears(nowMs).map((y) => y.label) }), db.doc('platformGlobalStats/_owners').set({ rows: [...memberRows, ...owners].slice(0, 1500), updatedMs: nowMs })]);
+  try { const old = await db.collection('platformRevealRate').where('hour', '<', Math.floor(nowMs / 3600000) - 48).limit(400).get(); const b = db.batch(); old.docs.forEach((d) => b.delete(d.ref)); if (!old.empty) await b.commit(); } catch (error) { logger.error('rate prune failed'); }
+  return { accounts: rows.length, truncated, errors: rows.reduce((t, r) => t + (r.e || 0), 0) };
+}
+exports.globalStatsScheduled = onSchedule({ schedule: '40 3 * * *', timeZone: 'Asia/Kolkata', memory: '1GiB', timeoutSeconds: 540 }, async () => { const r = await gxRefresh(); logger.info('global stats', r.accounts, r.errors); });
+exports.adminGlobalRefresh = onCall({ memory: '1GiB', timeoutSeconds: 540 }, async (request) => {
+  await requirePlatformAdmin(request); const t = await gxTable(); if (t && Date.now() - (Number(t.updatedMs) || 0) < GX_MIN_GAP_MS) throw new HttpsError('resource-exhausted', 'The totals were refreshed less than 5 minutes ago. Wait a little and try again.');
+  return { ok: true, ...(await gxRefresh()) };
+});
+const gxGroups = async () => (await db.collection('platformGroups').limit(GX_GROUPS_MAX + 1).get()).docs.slice(0, GX_GROUPS_MAX).map((d) => ({ id: d.id, name: String(d.data().name || ''), note: String(d.data().note || ''), keys: Array.isArray(d.data().memberKeys) ? d.data().memberKeys : [], members: Array.isArray(d.data().members) ? d.data().members : [], updatedMs: Number(d.data().updatedMs) || 0 }));
+exports.adminGlobalOverview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const t = await gxTable(); if (!t) return { empty: true };
+  const groups = await gxGroups(); const gm = Object.fromEntries(groups.map((g) => [g.id, g.keys])); const rows = Array.isArray(t.rows) ? t.rows : [];
+  const o = { q: text(d.q, 40), family: ['school', 'tuition', 'coaching'].includes(d.family) ? d.family : '', status: text(d.status, 20), plan: text(d.plan, 40), groupId: GX_GROUP_ID.test(String(d.groupId || '')) ? d.groupId : '', sort: text(d.sort, 12), dir: d.dir === 'desc' ? 'desc' : 'asc', page: d.page };
+  const summaryRows = o.groupId ? rows.filter((r) => (gm[o.groupId] || []).includes(r.f + '_' + r.id)) : rows;
+  return { empty: false, updatedMs: Number(t.updatedMs) || 0, truncated: t.truncated === true, summary: gxSummary(summaryRows, groups.map((g) => ({ id: g.id, name: g.name, keys: g.keys }))), list: gxList(rows, o, gm), filters: { plans: [...new Set(rows.map((r) => r.plan).filter(Boolean))].sort(), statuses: [...new Set(rows.map((r) => r.status).filter(Boolean))].sort() }, groups: groups.map((g) => ({ id: g.id, name: g.name })), now: Date.now() };
+});
+exports.adminGlobalAccount = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const family = text(d.family, 10); const id = text(d.id, 60); const key = tenantKey(family, id); if (!key) throw new HttpsError('invalid-argument', 'Unknown account.');
+  const snap = await tenantSnapshot(family, id); if (!snap) throw new HttpsError('not-found', 'Unknown account.'); const t = await gxTable(); const row = t && Array.isArray(t.rows) ? t.rows.find((r) => r.f === family && r.id === id) || null : null;
+  let enabled = []; let disabled = [];
+  if (family === 'school') { const [b, plans] = await Promise.all([db.doc('schools/' + id + '/billing/main').get(), db.collection('plans').limit(50).get()]); const mine = b.exists ? b.data() : {}; const all = new Set(); let on = [];
+    plans.docs.forEach((p) => { const fl = Array.isArray(p.data().features) ? p.data().features.map((x) => String(x).slice(0, 60)) : []; fl.forEach((x) => all.add(x)); if (p.id === mine.planId || (mine.plan && p.data().name === mine.plan)) on = fl; }); enabled = [...on].sort(); disabled = [...all].filter((x) => !on.includes(x)).sort(); }
+  else { const i = await db.doc('institutions/' + id).get(); const f = i.exists && i.data().features && typeof i.data().features === 'object' ? i.data().features : {}; const names = Object.keys(f).sort(); enabled = names.filter((n) => f[n] === true); disabled = names.filter((n) => f[n] !== true); }
+  const groups = (await gxGroups()).filter((g) => g.keys.includes(key)).map((g) => ({ id: g.id, name: g.name }));
+  return { family, id, name: snap.name, plan: snap.plan, status: snap.status, ownerEmail: snap.ownerEmail, createdMs: snap.createdMs, limits: { students: snap.studentLimit, storageMb: Math.round(snap.storageLimitMb) }, counts: row ? row.c : null, money: row ? row.m : null, years: row ? row.y : null, statsMs: t ? Number(t.updatedMs) || 0 : 0, features: { enabled, disabled }, groups, links: { explorer: '#/explorer/' + family + '/' + encodeURIComponent(id), profile: '#/tenant/' + family + '/' + encodeURIComponent(id) } };
+});
+async function gxRun(family, id, ops, values) {
+  const base = gxBase(family, id); const out = new Map();
+  for (const op of ops) {
+    if (op.t === 'doc') { const s = await db.doc(base + '/' + op.col + '/' + values[0]).get(); if (s.exists && (!op.role || s.data().role === op.role)) out.set(s.id, s.data()); }
+    else { const snap = await db.collection(base + '/' + op.col).where(op.field, 'in', values.slice(0, 10)).limit(6).get(); snap.docs.forEach((x) => out.set(x.id, x.data())); }
+  }
+  return [...out.entries()].slice(0, 5).map(([rid, data]) => ({ id: rid, data }));
+}
+function gxSearchInput(d) {
+  const kind = text(d.kind, 12); const by = text(d.by, 12); const reason = accessReason(d.reason);
+  if (!GX_KIND_LIST.includes(kind) || !(GX_BY[kind] || []).includes(by)) throw new HttpsError('invalid-argument', 'Choose what to search and how to match it.');
+  const term = gxTerm(by, d.value); if (!term.ok) throw new HttpsError('invalid-argument', term.error); return { kind, by, reason, term };
+}
+exports.adminGlobalSearch = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { kind, by, reason, term } = gxSearchInput(request.data || {});
+  const t = await gxTable(); if (!t || !Array.isArray(t.rows) || !t.rows.length) throw new HttpsError('failed-precondition', 'The account list has not been built yet. Open the overview and choose Refresh totals first.');
+  await db.runTransaction(async (tx) => { gxAudit(tx, uid, email, 'global-search-' + kind, '', '', reason, { by, value: gxShown(by, term.values[0]), accounts: t.rows.length }); });
+  const items = []; let errors = 0; const rows = t.rows;
+  for (let i = 0; i < rows.length && items.length < GX_FOUND; i += 15) await Promise.all(rows.slice(i, i + 15).map(async (r) => { const ops = gxOps(r.f, kind, by, term.values); if (!ops.length) return; try { const hit = await gxRun(r.f, r.id, ops, term.values); if (hit.length && items.length < GX_FOUND) items.push({ family: r.f, id: r.id, name: r.name, plan: r.plan, status: r.status, rows: hit.map((x) => explorerRow(r.f, kind, x.id, x.data)) }); } catch (error) { errors += 1; } }));
+  items.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { kind, by, scanned: rows.length, found: items.length, errors, items, masked: true, updatedMs: Number(t.updatedMs) || 0, note: 'Only accounts in the last totals refresh are searched. Details are hidden; use Reveal for one account at a time.' };
+});
+exports.adminGlobalReveal = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const family = text(d.family, 10); const id = text(d.id, 60);
+  if (!tenantKey(family, id)) throw new HttpsError('invalid-argument', 'Unknown account.'); const { kind, by, reason, term } = gxSearchInput(d);
+  const ops = gxOps(family, kind, by, term.values); if (!ops.length) throw new HttpsError('invalid-argument', 'That match is not available for this type of account.');
+  const head = await db.doc(gxBase(family, id)).get(); if (!head.exists || (family !== 'school' && head.data().type !== family)) throw new HttpsError('not-found', 'Unknown account.');
+  if (family === 'school') { const g = await db.doc('platformGrants/' + uid + '_' + id + '_sensitive').get(); if (!grantValid([{ exists: g.exists, expiresAtMs: g.exists && g.data().expiresAt && g.data().expiresAt.toMillis ? g.data().expiresAt.toMillis() : 0 }], Date.now())) {
+    try { await db.runTransaction(async (tx) => { gxAudit(tx, uid, email, 'denied-global-reveal-no-grant', family, id, reason, { kind }); }); } catch (error) { logger.error('Could not write the refusal to the audit log', error); }
+    throw new HttpsError('failed-precondition', 'Revealing a school\'s records needs a sensitive access pass for that school. Open the school and request one first.'); } }
+  const hour = Math.floor(Date.now() / 3600000); const rate = db.doc('platformRevealRate/' + uid + '_' + hour);
+  await db.runTransaction(async (tx) => { const s = await tx.get(rate); const n = s.exists ? Number(s.data().n) || 0 : 0; if (n >= GX_REVEALS_PER_HOUR) throw new HttpsError('resource-exhausted', 'You have revealed ' + GX_REVEALS_PER_HOUR + ' records this hour. Try again in the next hour.'); tx.set(rate, { n: n + 1, hour, uid }); gxAudit(tx, uid, email, 'global-reveal-' + kind, family, id, reason, { by, value: gxShown(by, term.values[0]) }); });
+  const hit = await gxRun(family, id, ops, term.values);
+  return { family, id, kind, items: hit.map((x) => gxFull(kind, family, x.id, x.data)), masked: false };
+});
+const gxMembers = async (raw) => {
+  const list = Array.isArray(raw) ? raw.slice(0, GX_GROUP_MEMBERS) : []; const seen = new Set(); const out = [];
+  for (const m of list) { const family = text(m && m.family, 10); const id = text(m && m.id, 60); const key = tenantKey(family, id); if (!key) throw new HttpsError('invalid-argument', 'One of the accounts in the group is not valid.'); if (seen.has(key)) continue; seen.add(key); if (!(await tenantExists(family, id))) throw new HttpsError('not-found', 'One of the accounts in the group does not exist.'); out.push({ family, id }); }
+  return out;
+};
+exports.adminGroupList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const t = await gxTable(); const names = new Map((t && Array.isArray(t.rows) ? t.rows : []).map((r) => [r.f + '_' + r.id, r.name]));
+  return { items: (await gxGroups()).map((g) => ({ id: g.id, name: g.name, note: g.note, updatedMs: g.updatedMs, members: g.members.map((m) => ({ family: m.family, id: m.id, name: names.get(m.family + '_' + m.id) || '' })) })).sort((a, b) => a.name.localeCompare(b.name)) };
+});
+exports.adminGroupSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const name = text(d.name, 60); const note = text(d.note, 200); const reason = accessReason(d.reason); const id = text(d.id, 30);
+  if (name.length < 3) throw new HttpsError('invalid-argument', 'Give the group a name of at least 3 characters.'); if (id && !GX_GROUP_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown group.');
+  const members = await gxMembers(d.members); if (!members.length) throw new HttpsError('invalid-argument', 'Add at least one account to the group.');
+  const gid = id || 'G-' + nodeCrypto.randomBytes(5).toString('hex').toUpperCase(); const ref = db.doc('platformGroups/' + gid); const nowMs = Date.now();
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref); if (id && !cur.exists) throw new HttpsError('not-found', 'Unknown group.');
+    if (!id) { const all = await db.collection('platformGroups').limit(GX_GROUPS_MAX + 1).get(); if (all.size >= GX_GROUPS_MAX) throw new HttpsError('failed-precondition', 'You can keep up to ' + GX_GROUPS_MAX + ' groups.'); }
+    const aid = gxAudit(tx, uid, email, id ? 'group-updated' : 'group-created', '', '', reason, { group: gid, name, members: members.length });
+    tx.set(ref, { name, note, members, memberKeys: members.map((m) => m.family + '_' + m.id), createdMs: cur.exists ? Number(cur.data().createdMs) || nowMs : nowMs, updatedMs: nowMs, auditId: aid });
+  });
+  return { ok: true, id: gid };
+});
+exports.adminGroupDelete = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const id = text(d.id, 30); const reason = accessReason(d.reason); if (!GX_GROUP_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown group.');
+  await db.runTransaction(async (tx) => { const ref = db.doc('platformGroups/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown group.'); gxAudit(tx, uid, email, 'group-deleted', '', '', reason, { group: id, name: String(s.data().name || '') }); tx.delete(ref); });
+  return { ok: true };
+});
+exports.adminLifecycleTimeline = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const family = text(d.family, 10); const id = text(d.id, 60); if (!tenantKey(family, id)) throw new HttpsError('invalid-argument', 'Unknown account.');
+  const snap = await tenantSnapshot(family, id); if (!snap) throw new HttpsError('not-found', 'Unknown account.');
+  const found = await db.collection('platformAudit').where(family === 'school' ? 'schoolId' : 'tenantId', '==', id).limit(200).get();
+  const audits = found.docs.map((x) => { const e = x.data(); return { at: e.at && e.at.toMillis ? e.at.toMillis() : 0, action: String(e.action || ''), actor: redactPersonal(e.actorEmail || e.actor || ''), reason: redactPersonal(e.reason || ''), detail: redactPersonal(e.detail || '').slice(0, 300) }; });
+  return { family, id, name: snap.name, events: gxTimeline({ createdMs: snap.createdMs }, audits), truncated: found.size >= 200 };
+});
+exports.adminOwnerDirectory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const s = await db.doc('platformGlobalStats/_owners').get(); if (!s.exists) return { empty: true };
+  return { empty: false, updatedMs: Number(s.data().updatedMs) || 0, ...gxOwnerRows(s.data().rows, { q: text(d.q, 60), page: d.page }) };
+});
+// Password reset for a school owner: the request is checked and written to the audit log BEFORE the browser sends the reset email, and the address used is the one the server holds.
+exports.adminOwnerResetPrepare = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const schoolId = text(d.schoolId, 40); const ownerUid = text(d.ownerUid, 128); const reason = accessReason(d.reason);
+  if (!NEW_SCHOOL_ID.test(schoolId) || !/^[A-Za-z0-9_-]{1,128}$/.test(ownerUid)) throw new HttpsError('invalid-argument', 'Unknown owner.');
+  const m = await db.doc('schools/' + schoolId + '/members/' + ownerUid).get(); if (!m.exists || m.data().role !== 'owner') throw new HttpsError('not-found', 'That person is not an owner of this school.');
+  if (m.data().active !== true) throw new HttpsError('failed-precondition', 'This owner is deactivated. Reactivate them before sending a reset.');
+  let ownerEmail = ''; try { ownerEmail = String((await getAuth().getUser(ownerUid)).email || ''); } catch (error) { throw new HttpsError('not-found', 'This owner has no sign-in account.'); } if (!ownerEmail) throw new HttpsError('failed-precondition', 'This owner has no email address on their sign-in.');
+  let auditId = ''; await db.runTransaction(async (tx) => { auditId = gxAudit(tx, uid, email, 'owner-reset-requested', 'school', schoolId, reason, { ownerUid, email: exMaskEmail(ownerEmail) }); });
+  return { ok: true, email: ownerEmail, auditId };
 });
