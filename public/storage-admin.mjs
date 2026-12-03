@@ -1,0 +1,92 @@
+// Super Admin storage tools (Mark 3, batch B8): what each school really stores, set against its allowance, with the gap between what it reports and what is counted,
+// storage requests approved or rejected on the server, and a dry run of the retention policy that never deletes anything. Server text is shown as plain text only.
+import { app } from './firebase-client.mjs';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+
+const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
+const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
+const STYLE = '.sm-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}.sm-wrap{overflow-x:auto}.sm-wrap table{width:100%;border-collapse:collapse}.sm-wrap th,.sm-wrap td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}'
+  + '.sm-card{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}.sm-bar{height:8px;border-radius:4px;background:#ddd;overflow:hidden;min-width:90px}.sm-bar i{display:block;height:100%;background:#1b6b3a}.sm-bad{color:#b3261e}.sm-warn{color:#8a5a00}.sm-ok{color:#1b6b3a}';
+const TABS = [['overview', 'Schools and storage'], ['requests', 'Storage requests'], ['retention', 'Retention (dry run)']];
+const mbText = (mb) => { const n = Number(mb) || 0; return n >= 1024 ? Math.round((n / 1024) * 100) / 100 + ' GB' : Math.round(n * 100) / 100 + ' MB'; };
+const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().replace('T', ' ').slice(0, 16) + ' IST' : 'Never counted');
+const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const table = (h, head, rows) => h('div', { class: 'sm-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
+  h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));
+const LEVEL = { over: ['sm-bad', 'Over its limit'], high: ['sm-bad', 'Almost full'], warn: ['sm-warn', 'Getting full'], ok: ['sm-ok', 'Fine'], none: ['muted', 'No limit set'] };
+const RECON = { match: 'Matches', 'more-stored-than-reported': 'More stored than the school reports', 'less-stored-than-reported': 'Less stored than the school reports', 'not-measured': 'Not counted yet' };
+const bar = (h, pct) => h('div', { class: 'sm-bar' }, h('i', { style: 'width:' + Math.max(0, Math.min(100, Number(pct) || 0)) + '%;background:' + ((Number(pct) || 0) >= 90 ? '#b3261e' : (Number(pct) || 0) >= 80 ? '#c88a00' : '#1b6b3a') }));
+
+export async function viewStorageTools({ h, show, toast, parts }) {
+  let tab = parts[1] || 'overview'; if (!TABS.some(([k]) => k === tab)) tab = 'overview';
+  const body = h('div', {}); const tabs = h('div', { class: 'sm-row' });
+  const go = (k) => { tab = k; draw(); };
+  const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => go(k) }, l))); body.replaceChildren(); ({ overview, requests, retention })[tab]({ h, body, toast, go }); };
+  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Storage tools'), h('p', { class: 'muted' }, 'Counted from the real files in the cloud bucket, once a night and whenever you press Count. Nothing here deletes a file or a record. Every change to a school\'s allowance asks for a reason and is written to the audit log.'), tabs, body));
+  draw();
+}
+
+function overview({ h, body, toast }) {
+  const out = h('div', {});
+  async function load() {
+    out.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
+    try {
+      const r = await call('adminStorageOverview'); const t = r.totals;
+      out.replaceChildren(h('div', { class: 'sm-card' }, h('b', {}, t.schools + ' schools, ' + mbText(t.allocatedMb) + ' allowed, ' + mbText(t.usedMb) + ' in use'),
+        h('div', {}, t.over + ' over the limit, ' + t.high + ' almost full, ' + t.warn + ' getting full. ' + t.notMeasured + ' never counted, ' + t.stale + ' counted more than 7 days ago, ' + t.mismatched + ' where the school\'s own figure is wrong.'),
+        h('div', { class: 'muted' }, 'Whole bucket (yesterday): ' + mbText(t.bucketMb) + '. Counted for schools: ' + mbText(t.measuredMb) + '. Backups: ' + mbText(t.backupMb) + (t.unaccountedMb === null ? '.' : '. Not accounted for: ' + mbText(t.unaccountedMb) + '.') + (r.truncated ? ' Only the first 500 schools are shown.' : '')),
+        h('div', { class: 'sm-row' }, h('button', { class: 'btn gold', type: 'button', onclick: () => count('') }, 'Count the 25 oldest'), h('button', { class: 'btn', type: 'button', onclick: load }, 'Refresh'))),
+        table(h, ['School', 'Use against allowance', 'Level', 'Counted', 'Checked', ''], r.rows.map((x) => [h('span', {}, h('b', {}, x.name || x.schoolId), h('div', { class: 'muted' }, x.schoolId + ' - ' + (x.plan || 'no plan'))),
+          h('span', {}, mbText(x.usedMb) + (x.limitMb ? ' of ' + mbText(x.limitMb) + ' (' + x.pct + '%)' : ''), bar(h, x.pct), h('div', { class: 'muted' }, 'Source: ' + ({ measured: 'files counted', reported: 'school report', typed: 'typed-in figure', none: 'nothing yet' }[x.source] || ''))),
+          h('span', { class: LEVEL[x.level][0] }, LEVEL[x.level][1], x.changed ? h('div', { class: 'muted' }, 'Was: ' + (LEVEL[x.prevLevel] ? LEVEL[x.prevLevel][1] : x.prevLevel)) : ''),
+          h('span', {}, x.measuredMb === null ? 'Not counted yet' : mbText(x.measuredMb) + ' in ' + Object.values(x.folders || {}).reduce((s, f) => s + (Number(f.files) || 0), 0) + ' files', h('div', { class: x.stale ? 'sm-warn' : 'muted' }, when(x.measuredMs) + (x.truncated ? ' (list cut short)' : '')), x.backupMb ? h('div', { class: 'muted' }, 'Backups ' + mbText(x.backupMb)) : ''),
+          h('span', { class: x.reconcile.state === 'match' || x.reconcile.state === 'not-measured' ? 'muted' : 'sm-warn' }, RECON[x.reconcile.state] || '', x.reconcile.state === 'match' || x.reconcile.state === 'not-measured' ? '' : h('div', { class: 'muted' }, 'Difference ' + mbText(Math.abs(x.reconcile.diffMb)))),
+          h('span', { class: 'sm-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => count(x.schoolId) }, 'Count'), h('button', { class: 'btn sm', type: 'button', onclick: () => allocate(x) }, 'Set allowance'))])));
+    } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
+  }
+  async function count(schoolId) { toast('Counting files...'); try { const r = await call('adminStorageMeasure', schoolId ? { schoolId } : {}); toast('Counted ' + r.rows.length + ' school(s).'); } catch (e) { toast(failText(e)); } load(); }
+  async function allocate(x) {
+    const v = window.prompt('New allowance for ' + (x.name || x.schoolId) + ' in MB (now ' + x.limitMb + ' MB, uses ' + x.usedMb + ' MB). 0 means no limit.', String(x.limitMb)); if (v === null) return;
+    const mb = Number(v.trim()); if (v.trim() === '' || !Number.isInteger(mb) || mb < 0) { toast('Type a whole number of MB, 0 or more.'); return; } const reason = ask(toast, 'Why change the allowance?'); if (!reason) return;
+    const send = async (confirmBelowUse) => call('adminStorageAllocate', { schoolId: x.schoolId, storageMb: mb, reason, ...(confirmBelowUse ? { confirmBelowUse: true } : {}) });
+    try { await send(false); toast('Allowance set to ' + mbText(mb) + '.'); } catch (e) {
+      if (e && e.code === 'functions/failed-precondition' && /already uses/.test(String(e.message))) { if (window.confirm(failText(e) + '\n\nSet it anyway?')) { try { await send(true); toast('Allowance set to ' + mbText(mb) + '.'); } catch (e2) { toast(failText(e2)); } } } else toast(failText(e));
+    } load();
+  }
+  body.replaceChildren(out); load();
+}
+
+function requests({ h, body, toast }) {
+  const out = h('div', {});
+  async function load() {
+    out.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
+    try {
+      const r = await call('adminStorageOverview'); const names = Object.fromEntries(r.rows.map((x) => [x.schoolId, x.name || x.schoolId]));
+      out.replaceChildren(h('div', { class: 'sm-card' }, h('b', {}, r.requests.length + ' request(s) waiting'), h('div', { class: 'muted' }, 'Approving adds the space to the school\'s allowance. Type a price to raise an invoice the school can see; leave it empty to give the space free.')),
+        table(h, ['School', 'Asked for', 'Note', 'Date', ''], r.requests.map((q) => [h('span', {}, h('b', {}, names[q.schoolId] || q.schoolId), h('div', { class: 'muted' }, q.id)), mbText(q.mb), q.note || '', q.createdOn,
+          h('span', { class: 'sm-row' }, h('button', { class: 'btn sm gold', type: 'button', onclick: () => decide(q, 'approved') }, 'Approve'), h('button', { class: 'btn sm red', type: 'button', onclick: () => decide(q, 'rejected') }, 'Reject'))])));
+    } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
+  }
+  async function decide(q, decision) {
+    let priceInr; let reply = '';
+    if (decision === 'approved') { const p = window.prompt('Price in rupees to invoice (leave empty for free):', ''); if (p === null) return; if (p.trim() !== '') { priceInr = Number(p.trim()); if (!Number.isInteger(priceInr) || priceInr <= 0) { toast('The price is a whole number of rupees.'); return; } } }
+    else { const r = window.prompt('Message to the school (optional):', ''); if (r === null) return; reply = r.trim().slice(0, 300); }
+    const reason = ask(toast, decision === 'approved' ? 'Why approve ' + mbText(q.mb) + '?' : 'Why reject this request?'); if (!reason) return;
+    try { const r = await call('adminStorageRequestDecide', { requestId: q.id, decision, reason, ...(priceInr ? { priceInr } : {}), ...(reply ? { reply } : {}) }); toast(decision === 'approved' ? 'Approved. New allowance ' + mbText(r.newLimitMb) + (r.invoiced ? ', invoice raised.' : '.') : 'Rejected.'); } catch (e) { toast(failText(e)); } load();
+  }
+  body.replaceChildren(out); load();
+}
+
+function retention({ h, body, toast }) {
+  const out = h('div', {}); const id = h('input', { type: 'text', maxlength: '40', placeholder: 'School id (optional), to count old records' });
+  async function run() {
+    out.replaceChildren(h('div', { class: 'muted' }, 'Checking...'));
+    try {
+      const r = await call('adminRetentionReport', id.value.trim() ? { schoolId: id.value.trim() } : {}); const p = r.policy;
+      out.replaceChildren(h('div', { class: 'sm-card' }, h('b', {}, 'Dry run only - nothing is deleted'), h('div', {}, 'Policy: staff selfies ' + p.selfieDays + ' days, visitor logs ' + p.visitorDays + ' days, messages ' + p.messageDays + ' days, archived schools ' + p.archivedSchoolDays + ' days.'), h('div', { class: 'muted' }, 'Deleting records is a separate decision for the owner. This only shows what would qualify.')),
+        h('h3', {}, r.eligible + ' archived school(s) old enough to review'), table(h, ['School', 'Archived on', 'Days archived', 'Old enough'], r.archived.map((a) => [h('span', {}, h('b', {}, a.name || a.schoolId), h('div', { class: 'muted' }, a.schoolId)), a.archivedOn || '', a.ageDays === null ? '' : String(a.ageDays), a.eligible ? 'Yes' : 'No'])),
+        r.school ? h('div', { class: 'sm-card' }, h('b', {}, (r.school.name || r.school.schoolId) + ': records older than the policy'), h('div', {}, r.school.visitors + ' visitor logs, ' + r.school.selfies + ' staff selfies, ' + r.school.messages + ' messages')) : '');
+    } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: run }, 'Try again')); }
+  }
+  body.replaceChildren(h('div', { class: 'sm-row' }, id, h('button', { class: 'btn gold', type: 'button', onclick: run }, 'Run dry run')), out); run();
+}

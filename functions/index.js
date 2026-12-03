@@ -6265,6 +6265,154 @@ exports.adminThemeHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
   return { key, live: live ? tmShow(live) : null, versions: out.reverse() };
 });
 
+// --- storage rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B8 (SA-081 to SA-088): what each school really stores, counted from the files in Cloud Storage, set against what the school is allowed.
+// Warning levels match the Storage screen: 80% getting full, 90% warning, 100% over the limit.
+const SM_MB = 1048576; const SM_STALE_MS = 7 * 86400000; const SM_MAX_MB = 10000000; const SM_FILE_CAP = 5000;
+const smDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+const smMb = (bytes) => Math.round((Number(bytes) || 0) / SM_MB * 100) / 100;
+const smMbText = (mb) => (mb >= 1024 && mb % 1024 === 0 ? mb / 1024 + ' GB' : mb + ' MB');
+// files: what Cloud Storage lists, { name, size }. Counts the bytes under one prefix and groups them by the folder just below it.
+function smSummarise(files, prefix) {
+  let bytes = 0; let count = 0; const folders = {};
+  for (const f of files || []) {
+    const name = String((f && f.name) || ''); if (!name.startsWith(prefix) || name.endsWith('/')) continue;
+    const size = Math.max(0, Number(f.size) || 0); const rest = name.slice(prefix.length); const folder = rest.includes('/') ? rest.split('/')[0] : '(root)';
+    bytes += size; count++; if (!folders[folder] && Object.keys(folders).length >= 20) continue; const x = folders[folder] || (folders[folder] = { bytes: 0, files: 0 }); x.bytes += size; x.files++;
+  }
+  return { bytes, files: count, folders };
+}
+function smLevel(usedMb, limitMb) {
+  if (!(limitMb > 0)) return { level: 'none', pct: 0 }; const pct = Math.round(usedMb / limitMb * 100);
+  return { level: pct >= 100 ? 'over' : pct >= 90 ? 'high' : pct >= 80 ? 'warn' : 'ok', pct };
+}
+// Reported is what the school's own app says. Measured is counted from the real files. A difference of under 1 MB, or 10% or less, is not a mismatch.
+function smReconcile(reportedMb, measuredMb) {
+  if (measuredMb === null || measuredMb === undefined) return { state: 'not-measured', diffMb: 0 };
+  const diff = Math.round((measuredMb - reportedMb) * 100) / 100; const base = Math.max(measuredMb, reportedMb);
+  if (Math.abs(diff) < 1 || (base > 0 && Math.abs(diff) / base <= 0.1)) return { state: 'match', diffMb: diff };
+  return { state: diff > 0 ? 'more-stored-than-reported' : 'less-stored-than-reported', diffMb: diff };
+}
+// s: { id, name, plan, limitMb, reportedMb, checkedMb, m }, where m is the saved measurement or null. The real count wins over a typed-in figure; the larger of it and the reported figure is used.
+function smRow(s, nowMs) {
+  const m = s.m || null; const measuredMb = m ? smMb(m.bytes) : null; const reported = Number(s.reportedMb) || 0; const checked = s.checkedMb === null || s.checkedMb === undefined ? null : Number(s.checkedMb) || 0;
+  let usedMb; let source;
+  if (measuredMb !== null) { usedMb = Math.max(reported, measuredMb); source = measuredMb >= reported ? 'measured' : 'reported'; } else if (checked !== null && checked > reported) { usedMb = checked; source = 'typed'; } else { usedMb = reported; source = reported > 0 ? 'reported' : 'none'; }
+  const lv = smLevel(usedMb, s.limitMb); const measuredMs = m ? Number(m.measuredMs) || 0 : 0;
+  return { schoolId: s.id, name: s.name, plan: s.plan || '', limitMb: s.limitMb || 0, reportedMb: reported, measuredMb, backupMb: m ? smMb(m.backupBytes) : 0, usedMb: Math.round(usedMb * 100) / 100, source, pct: lv.pct, level: lv.level,
+    reconcile: smReconcile(reported, measuredMb), measuredMs, stale: !measuredMs || nowMs - measuredMs > SM_STALE_MS, truncated: !!(m && m.truncated), changed: !!(m && m.prevLevel && m.prevLevel !== lv.level), prevLevel: m && m.prevLevel ? m.prevLevel : '', folders: m && m.folders ? m.folders : {} };
+}
+const SM_RANK = { over: 4, high: 3, warn: 2, ok: 1, none: 0 };
+function smTotals(rows, bucketBytes) {
+  const t = { schools: rows.length, allocatedMb: 0, usedMb: 0, measuredMb: 0, backupMb: 0, over: 0, high: 0, warn: 0, notMeasured: 0, stale: 0, mismatched: 0 };
+  for (const r of rows) { t.allocatedMb += r.limitMb; t.usedMb += r.usedMb; t.measuredMb += r.measuredMb || 0; t.backupMb += r.backupMb; if (r.level === 'over') t.over++; else if (r.level === 'high') t.high++; else if (r.level === 'warn') t.warn++; if (r.measuredMb === null) t.notMeasured++; else if (r.stale) t.stale++; if (r.reconcile.state !== 'match' && r.reconcile.state !== 'not-measured') t.mismatched++; }
+  for (const k of ['allocatedMb', 'usedMb', 'measuredMb', 'backupMb']) t[k] = Math.round(t[k] * 100) / 100; const bucketMb = smMb(bucketBytes);
+  t.bucketMb = bucketMb; t.unaccountedMb = bucketMb > 0 ? Math.round((bucketMb - t.measuredMb - t.backupMb) * 100) / 100 : null; return t;
+}
+const smSort = (rows) => rows.slice().sort((a, b) => SM_RANK[b.level] - SM_RANK[a.level] || b.pct - a.pct || String(a.name).localeCompare(String(b.name)));
+// Retention is a published policy. This only works out what it WOULD cover; nothing is deleted.
+const rtDefaults = { selfieDays: 365, visitorDays: 365, messageDays: 730, archivedSchoolDays: 365 };
+function rtPolicy(p) { const out = { ...rtDefaults }; for (const k of Object.keys(rtDefaults)) { const v = p && p[k]; if (Number.isInteger(v) && v >= 1 && v <= 3650) out[k] = v; } return out; }
+const rtOlderDay = (nowMs, days) => smDay(nowMs - (days + 1) * 86400000);
+function rtArchived(schools, days, nowMs) {
+  const cutoff = smDay(nowMs - days * 86400000); const out = [];
+  for (const s of schools) { if (s.archived !== true) continue; const on = typeof s.archivedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.archivedOn) ? s.archivedOn : ''; const age = on ? Math.floor((Date.parse(smDay(nowMs)) - Date.parse(on)) / 86400000) : null; out.push({ schoolId: s.id, name: s.name, archivedOn: on, ageDays: age, eligible: on !== '' && on <= cutoff }); }
+  return out.sort((a, b) => (b.ageDays === null ? -1 : b.ageDays) - (a.ageDays === null ? -1 : a.ageDays));
+}
+// --- storage rules end ---
+
+// Counts what is stored for one school: its own files, and its nightly backups (which do not count against its allowance).
+async function smProbe(schoolId) {
+  const bucket = getStorage().bucket();
+  const list = async (prefix) => { const [files] = await bucket.getFiles({ prefix, maxResults: SM_FILE_CAP + 1, autoPaginate: false }); return { files: files.slice(0, SM_FILE_CAP).map((f) => ({ name: f.name, size: f.metadata && f.metadata.size })), truncated: files.length > SM_FILE_CAP }; };
+  const own = await list('schools/' + schoolId + '/'); const back = await list('backups/' + schoolId + '/');
+  const a = smSummarise(own.files, 'schools/' + schoolId + '/'); const b = smSummarise(back.files, 'backups/' + schoolId + '/');
+  return { bytes: a.bytes, files: a.files, folders: a.folders, backupBytes: b.bytes, backupFiles: b.files, truncated: own.truncated || back.truncated };
+}
+const smSchoolRow = (id, d, billing, usage, m, nowMs) => smRow({ id, name: String(d.name || ''), plan: billing ? String(billing.plan || '') : '', limitMb: billing ? Number(billing.storageMb) || 0 : 0, reportedMb: usage ? Number(usage.storageMb) || 0 : 0, checkedMb: billing && billing.storageCheckedMb !== undefined ? billing.storageCheckedMb : null, m }, nowMs);
+// Counts one school, saves the count, and remembers the level it had before so a change can be shown.
+async function smMeasureOne(schoolId, nowMs) {
+  const [school, billing, usage, old] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/usage/main').get(), db.doc('platformStorage/' + schoolId).get()]);
+  if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); const p = await smProbe(schoolId); const was = old.exists ? old.data() : {};
+  const m = { ...p, measuredMs: nowMs }; const row = smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usage.exists ? usage.data() : null, m, nowMs);
+  const doc = { ...p, measuredMs: nowMs, level: row.level, prevLevel: was.level && was.level !== row.level ? was.level : (was.prevLevel || ''), levelMs: was.level && was.level !== row.level ? nowMs : (was.levelMs || nowMs) };
+  await db.doc('platformStorage/' + schoolId).set(doc); return smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usage.exists ? usage.data() : null, doc, nowMs);
+}
+const smLoadSchools = async () => {
+  const sch = await db.collection('schools').limit(501).get(); const docs = sch.docs.slice(0, 500);
+  const refs = (suffix) => docs.map((d) => db.doc('schools/' + d.id + suffix)); const [bill, use, meas] = docs.length ? await Promise.all([db.getAll(...refs('/billing/main')), db.getAll(...refs('/usage/main')), db.getAll(...docs.map((d) => db.doc('platformStorage/' + d.id)))]) : [[], [], []];
+  return { docs, bill, use, meas, truncated: sch.size > 500 };
+};
+
+// Every school's allowance, reported use, measured use, level and reconciliation, with the storage requests waiting. Nothing is written.
+exports.adminStorageOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const { docs, bill, use, meas, truncated } = await smLoadSchools();
+  const [usageJob, reqs] = await Promise.all([db.doc('platformJobs/usage').get(), db.collection('storageRequests').where('status', '==', 'pending').limit(200).get()]);
+  const rows = []; docs.forEach((d, i) => { const x = d.data(); if (x.archived === true || !bill[i].exists) return; rows.push(smSchoolRow(d.id, x, bill[i].data(), use[i].exists ? use[i].data() : null, meas[i].exists ? meas[i].data() : null, nowMs)); });
+  const days = usageJob.exists && usageJob.data().ok ? (usageJob.data().days || []).filter((x) => Number(x.storageBytes) > 0).sort((a, b) => String(a.date).localeCompare(String(b.date))) : []; const bucketBytes = days.length ? Number(days[days.length - 1].storageBytes) : 0;
+  return { rows: smSort(rows).slice(0, 300), totals: smTotals(rows, bucketBytes), requests: reqs.docs.map((d) => { const r = d.data(); return { id: d.id, schoolId: String(r.schoolId || ''), mb: Number(r.mb) || 0, note: String(r.note || '').slice(0, 300), createdOn: String(r.createdOn || '') }; }), truncated, now: nowMs };
+});
+
+// Counts the real files of one school (or of the 25 schools measured longest ago) and saves the result.
+exports.adminStorageMeasure = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 40); if (only && !NEW_SCHOOL_ID.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  if (only) return { rows: [await smMeasureOne(only, nowMs)] };
+  const { docs, meas } = await smLoadSchools(); const todo = docs.map((d, i) => ({ id: d.id, at: meas[i].exists ? Number(meas[i].data().measuredMs) || 0 : 0, archived: d.data().archived === true })).filter((x) => !x.archived).sort((a, b) => a.at - b.at).slice(0, 25);
+  const rows = []; for (const t of todo) { try { rows.push(await smMeasureOne(t.id, nowMs)); } catch (e) { logger.warn('storage measure failed', t.id, String((e && e.message) || e).slice(0, 200)); } } return { rows, asked: todo.length };
+});
+
+// Every night: count the files of up to 60 schools, oldest count first, so the overview and the warnings are never stale for long.
+exports.storageWatch = onSchedule({ schedule: '50 4 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  const nowMs = Date.now(); const { docs, meas } = await smLoadSchools(); const todo = docs.map((d, i) => ({ id: d.id, at: meas[i].exists ? Number(meas[i].data().measuredMs) || 0 : 0, archived: d.data().archived === true })).filter((x) => !x.archived).sort((a, b) => a.at - b.at).slice(0, 60); let done = 0;
+  for (const t of todo) { try { await smMeasureOne(t.id, Date.now()); done++; } catch (e) { logger.warn('storage watch failed', t.id, String((e && e.message) || e).slice(0, 200)); } } logger.info('storage watch', done, nowMs);
+});
+
+// Sets the storage allowance of ONE school. Setting it below what the school already uses needs a second, explicit confirmation.
+exports.adminStorageAllocate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.'); const mb = data.storageMb; if (!Number.isInteger(mb) || mb < 0 || mb > SM_MAX_MB) throw new HttpsError('invalid-argument', 'The allowance is a whole number of MB from 0 to ' + SM_MAX_MB + '.');
+  return db.runTransaction(async (tx) => {
+    const [bill, use, meas] = await Promise.all([tx.get(db.doc('schools/' + schoolId + '/billing/main')), tx.get(db.doc('schools/' + schoolId + '/usage/main')), tx.get(db.doc('platformStorage/' + schoolId))]);
+    if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.'); const before = Number(bill.data().storageMb) || 0;
+    const usedMb = Math.max(use.exists ? Number(use.data().storageMb) || 0 : 0, meas.exists ? smMb(meas.data().bytes) : 0);
+    if (mb > 0 && usedMb > mb && data.confirmBelowUse !== true) throw new HttpsError('failed-precondition', 'The school already uses ' + usedMb + ' MB, which is more than ' + mb + ' MB. Confirm to set it anyway.');
+    tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: mb }); accessAudit(tx, uid, email, 'storage-allocate', schoolId, why.reason, { before, after: mb, usedMb });
+    return { schoolId, before, after: mb, usedMb };
+  });
+});
+
+// Approves or rejects a request for extra storage. Approving adds the space to the school's allowance and can raise a priced invoice; rejecting changes nothing else.
+exports.adminStorageRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const id = text(data.requestId, 60); if (!/^SR-[A-Za-z0-9-]{1,27}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown request.'); const decision = data.decision; if (decision !== 'approved' && decision !== 'rejected') throw new HttpsError('invalid-argument', 'Approve or reject.');
+  const price = data.priceInr === undefined ? 0 : data.priceInr; if (!Number.isInteger(price) || price < 0 || price > 100000000 || (price > 0 && decision !== 'approved')) throw new HttpsError('invalid-argument', 'The price is a whole number of rupees, only when approving.');
+  const reply = text(data.reply, 300); const nowMs = Date.now();
+  return db.runTransaction(async (tx) => {
+    const reqSnap = await tx.get(db.doc('storageRequests/' + id)); if (!reqSnap.exists) throw new HttpsError('not-found', 'Unknown request.'); const r = reqSnap.data(); if (r.status !== 'pending') throw new HttpsError('failed-precondition', 'This request was already decided.');
+    const schoolId = String(r.schoolId || ''); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('failed-precondition', 'The request names an unknown school.'); const mb = Number(r.mb) || 0; let after = null;
+    if (decision === 'approved') {
+      const [bill, inv] = await Promise.all([tx.get(db.doc('schools/' + schoolId + '/billing/main')), tx.get(db.doc('schools/' + schoolId + '/invoices/INV-' + id))]); if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.');
+      if (price > 0 && inv.exists) throw new HttpsError('failed-precondition', 'An invoice for this request already exists.'); after = Math.min(SM_MAX_MB, (Number(bill.data().storageMb) || 0) + mb); tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: after });
+      if (price > 0) tx.set(db.doc('schools/' + schoolId + '/invoices/INV-' + id), { period: smDay(nowMs).slice(0, 7), amount: price, dueOn: smDay(nowMs + 7 * 86400000), status: 'due', note: ('Extra storage ' + smMbText(mb)).slice(0, 200) });
+    }
+    tx.update(db.doc('storageRequests/' + id), { status: decision, decidedOn: smDay(nowMs), ...(reply ? { reply } : {}) });
+    accessAudit(tx, uid, email, decision === 'approved' ? 'storage-request-approve' : 'storage-request-reject', schoolId, why.reason, { request: id, mb, after, price }); return { requestId: id, schoolId, decision, mb, newLimitMb: after, invoiced: price > 0 };
+  });
+});
+
+// A dry run of the retention policy: which archived schools are old enough to be reviewed for deletion, and (for one school) how many visitor logs, staff selfies and messages are older than the policy. Nothing is deleted.
+exports.adminRetentionReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 40); if (only && !NEW_SCHOOL_ID.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const [polSnap, sch] = await Promise.all([db.doc('platformConfig/retention').get(), db.collection('schools').limit(501).get()]); const policy = rtPolicy(polSnap.exists ? polSnap.data() : null);
+  const archived = rtArchived(sch.docs.slice(0, 500).map((d) => ({ id: d.id, name: String(d.data().name || ''), archived: d.data().archived, archivedOn: d.data().archivedOn })), policy.archivedSchoolDays, nowMs); let school = null;
+  if (only) {
+    const s = await db.doc('schools/' + only).get(); if (!s.exists) throw new HttpsError('not-found', 'Unknown school.'); const count = async (q) => (await q.count().get()).data().count;
+    const [visitors, selfies, messages] = await Promise.all([count(db.collection('schools/' + only + '/visitors').where('date', '<=', rtOlderDay(nowMs, policy.visitorDays))), count(db.collection('schools/' + only + '/staffSelfies').where('date', '<=', rtOlderDay(nowMs, policy.selfieDays))), count(db.collection('schools/' + only + '/messages').where('createdAt', '<=', Timestamp.fromMillis(nowMs - policy.messageDays * 86400000)))]);
+    school = { schoolId: only, name: String(s.data().name || ''), visitors, selfies, messages };
+  }
+  return { policy, archived: archived.slice(0, 200), eligible: archived.filter((a) => a.eligible).length, school, truncated: sch.size > 500, enforced: false };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

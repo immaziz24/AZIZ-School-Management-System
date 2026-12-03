@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B7 are pending commit. Last full test run: **1069 of 1069 pass** (owner run, 2 Dec 2026, after M3-B6; M3-B7 adds 22 more, not yet run on the PC). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 are pending commit. Last full test run: **1069 of 1069 pass** (owner run, 2 Dec 2026, after M3-B6; M3-B7 and M3-B8 add 22 and 22 more, not yet run on the PC). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -17,10 +17,10 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 119 | 39.7% |
-| Partially completed | 122 | 40.7% |
+| Partially completed | 123 | 41.0% |
 | Not started | 54 | 18.0% |
 | Blocked | 4 | 1.3% |
-| Unverified | 1 | 0.3% |
+| Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
 Overall verified percentage = 119 / 300 = **39.7%**.
@@ -31,7 +31,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
 | 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
-| 3 | 65 | 4 | 59 | 0 | 1 | 1 | 6.2% |
+| 3 | 65 | 4 | 60 | 0 | 1 | 0 | 6.2% |
 | 4 | 60 | 10 | 25 | 23 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
@@ -48,7 +48,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 07 School Website & Domain Management | 1 | 7 | 0 | 0 | 0 |
 | 08 Theme Marketplace | 0 | 6 | 0 | 0 | 0 |
 | 09 Feature Access & Permissions | 1 | 7 | 0 | 0 | 0 |
-| 10 Cloud Storage & Usage | 0 | 7 | 0 | 0 | 1 |
+| 10 Cloud Storage & Usage | 0 | 8 | 0 | 0 | 0 |
 | 11 Firebase & Infrastructure Monitoring | 0 | 6 | 0 | 0 | 0 |
 | 12 Security & Audit Logs | 6 | 2 | 0 | 0 | 0 |
 | 13 Backup & Disaster Recovery | 0 | 6 | 0 | 0 | 0 |
@@ -122,3 +122,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M3-B5 | 2 Dec 2026 | Feature checks on the server: why a feature is on or off for a school, preview of schools that would gain or lose a feature before a change, stale-settings check, server change history and a reasoned Save the correct settings; the server rules are tested equal to the browser rules; Feature checks screen (SA-074 to SA-080 kept Partial: the Feature access screen still saves from the browser and settings do not block records) | 13 tests pass here (10 on the rules and real functions with break-tests, 3 on the screen); owner run pending | not committed |
 | M3-B6 | 2 Dec 2026 | Domain health: the server checks each custom address for real DNS (CNAME or our own address) and the HTTPS certificate (valid, right name, days left) connecting only to public addresses, a nightly watch of published addresses, and an overview of problems and orphan entries; Domain health screen (SA-061 to SA-064 kept Partial: publishing is still in the browser, certificates are issued outside the app) | 16 tests pass here (13 on the real probe, check, overview and nightly job with a fake DNS and certificate, 3 on the screen); owner run pending | not committed |
 | M3-B7 | 3 Dec 2026 | Theme tools: marketplace themes saved on the server (name, hex colours, readability check, duplicate names, twelve-theme limit, version number, history entry and audit entry in one step), update with a stale-screen guard, rollback as a new version, removal with the list of schools affected, giving one school a theme, a list of schools wearing a premium theme without the plan feature or a removed theme; Theme tools screen (SA-067 to SA-072 kept Partial; SA-068 and SA-070 moved from Unverified to Partial; the old Themes screen is unchanged and owners can still pick a premium theme from the browser) | 22 tests pass here (18 on the real callables with break-tests, 4 on the screen), screen rendered in a real browser with a stand-in server; owner run pending | not committed |
+| M3-B8 | 3 Dec 2026 | Storage tools: files counted per school from the real bucket (nightly for 60 schools, on demand for 25), use against allowance with 80, 90 and 100 percent levels, reported-versus-counted reconciliation, allowance set on the server with reason and audit, storage requests approved or rejected with an optional invoice, read-only retention dry run, #/storagetools screen (SA-081 to 084, 086 to 088 built and tested but stay Partial; SA-087 moved from Unverified to Partial; SA-085 upload blocking not built: it needs a file-deleting trigger and an owner decision) | 18 storage tests and 4 screen tests pass here on the real code on a stand-in database and bucket, 26 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
