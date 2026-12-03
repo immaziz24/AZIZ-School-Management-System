@@ -6417,8 +6417,8 @@ exports.adminStorageRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 6
 // A dry run of the retention policy: which archived schools are old enough to be reviewed for deletion, and (for one school) how many visitor logs, staff selfies and messages are older than the policy. Nothing is deleted.
 exports.adminRetentionReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 40); if (only && !NEW_SCHOOL_ID.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
-  const [polSnap, sch] = await Promise.all([db.doc('platformConfig/retention').get(), db.collection('schools').limit(501).get()]); const policy = rtPolicy(polSnap.exists ? polSnap.data() : null);
-  const archived = rtArchived(sch.docs.slice(0, 500).map((d) => ({ id: d.id, name: String(d.data().name || ''), archived: d.data().archived, archivedOn: d.data().archivedOn })), policy.archivedSchoolDays, nowMs); let school = null;
+  const [polSnap, sch, holdSnap] = await Promise.all([db.doc('platformConfig/retention').get(), db.collection('schools').limit(501).get(), db.collection('platformHolds').where('active', '==', true).limit(500).get()]); const policy = rtPolicy(polSnap.exists ? polSnap.data() : null); const held = new Set(holdSnap.docs.map((x) => x.id));
+  const archived = rtArchived(sch.docs.slice(0, 500).map((d) => ({ id: d.id, name: String(d.data().name || ''), archived: d.data().archived, archivedOn: d.data().archivedOn })), policy.archivedSchoolDays, nowMs).map((a) => ({ ...a, held: held.has(a.schoolId), eligible: a.eligible && !held.has(a.schoolId) })); let school = null;
   if (only) {
     const s = await db.doc('schools/' + only).get(); if (!s.exists) throw new HttpsError('not-found', 'Unknown school.'); const count = async (q) => (await q.count().get()).data().count;
     const [visitors, selfies, messages] = await Promise.all([count(db.collection('schools/' + only + '/visitors').where('date', '<=', rtOlderDay(nowMs, policy.visitorDays))), count(db.collection('schools/' + only + '/staffSelfies').where('date', '<=', rtOlderDay(nowMs, policy.selfieDays))), count(db.collection('schools/' + only + '/messages').where('createdAt', '<=', Timestamp.fromMillis(nowMs - policy.messageDays * 86400000)))]);
@@ -6553,6 +6553,162 @@ exports.adminInfraStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
   const days = u && u.ok === true && Array.isArray(u.days) ? u.days.slice(0, 31).map((x) => ({ date: String(x.date || ''), reads: Number(x.reads) || 0, writes: Number(x.writes) || 0, deletes: Number(x.deletes) || 0, sentBytes: Number(x.sentBytes) || 0, storageBytes: Number(x.storageBytes) || 0 })) : [];
   const months = c && c.ok === true && Array.isArray(c.months) ? c.months.slice(0, 7).map((x) => ({ month: String(x.month || ''), cost: Number(x.cost) || 0, currency: String(x.currency || '') })) : [];
   return { usage: infStatus(u, nowMs, 36), cost: infStatus(c, nowMs, 36), health: { ...infStatus(hl, nowMs, 8), problems: hl && Array.isArray(hl.problems) ? hl.problems.slice(0, 10).map((p) => String(p).slice(0, 200)) : [], firestoreMs: hl && Number.isFinite(hl.firestoreMs) ? hl.firestoreMs : null, storageMs: hl && Number.isFinite(hl.storageMs) ? hl.storageMs : null, history: hl && Array.isArray(hl.history) ? hl.history.slice(-28).map((x) => ({ at: String(x.at || ''), ok: x.ok === true })) : [] }, days, months, costNote: 'Cost figures come from the Google billing export once it is switched on. Until then none are shown.', now: nowMs };
+});
+
+// --- governance rules begin ---
+// Mark 4 batch B2 (SA-113, SA-114, SA-266, SA-268 to SA-270): pure rules for legal holds, the retention policy, bulk-export approval, staff access reviews and support deadlines.
+const GV_DAY = 86400000;
+const gvDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+const gvDayNum = (d) => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null; const ms = Date.parse(d + 'T00:00:00Z'); return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d ? Math.floor(ms / GV_DAY) : null; };
+const GV_AREAS = ['students', 'guardians', 'teachers', 'staff', 'attendance', 'academic', 'finance', 'documents'];
+const GV_EXPORT_ID = /^X-[A-Za-z0-9-]{4,40}$/;
+const GV_APPROVAL_DAYS = 7;
+const gvInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+// The same four numbers and ranges the retention rules in firestore.rules accept.
+function gvRetentionCheck(d) {
+  const x = d || {}; const problems = [];
+  if (!gvInt(x.selfieDays, 1, 3650)) problems.push('Staff selfies: 1 to 3650 days.'); if (!gvInt(x.visitorDays, 1, 3650)) problems.push('Visitor logs: 1 to 3650 days.');
+  if (!gvInt(x.messageDays, 1, 3650)) problems.push('Messages: 1 to 3650 days.'); if (!gvInt(x.archivedSchoolDays, 30, 3650)) problems.push('Archived schools: 30 to 3650 days.');
+  return { ok: !problems.length, problems, value: { selfieDays: x.selfieDays, visitorDays: x.visitorDays, messageDays: x.messageDays, archivedSchoolDays: x.archivedSchoolDays } };
+}
+function gvExportCheck(d) {
+  const x = d || {}; const problems = []; const areas = Array.isArray(x.areas) ? [...new Set(x.areas)] : []; const purpose = typeof x.purpose === 'string' ? x.purpose.trim() : '';
+  if (!areas.length || areas.length > GV_AREAS.length || areas.some((a) => !GV_AREAS.includes(a))) problems.push('Choose at least one data area from the list.'); if (purpose.length < 10 || purpose.length > 300) problems.push('Say what the export is for (10 to 300 characters).');
+  return { ok: !problems.length, problems, value: { areas: GV_AREAS.filter((a) => areas.includes(a)), purpose } };
+}
+function gvExportState(x, nowMs) {
+  if (!x) return 'unknown'; if (x.status === 'approved') return Number(x.expiresMs) > 0 && nowMs > Number(x.expiresMs) ? 'expired' : 'approved'; return ['pending', 'rejected', 'closed'].includes(x.status) ? x.status : 'unknown';
+}
+// Two people: the person who asked cannot approve, unless they are the only administrator (then it is allowed and recorded as a self-approval).
+function gvCanDecide(x, deciderUid, adminCount) {
+  if (!x || x.status !== 'pending') return { ok: false, self: false, error: 'This request was already decided.' };
+  if (deciderUid === x.requestedBy) return Number(adminCount) <= 1 ? { ok: true, self: true, error: '' } : { ok: false, self: true, error: 'A second administrator must decide this request.' };
+  return { ok: true, self: false, error: '' };
+}
+// people: [{ kind, uid, email, role, status, joinedMs }]; lastMap: uid -> last audit action (ms). A person who is active but has done nothing for 60 days (or ever, in the window) is flagged.
+function gvReviewRows(people, lastMap, nowMs) {
+  const out = (Array.isArray(people) ? people : []).map((p) => { const last = Number(lastMap && lastMap[p.uid]) || 0; const quietDays = last ? Math.floor((nowMs - last) / GV_DAY) : null; const flags = [];
+    if (p.status === 'active' && (last === 0 || quietDays > 60)) flags.push(last === 0 ? 'no-recent-activity' : 'quiet-over-60-days'); if (p.status === 'revoked') flags.push('revoked');
+    return { kind: p.kind, uid: p.uid, email: p.email, role: p.role, status: p.status, joinedMs: Number(p.joinedMs) || 0, lastActionMs: last, quietDays, flags }; });
+  return out.sort((a, b) => b.flags.filter((f) => f !== 'revoked').length - a.flags.filter((f) => f !== 'revoked').length || String(a.email).localeCompare(String(b.email)));
+}
+const GV_PRIORITY = { urgent: 0, high: 1, normal: 2, low: 3 };
+function gvSla(t, today) {
+  const status = ['open', 'answered', 'closed'].includes(t && t.status) ? t.status : 'open'; const created = gvDayNum(t && t.createdOn); const now = gvDayNum(today); const due = gvDayNum(t && t.dueOn); const priority = GV_PRIORITY[t && t.priority] !== undefined ? t.priority : 'normal';
+  const base = { priority, status, ageDays: created === null || now === null ? null : now - created, dueOn: due === null ? '' : t.dueOn, assigned: !!(t && t.assignedTo), overdueDays: 0 };
+  if (status === 'closed') return { ...base, state: 'closed', closedNoReply: !(t && typeof t.reply === 'string' && t.reply.trim()) };
+  if (due === null) return { ...base, state: 'no-deadline', closedNoReply: false }; const left = due - now;
+  if (left < 0) return { ...base, state: 'overdue', overdueDays: -left, closedNoReply: false }; if (left === 0) return { ...base, state: 'due-today', closedNoReply: false }; return { ...base, state: left <= 2 ? 'due-soon' : 'on-track', closedNoReply: false };
+}
+function gvSlaSummary(rows) {
+  const s = { open: 0, overdue: 0, dueToday: 0, dueSoon: 0, noDeadline: 0, overdueUrgentHigh: 0, unassignedUrgent: 0, closed: 0, closedNoReply: 0 };
+  for (const r of rows) { if (r.state === 'closed') { s.closed += 1; if (r.closedNoReply) s.closedNoReply += 1; continue; } s.open += 1; if (r.state === 'overdue') { s.overdue += 1; if (r.priority === 'urgent' || r.priority === 'high') s.overdueUrgentHigh += 1; } else if (r.state === 'due-today') s.dueToday += 1; else if (r.state === 'due-soon') s.dueSoon += 1; else if (r.state === 'no-deadline') s.noDeadline += 1; if (r.priority === 'urgent' && !r.assigned) s.unassignedUrgent += 1; }
+  return s;
+}
+function gvSlaFindings(sum, nowMs) {
+  const day = gvDay(nowMs); const out = []; const mk = (kind, severity, count, text) => out.push({ key: kind + '|support|' + day, kind, severity, subject: 'support', label: 'Support', count, firstAtMs: nowMs, lastAtMs: nowMs, text });
+  if (sum.overdue > 0) mk('support-overdue', sum.overdueUrgentHigh > 0 ? 'high' : 'medium', sum.overdue, sum.overdue + ' support ticket' + (sum.overdue === 1 ? ' is' : 's are') + ' past the deadline' + (sum.overdueUrgentHigh ? ' (' + sum.overdueUrgentHigh + ' urgent or high)' : ''));
+  if (sum.unassignedUrgent > 0) mk('support-unassigned', 'high', sum.unassignedUrgent, sum.unassignedUrgent + ' urgent ticket' + (sum.unassignedUrgent === 1 ? ' has' : 's have') + ' nobody assigned');
+  return out;
+}
+// --- governance rules end ---
+
+const gvMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
+
+// A legal hold on a school: while it is on, the retention dry run never lists that school as ready for deletion.
+exports.adminLegalHoldPlace = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const schoolId = text(d.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.'); const caseRef = text(d.caseRef, 60); if (d.caseRef !== undefined && d.caseRef !== '' && caseRef.length < 3) throw new HttpsError('invalid-argument', 'A case reference is 3 to 60 characters.');
+  return db.runTransaction(async (tx) => {
+    const [sch, hold] = await Promise.all([tx.get(db.doc('schools/' + schoolId)), tx.get(db.doc('platformHolds/' + schoolId))]); if (!sch.exists) throw new HttpsError('not-found', 'Unknown school.'); if (hold.exists && hold.data().active === true) throw new HttpsError('failed-precondition', 'This school is already under a legal hold.');
+    const nowMs = Date.now(); tx.set(db.doc('platformHolds/' + schoolId), { schoolId, active: true, caseRef, reason: why.reason, placedBy: uid, placedByEmail: email, placedAtMs: nowMs, releasedAtMs: 0, releasedBy: '', releaseReason: '' }); accessAudit(tx, uid, email, 'legal-hold-place', schoolId, why.reason, { caseRef });
+    return { schoolId, active: true, caseRef, placedAtMs: nowMs };
+  });
+});
+exports.adminLegalHoldRelease = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const schoolId = text(d.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  return db.runTransaction(async (tx) => {
+    const hold = await tx.get(db.doc('platformHolds/' + schoolId)); if (!hold.exists || hold.data().active !== true) throw new HttpsError('failed-precondition', 'This school is not under a legal hold.');
+    const nowMs = Date.now(); tx.set(db.doc('platformHolds/' + schoolId), { ...hold.data(), active: false, releasedAtMs: nowMs, releasedBy: uid, releaseReason: why.reason }); accessAudit(tx, uid, email, 'legal-hold-release', schoolId, why.reason, { caseRef: String(hold.data().caseRef || '') });
+    return { schoolId, active: false, releasedAtMs: nowMs };
+  });
+});
+exports.adminLegalHoldList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const snap = await db.collection('platformHolds').limit(300).get(); const names = snap.docs.length ? await db.getAll(...snap.docs.map((x) => db.doc('schools/' + x.id))) : [];
+  const rows = snap.docs.map((x, i) => { const v = x.data(); return { schoolId: x.id, name: names[i].exists ? String(names[i].data().name || '') : '', active: v.active === true, caseRef: String(v.caseRef || ''), reason: String(v.reason || ''), placedByEmail: String(v.placedByEmail || ''), placedAtMs: Number(v.placedAtMs) || 0, releasedAtMs: Number(v.releasedAtMs) || 0, releaseReason: String(v.releaseReason || '') }; });
+  return { holds: rows.sort((a, b) => Number(b.active) - Number(a.active) || b.placedAtMs - a.placedAtMs) };
+});
+
+// Sets the retention periods. The same four numbers and ranges the rules allow; the dry run reads this record.
+exports.adminRetentionPolicySet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const c = gvRetentionCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.problems.join(' '));
+  return db.runTransaction(async (tx) => { const old = await tx.get(db.doc('platformConfig/retention')); const before = old.exists ? old.data() : null; tx.set(db.doc('platformConfig/retention'), c.value); accessAudit(tx, uid, email, 'retention-policy-set', '', why.reason, { before, after: c.value }); return { policy: c.value }; });
+});
+
+// Bulk export approval. This records the request, the second person's decision and the end of the approval; it does not itself export anything.
+exports.adminExportRequest = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const schoolId = text(d.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const c = gvExportCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.problems.join(' ')); const sch = await db.doc('schools/' + schoolId).get(); if (!sch.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const id = newEventId('X'); const nowMs = Date.now(); const item = { schoolId, areas: c.value.areas, purpose: c.value.purpose, status: 'pending', requestedBy: uid, requestedByEmail: email, requestedAtMs: nowMs, decidedBy: '', decidedByEmail: '', decidedAtMs: 0, decisionNote: '', selfApproved: false, expiresMs: 0, closedAtMs: 0, closeNote: '' };
+  await db.runTransaction(async (tx) => { tx.create(db.doc('platformExports/' + id), item); accessAudit(tx, uid, email, 'export-request', schoolId, c.value.purpose, { id, areas: c.value.areas }); }); return { id, status: 'pending' };
+});
+exports.adminExportDecide = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const id = text(d.requestId, 60); if (!GV_EXPORT_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown request.'); if (d.decision !== 'approved' && d.decision !== 'rejected') throw new HttpsError('invalid-argument', 'Approve or reject.');
+  const admins = await db.collection('platformAdmins').limit(5).get();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(db.doc('platformExports/' + id)); if (!snap.exists) throw new HttpsError('not-found', 'Unknown request.'); const x = snap.data(); const can = gvCanDecide(x, uid, admins.size); if (!can.ok) throw new HttpsError('failed-precondition', can.error);
+    const hold = await tx.get(db.doc('platformHolds/' + String(x.schoolId || '_'))); if (d.decision === 'approved' && hold.exists && hold.data().active === true) throw new HttpsError('failed-precondition', 'This school is under a legal hold. Release the hold before approving an export.');
+    const nowMs = Date.now(); const next = { ...x, status: d.decision, decidedBy: uid, decidedByEmail: email, decidedAtMs: nowMs, decisionNote: why.reason, selfApproved: can.self, expiresMs: d.decision === 'approved' ? nowMs + GV_APPROVAL_DAYS * GV_DAY : 0 };
+    tx.set(db.doc('platformExports/' + id), next); accessAudit(tx, uid, email, d.decision === 'approved' ? 'export-approve' : 'export-reject', String(x.schoolId || ''), why.reason, { id, selfApproved: can.self }); return { id, status: d.decision, selfApproved: can.self, expiresMs: next.expiresMs };
+  });
+});
+exports.adminExportClose = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const id = text(d.requestId, 60); if (!GV_EXPORT_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown request.');
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(db.doc('platformExports/' + id)); if (!snap.exists) throw new HttpsError('not-found', 'Unknown request.'); const x = snap.data(); const nowMs = Date.now(); if (gvExportState(x, nowMs) !== 'approved') throw new HttpsError('failed-precondition', 'Only an approved request that has not expired can be closed.');
+    tx.set(db.doc('platformExports/' + id), { ...x, status: 'closed', closedAtMs: nowMs, closeNote: why.reason }); accessAudit(tx, uid, email, 'export-close', String(x.schoolId || ''), why.reason, { id }); return { id, status: 'closed' };
+  });
+});
+exports.adminExportList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const snap = await db.collection('platformExports').orderBy('requestedAtMs', 'desc').limit(100).get();
+  return { requests: snap.docs.map((s) => { const x = s.data(); return { id: s.id, schoolId: String(x.schoolId || ''), areas: Array.isArray(x.areas) ? x.areas : [], purpose: String(x.purpose || ''), state: gvExportState(x, nowMs), requestedByEmail: String(x.requestedByEmail || ''), requestedAtMs: Number(x.requestedAtMs) || 0, decidedByEmail: String(x.decidedByEmail || ''), decisionNote: String(x.decisionNote || ''), selfApproved: x.selfApproved === true, expiresMs: Number(x.expiresMs) || 0, closeNote: String(x.closeNote || '') }; }), now: nowMs };
+});
+
+// Who has platform access, and who has done nothing lately. Read only. The last 90 days of the audit trail are used to find each person's last action.
+async function gvPeople(nowMs) {
+  const [admins, staff, audit] = await Promise.all([db.collection('platformAdmins').limit(50).get(), db.collection('platformStaff').limit(200).get(), db.collection('platformAudit').where('at', '>=', Timestamp.fromMillis(nowMs - 90 * GV_DAY)).orderBy('at', 'desc').limit(3000).get()]);
+  const last = {}; for (const a of audit.docs) { const v = a.data(); const at = gvMs(v.at); if (v.actor && at > (last[v.actor] || 0)) last[v.actor] = at; }
+  const people = [...admins.docs.map((x) => ({ kind: 'admin', uid: x.id, email: String(x.data().email || ''), role: 'administrator', status: 'active', joinedMs: gvMs(x.data().createdAt) })), ...staff.docs.map((x) => ({ kind: 'staff', uid: x.id, email: String(x.data().email || ''), role: String(x.data().role || ''), status: x.data().status === 'revoked' ? 'revoked' : 'active', joinedMs: gvMs(x.data().joinedAt) }))];
+  return { rows: gvReviewRows(people, last, nowMs), truncated: audit.size >= 3000 };
+}
+exports.adminAccessReviewReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const p = await gvPeople(nowMs); const rev = await db.collection('platformReviews').orderBy('atMs', 'desc').limit(5).get();
+  return { rows: p.rows, flagged: p.rows.filter((r) => r.flags.some((f) => f !== 'revoked')).length, truncated: p.truncated, reviews: rev.docs.map((r) => ({ id: r.id, atMs: Number(r.data().atMs) || 0, byEmail: String(r.data().byEmail || ''), people: Number(r.data().people) || 0, flagged: Number(r.data().flagged) || 0, notes: String(r.data().notes || '') })), now: nowMs };
+});
+// Records that the review was done. The counts are worked out on the server, not taken from the browser.
+exports.adminAccessReviewRecord = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const notes = text(d.notes, 500); if (notes.length < 10) throw new HttpsError('invalid-argument', 'Write what you found, at least 10 characters.');
+  const nowMs = Date.now(); const p = await gvPeople(nowMs); const flagged = p.rows.filter((r) => r.flags.some((f) => f !== 'revoked')).length; const id = newEventId('R');
+  await db.runTransaction(async (tx) => { tx.create(db.doc('platformReviews/' + id), { atMs: nowMs, by: uid, byEmail: email, people: p.rows.length, flagged, notes }); accessAudit(tx, uid, email, 'access-review', '', notes, { id, people: p.rows.length, flagged }); }); return { id, people: p.rows.length, flagged };
+});
+
+// Support deadlines: every open ticket against its due date, plus closed tickets that were closed without any reply. Read only.
+async function gvTickets(nowMs) {
+  const today = gvDay(nowMs); const [open, closed] = await Promise.all([db.collection('supportTickets').where('status', 'in', ['open', 'answered']).limit(1000).get(), db.collection('supportTickets').where('status', '==', 'closed').limit(300).get()]);
+  const rows = [...open.docs, ...closed.docs].map((x) => { const v = x.data(); return { id: x.id, schoolId: String(v.schoolId || ''), subject: String(v.subject || '').slice(0, 120), assignedEmail: String(v.assignedEmail || ''), createdOn: String(v.createdOn || ''), ...gvSla(v, today) }; });
+  return { rows, summary: gvSlaSummary(rows), truncated: open.size >= 1000 };
+}
+exports.adminSupportSla = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const t = await gvTickets(nowMs); const ORDER = { overdue: 0, 'due-today': 1, 'due-soon': 2, 'no-deadline': 3, 'on-track': 4, closed: 5 };
+  const shown = t.rows.filter((r) => r.state !== 'closed' || r.closedNoReply).sort((a, b) => ORDER[a.state] - ORDER[b.state] || GV_PRIORITY[a.priority] - GV_PRIORITY[b.priority] || b.overdueDays - a.overdueDays);
+  return { summary: t.summary, rows: shown.slice(0, 300), truncated: t.truncated, now: nowMs };
+});
+exports.supportSlaWatch = onSchedule({ schedule: '30 8 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => {
+  try { const nowMs = Date.now(); const t = await gvTickets(nowMs); const r = await upsertSecurityFindings(gvSlaFindings(t.summary, nowMs)); logger.info('support sla watch', t.summary, r); } catch (e) { logger.error('support sla watch failed', e); }
 });
 
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
