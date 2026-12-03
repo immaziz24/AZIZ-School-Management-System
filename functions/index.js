@@ -6782,6 +6782,92 @@ exports.qualityWatch = onSchedule({ schedule: '40 */6 * * *', timeZone: 'Asia/Ko
   try { const nowMs = Date.now(); const [er, hs] = await Promise.all([qlErrorRows(nowMs), db.doc('platformJobs/health').get()]); const h = hs.exists ? hs.data() : null; const r = await upsertSecurityFindings(qlFindings(qlErrors(er.rows, nowMs), h ? qlMs(h.at) : 0, h ? h.history : [], nowMs)); logger.info('quality watch', r); } catch (e) { logger.error('quality watch failed', e); }
 });
 
+// --- notify rules begin ---
+// Mark 4 batch B4 (SA-116 to SA-120): pure rules for automatic renewal and payment reminders, the cooldown between reminders, and delivery and read tracking. Delivery is inside the app only.
+const NF_DAY = 86400000;
+const NF_KINDS = ['renewal', 'payment'];
+const nfInt = (v, lo, hi, d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+function nfPolicy(p) { const x = p || {}; return { autoRenewal: x.autoRenewal === true, autoPayment: x.autoPayment === true, renewalDays: nfInt(x.renewalDays, 1, 30, 7), cooldownDays: nfInt(x.cooldownDays, 1, 60, 7) }; }
+function nfPolicyCheck(d) {
+  const x = d || {}; const problems = []; if (typeof x.autoRenewal !== 'boolean' || typeof x.autoPayment !== 'boolean') problems.push('Choose on or off for each automatic reminder.');
+  if (!Number.isInteger(x.renewalDays) || x.renewalDays < 1 || x.renewalDays > 30) problems.push('Renewal notice: 1 to 30 days before.'); if (!Number.isInteger(x.cooldownDays) || x.cooldownDays < 1 || x.cooldownDays > 60) problems.push('Wait between reminders: 1 to 60 days.');
+  return { ok: !problems.length, problems, value: { autoRenewal: x.autoRenewal === true, autoPayment: x.autoPayment === true, renewalDays: x.renewalDays, cooldownDays: x.cooldownDays } };
+}
+// billing: the school's billing record (status, trialEnds Timestamp-like, renewsOn 'YYYY-MM-DD'); overdue: how many overdue invoices. One school can match more than one reason.
+function nfReasons(billing, overdue, nowMs, days) {
+  const b = billing || {}; const out = []; const trialMs = b.trialEnds && typeof b.trialEnds.toMillis === 'function' ? b.trialEnds.toMillis() : 0;
+  if (b.status === 'trial' && trialMs) { const left = Math.ceil((trialMs - nowMs) / NF_DAY); if (left <= days && left >= -14) out.push({ kind: 'renewal', reason: left < 0 ? 'trial-ended' : 'trial-ending', daysLeft: left }); }
+  if (b.status === 'active' && typeof b.renewsOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.renewsOn) && Number.isFinite(Date.parse(b.renewsOn))) { const left = Math.ceil((Date.parse(b.renewsOn) - nowMs) / NF_DAY); if (left <= days && left >= -14) out.push({ kind: 'renewal', reason: 'plan-renewal', daysLeft: left }); }
+  if (Number(overdue) > 0) out.push({ kind: 'payment', reason: 'invoice-overdue', daysLeft: null, count: Number(overdue) });
+  return out;
+}
+function nfMessage(reason, daysLeft, count) {
+  if (reason === 'trial-ending') return { title: 'Your trial ends ' + (daysLeft <= 0 ? 'today' : 'in ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's')), body: 'Your AZIZ trial is about to end. Contact AZIZ to choose a plan and continue without a break.' };
+  if (reason === 'trial-ended') return { title: 'Your trial has ended', body: 'Your AZIZ trial has ended. Contact AZIZ to choose a plan so your school can keep using the system.' };
+  if (reason === 'plan-renewal') return { title: daysLeft < 0 ? 'Your plan renewal date has passed' : 'Your plan renews ' + (daysLeft === 0 ? 'today' : 'in ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's')), body: 'Please check that your AZIZ invoice is paid so your school runs without interruption.' };
+  return { title: 'Payment overdue', body: 'You have ' + (count === 1 ? 'an overdue AZIZ invoice' : count + ' overdue AZIZ invoices') + '. Please pay using the instructions on the invoice, or contact AZIZ support if you already paid.' };
+}
+// ledger: { 'schoolId_kind': lastSentMs }. Returns what is due, and whether the wait since the last reminder has passed.
+function nfPlan(rows, ledger, policy, nowMs) {
+  const out = []; for (const r of Array.isArray(rows) ? rows : []) for (const x of nfReasons(r.billing, r.overdue, nowMs, policy.renewalDays)) { const last = Number(ledger && ledger[r.schoolId + '_' + x.kind]) || 0; const m = nfMessage(x.reason, x.daysLeft, x.count); out.push({ schoolId: r.schoolId, name: r.name, kind: x.kind, reason: x.reason, daysLeft: x.daysLeft, count: x.count || 0, lastMs: last, sendable: !last || nowMs - last >= policy.cooldownDays * NF_DAY, title: m.title, body: m.body }); }
+  return out.sort((a, b) => Number(b.sendable) - Number(a.sendable) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.kind < b.kind ? -1 : 1));
+}
+// sent: [{ id, kind, title, atMs, recipients }]; inbox: { 'messageId|schoolId': readAtMs or 0 for delivered and unread, absent when not delivered }.
+function nfStats(sent, inbox, nowMs) {
+  const rows = []; const per = {};
+  for (const m of Array.isArray(sent) ? sent : []) {
+    let delivered = 0; let read = 0; const rec = (m.recipients || []).slice(0, 100);
+    for (const s of rec) { const k = m.id + '|' + s; if (!(k in inbox)) continue; delivered += 1; const p = (per[s] = per[s] || { sentOld: 0, read: 0 }); if (inbox[k]) { read += 1; p.read += 1; } if (nowMs - m.atMs > 7 * NF_DAY) p.sentOld += 1; }
+    rows.push({ id: m.id, kind: m.kind, title: m.title, atMs: m.atMs, recipients: (m.recipients || []).length, checked: rec.length, delivered, read, readPct: delivered ? Math.round((read / delivered) * 100) : null });
+  }
+  const silent = Object.entries(per).filter(([, p]) => p.sentOld > 0 && p.read === 0).map(([schoolId]) => schoolId).sort();
+  return { rows, silent };
+}
+// --- notify rules end ---
+const nfMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
+async function nfLoad(nowMs) {
+  const sch = await db.collection('schools').limit(501).get(); const live = sch.docs.slice(0, 500).filter((d) => d.data().archived !== true); const bills = live.length ? await db.getAll(...live.map((d) => db.doc('schools/' + d.id + '/billing/main'))) : [];
+  const rows = []; for (let i = 0; i < live.length; i += 20) { const part = live.slice(i, i + 20); const counts = await Promise.all(part.map((d) => db.collection('schools/' + d.id + '/invoices').where('status', '==', 'overdue').count().get().then((c) => c.data().count))); part.forEach((d, j) => rows.push({ schoolId: d.id, name: String(d.data().name || d.id), billing: bills[i + j].exists ? bills[i + j].data() : null, overdue: counts[j] })); }
+  const led = await db.doc('platformJobs/notify').get(); const pol = await db.doc('platformConfig/notifyPolicy').get();
+  return { rows, ledger: (led.exists && led.data().items) || {}, policy: nfPolicy(pol.exists ? pol.data() : null), truncated: sch.size > 500 };
+}
+// Sends the due reminders for the given kinds: one inbox copy per school, one log entry per message text, and the ledger of what was sent when. Delivery is inside the app only.
+async function nfSend(kinds, nowMs, by, byEmail, audience) {
+  const L = await nfLoad(nowMs); const due = nfPlan(L.rows, L.ledger, L.policy, nowMs).filter((x) => x.sendable && kinds.includes(x.kind)).slice(0, 100); if (!due.length) return { sent: 0, schools: 0 };
+  const groups = new Map(); for (const x of due) { const k = x.kind + '|' + x.title + '|' + x.body; if (!groups.has(k)) groups.set(k, { kind: x.kind, title: x.title, body: x.body, ids: [] }); groups.get(k).ids.push(x.schoolId); }
+  const items = { ...L.ledger }; let auditId = '';
+  await db.runTransaction(async (tx) => {
+    if (by !== 'system') auditId = accessAudit(tx, by, byEmail, 'notify-send', '', 'Reminders: ' + kinds.join(', '), { schools: due.length, kinds });
+    for (const g of groups.values()) { const id = newEventId('M'); const log = { kind: g.kind, title: g.title, body: g.body, audience: audience, recipients: g.ids, by, at: Timestamp.fromMillis(nowMs) }; if (auditId) log.auditId = auditId; tx.set(db.doc('platformMessages/' + id), log); for (const s of g.ids) { tx.set(db.doc('schools/' + s + '/platformInbox/' + id), { kind: g.kind, title: g.title, body: g.body, at: Timestamp.fromMillis(nowMs) }); items[s + '_' + g.kind] = nowMs; } }
+    tx.set(db.doc('platformJobs/notify'), { items, at: Timestamp.fromMillis(nowMs) });
+  });
+  return { sent: groups.size, schools: due.length };
+}
+exports.adminNotifyPreview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const L = await nfLoad(nowMs); const plan = nfPlan(L.rows, L.ledger, L.policy, nowMs);
+  return { policy: L.policy, due: plan.map((x) => ({ schoolId: x.schoolId, name: x.name, kind: x.kind, reason: x.reason, daysLeft: x.daysLeft, count: x.count, sendable: x.sendable, lastMs: x.lastMs, title: x.title })).slice(0, 300), sendable: plan.filter((x) => x.sendable).length, truncated: L.truncated, now: nowMs };
+});
+exports.adminNotifyPolicySet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error); const c = nfPolicyCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.problems.join(' '));
+  return db.runTransaction(async (tx) => { const old = await tx.get(db.doc('platformConfig/notifyPolicy')); tx.set(db.doc('platformConfig/notifyPolicy'), c.value); accessAudit(tx, uid, email, 'notify-policy-set', '', why.reason, { before: old.exists ? old.data() : null, after: c.value }); return { policy: c.value }; });
+});
+exports.adminNotifyRun = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; if (!NF_KINDS.includes(d.kind)) throw new HttpsError('invalid-argument', 'Choose renewal or payment reminders.');
+  return nfSend([d.kind], Date.now(), uid, email, 'Reminder sent by ' + email);
+});
+// Each morning, sends the reminders the policy has switched on. Both are off until an administrator turns them on.
+exports.notifyWatch = onSchedule({ schedule: '20 9 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
+  try { const nowMs = Date.now(); const pol = await db.doc('platformConfig/notifyPolicy').get(); const p = nfPolicy(pol.exists ? pol.data() : null); const kinds = [...(p.autoRenewal ? ['renewal'] : []), ...(p.autoPayment ? ['payment'] : [])]; if (!kinds.length) return; logger.info('notify watch', await nfSend(kinds, nowMs, 'system', '', 'Automatic reminder')); } catch (e) { logger.error('notify watch failed', e); }
+});
+// Delivery and reading for the latest messages (checks up to 100 schools per message), and schools that have not opened anything sent over a week ago. Read only.
+exports.adminMessageStats = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const snap = await db.collection('platformMessages').orderBy('at', 'desc').limit(15).get();
+  const sent = snap.docs.map((d) => ({ id: d.id, kind: String(d.data().kind || ''), title: String(d.data().title || ''), atMs: nfMs(d.data().at), recipients: Array.isArray(d.data().recipients) ? d.data().recipients : [] })); const inbox = {};
+  for (const m of sent) { const rec = m.recipients.slice(0, 100); const docs = rec.length ? await db.getAll(...rec.map((s) => db.doc('schools/' + s + '/platformInbox/' + m.id))) : []; docs.forEach((x, i) => { if (x.exists) inbox[m.id + '|' + rec[i]] = nfMs(x.data().readAt); }); }
+  const st = nfStats(sent, inbox, nowMs); const ids = st.silent.slice(0, 100); const names = ids.length ? await db.getAll(...ids.map((s) => db.doc('schools/' + s))) : [];
+  return { messages: st.rows, silent: ids.map((s, i) => ({ schoolId: s, name: names[i].exists ? String(names[i].data().name || s) : s })), now: nowMs };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
