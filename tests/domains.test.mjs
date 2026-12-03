@@ -140,5 +140,5 @@ test('the nightly job takes at most 40 addresses, and they are the 40 least rece
 test('the domain checks are server-only and only the save writes: no rule opens them to a browser, and the check never touches the request or the address map', () => {
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'); assert.equal(rules.includes('platformDomainChecks'), false);
   const body = src.slice(src.indexOf('exports.adminDomainCheck'), src.indexOf('exports.adminDomainOverview')); assert.equal(/domainMap|domainRequests\/' \+ requestId\)\.(set|update)|\.update\(|\.delete\(/.test(body.replace(/db\.doc\('schools\/' \+ schoolId \+ '\/domainRequests\/' \+ requestId\)\.get\(\)/, '')), false);
-  const watch = src.slice(src.indexOf('exports.domainWatch'), src.indexOf('// --- tenant 360 rules begin')); assert.equal(/domainMap\/[^']*'\)\.(set|update|delete)|\.delete\(/.test(watch), false);
+  const watch = src.slice(src.indexOf('exports.domainWatch'), src.indexOf('// --- usage rules begin')); assert.equal(/domainMap\/[^']*'\)\.(set|update|delete)|\.delete\(/.test(watch), false);
 });

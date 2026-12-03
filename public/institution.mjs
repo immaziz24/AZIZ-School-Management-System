@@ -111,10 +111,18 @@ function restricted(inst) {
 
 function usageCard(label, used, limit) { return h('div', { class: 'card' }, h('small', {}, label), h('b', {}, used + ' / ' + limit)); }
 
+// Usage counting (Mark 4, batch B5): tells the server which section was opened, so the platform can see which parts of the app are used. Only the section name is sent, the same section is not repeated within 5 minutes, and a failure is never shown.
+let lastUse = { key: '', at: 0 };
+function reportUse(inst, section) {
+  const key = String(inst.tenantId) + '|' + section; const now = Date.now();
+  if (lastUse.key === key && now - lastUse.at < 300000) return; lastUse = { key, at: now };
+  try { httpsCallable(fns, 'recordFeatureUse')({ tenantId: inst.tenantId, features: [section] }).catch(() => {}); } catch { /* counting only */ }
+}
 function render(mode) {
   const inst = list[chosen];
   const isTeacher = inst.role === 'teacher'; const nav = isTeacher ? NAV.teacher : NAV[inst.type];
   if (!nav.includes(current)) current = 'Dashboard';
+  reportUse(inst, current);
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
   const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
   const layout = h('div', { class: 'layout' });

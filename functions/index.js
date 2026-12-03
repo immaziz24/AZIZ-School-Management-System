@@ -6868,6 +6868,74 @@ exports.adminMessageStats = onCall({ memory: '512MiB', timeoutSeconds: 120 }, as
   return { messages: st.rows, silent: ids.map((s, i) => ({ schoolId: s, name: names[i].exists ? String(names[i].data().name || s) : s })), now: nowMs };
 });
 
+// --- usage rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 4, batch B5 (SA-201 to SA-205): which sections of the tuition and coaching apps are opened. One small record per account per day holds only a count per section:
+// no names, no student or fee details. The page is the official menu of each app, so an unknown section name is ignored.
+const US_NAV = {
+  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings'],
+  teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'],
+};
+const US_FEATURES = [...new Set([...US_NAV.tuition, ...US_NAV.coaching])];
+const US_MAX_PER_CALL = 5; const US_MAX_CALLS_PER_DAY = 2000;
+const usIds = (list, allowed) => { const out = []; for (const x of Array.isArray(list) ? list : []) { if (typeof x === 'string' && (allowed || US_FEATURES).includes(x) && !out.includes(x)) out.push(x); if (out.length >= US_MAX_PER_CALL) break; } return out; };
+const usId = (day, tenantId) => day + '_' + actClean(tenantId);
+const usFull = (cur) => Boolean(cur) && (Number(cur.calls) || 0) >= US_MAX_CALLS_PER_DAY;
+function usNext(cur, nowMs, who, ids) {
+  const features = { ...((cur && cur.features) || {}) };
+  for (const id of ids) features[id] = (Number(features[id]) || 0) + 1;
+  return { day: actDay(nowMs), tenantId: actClean(who.tenantId), type: actClean(who.type).slice(0, 20), planId: actClean(who.planId).slice(0, 40), features, calls: (cur ? Number(cur.calls) || 0 : 0) + 1, lastMs: nowMs };
+}
+const usOpens = (r, f) => Math.max(0, Number(r && r.features && r.features[f]) || 0);
+// rows: the daily records; tenants: the accounts that exist now ([{ tenantId, type, planId }]). Records of removed accounts are ignored.
+function usStats(rows, tenants, nowMs) {
+  const known = new Map((tenants || []).filter((t) => t && t.tenantId).map((t) => [t.tenantId, t]));
+  const list = (rows || []).filter((r) => r && typeof r.day === 'string' && known.has(r.tenantId));
+  const days30 = actDays(nowMs, 30); const cur = new Set(days30); const prev = new Set(actDays(nowMs - 30 * 86400000, 30));
+  const inCur = list.filter((r) => cur.has(r.day)); const inPrev = list.filter((r) => prev.has(r.day));
+  const sum = (rs, f) => rs.reduce((t, r) => t + usOpens(r, f), 0);
+  const users = (rs, f) => new Set(rs.filter((r) => usOpens(r, f) > 0).map((r) => r.tenantId));
+  const features = US_FEATURES.map((feature) => {
+    const opens = sum(inCur, feature); const before = sum(inPrev, feature);
+    return { feature, opens, accounts: users(inCur, feature).size, before, changePct: before > 0 ? Math.round(((opens - before) / before) * 100) : null };
+  });
+  const most = features.filter((x) => x.opens > 0).sort((a, b) => b.opens - a.opens || b.accounts - a.accounts || a.feature.localeCompare(b.feature)).slice(0, 10);
+  const least = features.filter((x) => x.feature !== 'Dashboard').sort((a, b) => a.opens - b.opens || a.accounts - b.accounts || a.feature.localeCompare(b.feature)).slice(0, 10);
+  const adopt = (members, names) => { const ids = new Set(members.map((t) => t.tenantId)); return names.map((feature) => { const n = users(inCur.filter((r) => ids.has(r.tenantId)), feature).size; return { feature, accounts: n, pct: ids.size ? Math.round((n / ids.size) * 100) : 0 }; }); };
+  const byType = ['tuition', 'coaching'].map((type) => { const members = [...known.values()].filter((t) => t.type === type); return { type, accounts: members.length, features: adopt(members, US_NAV[type]) }; });
+  const planIds = [...new Set([...known.values()].map((t) => t.planId || 'none'))].sort();
+  const byPlan = planIds.map((planId) => { const members = [...known.values()].filter((t) => (t.planId || 'none') === planId); return { planId, accounts: members.length, features: adopt(members, US_FEATURES) }; });
+  const days56 = actDays(nowMs, 56); const total = known.size; const weeks = [];
+  for (let i = 0; i < 8; i++) { const set = new Set(days56.slice(i * 7, i * 7 + 7)); const rs = list.filter((r) => set.has(r.day)); const using = new Set(rs.filter((r) => US_FEATURES.some((f) => usOpens(r, f) > 0)).map((r) => r.tenantId)).size; weeks.push({ from: days56[i * 7], opens: rs.reduce((t, r) => t + US_FEATURES.reduce((s, f) => s + usOpens(r, f), 0), 0), accounts: using, adoptionPct: total ? Math.round((using / total) * 100) : 0 }); }
+  const usingNow = new Set(inCur.filter((r) => US_FEATURES.some((f) => usOpens(r, f) > 0)).map((r) => r.tenantId)).size;
+  return { accounts: total, accountsUsing: usingNow, opens: features.reduce((t, x) => t + x.opens, 0), most, least, byType, byPlan, weeks, features, firstDay: list.reduce((m, r) => (!m || r.day < m ? r.day : m), '') };
+}
+// --- usage rules end ---
+
+// Called by the tuition and coaching apps when someone opens a section. It checks the person belongs to the account, keeps only official section names and adds to today's counts.
+exports.recordFeatureUse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireMember(request, request.data, ['owner', 'teacher']);
+  const ids = usIds((request.data || {}).features, ctx.role === 'teacher' ? US_NAV.teacher : (US_NAV[ctx.inst.type] || []));
+  if (!ids.length) return { ok: true, recorded: 0 };
+  const nowMs = Date.now(); const ref = db.doc('platformUsage/' + usId(actDay(nowMs), ctx.tenantId)); let done = 0;
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref); const cur = s.exists ? s.data() : null; if (usFull(cur)) return; tx.set(ref, usNext(cur, nowMs, { tenantId: ctx.tenantId, type: ctx.inst.type, planId: ctx.inst.planId }, ids)); done = ids.length; });
+  return { ok: true, recorded: done };
+});
+
+exports.adminUsageAnalytics = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const from = actDays(nowMs, 60)[0];
+  const [snap, inst] = await Promise.all([db.collection('platformUsage').where('day', '>=', from).limit(20001).get(), db.collection('institutions').select('type', 'planId', 'status').limit(2001).get()]);
+  const tenants = inst.docs.slice(0, 2000).map((d) => ({ tenantId: d.id, type: d.data().type, planId: String(d.data().planId || ''), status: d.data().status || 'active' })).filter((t) => t.status !== 'archived');
+  return { ...usStats(snap.docs.slice(0, 20000).map((d) => d.data()), tenants, nowMs), truncated: snap.size > 20000 || inst.size > 2000, now: nowMs };
+});
+
+// Old daily usage records are removed every night, keeping the same 120 days as the activity records.
+exports.usagePrune = onSchedule({ schedule: '50 4 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const cutoff = actDay(Date.now() - ACT_KEEP_DAYS * 86400000); let removed = 0;
+  for (let i = 0; i < 20; i++) { const snap = await db.collection('platformUsage').where('day', '<=', cutoff).limit(400).get(); if (snap.empty) break; const batch = db.batch(); snap.docs.forEach((d) => batch.delete(d.ref)); await batch.commit(); removed += snap.size; if (snap.size < 400) break; }
+  logger.info('usage pruned', removed);
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
