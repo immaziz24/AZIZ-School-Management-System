@@ -317,6 +317,24 @@ function drawVerify() {
         h('button', { type: 'button', class: 'btn', onclick: async () => { await signOut(auth); clearValues(); S.view = 'choose'; S.values = {}; draw(); } }, 'Cancel registration')))));
 }
 
+// Marketing source (Mark 4, B7): remember where the visitor came from (the link's utm_ and ref tags), and after the account exists tell the server once. Nothing here can stop or change a signup.
+const ATTR_KEY = 'aziz-attribution';
+(function captureSource() {
+  try {
+    const q = new URLSearchParams(location.search); const v = { utm_source: q.get('utm_source') || '', utm_medium: q.get('utm_medium') || '', utm_campaign: q.get('utm_campaign') || '', ref: q.get('ref') || '' };
+    if (!(v.utm_source || v.utm_medium || v.utm_campaign || v.ref)) return;
+    const old = JSON.parse(localStorage.getItem(ATTR_KEY) || 'null'); if (old && old.at && Date.now() - old.at < 30 * 86400000) return;
+    localStorage.setItem(ATTR_KEY, JSON.stringify({ ...v, at: Date.now() }));
+  } catch (e) { /* storage may be blocked; signup carries on */ }
+})();
+async function sendSource(tenantId) {
+  try {
+    const v = JSON.parse(localStorage.getItem(ATTR_KEY) || 'null'); if (!v) return;
+    const send = httpsCallable(getFunctions(app, 'asia-south1'), 'recordSignupSource')({ tenantId, utm_source: v.utm_source, utm_medium: v.utm_medium, utm_campaign: v.utm_campaign, ref: v.ref });
+    await Promise.race([send, new Promise((res) => setTimeout(res, 2500))]); localStorage.removeItem(ATTR_KEY);
+  } catch (e) { /* attribution is optional */ }
+}
+
 async function provision(user) {
   const saved = loadValues(user.uid);
   if (!saved) { S.view = 'choose'; S.note = ''; draw(); return; }
@@ -325,6 +343,7 @@ async function provision(user) {
     await user.getIdToken(true);
     const r = await call('registerInstitution', { type: saved.type, values: saved.values });
     clearValues();
+    if (r.created && r.tenantId) await sendSource(r.tenantId);
     S.view = 'progress'; S.note = 'done'; S.done = r.type; draw();
     setTimeout(() => { location.href = '/' + r.type; }, 900);
   } catch (error) {

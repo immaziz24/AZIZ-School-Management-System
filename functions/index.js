@@ -7068,6 +7068,146 @@ exports.commsSendWatch = onSchedule({ schedule: '*/15 * * * *', timeZone: 'Asia/
   }
 });
 
+// --- marketing rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 4, batch B7 (SA-241 to SA-245): referral and partner codes, campaign tracking links with UTM tags, where each new tuition or coaching signup came from, and a record of rewards owed.
+// Rewards are only recorded here. Nothing is paid by the system: payouts are made by hand outside AZIZ and then marked as paid.
+const MK_SITE = 'https://azizschoolmanagementsystem.com/register'; const MK_KINDS = ['referrer', 'affiliate']; const MK_MAX_RECORDS = 300; const MK_MAX_RUPEES = 100000; const MK_NEW_DAYS = 7;
+const mkTag = (v) => String(v == null ? '' : v).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+const mkCodeOf = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+function mkPartnerCheck(v, creating) {
+  const x = v || {}; const errors = []; const name = text(x.name, 60); const contact = text(x.contact, 100); const rewardNote = text(x.rewardNote, 200); const code = mkCodeOf(x.code);
+  if (name.length < 3) errors.push('Give the partner a name of at least 3 characters.');
+  if (!MK_KINDS.includes(x.kind)) errors.push('Choose referrer or affiliate.');
+  if (!['active', 'paused'].includes(x.status)) errors.push('Choose active or paused.');
+  if (creating && !/^[A-Z0-9]{4,20}$/.test(code)) errors.push('The code needs 4 to 20 letters or numbers.');
+  return errors.length ? { ok: false, error: errors[0], errors } : { ok: true, clean: { name, kind: x.kind, status: x.status, contact, rewardNote, ...(creating ? { code } : {}) } };
+}
+function mkCampaignCheck(v) {
+  const x = v || {}; const errors = []; const name = text(x.name, 60); const source = mkTag(x.source); const medium = mkTag(x.medium); const campaign = mkTag(x.campaign); const partnerId = x.partnerId ? text(x.partnerId, 40) : '';
+  if (name.length < 3) errors.push('Give the campaign a name of at least 3 characters.');
+  if (!source) errors.push('Add a source, for example facebook or school-visit.'); if (!medium) errors.push('Add a medium, for example social or flyer.'); if (!campaign) errors.push('Add a campaign tag, for example january-offer.');
+  if (partnerId && !/^P-[A-Za-z0-9_-]+$/.test(partnerId)) errors.push('Unknown partner.');
+  if (!['active', 'ended'].includes(x.status)) errors.push('Choose active or ended.');
+  return errors.length ? { ok: false, error: errors[0], errors } : { ok: true, clean: { name, source, medium, campaign, partnerId, status: x.status } };
+}
+const mkLink = (c, code) => MK_SITE + '?utm_source=' + c.source + '&utm_medium=' + c.medium + '&utm_campaign=' + c.campaign + (code ? '&ref=' + code : '');
+// What a signup page may send. Anything else is dropped; text is cut to safe characters. Returns null when there is nothing to record.
+function mkAttrClean(raw) {
+  const x = raw || {}; const out = { source: mkTag(x.utm_source), medium: mkTag(x.utm_medium), campaign: mkTag(x.utm_campaign), ref: mkCodeOf(x.ref) };
+  return out.source || out.medium || out.campaign || out.ref ? out : null;
+}
+function mkRewardCheck(v) {
+  const x = v || {}; const errors = []; const note = text(x.note, 300); const amount = Number(x.amountRupees); const tenantId = x.tenantId ? text(x.tenantId, 40) : '';
+  if (!/^P-[A-Za-z0-9_-]+$/.test(String(x.partnerId || ''))) errors.push('Choose a partner.');
+  if (!Number.isInteger(amount) || amount < 1 || amount > MK_MAX_RUPEES) errors.push('The amount must be a whole number of rupees from 1 to ' + MK_MAX_RUPEES + '.');
+  if (note.length < 5) errors.push('Give a reason of at least 5 characters.');
+  if (tenantId && !/^ins-[0-9a-f]{20}$/.test(tenantId)) errors.push('Unknown account.');
+  return errors.length ? { ok: false, error: errors[0], errors } : { ok: true, clean: { partnerId: x.partnerId, tenantId, amountRupees: amount, note } };
+}
+const MK_NEXT = { pending: ['approved', 'void'], approved: ['paid', 'void'], paid: [], void: [] };
+const mkRewardNext = (from, to) => (MK_NEXT[from] || []).includes(to);
+const mkPaidPlan = (planId) => Boolean(planId) && !/_free$/.test(String(planId));
+// att: attribution records; plans: { accountId: planId }; partners: [{ id, name, code }]; rewards: [{ partnerId, amountRupees, status }].
+function mkReport(att, plans, partners, rewards, nowMs) {
+  const rows = (att || []).filter((a) => a && a.tenantId); const paid = (a) => mkPaidPlan(plans && plans[a.tenantId]);
+  const group = (key) => { const m = new Map(); for (const a of rows) { const k = a[key] || 'none'; const g = m.get(k) || { name: k, signups: 0, paid: 0 }; g.signups++; if (paid(a)) g.paid++; m.set(k, g); } return [...m.values()].sort((a, b) => b.signups - a.signups || a.name.localeCompare(b.name)); };
+  const sum = (list, status) => list.filter((r) => r.status === status).reduce((t, r) => t + (Number(r.amountRupees) || 0), 0);
+  const byPartner = (partners || []).map((p) => { const mine = rows.filter((a) => a.partnerId === p.id); const rw = (rewards || []).filter((r) => r.partnerId === p.id); return { id: p.id, name: p.name, code: p.code, signups: mine.length, paid: mine.filter(paid).length, pendingRupees: sum(rw, 'pending'), approvedRupees: sum(rw, 'approved'), paidRupees: sum(rw, 'paid') }; }).sort((a, b) => b.signups - a.signups || a.name.localeCompare(b.name));
+  const signups = rows.length; const paidCount = rows.filter(paid).length;
+  return { signups, last30: rows.filter((a) => nowMs - (Number(a.createdMs) || 0) <= 30 * 86400000).length, withPartner: rows.filter((a) => a.partnerId).length, paid: paidCount, paidPct: signups ? Math.round((paidCount / signups) * 100) : 0, bySource: group('source'), byMedium: group('medium'), byCampaign: group('campaign'), byPartner };
+}
+// --- marketing rules end ---
+
+const mkId = (v, prefix) => { const s = text(v, 40); return new RegExp('^' + prefix + '-[A-Za-z0-9_-]+$').test(s) ? s : ''; };
+
+exports.adminPartnerList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const snap = await db.collection('platformPartners').limit(MK_MAX_RECORDS).get();
+  return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: x.name, kind: x.kind, status: x.status, contact: x.contact || '', rewardNote: x.rewardNote || '', code: x.code, createdMs: Number(x.createdMs) || 0 }; }).sort((a, b) => String(a.name).localeCompare(String(b.name))) };
+});
+
+exports.adminPartnerSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const id = d.id ? mkId(d.id, 'P') : ''; if (d.id && !id) throw new HttpsError('invalid-argument', 'Unknown partner.');
+  const c = mkPartnerCheck(d, !id); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const newId = id || newEventId('P'); const nowMs = Date.now();
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformPartners/' + newId); const found = await tx.get(ref);
+    if (id) { if (!found.exists) throw new HttpsError('not-found', 'That partner no longer exists.'); tx.update(ref, { ...c.clean, updatedMs: nowMs }); }
+    else {
+      const all = await db.collection('platformPartners').limit(MK_MAX_RECORDS + 1).get(); if (all.size >= MK_MAX_RECORDS) throw new HttpsError('failed-precondition', 'You can keep up to ' + MK_MAX_RECORDS + ' partners.');
+      const codeRef = db.doc('platformPartnerCodes/' + c.clean.code); const taken = await tx.get(codeRef); if (taken.exists) throw new HttpsError('already-exists', 'That code is already used by another partner.');
+      tx.set(codeRef, { partnerId: newId }); tx.set(ref, { ...c.clean, createdMs: nowMs, by: uid });
+    }
+    accessAudit(tx, uid, email, id ? 'partner-updated' : 'partner-created', '', 'Partner: ' + c.clean.name, { id: newId, kind: c.clean.kind, status: c.clean.status });
+  });
+  return { ok: true, id: newId };
+});
+
+exports.adminCampaignList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const [snap, partners] = await Promise.all([db.collection('platformCampaigns').limit(MK_MAX_RECORDS).get(), db.collection('platformPartners').limit(MK_MAX_RECORDS).get()]);
+  const codeOf = new Map(partners.docs.map((p) => [p.id, p.data().code]));
+  return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: x.name, source: x.source, medium: x.medium, campaign: x.campaign, partnerId: x.partnerId || '', status: x.status, link: mkLink(x, x.partnerId ? codeOf.get(x.partnerId) || '' : ''), createdMs: Number(x.createdMs) || 0 }; }).sort((a, b) => b.createdMs - a.createdMs), partners: partners.docs.map((p) => ({ id: p.id, name: p.data().name })) };
+});
+
+exports.adminCampaignSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const id = d.id ? mkId(d.id, 'C') : ''; if (d.id && !id) throw new HttpsError('invalid-argument', 'Unknown campaign.');
+  const c = mkCampaignCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const newId = id || newEventId('C'); const nowMs = Date.now();
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformCampaigns/' + newId); const found = await tx.get(ref); if (id && !found.exists) throw new HttpsError('not-found', 'That campaign no longer exists.');
+    if (c.clean.partnerId) { const p = await tx.get(db.doc('platformPartners/' + c.clean.partnerId)); if (!p.exists) throw new HttpsError('not-found', 'That partner no longer exists.'); }
+    if (!id) { const all = await db.collection('platformCampaigns').limit(MK_MAX_RECORDS + 1).get(); if (all.size >= MK_MAX_RECORDS) throw new HttpsError('failed-precondition', 'You can keep up to ' + MK_MAX_RECORDS + ' campaigns.'); }
+    accessAudit(tx, uid, email, id ? 'campaign-updated' : 'campaign-created', '', 'Campaign: ' + c.clean.name, { id: newId });
+    tx.set(ref, { ...c.clean, createdMs: id ? Number(found.data().createdMs) || nowMs : nowMs, updatedMs: nowMs, by: uid });
+  });
+  return { ok: true, id: newId };
+});
+
+exports.adminMarketingReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now();
+  const [att, partners, rewards] = await Promise.all([db.collection('platformAttribution').limit(5001).get(), db.collection('platformPartners').limit(MK_MAX_RECORDS).get(), db.collection('platformRewards').limit(2001).get()]);
+  const rows = att.docs.slice(0, 5000).map((d) => d.data()); const plans = {}; const ids = rows.map((r) => r.tenantId).filter(Boolean);
+  for (let i = 0; i < ids.length; i += 200) { const got = await db.getAll(...ids.slice(i, i + 200).map((t) => db.doc('institutions/' + t))); got.forEach((g, j) => { if (g.exists) plans[ids[i + j]] = g.data().planId || ''; }); }
+  return { ...mkReport(rows, plans, partners.docs.map((p) => ({ id: p.id, name: p.data().name, code: p.data().code })), rewards.docs.slice(0, 2000).map((r) => r.data()), nowMs), truncated: att.size > 5000 || rewards.size > 2000, note: 'Counts start when the signup page is updated. Link clicks are not tracked: only signups are.', now: nowMs };
+});
+
+exports.adminRewardList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const pid = (request.data || {}).partnerId ? mkId(request.data.partnerId, 'P') : ''; if ((request.data || {}).partnerId && !pid) throw new HttpsError('invalid-argument', 'Unknown partner.');
+  const [snap, partners] = await Promise.all([(pid ? db.collection('platformRewards').where('partnerId', '==', pid) : db.collection('platformRewards')).orderBy('createdMs', 'desc').limit(200).get(), db.collection('platformPartners').limit(MK_MAX_RECORDS).get()]);
+  return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, partnerId: x.partnerId, tenantId: x.tenantId || '', amountRupees: x.amountRupees, note: x.note, status: x.status, createdMs: x.createdMs, byEmail: x.byEmail || '' }; }), partners: partners.docs.map((p) => ({ id: p.id, name: p.data().name })) };
+});
+
+exports.adminRewardAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const c = mkRewardCheck(request.data); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const id = newEventId('R'); const nowMs = Date.now();
+  await db.runTransaction(async (tx) => {
+    const p = await tx.get(db.doc('platformPartners/' + c.clean.partnerId)); if (!p.exists) throw new HttpsError('not-found', 'That partner no longer exists.');
+    const auditId = accessAudit(tx, uid, email, 'reward-recorded', '', c.clean.note, { id, partnerId: c.clean.partnerId, amountRupees: c.clean.amountRupees });
+    tx.set(db.doc('platformRewards/' + id), { ...c.clean, status: 'pending', createdMs: nowMs, by: uid, byEmail: email, auditId });
+  });
+  return { ok: true, id };
+});
+
+exports.adminRewardSetStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const id = mkId(d.id, 'R'); if (!id) throw new HttpsError('invalid-argument', 'Unknown reward.');
+  const to = String(d.status || ''); if (!['approved', 'paid', 'void'].includes(to)) throw new HttpsError('invalid-argument', 'Choose approved, paid or void.'); const why = text(d.reason, 300); if (why.length < 5) throw new HttpsError('invalid-argument', 'Give a reason of at least 5 characters.');
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformRewards/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'That reward no longer exists.');
+    if (!mkRewardNext(s.data().status, to)) throw new HttpsError('failed-precondition', 'A ' + s.data().status + ' reward cannot become ' + to + '.');
+    accessAudit(tx, uid, email, 'reward-' + to, '', why, { id, from: s.data().status, amountRupees: s.data().amountRupees }); tx.update(ref, { status: to, [to + 'Ms']: Date.now() });
+  });
+  return { ok: true };
+});
+
+// Called by the registration page right after a new account is created. It stores where the signup came from, once, for the account's owner, within a week of creating it. It never changes the account itself.
+exports.recordSignupSource = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireMember(request, request.data, ['owner']); const a = mkAttrClean(request.data); if (!a) return { ok: true, recorded: false };
+  const created = ctx.inst.createdAt && ctx.inst.createdAt.toMillis ? ctx.inst.createdAt.toMillis() : 0; const nowMs = Date.now(); if (!created || nowMs - created > MK_NEW_DAYS * 86400000) return { ok: true, recorded: false };
+  let recorded = false;
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformAttribution/' + ctx.tenantId); const found = await tx.get(ref); if (found.exists) return;
+    let partnerId = ''; if (a.ref) { const code = await tx.get(db.doc('platformPartnerCodes/' + a.ref)); if (code.exists) { const p = await tx.get(db.doc('platformPartners/' + code.data().partnerId)); if (p.exists && p.data().status === 'active') partnerId = code.data().partnerId; } }
+    tx.create(ref, { tenantId: ctx.tenantId, type: ctx.inst.type, source: a.source, medium: a.medium, campaign: a.campaign, ref: a.ref, partnerId, createdMs: nowMs }); recorded = true;
+  });
+  return { ok: true, recorded };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

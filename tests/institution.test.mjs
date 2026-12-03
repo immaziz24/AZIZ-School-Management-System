@@ -179,7 +179,7 @@ test('the tuition sign-up page is one short form; the coaching steps are unchang
   for (const k of ['locality', 'subjects', 'classes', 'teachingMode']) assert.doesNotMatch(tuitionForm, new RegExp("'" + k + "'"), k);
   assert.match(page, /\['\+91', 'India'\]/); assert.match(page, /passwordStrength/);
   for (const t of ["'Centre profile'", "'Academic setup'", "key: 'centreName'", "key: 'pin'", "key: 'teachingMode'"]) assert.ok(page.includes(t), 'coaching keeps ' + t);
-  assert.match(read('public/site/register.html'), /register\.mjs\?v=tc-8/);
+  assert.match(read('public/site/register.html'), /register\.mjs\?v=tc-9/);
 });
 
 test('the registration page shows the live free plan numbers (25 tuition, 150 coaching by default), never fixed text', () => {
