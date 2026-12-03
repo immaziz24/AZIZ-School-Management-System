@@ -6381,6 +6381,20 @@ exports.adminStorageAllocate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   });
 });
 
+// Corrects the figure a school REPORTS to the figure counted from its real files. Needs a count made within the last 7 days; only the reported storage number changes.
+exports.adminStorageSyncReported = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.'); const nowMs = Date.now();
+  return db.runTransaction(async (tx) => {
+    const [school, use, meas] = await Promise.all([tx.get(db.doc('schools/' + schoolId)), tx.get(db.doc('schools/' + schoolId + '/usage/main')), tx.get(db.doc('platformStorage/' + schoolId))]);
+    if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); if (!meas.exists || !(Number(meas.data().measuredMs) > 0)) throw new HttpsError('failed-precondition', 'Count this school first.');
+    const m = meas.data(); if (nowMs - Number(m.measuredMs) > SM_STALE_MS) throw new HttpsError('failed-precondition', 'The last count is more than 7 days old. Count again first.'); if (m.truncated === true) throw new HttpsError('failed-precondition', 'The file list was cut short, so the count is not complete.');
+    const old = use.exists ? use.data() : {}; const before = Number(old.storageMb) || 0; const after = Math.round(smMb(m.bytes) * 100) / 100;
+    tx.set(db.doc('schools/' + schoolId + '/usage/main'), { ...old, storageMb: after }); accessAudit(tx, uid, email, 'storage-sync-reported', schoolId, why.reason, { before, after });
+    return { schoolId, before, after };
+  });
+});
+
 // Approves or rejects a request for extra storage. Approving adds the space to the school's allowance and can raise a priced invoice; rejecting changes nothing else.
 exports.adminStorageRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);

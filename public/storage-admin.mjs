@@ -41,10 +41,15 @@ function overview({ h, body, toast }) {
           h('span', { class: LEVEL[x.level][0] }, LEVEL[x.level][1], x.changed ? h('div', { class: 'muted' }, 'Was: ' + (LEVEL[x.prevLevel] ? LEVEL[x.prevLevel][1] : x.prevLevel)) : ''),
           h('span', {}, x.measuredMb === null ? 'Not counted yet' : mbText(x.measuredMb) + ' in ' + Object.values(x.folders || {}).reduce((s, f) => s + (Number(f.files) || 0), 0) + ' files', h('div', { class: x.stale ? 'sm-warn' : 'muted' }, when(x.measuredMs) + (x.truncated ? ' (list cut short)' : '')), x.backupMb ? h('div', { class: 'muted' }, 'Backups ' + mbText(x.backupMb)) : ''),
           h('span', { class: x.reconcile.state === 'match' || x.reconcile.state === 'not-measured' ? 'muted' : 'sm-warn' }, RECON[x.reconcile.state] || '', x.reconcile.state === 'match' || x.reconcile.state === 'not-measured' ? '' : h('div', { class: 'muted' }, 'Difference ' + mbText(Math.abs(x.reconcile.diffMb)))),
-          h('span', { class: 'sm-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => count(x.schoolId) }, 'Count'), h('button', { class: 'btn sm', type: 'button', onclick: () => allocate(x) }, 'Set allowance'))])));
+          h('span', { class: 'sm-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => count(x.schoolId) }, 'Count'), h('button', { class: 'btn sm', type: 'button', onclick: () => allocate(x) }, 'Set allowance'),
+            x.measuredMs && !x.truncated && !x.stale && (x.reconcile.state === 'more-stored-than-reported' || x.reconcile.state === 'less-stored-than-reported') ? h('button', { class: 'btn sm', type: 'button', onclick: () => sync(x) }, 'Use counted figure') : '')])));
     } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
   }
   async function count(schoolId) { toast('Counting files...'); try { const r = await call('adminStorageMeasure', schoolId ? { schoolId } : {}); toast('Counted ' + r.rows.length + ' school(s).'); } catch (e) { toast(failText(e)); } load(); }
+  async function sync(x) {
+    if (!window.confirm((x.name || x.schoolId) + ' reports ' + mbText(x.reportedMb) + ' but ' + mbText(x.measuredMb) + ' is counted. Change the reported figure to the counted one? Files are not touched.')) return; const reason = ask(toast, 'Why correct the reported figure?'); if (!reason) return;
+    try { const r = await call('adminStorageSyncReported', { schoolId: x.schoolId, reason }); toast('Reported figure changed from ' + mbText(r.before) + ' to ' + mbText(r.after) + '.'); } catch (e) { toast(failText(e)); } load();
+  }
   async function allocate(x) {
     const v = window.prompt('New allowance for ' + (x.name || x.schoolId) + ' in MB (now ' + x.limitMb + ' MB, uses ' + x.usedMb + ' MB). 0 means no limit.', String(x.limitMb)); if (v === null) return;
     const mb = Number(v.trim()); if (v.trim() === '' || !Number.isInteger(mb) || mb < 0) { toast('Type a whole number of MB, 0 or more.'); return; } const reason = ask(toast, 'Why change the allowance?'); if (!reason) return;
