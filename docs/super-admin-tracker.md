@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 and M4-B1 to M4-B5 are pending commit. Last full test run: **1174 of 1174 pass** (owner run, 3 Dec 2026, after M4-B3, covering M3-B7, M3-B8 and M4-B1 to M4-B3); M4-B4 and M4-B5 add 36 more (expected 1210), not yet run on the PC. B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 and M4-B1 to M4-B6 are pending commit. Last full test run: **1174 of 1174 pass** (owner run, 3 Dec 2026, after M4-B3, covering M3-B7, M3-B8 and M4-B1 to M4-B3); M4-B4 to M4-B6 add 58 more (expected 1232; the PC run of B4 and B5 gave 1208 passing and 2 older tests that needed a one-line limit change, now fixed), not yet re-run on the PC. B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 119 | 39.7% |
-| Partially completed | 134 | 44.7% |
-| Not started | 43 | 14.3% |
+| Partially completed | 136 | 45.3% |
+| Not started | 41 | 13.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
@@ -32,7 +32,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
 | 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
 | 3 | 65 | 4 | 60 | 0 | 1 | 0 | 6.2% |
-| 4 | 60 | 10 | 36 | 12 | 2 | 0 | 16.7% |
+| 4 | 60 | 10 | 38 | 10 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
 ## By module
@@ -72,7 +72,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 31 Firebase FinOps and Cost Intelligence | 0 | 9 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 5 | 5 | 0 | 0 | 0 |
 | 33 Platform Quality and Release Management | 0 | 5 | 5 | 0 | 0 |
-| 34 Communication and Messaging Centre | 0 | 1 | 7 | 2 | 0 |
+| 34 Communication and Messaging Centre | 0 | 3 | 5 | 2 | 0 |
 | 35 Executive Business Intelligence | 0 | 0 | 10 | 0 | 0 |
 
 ## Capabilities listed more than once (tracked at each ID, counted once in effort)
@@ -128,3 +128,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M4-B3 | 3 Dec 2026 | Platform quality and releases: release register (you record each version, notes and commit), a rollback record (record only, no automatic rollback), app errors grouped by problem with a 7-day chart, how each release compares with the day before it, health-check uptime and speed, and alerts for error spikes, repeated errors and a stale or failing health check; #/quality screen (SA-271, SA-273, SA-275, SA-279, SA-280; SA-274 and SA-272 not possible without a staging copy or GitHub link) | 11 new backend tests and 3 screen tests pass here on the real code, 40 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
 | M4-B4 | 3 Dec 2026 | Reminders and delivery: server-side list of schools due a renewal or overdue-payment reminder, send-now, an automatic daily send that stays OFF until switched on (with a wait between reminders and a 100-school daily cap), and delivered and read counts per message with a list of schools that read nothing; #/notifytools screen (SA-116, SA-117, SA-120 improved; SA-118 and SA-119 unchanged; delivery stays in-app only) | 12 new backend tests and 3 screen tests pass here on the real code, 40 break-tests with one equivalent survivor (an early return that changes nothing); all older non-emulator tests unchanged; owner run pending | pending commit |
 | M4-B5 | 3 Dec 2026 | Product usage analytics: the tuition and coaching apps report which section is opened (name only, once per 5 minutes) to one new function that keeps daily counts per account; Super Admin #/usage screen with most and least used sections, adoption by kind of account and by plan, and weekly trends (SA-201 to SA-205 now Partial) | 15 new backend tests and 3 screen tests pass here on the real code, 42 break-tests with two equivalent survivors; all older tests unchanged; owner run pending | pending commit |
+| M4-B6 | 3 Dec 2026 | Message templates and scheduled sending: saved templates with school-name and plan fill-ins, and messages scheduled for a chosen India time (reason and recent-second-factor check, audit, cancel while waiting, sent in-app by a 15-minute check, never twice); #/comms screen (SA-281 and SA-284 now Partial) | 19 new backend tests and 3 screen tests pass here on the real code, 72 break-tests with two equivalent survivors; all older tests unchanged; owner run pending | pending commit |

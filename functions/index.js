@@ -6936,6 +6936,138 @@ exports.usagePrune = onSchedule({ schedule: '50 4 * * *', timeZone: 'Asia/Kolkat
   logger.info('usage pruned', removed);
 });
 
+// --- comms rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 4, batch B6 (SA-281, SA-284): message templates with fill-in words, and messages that go out at a chosen time. Delivery is inside each school's own dashboard only.
+const CS_KINDS = ['announcement', 'renewal', 'payment', 'maintenance', 'targeted'];
+const CS_FILL = ['schoolName', 'planName']; const CS_MAX_SCHOOLS = 450; const CS_MAX_TEMPLATES = 100;
+const CS_MIN_AHEAD_MS = 5 * 60000; const CS_MAX_AHEAD_MS = 90 * 86400000; const CS_STUCK_MS = 30 * 60000; const CS_PER_RUN = 3;
+const csFillOk = (s) => [...String(s).matchAll(/\{([A-Za-z]*)\}/g)].every((m) => CS_FILL.includes(m[1]));
+const csRender = (s, vars) => String(s).replace(/\{(schoolName|planName)\}/g, (m, k) => String((vars && vars[k]) || '').slice(0, 80));
+function csTemplateCheck(v) {
+  const x = v || {}; const errors = []; const name = text(x.name, 60); const title = text(x.title, 100); const body = text(x.body, 1000);
+  if (name.length < 3) errors.push('Give the template a name of at least 3 characters.');
+  if (!CS_KINDS.includes(x.kind)) errors.push('Choose a message type.');
+  if (title.length < 3) errors.push('The title needs at least 3 characters.');
+  if (body.length < 5) errors.push('The message needs at least 5 characters.');
+  if (!csFillOk(title) || !csFillOk(body)) errors.push('Only {schoolName} and {planName} can be used inside curly brackets.');
+  return errors.length ? { ok: false, error: errors[0], errors } : { ok: true, clean: { name, kind: x.kind, title, body } };
+}
+function csAudienceCheck(audience, ids) {
+  const a = typeof audience === 'string' ? audience : '';
+  if (a === 'all' || ['status:trial', 'status:active', 'status:suspended'].includes(a) || /^plan:[A-Za-z0-9_-]{1,40}$/.test(a)) return { ok: true, clean: { audience: a, ids: [] } };
+  if (a === 'ids') { const list = [...new Set((Array.isArray(ids) ? ids : []).map((i) => (typeof i === 'string' ? i.trim() : '')).filter((i) => /^[A-Za-z0-9_-]{1,40}$/.test(i)))]; if (!list.length) return { ok: false, error: 'Add at least one school ID.' }; if (list.length > CS_MAX_SCHOOLS) return { ok: false, error: 'At most ' + CS_MAX_SCHOOLS + ' schools at a time.' }; return { ok: true, clean: { audience: 'ids', ids: list } }; }
+  return { ok: false, error: 'Choose who receives it.' };
+}
+// rows: [{ schoolId, name, archived, status, plan }]. Archived schools never receive anything. A chosen ID that is not a live school is skipped.
+function csResolve(rows, audience, ids) {
+  const live = (rows || []).filter((r) => r && r.schoolId && r.archived !== true); let out;
+  if (audience === 'all') out = live; else if (audience === 'ids') { const want = new Set(ids || []); out = live.filter((r) => want.has(r.schoolId)); }
+  else if (String(audience).startsWith('status:')) out = live.filter((r) => (r.status || 'no plan') === audience.slice(7)); else if (String(audience).startsWith('plan:')) out = live.filter((r) => r.plan === audience.slice(5)); else out = [];
+  return out.slice(0, CS_MAX_SCHOOLS);
+}
+const csLabel = (audience, planName) => (audience === 'all' ? 'All schools (not archived)' : audience === 'ids' ? 'Chosen schools' : audience === 'status:trial' ? 'Schools on trial' : audience === 'status:active' ? 'Active schools' : audience === 'status:suspended' ? 'Suspended schools' : 'Schools on the ' + (planName || String(audience).slice(5)) + ' plan');
+function csWhenCheck(sendAtMs, nowMs) {
+  const t = Number(sendAtMs); if (!Number.isFinite(t)) return { ok: false, error: 'Choose a date and time.' };
+  if (t < nowMs + CS_MIN_AHEAD_MS) return { ok: false, error: 'Choose a time at least 5 minutes from now.' };
+  if (t > nowMs + CS_MAX_AHEAD_MS) return { ok: false, error: 'Choose a time within the next 90 days.' };
+  return { ok: true, ms: Math.round(t) };
+}
+// rows: scheduled records. Returns what the watcher should do: send the oldest due ones (a few at a time) and give up on any that began sending long ago and never finished.
+function csDue(rows, nowMs) {
+  const list = (rows || []).filter((r) => r && r.id);
+  return { send: list.filter((r) => r.status === 'pending' && Number(r.sendAtMs) <= nowMs).sort((a, b) => Number(a.sendAtMs) - Number(b.sendAtMs) || String(a.id).localeCompare(String(b.id))).slice(0, CS_PER_RUN),
+    stuck: list.filter((r) => r.status === 'sending' && nowMs - (Number(r.claimedMs) || 0) > CS_STUCK_MS) };
+}
+// --- comms rules end ---
+
+const csReason = (v) => { const r = text(v, 300); return r.length >= 5 ? { ok: true, reason: r } : { ok: false, error: 'Give a reason of at least 5 characters.' }; };
+async function csSchoolRows() {
+  const sch = await db.collection('schools').limit(501).get(); const docs = sch.docs.slice(0, 500);
+  const bills = docs.length ? await db.getAll(...docs.map((d) => db.doc('schools/' + d.id + '/billing/main'))) : [];
+  return { rows: docs.map((d, i) => { const b = bills[i].exists ? bills[i].data() : null; return { schoolId: d.id, name: String(d.data().name || d.id), archived: d.data().archived === true, status: (b && b.status) || 'no plan', plan: (b && b.plan) || '' }; }), truncated: sch.size > 500 };
+}
+
+exports.adminTemplateList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const snap = await db.collection('platformTemplates').limit(200).get();
+  const items = snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: x.name, kind: x.kind, title: x.title, body: x.body, updatedMs: Number(x.updatedMs) || 0 }; }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return { items, kinds: CS_KINDS, fill: CS_FILL };
+});
+
+exports.adminTemplateSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const c = csTemplateCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const id = d.id === undefined || d.id === '' ? '' : text(d.id, 40); if (id && !/^TPL-[A-Za-z0-9_-]+$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown template.');
+  const nowMs = Date.now(); const newId = id || newEventId('TPL');
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformTemplates/' + newId); const found = await tx.get(ref);
+    if (id && !found.exists) throw new HttpsError('not-found', 'That template no longer exists.');
+    if (!id) { const count = await db.collection('platformTemplates').limit(CS_MAX_TEMPLATES + 1).get(); if (count.size >= CS_MAX_TEMPLATES) throw new HttpsError('failed-precondition', 'You can keep up to ' + CS_MAX_TEMPLATES + ' templates. Delete one first.'); }
+    accessAudit(tx, uid, email, id ? 'template-updated' : 'template-created', '', 'Template: ' + c.clean.name, { id: newId, kind: c.clean.kind });
+    tx.set(ref, { ...c.clean, updatedMs: nowMs, by: uid });
+  });
+  return { ok: true, id: newId };
+});
+
+exports.adminTemplateDelete = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const id = text((request.data || {}).id, 40); if (!/^TPL-[A-Za-z0-9_-]+$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown template.');
+  await db.runTransaction(async (tx) => { const ref = db.doc('platformTemplates/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'That template no longer exists.'); accessAudit(tx, uid, email, 'template-deleted', '', 'Template: ' + String(s.data().name || id), { id }); tx.delete(ref); });
+  return { ok: true };
+});
+
+exports.adminSchedulePreview = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const d = request.data || {}; const a = csAudienceCheck(d.audience, d.ids); if (!a.ok) throw new HttpsError('invalid-argument', a.error);
+  const { rows, truncated } = await csSchoolRows(); const picked = csResolve(rows, a.clean.audience, a.clean.ids); const first = picked[0];
+  return { count: picked.length, names: picked.slice(0, 10).map((r) => r.name), sample: first ? { title: csRender(text(d.title, 100), { schoolName: first.name, planName: first.plan }), body: csRender(text(d.body, 1000), { schoolName: first.name, planName: first.plan }) } : null, truncated };
+});
+
+exports.adminScheduleCreate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const nowMs = Date.now();
+  let content = d; if (d.templateId) { const t = await db.doc('platformTemplates/' + text(d.templateId, 40)).get(); if (!t.exists) throw new HttpsError('not-found', 'That template no longer exists.'); content = t.data(); }
+  const c = csTemplateCheck({ name: 'scheduled', kind: content.kind, title: content.title, body: content.body }); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const a = csAudienceCheck(d.audience, d.ids); if (!a.ok) throw new HttpsError('invalid-argument', a.error); const w = csWhenCheck(d.sendAtMs, nowMs); if (!w.ok) throw new HttpsError('invalid-argument', w.error); const why = csReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const { rows } = await csSchoolRows(); if (!csResolve(rows, a.clean.audience, a.clean.ids).length) throw new HttpsError('failed-precondition', 'No school matches that audience right now.');
+  const id = newEventId('S'); let auditId = '';
+  await db.runTransaction(async (tx) => { auditId = accessAudit(tx, uid, email, 'message-scheduled', '', why.reason, { id, audience: a.clean.audience, sendAtMs: w.ms, title: c.clean.title }); tx.set(db.doc('platformScheduled/' + id), { kind: c.clean.kind, title: c.clean.title, body: c.clean.body, audience: a.clean.audience, ids: a.clean.ids, sendAtMs: w.ms, status: 'pending', by: uid, byEmail: email, createdMs: nowMs, reason: why.reason, auditId }); });
+  return { ok: true, id, sendAtMs: w.ms };
+});
+
+exports.adminScheduleCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const id = text((request.data || {}).id, 40); const why = csReason((request.data || {}).reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  if (!/^S-[A-Za-z0-9_-]+$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown scheduled message.');
+  await db.runTransaction(async (tx) => { const ref = db.doc('platformScheduled/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'That scheduled message no longer exists.'); if (s.data().status !== 'pending') throw new HttpsError('failed-precondition', 'It is already ' + s.data().status + ', so it cannot be cancelled.'); accessAudit(tx, uid, email, 'schedule-cancelled', '', why.reason, { id }); tx.update(ref, { status: 'cancelled', cancelledMs: Date.now() }); });
+  return { ok: true };
+});
+
+exports.adminScheduleList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const [snap, plans] = await Promise.all([db.collection('platformScheduled').orderBy('createdMs', 'desc').limit(50).get(), db.collection('plans').limit(50).get()]);
+  return { items: snap.docs.map((d) => { const x = d.data(); return { id: d.id, kind: x.kind, title: x.title, audience: x.audience, ids: x.ids || [], sendAtMs: x.sendAtMs, status: x.status, schools: Number(x.schools) || 0, messageId: x.messageId || '', error: x.error || '', byEmail: x.byEmail || '', createdMs: x.createdMs }; }), plans: plans.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id) })), now: Date.now() };
+});
+
+// Sends one scheduled message: one master record, and one message in each chosen school's own inbox with its own name and plan filled in.
+async function csDeliver(s, nowMs) {
+  const { rows } = await csSchoolRows(); const picked = csResolve(rows, s.audience, s.ids);
+  if (!picked.length) return { ok: false, error: 'No school matched when the time came.' };
+  const id = newEventId('M'); let auditId = '';
+  await db.runTransaction(async (tx) => {
+    auditId = accessAudit(tx, s.by, s.byEmail || '', 'scheduled-send', '', 'Scheduled message ' + s.id, { schools: picked.length, title: s.title });
+    tx.set(db.doc('platformMessages/' + id), { kind: s.kind, title: s.title, body: s.body, audience: csLabel(s.audience), recipients: picked.map((r) => r.schoolId), by: s.by, at: Timestamp.fromMillis(nowMs), auditId });
+    for (const r of picked) tx.set(db.doc('schools/' + r.schoolId + '/platformInbox/' + id), { kind: s.kind, title: csRender(s.title, { schoolName: r.name, planName: r.plan }), body: csRender(s.body, { schoolName: r.name, planName: r.plan }), at: Timestamp.fromMillis(nowMs) });
+  });
+  return { ok: true, messageId: id, schools: picked.length };
+}
+
+exports.commsSendWatch = onSchedule({ schedule: '*/15 * * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
+  const nowMs = Date.now(); const snap = await db.collection('platformScheduled').where('status', 'in', ['pending', 'sending']).limit(200).get();
+  const due = csDue(snap.docs.map((d) => ({ id: d.id, ...d.data() })), nowMs);
+  for (const s of due.stuck) await db.doc('platformScheduled/' + s.id).update({ status: 'failed', error: 'It started sending but did not finish. Check the delivery report before sending again.' });
+  for (const s of due.send) {
+    const ref = db.doc('platformScheduled/' + s.id); let claimed = false;
+    await db.runTransaction(async (tx) => { const cur = await tx.get(ref); if (cur.exists && cur.data().status === 'pending') { tx.update(ref, { status: 'sending', claimedMs: nowMs }); claimed = true; } });
+    if (!claimed) continue;
+    try { const r = await csDeliver(s, nowMs); await ref.update(r.ok ? { status: 'sent', sentMs: nowMs, messageId: r.messageId, schools: r.schools } : { status: 'failed', error: r.error }); }
+    catch (e) { logger.error('scheduled message failed', s.id, String((e && e.message) || e).slice(0, 120)); await ref.update({ status: 'failed', error: 'Something went wrong while sending. Nothing was marked as delivered.' }); }
+  }
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

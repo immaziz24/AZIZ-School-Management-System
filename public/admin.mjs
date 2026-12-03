@@ -2293,7 +2293,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', comms: 'Templates and scheduling', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
@@ -2309,6 +2309,7 @@ async function route() {
     else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
     else if (name === 'featurechecks') { const m = await import('./features-admin.mjs?v=m3b5-1'); await m.viewFeatureChecks({ h, show, toast, parts }); }
     else if (name === 'domainhealth') { const m = await import('./domains-admin.mjs?v=m3b6-1'); await m.viewDomainHealth({ h, show, toast, parts }); }
+    else if (name === 'comms') { const m = await import('./comms-admin.mjs?v=m4b6-1'); await m.viewCommsTools({ h, show, toast, parts }); }
     else if (name === 'usage') { const m = await import('./usage-admin.mjs?v=m4b5-1'); await m.viewUsageAnalytics({ h, show, toast, parts }); }
     else if (name === 'notifytools') { const m = await import('./notify-admin.mjs?v=m4b4-1'); await m.viewNotifyTools({ h, show, toast, parts }); }
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b3-1'); await m.viewQualityTools({ h, show, toast, parts }); }
