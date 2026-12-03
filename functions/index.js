@@ -6107,6 +6107,164 @@ exports.domainWatch = onSchedule({ schedule: '20 5 * * *', timeZone: 'Asia/Kolka
   logger.info('domain watch', done, nowMs);
 });
 
+// --- theme market rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 3, batch B7 (SA-067 to SA-072): marketplace themes made on the server. The old Themes screen writes from the browser with no checks; these rules
+// validate a theme, judge how readable it is, describe what changed between versions, and decide who may be given a premium theme.
+const TM_MAX = 12; const TM_HEX = /^#[0-9a-fA-F]{6}$/; const TM_KEY = /^mk-[a-z0-9]{3,12}$/;
+const tmLum = (hex) => { const c = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const tmContrast = (a, b) => { const x = tmLum(a); const y = tmLum(b); return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100; };
+// The school page darkens the main colour by a quarter for its top bar; the preview must show the same colour.
+const tmDim = (hex) => '#' + [1, 3, 5].map((at) => Math.round(parseInt(hex.slice(at, at + 2), 16) * 0.75).toString(16).padStart(2, '0')).join('');
+function tmClean(d) {
+  const x = d || {}; const label = typeof x.label === 'string' ? x.label.replace(/\s+/g, ' ').trim() : '';
+  if (label.length < 1 || label.length > 40) return { ok: false, error: 'The theme name is 1 to 40 characters.' };
+  if (/[\u0000-\u001f\u007f]/.test(label)) return { ok: false, error: 'The theme name has characters that are not allowed.' };
+  const colours = {}; for (const k of ['navy', 'ivory', 'gold']) { if (typeof x[k] !== 'string' || !TM_HEX.test(x[k])) return { ok: false, error: 'The ' + (k === 'navy' ? 'main' : k === 'ivory' ? 'background' : 'accent') + ' colour must be a six-digit hex colour such as #0b1f3a.' }; colours[k] = x[k].toLowerCase(); }
+  if (x.premium !== undefined && typeof x.premium !== 'boolean') return { ok: false, error: 'Premium is yes or no.' };
+  return { ok: true, theme: { label, navy: colours.navy, ivory: colours.ivory, gold: colours.gold, premium: x.premium === true } };
+}
+function tmCheck(t) {
+  if (!t || !TM_HEX.test(String(t.navy)) || !TM_HEX.test(String(t.ivory)) || !TM_HEX.test(String(t.gold))) return { ratios: {}, problems: ['The saved colours are not valid hex colours.'], warnings: [] };
+  const ratios = { text: tmContrast(t.navy, t.ivory), accent: tmContrast(t.gold, t.ivory), accentOnMain: tmContrast(t.gold, t.navy) }; const problems = []; const warnings = [];
+  if (ratios.text < 3) problems.push('The main colour on the background is too hard to read (contrast ' + ratios.text + ' to 1, at least 3 is needed). Use a darker main colour or a lighter background.');
+  else if (ratios.text < 4.5) warnings.push('The main colour on the background is readable but weak (contrast ' + ratios.text + ' to 1; 4.5 is comfortable for body text).');
+  if (ratios.accent < 3) warnings.push('The accent colour is hard to see on the background (contrast ' + ratios.accent + ' to 1), so highlights and links may fade.');
+  if (ratios.accentOnMain < 3) warnings.push('The accent colour is hard to see on the main colour (contrast ' + ratios.accentOnMain + ' to 1), so headings in accent colour may fade.');
+  return { ratios, problems, warnings };
+}
+function tmClash(items, entry) {
+  const problems = []; const warnings = []; const other = (items || []).filter((i) => i && i.key !== entry.key);
+  if (other.some((i) => String(i.label || '').toLowerCase() === entry.label.toLowerCase())) problems.push('Another marketplace theme already has this name.');
+  const same = other.find((i) => String(i.navy).toLowerCase() === entry.navy && String(i.ivory).toLowerCase() === entry.ivory && String(i.gold).toLowerCase() === entry.gold);
+  if (same) warnings.push('The colours are exactly the same as "' + String(same.label || same.key) + '".');
+  return { problems, warnings };
+}
+function tmChanges(prev, next) {
+  if (!prev) return ['new theme']; const out = []; for (const k of ['label', 'navy', 'ivory', 'gold']) if (String(prev[k] || '').toLowerCase() !== String(next[k] || '').toLowerCase()) out.push(k); if ((prev.premium === true) !== (next.premium === true)) out.push('premium'); return out;
+}
+const tmNextVersion = (item, rows) => Math.max(Number(item && item.version) || 0, ...rows.map((r) => Number(r.version) || 0)) + 1;
+const tmPremiumOk = (ent) => !(ent && Array.isArray(ent.off) && ent.off.includes('premium-themes'));
+// rows: one per school, { id, name, theme, premiumOk }. Which schools use each marketplace theme.
+function tmUse(rows) {
+  const use = {}; for (const r of rows) { if (!TM_KEY.test(String(r.theme))) continue; const u = use[r.theme] || (use[r.theme] = { count: 0, names: [] }); u.count++; if (u.names.length < 8) u.names.push(r.name || r.id); } return use;
+}
+// Schools wearing a theme they should not: one that has been removed (the page falls back to the default colours), or a premium theme without Premium themes.
+function tmProblems(rows, items) {
+  const out = []; for (const r of rows) {
+    if (!TM_KEY.test(String(r.theme))) continue; const item = (items || []).find((i) => i && i.key === r.theme);
+    if (!item) out.push({ schoolId: r.id, name: r.name, theme: r.theme, kind: 'removed' }); else if (item.premium === true && r.premiumOk !== true) out.push({ schoolId: r.id, name: r.name, theme: r.theme, label: String(item.label || ''), kind: 'premium-off' });
+  } return out;
+}
+function tmAssign(theme, items, premiumOk) {
+  if (typeof theme !== 'string') return { ok: false, error: 'Choose a theme.' }; if (THEME_KEYS.includes(theme)) return { ok: true };
+  if (!TM_KEY.test(theme)) return { ok: false, error: 'That is not a known theme.' }; const item = (items || []).find((i) => i && i.key === theme);
+  if (!item) return { ok: false, error: 'That marketplace theme is not published.' };
+  if (item.premium === true && premiumOk !== true) return { ok: false, error: 'This is a premium theme and the school\'s plan does not include Premium themes.' }; return { ok: true };
+}
+// --- theme market rules end ---
+
+const tmNewKey = (items) => { for (let n = 0; n < 20; n++) { const k = 'mk-' + nodeCrypto.randomBytes(4).toString('hex').slice(0, 6); if (!items.some((i) => i.key === k)) return k; } throw new HttpsError('aborted', 'Try again.'); };
+const tmItems = (snap) => (snap.exists && Array.isArray(snap.data().items) ? snap.data().items.filter((i) => i && typeof i.key === 'string') : []);
+const tmLoad = async () => {
+  const [market, sch] = await Promise.all([db.doc('platformConfig/marketplace').get(), db.collection('schools').limit(501).get()]); const items = tmItems(market);
+  const docs = sch.docs.slice(0, 500).filter((d) => d.data().archived !== true);
+  const [ex, en] = docs.length ? await Promise.all([db.getAll(...docs.map((d) => db.doc('schools/' + d.id + '/site/extras'))), db.getAll(...docs.map((d) => db.doc('schools/' + d.id + '/entitlements/main')))]) : [[], []];
+  const rows = docs.map((d, i) => ({ id: d.id, name: String(d.data().name || ''), theme: ex[i].exists ? String(ex[i].data().theme || '') : '', premiumOk: tmPremiumOk(en[i].exists ? en[i].data() : null) }));
+  return { items, rows, truncated: sch.size > 500 };
+};
+const tmShow = (i) => ({ key: i.key, label: String(i.label || ''), navy: String(i.navy || ''), ivory: String(i.ivory || ''), gold: String(i.gold || ''), premium: i.premium === true, version: Number(i.version) || 1 });
+
+// Every marketplace theme with its readability check and how many schools use it, plus the schools wearing a theme they should not.
+exports.adminThemeList = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const { items, rows, truncated } = await tmLoad(); const use = tmUse(rows);
+  return { limit: TM_MAX, items: items.map((i) => ({ ...tmShow(i), check: tmCheck(i), schools: (use[i.key] || {}).count || 0, names: (use[i.key] || {}).names || [] })), problems: tmProblems(rows, items).slice(0, 100), schools: rows.length, truncated };
+});
+
+// What publishing or updating a theme would do: the checks, the top-bar colour the school page will use, and who is affected. Nothing is written.
+exports.adminThemePreview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const d = (request.data || {}).draft || {}; const c = tmClean(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+  const wanted = text(d.key, 20); if (wanted && !TM_KEY.test(wanted)) throw new HttpsError('invalid-argument', 'That is not a marketplace theme.');
+  const { items, rows } = await tmLoad(); const existing = wanted ? items.find((i) => i.key === wanted) : null; if (wanted && !existing) throw new HttpsError('not-found', 'This theme is not in the marketplace (it may have been removed).');
+  const entry = { key: wanted, ...c.theme }; const check = tmCheck(entry); const clash = tmClash(items, entry); const using = rows.filter((r) => existing && r.theme === existing.key);
+  const hist = existing ? await db.collection('themeHistory').where('themeKey', '==', existing.key).get() : null;
+  return { theme: c.theme, dim: tmDim(c.theme.navy), ratios: check.ratios, problems: [...check.problems, ...clash.problems, ...(!existing && items.length >= TM_MAX ? ['Twelve themes are published. Remove one first.'] : [])], warnings: [...check.warnings, ...clash.warnings],
+    isNew: !existing, version: existing ? tmNextVersion(existing, hist.docs.map((x) => x.data())) : 1, changes: tmChanges(existing, entry), usedBy: using.length, wouldLosePremium: existing && c.theme.premium && existing.premium !== true ? using.filter((r) => r.premiumOk !== true).length : 0 };
+});
+
+// Publishes a new theme, or saves a new version of one. The check, the version number, the history entry and the audit entry are written together.
+exports.adminThemeSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const draft = data.draft || {}; const c = tmClean(draft); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const wanted = text(draft.key, 20); if (wanted && !TM_KEY.test(wanted)) throw new HttpsError('invalid-argument', 'That is not a marketplace theme.');
+  if (wanted && !Number.isInteger(data.expectedVersion)) throw new HttpsError('invalid-argument', 'Reload the theme and try again.');
+  return db.runTransaction(async (tx) => {
+    const items = tmItems(await tx.get(db.doc('platformConfig/marketplace'))); const existing = wanted ? items.find((i) => i.key === wanted) : null;
+    if (wanted && !existing) throw new HttpsError('not-found', 'This theme is not in the marketplace (it may have been removed).');
+    if (!existing && items.length >= TM_MAX) throw new HttpsError('failed-precondition', 'Remove a theme first. Twelve is the limit.');
+    if (existing && (Number(existing.version) || 1) !== data.expectedVersion) throw new HttpsError('aborted', 'This theme changed after you opened it. Reload and try again.');
+    const key = existing ? existing.key : tmNewKey(items); const entry = { key, ...c.theme }; const check = tmCheck(entry); const clash = tmClash(items, entry); const problems = [...check.problems, ...clash.problems];
+    if (problems.length) throw new HttpsError('invalid-argument', problems.join(' '));
+    const hist = existing ? await tx.get(db.collection('themeHistory').where('themeKey', '==', key)) : null; const version = existing ? tmNextVersion(existing, hist.docs.map((x) => x.data())) : 1; entry.version = version;
+    tx.set(db.doc('platformConfig/marketplace'), { items: existing ? items.map((i) => (i.key === key ? entry : i)) : [...items, entry] });
+    tx.set(db.doc('themeHistory/' + newEventId('T')), { themeKey: key, label: entry.label, navy: entry.navy, ivory: entry.ivory, gold: entry.gold, premium: entry.premium, version, by: uid, at: Timestamp.now() });
+    accessAudit(tx, uid, email, existing ? 'theme-update' : 'theme-publish', '', why.reason, { theme: key, label: entry.label, version, changes: tmChanges(existing, entry) });
+    return { key, version, warnings: [...check.warnings, ...clash.warnings] };
+  });
+});
+
+// Puts a theme back to the colours of an earlier version. It is saved as a NEW version, so the history is never rewritten.
+exports.adminThemeRollback = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const key = text(data.key, 20); if (!TM_KEY.test(key) || !Number.isInteger(data.version)) throw new HttpsError('invalid-argument', 'Choose a theme version.');
+  return db.runTransaction(async (tx) => {
+    const items = tmItems(await tx.get(db.doc('platformConfig/marketplace'))); const existing = items.find((i) => i.key === key); if (!existing) throw new HttpsError('not-found', 'This theme is not in the marketplace. A removed theme has to be created again.');
+    const hist = (await tx.get(db.collection('themeHistory').where('themeKey', '==', key))).docs.map((x) => x.data()); const target = hist.find((r) => r.version === data.version);
+    if (!target || target.removed === true) throw new HttpsError('not-found', 'That version is not available.');
+    const c = tmClean({ label: target.label, navy: target.navy, ivory: target.ivory, gold: target.gold, premium: target.premium === true }); if (!c.ok) throw new HttpsError('failed-precondition', 'That version has colours that are no longer valid.');
+    const entry = { key, ...c.theme }; const clash = tmClash(items, entry); if (clash.problems.length) throw new HttpsError('failed-precondition', clash.problems.join(' '));
+    const version = tmNextVersion(existing, hist); entry.version = version;
+    tx.set(db.doc('platformConfig/marketplace'), { items: items.map((i) => (i.key === key ? entry : i)) });
+    tx.set(db.doc('themeHistory/' + newEventId('T')), { themeKey: key, label: entry.label, navy: entry.navy, ivory: entry.ivory, gold: entry.gold, premium: entry.premium, version, by: uid, at: Timestamp.now() });
+    accessAudit(tx, uid, email, 'theme-rollback', '', why.reason, { theme: key, label: entry.label, version, restoredFrom: data.version, changes: tmChanges(existing, entry) });
+    return { key, version, restoredFrom: data.version };
+  });
+});
+
+// Takes a theme out of the marketplace. A school page that still names it falls back to the default colours, so the schools affected are returned.
+exports.adminThemeRemove = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const key = text(data.key, 20); if (!TM_KEY.test(key)) throw new HttpsError('invalid-argument', 'Choose a theme.');
+  const out = await db.runTransaction(async (tx) => {
+    const items = tmItems(await tx.get(db.doc('platformConfig/marketplace'))); const existing = items.find((i) => i.key === key); if (!existing) throw new HttpsError('not-found', 'This theme is not in the marketplace.');
+    const hist = (await tx.get(db.collection('themeHistory').where('themeKey', '==', key))).docs.map((x) => x.data()); const version = tmNextVersion(existing, hist); const s = tmShow(existing);
+    tx.set(db.doc('platformConfig/marketplace'), { items: items.filter((i) => i.key !== key) });
+    tx.set(db.doc('themeHistory/' + newEventId('T')), { themeKey: key, label: s.label, navy: s.navy, ivory: s.ivory, gold: s.gold, premium: s.premium, version, removed: true, by: uid, at: Timestamp.now() });
+    accessAudit(tx, uid, email, 'theme-remove', '', why.reason, { theme: key, label: s.label, version }); return { key, version };
+  });
+  const { rows } = await tmLoad(); const affected = rows.filter((r) => r.theme === key); return { ...out, affectedCount: affected.length, affected: affected.slice(0, 50).map((r) => ({ id: r.id, name: r.name })) };
+});
+
+// Sets the theme of ONE school. A premium theme is refused when the school's plan does not include Premium themes.
+exports.adminThemeAssign = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason);
+  if (!why.ok) throw new HttpsError('invalid-argument', why.error); const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const theme = text(data.theme, 40);
+  return db.runTransaction(async (tx) => {
+    const [school, ent, market, extras] = await Promise.all([tx.get(db.doc('schools/' + schoolId)), tx.get(db.doc('schools/' + schoolId + '/entitlements/main')), tx.get(db.doc('platformConfig/marketplace')), tx.get(db.doc('schools/' + schoolId + '/site/extras'))]);
+    if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); const verdict = tmAssign(theme, tmItems(market), tmPremiumOk(ent.exists ? ent.data() : null)); if (!verdict.ok) throw new HttpsError('failed-precondition', verdict.error);
+    const old = extras.exists ? extras.data() : {}; tx.set(db.doc('schools/' + schoolId + '/site/extras'), { ...old, theme });
+    accessAudit(tx, uid, email, 'theme-assign', schoolId, why.reason, { before: String(old.theme || ''), after: theme }); return { schoolId, before: String(old.theme || ''), after: theme };
+  });
+});
+
+// The versions of one theme, newest first, with what changed in each.
+exports.adminThemeHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const key = text((request.data || {}).key, 20); if (!TM_KEY.test(key)) throw new HttpsError('invalid-argument', 'Choose a theme.');
+  const [snap, market] = await Promise.all([db.collection('themeHistory').where('themeKey', '==', key).limit(300).get(), db.doc('platformConfig/marketplace').get()]); const live = tmItems(market).find((i) => i.key === key); const ms = (v) => (v && v.toMillis ? v.toMillis() : 0);
+  const rows = snap.docs.map((d) => d.data()).sort((a, b) => (Number(a.version) || 0) - (Number(b.version) || 0)); let prev = null; const out = [];
+  for (const r of rows) { out.push({ version: Number(r.version) || 0, label: String(r.label || ''), navy: String(r.navy || ''), ivory: String(r.ivory || ''), gold: String(r.gold || ''), premium: r.premium === true, removed: r.removed === true, by: String(r.by || '').slice(0, 8), atMs: ms(r.at), changes: prev ? tmChanges(prev, r) : ['first version'] }); prev = r; }
+  return { key, live: live ? tmShow(live) : null, versions: out.reverse() };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

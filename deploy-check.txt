@@ -1,0 +1,54 @@
+---- ping ---- 
+
+Pinging cloudresourcemanager.googleapis.com [142.250.183.138] with 32 bytes of data:
+Request timed out.
+Request timed out.
+
+Ping statistics for 142.250.183.138:
+    Packets: Sent = 2, Received = 0, Lost = 2 (100% loss),
+---- curl ---- 
+HTTP %{http_code}
+---- proxy ---- 
+---- firebase ---- 
+15.37.0
+Logged in as khanaziz0706@gmail.com
+[2026-12-02T14:14:17.031Z] ----------------------------------------------------------------------
+[2026-12-02T14:14:17.034Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\Munna\AppData\Roaming\npm\node_modules\firebase-tools\lib\bin\firebase.js deploy --only functions:resolveMyInstitutions --debug
+[2026-12-02T14:14:17.034Z] CLI Version:   15.37.0
+[2026-12-02T14:14:17.035Z] Platform:      win32
+[2026-12-02T14:14:17.035Z] Node Version:  v24.22.0
+[2026-12-02T14:14:17.035Z] Detected Agent: unknown
+[2026-12-02T14:14:17.035Z] Time:          Wed Dec 02 2026 19:44:17 GMT+0530 (India Standard Time)
+[2026-12-02T14:14:17.035Z] ----------------------------------------------------------------------
+
+[2026-12-02T14:14:19.354Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[2026-12-02T14:14:19.355Z] > authorizing via signed-in user (khanaziz0706@gmail.com)
+[2026-12-02T14:14:19.355Z] [iam] checking project aziz-school-management-system for permissions ["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]
+[2026-12-02T14:14:19.379Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:19.380Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:19.381Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system:testIamPermissions [none]
+[2026-12-02T14:14:19.382Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system:testIamPermissions  x-goog-user-project=aziz-school-management-system
+[2026-12-02T14:14:19.382Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system:testIamPermissions {"permissions":["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]}
+[2026-12-02T14:14:30.069Z] *** [apiv2] error from fetch(https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system:testIamPermissions, {"headers":{},"method":"POST","body":"{\"permissions\":[\"cloudfunctions.functions.create\",\"cloudfunctions.functions.delete\",\"cloudfunctions.functions.get\",\"cloudfunctions.functions.list\",\"cloudfunctions.functions.update\",\"cloudfunctions.operations.get\",\"firebase.projects.get\"]}"}): ConnectTimeoutError: Connect Timeout Error (attempted addresses: 142.250.183.138:443, 142.250.206.10:443, 142.250.206.74:443, 142.251.221.202:443, 142.250.67.42:443, 142.251.223.10:443, 142.251.222.138:443, 142.251.223.234:443, 172.217.24.170:443, 142.250.195.74:443, 192.178.173.95:443, 192.178.174.95:443, 192.178.211.95:443, 142.250.207.170:443, 142.251.106.95:443, 142.250.146.95:443, timeout: 10000ms)
+[2026-12-02T14:14:30.070Z] [iam] error while checking permissions, command may fail: Failed to make request to https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system:testIamPermissions
+[2026-12-02T14:14:30.070Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:30.071Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:30.071Z] >>> [apiv2][query] POST https://iam.googleapis.com/v1/projects/aziz-school-management-system/serviceAccounts/aziz-school-management-system@appspot.gserviceaccount.com:testIamPermissions [none]
+[2026-12-02T14:14:30.071Z] >>> [apiv2][body] POST https://iam.googleapis.com/v1/projects/aziz-school-management-system/serviceAccounts/aziz-school-management-system@appspot.gserviceaccount.com:testIamPermissions {"permissions":["iam.serviceAccounts.actAs"]}
+[2026-12-02T14:14:40.703Z] *** [apiv2] error from fetch(https://iam.googleapis.com/v1/projects/aziz-school-management-system/serviceAccounts/aziz-school-management-system@appspot.gserviceaccount.com:testIamPermissions, {"headers":{},"method":"POST","body":"{\"permissions\":[\"iam.serviceAccounts.actAs\"]}"}): ConnectTimeoutError: Connect Timeout Error (attempted addresses: 172.217.115.4:443, 172.217.114.4:443, 172.217.119.4:443, 172.217.116.4:443, 172.217.113.4:443, 172.217.112.4:443, 172.217.118.4:443, 172.217.117.4:443, timeout: 10000ms)
+[2026-12-02T14:14:40.703Z] [functions] service account IAM check errored, deploy may fail: Failed to make request to https://iam.googleapis.com/v1/projects/aziz-school-management-system/serviceAccounts/aziz-school-management-system@appspot.gserviceaccount.com:testIamPermissions {"name":"FirebaseError","children":[],"exit":1,"message":"Failed to make request to https://iam.googleapis.com/v1/projects/aziz-school-management-system/serviceAccounts/aziz-school-management-system@appspot.gserviceaccount.com:testIamPermissions","original":{"name":"ConnectTimeoutError","code":"UND_ERR_CONNECT_TIMEOUT"},"status":500}
+
+=== Deploying to 'aziz-school-management-system'...
+
+i  deploying functions 
+[2026-12-02T14:14:40.707Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:40.707Z] Checked if tokens are valid: true, expires at: 1796222611305
+[2026-12-02T14:14:40.707Z] >>> [apiv2][query] GET https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system [none]
+[2026-12-02T14:14:51.358Z] *** [apiv2] error from fetch(https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system, {"headers":{},"method":"GET"}): ConnectTimeoutError: Connect Timeout Error (attempted addresses: 142.250.183.138:443, 142.250.206.10:443, 142.250.206.74:443, 142.251.221.202:443, 142.250.67.42:443, 142.251.223.10:443, 142.251.222.138:443, 142.251.223.234:443, 172.217.24.170:443, 142.250.195.74:443, 192.178.173.95:443, 192.178.174.95:443, 192.178.211.95:443, 142.250.207.170:443, 142.251.106.95:443, 142.250.146.95:443, timeout: 10000ms)
+[2026-12-02T14:14:56.372Z] Analytics tracking failed during error path: Timed out. {}
+[2026-12-02T14:14:56.373Z] ConnectTimeoutError: Connect Timeout Error (attempted addresses: 142.250.183.138:443, 142.250.206.10:443, 142.250.206.74:443, 142.251.221.202:443, 142.250.67.42:443, 142.251.223.10:443, 142.251.222.138:443, 142.251.223.234:443, 172.217.24.170:443, 142.250.195.74:443, 192.178.173.95:443, 192.178.174.95:443, 192.178.211.95:443, 142.250.207.170:443, 142.251.106.95:443, 142.250.146.95:443, timeout: 10000ms)
+    at onConnectTimeout (C:\Users\Munna\AppData\Roaming\npm\node_modules\firebase-tools\node_modules\undici\lib\core\connect.js:237:24)
+    at Immediate._onImmediate (C:\Users\Munna\AppData\Roaming\npm\node_modules\firebase-tools\node_modules\undici\lib\core\connect.js:188:35)
+    at process.processImmediate (node:internal/timers:574:21)
+
+Error: Failed to make request to https://cloudresourcemanager.googleapis.com/v1/projects/aziz-school-management-system
