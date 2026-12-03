@@ -6711,6 +6711,77 @@ exports.supportSlaWatch = onSchedule({ schedule: '30 8 * * *', timeZone: 'Asia/K
   try { const nowMs = Date.now(); const t = await gvTickets(nowMs); const r = await upsertSecurityFindings(gvSlaFindings(t.summary, nowMs)); logger.info('support sla watch', t.summary, r); } catch (e) { logger.error('support sla watch failed', e); }
 });
 
+// --- quality rules begin ---
+// Mark 4 batch B3 (SA-271, SA-273, SA-275, SA-279, SA-280): pure rules for the release register, error grouping and trends, release-to-error comparison, health uptime and quality alerts.
+const QL_DAY = 86400000;
+const qlDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+const QL_KINDS = ['feature', 'fix', 'security', 'maintenance'];
+function qlReleaseCheck(d) {
+  const x = d || {}; const problems = []; const version = typeof x.version === 'string' ? x.version.trim() : ''; const title = typeof x.title === 'string' ? x.title.trim() : ''; const notes = typeof x.notes === 'string' ? x.notes.trim() : ''; const commit = typeof x.commit === 'string' ? x.commit.trim().toLowerCase() : '';
+  if (!/^[0-9A-Za-z][0-9A-Za-z._-]{0,29}$/.test(version)) problems.push('Version: letters, numbers, dots, dashes (for example 2.4.0).'); if (title.length < 3 || title.length > 80) problems.push('Title: 3 to 80 characters.');
+  if (notes.length > 1000) problems.push('Notes: at most 1000 characters.'); if (!QL_KINDS.includes(x.kind)) problems.push('Choose what kind of release it is.'); if (x.commit !== undefined && x.commit !== '' && !/^[0-9a-f]{7,40}$/.test(commit)) problems.push('Commit: 7 to 40 characters of 0-9 and a-f.');
+  return { ok: !problems.length, problems, value: { version, title, notes, kind: x.kind, commit } };
+}
+const qlNorm = (m) => String(m || '').trim().toLowerCase().replace(/[0-9a-f]{8,}/g, 'id').replace(/\d+/g, 'n').slice(0, 120);
+// rows: [{ atMs, uid, schoolId, message, page }]. Groups the same problem together over the last 7 days.
+function qlErrors(rows, nowMs) {
+  const groups = new Map(); const perDay = {}; let total7 = 0; let total24 = 0; let prev24 = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const at = Number(r.atMs) || 0; const age = nowMs - at; if (age < 0 || age >= 7 * QL_DAY) continue; total7 += 1; if (age < QL_DAY) total24 += 1; else if (age < 2 * QL_DAY) prev24 += 1; const dk = qlDay(at); perDay[dk] = (perDay[dk] || 0) + 1;
+    const key = qlNorm(r.message); if (!key) continue; let g = groups.get(key); if (!g) { g = { key, sample: String(r.message || '').trim().slice(0, 200), count: 0, count24h: 0, users: new Set(), schools: new Set(), pages: {}, firstMs: at, lastMs: at }; groups.set(key, g); }
+    g.count += 1; if (age < QL_DAY) g.count24h += 1; if (r.uid) g.users.add(r.uid); if (r.schoolId) g.schools.add(r.schoolId); const pg = String(r.page || '').slice(0, 120); if (pg) g.pages[pg] = (g.pages[pg] || 0) + 1; if (at < g.firstMs) g.firstMs = at; if (at > g.lastMs) g.lastMs = at;
+  }
+  const out = [...groups.values()].map((g) => ({ key: g.key, sample: g.sample, count: g.count, count24h: g.count24h, users: g.users.size, schools: g.schools.size, page: Object.entries(g.pages).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0] ? Object.entries(g.pages).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0] : '', firstMs: g.firstMs, lastMs: g.lastMs }))
+    .sort((a, b) => b.count24h - a.count24h || b.count - a.count || (a.key < b.key ? -1 : 1)).slice(0, 50);
+  const days = []; for (let i = 6; i >= 0; i--) { const d = qlDay(nowMs - i * QL_DAY); days.push({ date: d, count: perDay[d] || 0 }); }
+  return { total7, total24, prev24, days, groups: out };
+}
+// For each release: errors in the 24 hours before and the 24 hours after it went live. The after window is marked open while it is still running.
+function qlSince(releases, errorMs, nowMs) {
+  return (Array.isArray(releases) ? releases : []).map((r) => { const at = Number(r.atMs) || 0; let before = 0; let after = 0; for (const e of errorMs) { if (e >= at - QL_DAY && e < at) before += 1; else if (e >= at && e < at + QL_DAY) after += 1; } return { id: r.id, before24h: before, after24h: after, windowOpen: at + QL_DAY > nowMs, covered: at - QL_DAY >= nowMs - 7 * QL_DAY }; });
+}
+// history: [{ ok, firestoreMs, storageMs }] (newest last). A latency of -1 means the check failed and is left out of the averages.
+function qlUptime(history) {
+  const h = Array.isArray(history) ? history.filter((x) => x && typeof x === 'object') : []; const lat = (k) => h.map((x) => Number(x[k])).filter((n) => Number.isFinite(n) && n >= 0); const avg = (a) => (a.length ? Math.round(a.reduce((s, n) => s + n, 0) / a.length) : null); const f = lat('firestoreMs'); const s = lat('storageMs');
+  const okN = h.filter((x) => x.ok === true).length; return { runs: h.length, okRuns: okN, uptimePct: h.length ? Math.round((okN / h.length) * 1000) / 10 : null, avgFirestoreMs: avg(f), maxFirestoreMs: f.length ? Math.max(...f) : null, avgStorageMs: avg(s), maxStorageMs: s.length ? Math.max(...s) : null };
+}
+function qlFindings(err, healthAtMs, history, nowMs) {
+  const day = qlDay(nowMs); const out = []; const mk = (kind, severity, count, text) => out.push({ key: kind + '|quality|' + day, kind, severity, subject: 'quality', label: 'Quality', count, firstAtMs: nowMs, lastAtMs: nowMs, text });
+  if (err.total24 >= 20 && err.total24 >= 2 * Math.max(err.prev24, 5)) mk('error-spike', err.total24 >= 50 ? 'high' : 'medium', err.total24, err.total24 + ' app errors in the last 24 hours, against ' + err.prev24 + ' the day before');
+  const rep = err.groups.filter((g) => g.count24h >= 10 && g.users >= 3); if (rep.length) mk('error-repeat', 'medium', rep.length, rep.length + ' error' + (rep.length === 1 ? ' is' : 's are') + ' hitting 3 or more people repeatedly');
+  const hrs = healthAtMs ? (nowMs - healthAtMs) / 3600000 : null; if (hrs === null || hrs > 12) mk('health-stale', 'high', 1, hrs === null ? 'The health check has never run' : 'The health check has not run for ' + Math.floor(hrs) + ' hours');
+  const last = (Array.isArray(history) ? history : []).slice(-4); if (last.length === 4 && last.filter((x) => x && x.ok !== true).length >= 3) mk('health-failing', 'high', 3, 'The health check failed in at least 3 of its last 4 runs');
+  return out;
+}
+// --- quality rules end ---
+
+const qlMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
+async function qlErrorRows(nowMs) {
+  const snap = await db.collection('errorReports').where('at', '>=', Timestamp.fromMillis(nowMs - 7 * QL_DAY)).orderBy('at', 'desc').limit(2000).get();
+  return { rows: snap.docs.map((d) => { const v = d.data(); return { atMs: qlMs(v.at), uid: String(v.uid || ''), schoolId: String(v.schoolId || ''), message: String(v.message || ''), page: String(v.page || '') }; }), truncated: snap.size >= 2000 };
+}
+// Quality overview: grouped app errors, how each recent release compares with the day before it, and the health-check record. Read only.
+exports.adminQualityOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const [er, rel, hs] = await Promise.all([qlErrorRows(nowMs), db.collection('platformReleases').orderBy('atMs', 'desc').limit(50).get(), db.doc('platformJobs/health').get()]);
+  const errors = qlErrors(er.rows, nowMs); const releases = rel.docs.map((d) => ({ id: d.id, ...d.data() })); const cmp = qlSince(releases, er.rows.map((r) => r.atMs), nowMs); const h = hs.exists ? hs.data() : null;
+  return { errors, truncated: er.truncated, releases: releases.map((r, i) => ({ id: r.id, version: String(r.version || ''), title: String(r.title || ''), notes: String(r.notes || ''), kind: String(r.kind || ''), commit: String(r.commit || ''), atMs: Number(r.atMs) || 0, byEmail: String(r.byEmail || ''), status: r.status === 'rolled-back' ? 'rolled-back' : 'live', rollbackNote: String(r.rollbackNote || ''), rolledBackAtMs: Number(r.rolledBackAtMs) || 0, ...cmp[i] })),
+    health: h ? { atMs: qlMs(h.at), ok: h.ok === true, problems: Array.isArray(h.problems) ? h.problems.slice(0, 10).map((p) => String(p).slice(0, 200)) : [], ...qlUptime(h.history) } : null, environments: 'One live project only. There is no separate staging copy, so releases are recorded here as they go live.', now: nowMs };
+});
+exports.adminReleaseAdd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const c = qlReleaseCheck(request.data); if (!c.ok) throw new HttpsError('invalid-argument', c.problems.join(' ')); const id = 'v-' + c.value.version.toLowerCase(); const nowMs = Date.now();
+  try { await db.runTransaction(async (tx) => { tx.create(db.doc('platformReleases/' + id), { ...c.value, atMs: nowMs, by: uid, byEmail: email, status: 'live', rollbackNote: '', rolledBackAtMs: 0 }); accessAudit(tx, uid, email, 'release-add', '', c.value.title, { id, version: c.value.version, kind: c.value.kind }); }); } catch (e) { if (e && (e.code === 'already-exists' || e.code === 6)) throw new HttpsError('failed-precondition', 'This version is already recorded.'); throw e; }
+  return { id, version: c.value.version };
+});
+// Records that a release was taken back. It does not change the live site; the code is reverted in GitHub and redeployed by you.
+exports.adminReleaseRollback = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error); const id = text(d.releaseId, 60); if (!/^v-[0-9a-z][0-9a-z._-]{0,29}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown release.');
+  return db.runTransaction(async (tx) => { const s = await tx.get(db.doc('platformReleases/' + id)); if (!s.exists) throw new HttpsError('not-found', 'Unknown release.'); if (s.data().status === 'rolled-back') throw new HttpsError('failed-precondition', 'This release is already marked as rolled back.');
+    const nowMs = Date.now(); tx.set(db.doc('platformReleases/' + id), { ...s.data(), status: 'rolled-back', rollbackNote: why.reason, rolledBackAtMs: nowMs }); accessAudit(tx, uid, email, 'release-rollback', '', why.reason, { id, version: String(s.data().version || '') }); return { id, status: 'rolled-back' }; });
+});
+exports.qualityWatch = onSchedule({ schedule: '40 */6 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => {
+  try { const nowMs = Date.now(); const [er, hs] = await Promise.all([qlErrorRows(nowMs), db.doc('platformJobs/health').get()]); const h = hs.exists ? hs.data() : null; const r = await upsertSecurityFindings(qlFindings(qlErrors(er.rows, nowMs), h ? qlMs(h.at) : 0, h ? h.history : [], nowMs)); logger.info('quality watch', r); } catch (e) { logger.error('quality watch failed', e); }
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;

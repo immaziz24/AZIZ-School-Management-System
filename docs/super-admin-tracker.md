@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 and M4-B1 and M4-B2 are pending commit. Last full test run: **1069 of 1069 pass** (owner run, 2 Dec 2026, after M3-B6; M3-B7, M3-B8, M4-B1 and M4-B2 add 22, 23, 26 and 20 more, not yet run on the PC). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 and M4-B1 to M4-B3 are pending commit. Last full test run: **1069 of 1069 pass** (owner run, 2 Dec 2026, after M3-B6; M3-B7, M3-B8, M4-B1, M4-B2 and M4-B3 add 22, 23, 26, 20 and 14 more, not yet run on the PC). B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
 
 ## How statuses are decided
 
@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 119 | 39.7% |
-| Partially completed | 126 | 42.0% |
-| Not started | 51 | 17.0% |
+| Partially completed | 129 | 43.0% |
+| Not started | 48 | 16.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
@@ -32,7 +32,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
 | 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
 | 3 | 65 | 4 | 60 | 0 | 1 | 0 | 6.2% |
-| 4 | 60 | 10 | 28 | 20 | 2 | 0 | 16.7% |
+| 4 | 60 | 10 | 31 | 17 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
 ## By module
@@ -71,7 +71,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 30 Marketing and Customer Growth | 0 | 0 | 10 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 0 | 9 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 5 | 5 | 0 | 0 | 0 |
-| 33 Platform Quality and Release Management | 0 | 2 | 8 | 0 | 0 |
+| 33 Platform Quality and Release Management | 0 | 5 | 5 | 0 | 0 |
 | 34 Communication and Messaging Centre | 0 | 1 | 7 | 2 | 0 |
 | 35 Executive Business Intelligence | 0 | 0 | 10 | 0 | 0 |
 
@@ -125,3 +125,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M3-B8 | 3 Dec 2026 | Storage tools: files counted per school from the real bucket (nightly for 60 schools, on demand for 25), use against allowance with 80, 90 and 100 percent levels, reported-versus-counted reconciliation with a button to correct the reported figure, allowance set on the server with reason and audit, storage requests approved or rejected with an optional invoice, read-only retention dry run, #/storagetools screen (SA-081 to 084, 086 to 088 built and tested but stay Partial; SA-087 moved from Unverified to Partial; SA-085 upload blocking not built: it needs a file-deleting trigger and an owner decision) | 19 storage tests and 4 screen tests pass here on the real code on a stand-in database and bucket, 26 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
 | M4-B1 | 3 Dec 2026 | Backup and infrastructure: tests for the existing nightly backup, retention and owner restore code (none existed); backup health for every school and night with failure alerts in Security alerts (backupWatch); retention check per school; read-only Super Admin restore preview; restore drill log written by the server only for a real backup; monitoring data status that never shows figures from a failed source; #/backuptools screen (SA-089 to 093 and SA-103 to 108 built and tested but stay Partial; SA-094 unchanged; finding: pre-restore safety copies take one of the newest-three places and are never removed) | 14 new and 9 backup tests plus 3 screen tests pass here on the real code, 30 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
 | M4-B2 | 3 Dec 2026 | Data governance and support deadlines: legal holds (block retention eligibility and export approval), server-side retention policy, two-person bulk export approval record (no export is produced), staff access review, support deadline report with a morning alert; #/governance screen (SA-113, SA-114, SA-266, SA-268 to SA-270 built and tested but stay Partial; SA-267 unchanged) | 17 new backend tests and 3 screen tests pass here on the real code, 39 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
+| M4-B3 | 3 Dec 2026 | Platform quality and releases: release register (you record each version, notes and commit), a rollback record (record only, no automatic rollback), app errors grouped by problem with a 7-day chart, how each release compares with the day before it, health-check uptime and speed, and alerts for error spikes, repeated errors and a stale or failing health check; #/quality screen (SA-271, SA-273, SA-275, SA-279, SA-280; SA-274 and SA-272 not possible without a staging copy or GitHub link) | 11 new backend tests and 3 screen tests pass here on the real code, 40 break-tests with no survivor; all older non-emulator tests unchanged; owner run pending | pending commit |
