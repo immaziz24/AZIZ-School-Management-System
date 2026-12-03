@@ -6427,6 +6427,134 @@ exports.adminRetentionReport = onCall({ memory: '512MiB', timeoutSeconds: 120 },
   return { policy, archived: archived.slice(0, 200), eligible: archived.filter((a) => a.eligible).length, school, truncated: sch.size > 500, enforced: false };
 });
 
+// --- backup health rules begin ---
+// Mark 4 batch B1 (SA-089 to SA-094, SA-103 to SA-108): pure rules for judging backups, the retention they keep, restore drills and the monitoring figures.
+const BK_DAY_MS = 86400000;
+const bkDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+const bkDayNum = (d) => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null; const ms = Date.parse(d + 'T00:00:00Z'); return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d ? Math.floor(ms / BK_DAY_MS) : null; };
+function bkPolicy(d) {
+  const x = d || {};
+  return { keepDays: Number.isInteger(x.keepDays) && x.keepDays >= 7 && x.keepDays <= 3650 ? x.keepDays : 30, weekly: x.frequency === 'weekly', alertAfterHours: Number.isInteger(x.alertAfterHours) && x.alertAfterHours >= 6 && x.alertAfterHours <= 720 ? x.alertAfterHours : 48 };
+}
+// Whole days a backup may be old before it counts as stale: the alert hours rounded up, and at least 8 when backups only run weekly.
+const bkLimitDays = (p) => Math.max(Math.ceil(p.alertAfterHours / 24), p.weekly ? 8 : 1);
+// log: the school's settings/autoBackup record, or null.
+function bkSchool(log, nowMs, policy) {
+  if (!log) return { state: 'none', date: '', ageDays: null, error: '', docs: 0, bytes: 0, verified: false };
+  const date = typeof log.date === 'string' ? log.date : ''; const n = bkDayNum(date); const ageDays = n === null ? null : bkDayNum(bkDay(nowMs)) - n;
+  const base = { date, ageDays, error: '', docs: Number(log.docs) || 0, bytes: Number(log.bytes) || 0, verified: log.verified === true };
+  if (log.ok !== true) return { ...base, state: 'failed', error: String(log.error || '').slice(0, 200) };
+  if (ageDays === null || ageDays > bkLimitDays(policy)) return { ...base, state: 'stale' };
+  return { ...base, state: 'ok' };
+}
+const BK_RANK = { failed: 0, none: 1, stale: 2, ok: 3 };
+const bkSort = (rows) => rows.slice().sort((a, b) => BK_RANK[a.state] - BK_RANK[b.state] || String(a.name).localeCompare(String(b.name)));
+function bkSummarise(rows) {
+  const s = { schools: rows.length, ok: 0, failed: 0, stale: 0, none: 0, unverified: 0, bytes: 0, docs: 0 };
+  for (const r of rows) { s[r.state] += 1; if (r.state === 'ok' && !r.verified) s.unverified += 1; s.bytes += r.bytes; s.docs += r.docs; }
+  return s;
+}
+// dates: newest first. docs: the platformJobs/backup-<date> record or null for each date.
+function bkRuns(dates, docs, policy, nowMs) {
+  const today = bkDay(nowMs); const hour = new Date(nowMs + 19800000).getUTCHours();
+  return dates.map((date, i) => {
+    const d = docs[i];
+    if (d) { const failed = Array.isArray(d.failed) ? d.failed.length : 0; const schools = Number(d.schools) || 0; const done = Number(d.done) || 0; return { date, state: failed || done < schools ? 'partial' : 'complete', schools, done, failed }; }
+    if (policy.weekly && new Date(date + 'T00:00:00Z').getUTCDay() !== 0) return { date, state: 'skipped', schools: 0, done: 0, failed: 0 };
+    if (date === today && hour < 4) return { date, state: 'pending', schools: 0, done: 0, failed: 0 };
+    return { date, state: 'missing', schools: 0, done: 0, failed: 0 };
+  });
+}
+// The alerts the nightly watch raises: one per kind per day, written in the same shape as the other security alerts.
+function bkFindings(summary, runs, nowMs) {
+  const day = bkDay(nowMs); const out = []; const mk = (kind, severity, count, text) => out.push({ key: kind + '|backups|' + day, kind, severity, subject: 'backups', label: 'Backups', count, firstAtMs: nowMs, lastAtMs: nowMs, text });
+  if (summary.failed > 0) mk('backup-failed', 'high', summary.failed, summary.failed + ' school' + (summary.failed === 1 ? '' : 's') + ' had a failed backup');
+  const missing = runs.slice(0, 3).filter((r) => r.state === 'missing'); if (missing.length) mk('backup-missing', 'high', missing.length, 'No backup run was recorded on ' + missing.map((r) => r.date).join(', '));
+  const behind = summary.stale + summary.none; if (behind > 0) mk('backup-stale', 'medium', behind, behind + ' school' + (behind === 1 ? ' has' : 's have') + ' no recent backup');
+  return out;
+}
+// names: file names under backups/<school>/. The nightly job keeps the newest 3 and removes dated copies older than keepDays. It never removes pre-restore safety copies.
+function bkRetention(names, keepDays, nowMs) {
+  const dated = []; let safety = 0;
+  for (const n of Array.isArray(names) ? names : []) { const m = /\/(\d{4}-\d{2}-\d{2})\.json$/.exec(String(n)); if (m) dated.push(m[1]); else if (/\/pre-restore-[0-9-]+\.json$/.test(String(n))) safety += 1; }
+  dated.sort().reverse(); const cutoff = bkDay(nowMs - keepDays * BK_DAY_MS); const overdue = dated.slice(3).filter((d) => d < cutoff).length;
+  return { copies: dated.length, safetyCopies: safety, overdue, newest: dated[0] || '', oldest: dated[dated.length - 1] || '', cutoff };
+}
+const BK_SCHOOL = /^[A-Za-z0-9_-]{1,60}$/;
+function bkDrillCheck(d, nowMs) {
+  const x = d || {}; const problems = []; const schoolId = typeof x.schoolId === 'string' ? x.schoolId.trim() : ''; const backupDate = typeof x.backupDate === 'string' ? x.backupDate.trim() : '';
+  if (!BK_SCHOOL.test(schoolId)) problems.push('Choose a school.'); const n = bkDayNum(backupDate); if (n === null || n > bkDayNum(bkDay(nowMs))) problems.push('The backup date must be a real date that is not in the future.');
+  if (x.outcome !== 'passed' && x.outcome !== 'failed') problems.push('Say whether the drill passed or failed.');
+  const minutes = x.minutes === undefined || x.minutes === null || x.minutes === '' ? null : x.minutes; if (minutes !== null && (!Number.isInteger(minutes) || minutes < 0 || minutes > 100000)) problems.push('Minutes is a whole number from 0 to 100000.');
+  const notes = typeof x.notes === 'string' ? x.notes.trim().slice(0, 300) : ''; if (x.notes !== undefined && typeof x.notes !== 'string') problems.push('Notes are text.');
+  return { ok: !problems.length, problems, value: { schoolId, backupDate, outcome: x.outcome, minutes, notes } };
+}
+// job: a platformJobs record (usage, cost or health) or null. nowMs: now. maxAgeH: how old a good result may be before it is called stale.
+function infStatus(job, nowMs, maxAgeH) {
+  if (!job) return { state: 'never-run', ageHours: null, error: '', hint: '', note: '' };
+  const atMs = job.at && typeof job.at.toMillis === 'function' ? job.at.toMillis() : 0; const ageHours = atMs ? Math.round(((nowMs - atMs) / 3600000) * 10) / 10 : null;
+  const base = { ageHours, error: String(job.error || '').slice(0, 300), hint: String(job.hint || '').slice(0, 300), note: String(job.note || '').slice(0, 300) };
+  if (job.ok !== true) return { ...base, state: 'error' };
+  if (ageHours === null || ageHours > maxAgeH) return { ...base, state: 'stale' };
+  return { ...base, state: 'fresh' };
+}
+// --- backup health rules end ---
+
+// Loads every school's backup record, the policy and the last 14 nightly runs. Nothing is written.
+async function bkLoad(nowMs) {
+  const [polSnap, sch] = await Promise.all([db.doc('platformConfig/backupPolicy').get(), db.collection('schools').limit(501).get()]); const policy = bkPolicy(polSnap.exists ? polSnap.data() : null);
+  const docs = sch.docs.slice(0, 500); const logs = docs.length ? await db.getAll(...docs.map((d) => db.doc('schools/' + d.id + '/settings/autoBackup'))) : [];
+  const rows = docs.map((d, i) => ({ schoolId: d.id, name: String(d.data().name || ''), archived: d.data().archived === true, ...bkSchool(logs[i].exists ? logs[i].data() : null, nowMs, policy) })).filter((r) => !r.archived).map(({ archived, ...r }) => r);
+  const dates = Array.from({ length: 14 }, (_, i) => bkDay(nowMs - i * BK_DAY_MS)); const runDocs = await db.getAll(...dates.map((d) => db.doc('platformJobs/backup-' + d)));
+  const runs = bkRuns(dates, runDocs.map((x) => (x.exists ? x.data() : null)), policy, nowMs);
+  return { policy, rows: bkSort(rows), summary: bkSummarise(rows), runs, truncated: sch.size > 500 };
+}
+
+// Backup health for every school, the nightly runs, the last restore drills, and (for one school) how its saved copies sit against the retention policy. Read only.
+exports.adminBackupHealth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 60); if (only && !BK_SCHOOL.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const h = await bkLoad(nowMs); const drills = await db.collection('platformDrills').orderBy('date', 'desc').limit(10).get(); let retention = null;
+  if (only) { const [files] = await getStorage().bucket().getFiles({ prefix: 'backups/' + only + '/', maxResults: 1000, autoPaginate: false }); retention = { schoolId: only, ...bkRetention(files.map((f) => f.name), h.policy.keepDays, nowMs), keepDays: h.policy.keepDays }; }
+  return { policy: h.policy, summary: h.summary, rows: h.rows.slice(0, 300), runs: h.runs, drills: drills.docs.map((d) => { const v = d.data(); return { id: d.id, date: String(v.date || ''), what: String(v.what || ''), result: String(v.result || ''), minutes: Number.isInteger(v.minutes) ? v.minutes : null }; }), retention, truncated: h.truncated, now: nowMs };
+});
+
+// Every morning, after the nightly backup: raise one alert per kind per day (failed backups, a missing run, schools with no recent backup) in the security alerts list.
+exports.backupWatch = onSchedule({ schedule: '45 3 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 240 }, async () => {
+  try { const nowMs = Date.now(); const h = await bkLoad(nowMs); const found = bkFindings(h.summary, h.runs, nowMs); const r = await upsertSecurityFindings(found); logger.info('backup watch', h.summary, r); } catch (e) { logger.error('backup watch failed', e); }
+});
+
+// Compares one saved backup with the records now, for a restore drill. Counts only: nothing is changed.
+exports.adminRestorePreview = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (request) => {
+  await requirePlatformAdmin(request); const data = request.data || {}; const schoolId = text(data.schoolId, 60); if (!BK_SCHOOL.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const date = checkedDate(data.date); const backup = await readBackup(schoolId, date); const lists = [];
+  for (const name of RESTORABLE) {
+    const saved = backup.collections && backup.collections[name]; if (!Array.isArray(saved)) continue; const snap = await db.collection('schools/' + schoolId + '/' + name).get(); const now = new Map(snap.docs.map((r) => [r.id, r.data()])); let missing = 0; let changed = 0;
+    for (const item of saved) { if (!now.has(item.id)) missing += 1; else if (!sameData(now.get(item.id), item.data)) changed += 1; }
+    const ids = new Set(saved.map((i) => i.id)); const extra = [...now.keys()].filter((id) => !ids.has(id)).length; if (missing || changed || extra) lists.push({ name, inBackup: saved.length, now: now.size, missing, changed, extra });
+  }
+  return { schoolId, date: backup.date, docs: backup.docs, lists };
+});
+
+// Records a restore drill in the drill log. The saved backup it names must exist, so a drill cannot be logged for a backup that is not there.
+exports.adminDrillRecord = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReason(data.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const nowMs = Date.now(); const c = bkDrillCheck(data, nowMs); if (!c.ok) throw new HttpsError('invalid-argument', c.problems.join(' ')); const v = c.value;
+  const sch = await db.doc('schools/' + v.schoolId).get(); if (!sch.exists) throw new HttpsError('not-found', 'Unknown school.'); const backup = await readBackup(v.schoolId, checkedDate(v.backupDate));
+  const what = ('Restore drill: ' + v.schoolId + ', backup ' + v.backupDate).slice(0, 200); const result = ((v.outcome === 'passed' ? 'Passed' : 'Failed') + '. The backup file was read back (' + (Number(backup.docs) || 0) + ' records).' + (v.notes ? ' ' + v.notes : '')).slice(0, 500);
+  const id = newEventId('DR'); const item = { date: bkDay(nowMs), what, result, ...(v.minutes !== null ? { minutes: v.minutes } : {}) };
+  await db.runTransaction(async (tx) => { tx.create(db.doc('platformDrills/' + id), item); accessAudit(tx, uid, email, 'drill-record', v.schoolId, why.reason, { drill: id, backupDate: v.backupDate, outcome: v.outcome }); });
+  return { id, ...item };
+});
+
+// Where each monitoring figure comes from and whether it is real: measured by Google, missing a role, never run, or stale. Read only.
+exports.adminInfraStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const [usage, cost, health] = await Promise.all([db.doc('platformJobs/usage').get(), db.doc('platformJobs/cost').get(), db.doc('platformJobs/health').get()]);
+  const u = usage.exists ? usage.data() : null; const c = cost.exists ? cost.data() : null; const hl = health.exists ? health.data() : null;
+  const days = u && u.ok === true && Array.isArray(u.days) ? u.days.slice(0, 31).map((x) => ({ date: String(x.date || ''), reads: Number(x.reads) || 0, writes: Number(x.writes) || 0, deletes: Number(x.deletes) || 0, sentBytes: Number(x.sentBytes) || 0, storageBytes: Number(x.storageBytes) || 0 })) : [];
+  const months = c && c.ok === true && Array.isArray(c.months) ? c.months.slice(0, 7).map((x) => ({ month: String(x.month || ''), cost: Number(x.cost) || 0, currency: String(x.currency || '') })) : [];
+  return { usage: infStatus(u, nowMs, 36), cost: infStatus(c, nowMs, 36), health: { ...infStatus(hl, nowMs, 8), problems: hl && Array.isArray(hl.problems) ? hl.problems.slice(0, 10).map((p) => String(p).slice(0, 200)) : [], firestoreMs: hl && Number.isFinite(hl.firestoreMs) ? hl.firestoreMs : null, storageMs: hl && Number.isFinite(hl.storageMs) ? hl.storageMs : null, history: hl && Array.isArray(hl.history) ? hl.history.slice(-28).map((x) => ({ at: String(x.at || ''), ok: x.ok === true })) : [] }, days, months, costNote: 'Cost figures come from the Google billing export once it is switched on. Until then none are shown.', now: nowMs };
+});
+
 // --- tenant 360 rules begin (pure code: no database access, so the unit tests can run it on its own) ---
 const TENANT_FAMILIES = ['school', 'tuition', 'coaching'];
 const TENANT360_ID = /^[A-Za-z0-9_-]{3,60}$/;
