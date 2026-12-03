@@ -293,7 +293,8 @@ async function viewSchool(id) {
     h('p', { class: 'muted' }, 'ID: ' + school.id + ' | ' + (school.contactEmail || 'no contact email') + ' | ' + (school.phone || 'no phone')),
     h('p', { class: 'muted' }, school.address || 'No address'),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => guarded(async () => { if (await editSchool(school)) await refresh(); }) }, 'Edit profile'),
-      h('button', { class: 'btn gold', onclick: () => guarded(() => openSchoolAccess(school)) }, 'Open school administration')));
+      h('button', { class: 'btn gold', onclick: () => guarded(() => openSchoolAccess(school)) }, 'Open school administration'),
+      h('a', { class: 'btn', href: '#/globalx/account/school/' + encodeURIComponent(school.id) }, 'Full profile, timeline and totals')));
 
   const planCard = h('div', { class: 'card' }, h('h3', {}, 'Subscription and status'),
     h('p', {}, 'Plan: ', h('b', {}, b.plan || 'none'), ' | ', money(b.monthlyPrice), '/month'),
@@ -519,13 +520,16 @@ async function completeTransfer(school, keep) {
 }
 
 async function resetPassword(school, owner) {
+  if (!owner.uid) { toast('This owner has not accepted the invitation yet, so there is no sign-in to reset.'); return; }
   const v = await formDialog({ title: 'Send a password reset email to ' + owner.email, ok: 'Send email', fields: [REASON] });
   if (!v) return;
-  await sendPasswordResetEmail(auth, owner.email);
+  // The server checks that this person really is an active owner of this school, writes the audit entry first, and gives back the address it holds.
+  const prep = await serverCall('adminOwnerResetPrepare', { schoolId: school.id, ownerUid: owner.uid, reason: v.reason });
+  await sendPasswordResetEmail(auth, prep.email);
   const batch = writeBatch(db);
-  audit(batch, 'send-password-reset', school.id, v.reason, JSON.stringify({ email: owner.email }));
+  audit(batch, 'send-password-reset', school.id, v.reason, JSON.stringify({ email: prep.email, requestAudit: prep.auditId }));
   await batch.commit();
-  toast('Password reset email sent to ' + owner.email + '.');
+  toast('Password reset email sent to ' + prep.email + '.');
 }
 
 // Open school administration: the reason and a 50-minute access pass are created together with the audit entry.
@@ -552,37 +556,29 @@ async function openSchoolAccess(school) {
 
 async function viewOwners() {
   setCrumbs('School owners');
-  view().replaceChildren(loading('Loading every school\'s owners. This can take a moment.'));
-  await loadSchools();
-  if (!S.ownersCache) {
-    const rows = [];
-    await pool(S.schools, 10, async (school) => { for (const o of await loadOwnersOf(school.id)) rows.push({ ...o, school }); });
-    S.ownersCache = rows;
-  }
-  const rows = S.ownersCache;
-  const byUid = new Map();
-  for (const r of rows) if (r.kind === 'member') byUid.set(r.uid, [...(byUid.get(r.uid) || []), r.school]);
+  view().replaceChildren(loading('Loading the owner list.'));
+  const st = { q: '', page: 0 };
   const searchBox = h('input', { type: 'search', placeholder: 'Search owner email or school' });
-  const body = h('tbody');
-  const draw = () => {
-    const words = searchBox.value.trim().toLowerCase();
-    const list = rows.filter((r) => !words || [r.email, r.school.name, r.school.id].some((v) => String(v || '').toLowerCase().includes(words)));
-    body.replaceChildren(...list.slice(0, 400).map((r) => {
-      const others = r.kind === 'member' ? (byUid.get(r.uid) || []).filter((s) => s.id !== r.school.id) : [];
-      return h('tr', {},
-        h('td', {}, r.email || h('span', { class: 'muted' }, 'Signed up directly (' + String(r.uid).slice(0, 8) + '...)')),
-        h('td', {}, r.kind === 'invite' ? h('span', { class: 'pill warn' }, 'Invitation pending') : h('span', { class: 'pill ' + (r.active ? 'ok' : 'bad') }, r.active ? 'Active' : 'Deactivated')),
-        h('td', {}, h('a', { href: '#/school/' + r.school.id }, r.school.name)),
-        h('td', { class: 'muted' }, others.length ? 'Also owns: ' + others.map((s) => s.name).join(', ') : '-'),
-        h('td', { class: 'muted' }, r.lastLogin ? when(r.lastLogin) : '-'));
-    }));
-    if (!list.length) body.replaceChildren(h('tr', {}, h('td', { colspan: 5 }, h('div', { class: 'empty' }, 'No owners match.'))));
+  const head = h('div', {}); const body = h('tbody'); const pager = h('div', { class: 'row' });
+  const draw = async () => {
+    let r;
+    try { r = await serverCall('adminOwnerDirectory', st); } catch (e) { view().replaceChildren(h('div', { class: 'empty' }, 'Could not load the owners. ' + (e && e.message ? e.message : ''))); return; }
+    if (r.empty) { head.replaceChildren(h('div', { class: 'empty' }, 'The owner list is built when the global totals are refreshed. Open #/globalx and press Refresh totals.')); body.replaceChildren(); pager.replaceChildren(); return; }
+    head.replaceChildren(h('p', { class: 'muted' }, r.total + ' owners. List built ' + when({ toDate: () => new Date(r.updatedMs) }) + '. Page ' + (r.page + 1) + ' of ' + Math.max(1, r.pages) + '.'));
+    body.replaceChildren(...r.items.map((x) => h('tr', {},
+      h('td', {}, x.email || h('span', { class: 'muted' }, 'No email on record')),
+      h('td', {}, x.kind === 'invite' ? h('span', { class: 'pill warn' }, 'Invitation pending') : h('span', { class: 'pill ' + (x.active ? 'ok' : 'bad') }, x.active ? 'Active' : 'Deactivated')),
+      h('td', {}, x.family === 'school' ? h('a', { href: '#/school/' + x.id }, x.name || x.id) : h('a', { href: '#/globalx/account/' + x.family + '/' + x.id }, x.name || x.id)),
+      h('td', { class: 'muted' }, x.others.length ? 'Also owns: ' + x.others.map((o) => o.name || o.id).join(', ') : '-'),
+      h('td', { class: 'muted' }, x.lastSignInMs ? when({ toDate: () => new Date(x.lastSignInMs) }) : '-'))));
+    if (!r.items.length) body.replaceChildren(h('tr', {}, h('td', { colspan: 5 }, h('div', { class: 'empty' }, 'No owners match.'))));
+    pager.replaceChildren(h('button', { class: 'btn', disabled: r.page <= 0, onclick: () => { st.page = r.page - 1; draw(); } }, 'Previous'), h('button', { class: 'btn', disabled: r.page + 1 >= r.pages, onclick: () => { st.page = r.page + 1; draw(); } }, 'Next'));
   };
-  searchBox.addEventListener('input', draw);
-  view().replaceChildren(h('h2', {}, 'School owners (' + rows.length + ')'),
-    h('p', { class: 'muted' }, 'Owners need a verified email to accept an invitation. Open a school to invite, transfer, deactivate or send a password reset.'),
-    searchBox, h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Owner', 'Status', 'School', 'Relationships', 'Last sign-in'].map((t) => h('th', {}, t)))), body)));
-  draw();
+  searchBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') { st.q = searchBox.value; st.page = 0; draw(); } });
+  view().replaceChildren(h('h2', {}, 'School owners'),
+    h('p', { class: 'muted' }, 'The list comes from the server in pages of 25, with no sign-in IDs sent to the browser. Press Enter to search. Open a school to invite, transfer, deactivate or send a password reset.'),
+    searchBox, head, h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Owner', 'Status', 'Account', 'Relationships', 'Last sign-in'].map((t) => h('th', {}, t)))), body)), pager);
+  await draw();
 }
 
 async function viewPlans() {
@@ -2293,7 +2289,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Invoice schedule and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
@@ -2309,6 +2305,7 @@ async function route() {
     else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
     else if (name === 'featurechecks') { const m = await import('./features-admin.mjs?v=m3b5-1'); await m.viewFeatureChecks({ h, show, toast, parts }); }
     else if (name === 'domainhealth') { const m = await import('./domains-admin.mjs?v=m3b6-1'); await m.viewDomainHealth({ h, show, toast, parts }); }
+    else if (name === 'globalx') { const m = await import('./global-admin.mjs?v=m1b9-1'); await m.viewGlobalExplorer({ h, show, toast, parts }); }
     else if (name === 'monitor') { const m = await import('./monitor-admin.mjs?v=m4b8-1'); await m.viewSiteMonitor({ h, show, toast, parts }); }
     else if (name === 'marketing') { const m = await import('./marketing-admin.mjs?v=m4b7-1'); await m.viewMarketingTools({ h, show, toast, parts }); }
     else if (name === 'comms') { const m = await import('./comms-admin.mjs?v=m4b6-1'); await m.viewCommsTools({ h, show, toast, parts }); }
