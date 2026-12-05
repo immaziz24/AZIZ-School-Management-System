@@ -541,7 +541,7 @@ admin.billing.addEventListener('submit', (event) => {
   if (['suspended', 'cancelled'].includes(data.status) && !confirm('Make this school read-only for its owner?')) return;
   run(admin.status, async () => {
     try { await setDoc(doc(db, 'schools', chosenSchool, 'billing', 'main'), data, { merge: true }); } catch (e) {
-      if (e && e.code === 'permission-denied') throw new Error('The plan, limits and price can no longer be changed here. Use the Plan tools in the Super Admin (/admin) so the change is checked and recorded. Status, grace days and notes still save here.');
+      if (e && e.code === 'permission-denied') throw new Error('The plan can no longer be changed here. Use the Plan tools in the Super Admin (/admin) so the change is checked and recorded. Status, grace days, limits and notes still save here.');
       throw e;
     }
     await loadAdmin(); await openSchool(chosenSchool);
