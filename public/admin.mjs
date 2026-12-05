@@ -2304,7 +2304,7 @@ async function route() {
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
-    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b10-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
     else if (name === 'insights') { location.replace('#/institutions/insights'); }
