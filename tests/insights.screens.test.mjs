@@ -6,9 +6,12 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const ui = read('public/insights-admin.mjs'); const admin = read('public/admin.mjs'); const html = read('public/admin.html'); const htaccess = read('.htaccess'); const fns = read('functions/index.js');
 
-test('the screen is registered: menu link, route, page title and the web-server whitelist', () => {
-  assert.match(html, /data-r="insights" href="#\/insights"/);
-  assert.match(admin, /name === 'insights'\) \{ const m = await import\('\.\/insights-admin\.mjs/);
+test('the screen is registered: it is an Insights tab inside Tuition and coaching, the old link only redirects there, and the web-server whitelist allows it', () => {
+  assert.doesNotMatch(html, /data-r="insights"/);
+  assert.match(admin, /name === 'insights'\) \{ location\.replace\('#\/institutions\/insights'\)/);
+  const inst = read('public/institutions-admin.mjs');
+  assert.match(inst, /\['insights', 'Insights'\]/); assert.match(inst, /sub === 'insights'\) \{ const m = await import\('\.\/insights-admin\.mjs\?v=[^']+'\); return show\(lead, tabs\('insights'\), m\.insightsPanel\(/);
+  assert.match(ui, /export function insightsPanel\(/);
   assert.match(admin, /NEW_TITLES = \{[^}]*insights: 'Tuition and coaching insights'/);
   assert.match(htaccess, /\|insights-admin\\\.mjs\|/);
 });

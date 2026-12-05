@@ -16,11 +16,16 @@ const table = (h, head, rows, numCols = []) => h('div', { class: 'in-wrap' }, h(
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'in-num' : '' }, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here yet.'))])));
 const day = (ms) => (ms ? new Date(ms).toLocaleDateString('en-IN') : 'never');
 
-export async function viewInsights({ h, show, toast, parts }) {
-  let type = parts[1] === 'coaching' ? 'coaching' : 'tuition'; const body = h('div', {}); const tabs = h('div', { class: 'in-row' });
+export function insightsPanel({ h, toast, start }) {
+  let type = start === 'coaching' ? 'coaching' : 'tuition'; const body = h('div', {}); const tabs = h('div', { class: 'in-row' });
   const draw = () => { tabs.replaceChildren(...[['tuition', 'Tuition teachers'], ['coaching', 'Coaching centres']].map(([k, l]) => h('button', { class: 'btn' + (type === k ? ' gold' : ''), type: 'button', onclick: () => { type = k; draw(); } }, l))); body.replaceChildren(); overview({ h, body, type, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Tuition and coaching insights'), h('p', { class: 'muted' }, 'How these accounts really use AZIZ: setup progress, seats, attendance, fee records, exams and sign-in activity over the last 30 days. Read-only.'), tabs, body));
+  const panel = h('div', {}, h('style', {}, STYLE), h('p', { class: 'muted' }, 'How these accounts really use AZIZ: setup progress, seats, attendance, fee records, exams and sign-in activity over the last 30 days. Read-only.'), tabs, body);
   draw();
+  return panel;
+}
+
+export async function viewInsights({ h, show, toast, parts }) {
+  show(h('h2', {}, 'Tuition and coaching insights'), insightsPanel({ h, toast, start: parts[1] }));
 }
 
 function overview({ h, body, type, toast }) {
