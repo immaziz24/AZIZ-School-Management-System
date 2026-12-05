@@ -32,3 +32,6 @@ test('SA-085: new uploads are refused over the allowance by the Storage rules, a
   const rules = read('storage.rules'); assert.ok(/function withinStorage/.test(rules) && (rules.match(/withinStorage\(schoolId\)/g) || []).length >= 2);
   const i = src.indexOf('async function smMeasureOne'); const body = src.slice(i, src.indexOf('const smLoadSchools', i)); assert.ok(/storageMb: realMb/.test(body) && !/\.delete\(/.test(body));
 });
+test('SA-114: a support ticket cannot be closed without a reply to the school', () => {
+  const a = read('public/admin.mjs'); const i = a.indexOf("v.status === 'closed' && !String(v.reply"); assert.ok(i > 0); assert.ok(i < a.indexOf("batch.update(doc(db, 'supportTickets'"));
+});
