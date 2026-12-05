@@ -18,9 +18,9 @@ const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10
 
 export async function viewReconcile({ h, show, toast, parts }) {
   let tab = parts[1] || 'schedule'; if (!TABS.some(([k]) => k === tab)) tab = 'schedule';
-  const title = h('h2', {}); const body = h('div', {}); const tabs = h('div', { class: 'rc-row' });
-  const draw = () => { title.textContent = tab === 'bank' ? 'Bank reconciliation' : 'Recurring invoices'; tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { tab = k; draw(); } }, l))); body.replaceChildren(); ({ schedule, bank })[tab]({ h, body, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), title, h('p', { class: 'muted' }, 'See when each school is invoiced next, and match money that reached the bank to the invoices it pays. Matching is a record only. It never marks an invoice paid; record the payment on the school as before.'), tabs, body));
+  const title = h('h2', {}); const intro = h('p', { class: 'muted' }); const body = h('div', {}); const tabs = h('div', { class: 'rc-row' });
+  const draw = () => { title.textContent = tab === 'bank' ? 'Bank reconciliation' : 'Recurring invoices'; intro.textContent = tab === 'bank' ? 'Match money that reached the bank to the invoices it pays. Matching is a record only. It never marks an invoice paid; record the payment on the school as before.' : 'See when each school is invoiced next, and switch automatic billing on or off for a school.'; tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { location.hash = '#/reconcile/' + k; } }, l))); body.replaceChildren(); ({ schedule, bank })[tab]({ h, body, toast }); };
+  show(h('div', {}, h('style', {}, STYLE), title, intro, tabs, body));
   draw();
 }
 
