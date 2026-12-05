@@ -2304,10 +2304,10 @@ async function route() {
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
-    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=p4-3'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b9-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
-    else if (name === 'insights') { const m = await import('./insights-admin.mjs?v=m2b5-1'); await m.viewInsights({ h, show, toast, parts }); }
+    else if (name === 'insights') { location.replace('#/institutions/insights'); }
     else if (name === 'reconcile') { const m = await import('./reconcile-admin.mjs?v=m2b9-2'); await m.viewReconcile({ h, show, toast, parts }); }
     else if (name === 'sales') { const m = await import('./sales-admin.mjs?v=m3b9-2'); await m.viewSales({ h, show, toast, parts }); }
     else if (name === 'accountmoney') { const m = await import('./accounts-money-admin.mjs?v=m3b2-1'); await m.viewAccountMoney({ h, show, toast, parts }); }

@@ -15,7 +15,7 @@ const ACT_LABEL = { active: 'Active (30 days)', inactive: 'Inactive 30+ days', n
 export async function viewInstitutions({ h, show, toast, sub }) {
   const table = (head, rows, empty) => (rows.length ? h('div', { class: 'card', style: 'overflow:auto' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))), h('tbody', {}, rows))) : h('div', { class: 'empty' }, empty));
   const stat = (label, value) => h('div', { class: 'card' }, h('div', { class: 'muted' }, label), h('div', { style: 'font-size:1.5rem;font-weight:700' }, value));
-  const tabs = (cur) => h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin:.6rem 0' }, [['', 'Overview'], ['tuition', 'Tuition teachers'], ['coaching', 'Coaching centres'], ['plan', 'Free plan'], ['cost', 'Database cost estimate']].map(([k, l]) =>
+  const tabs = (cur) => h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin:.6rem 0' }, [['', 'Overview'], ['tuition', 'Tuition teachers'], ['coaching', 'Coaching centres'], ['plan', 'Free plan'], ['insights', 'Insights'], ['cost', 'Database cost estimate']].map(([k, l]) =>
     h('a', { class: 'btn' + (cur === k ? ' gold' : ''), href: '#/institutions' + (k ? '/' + k : '') }, l)));
   const lead = h('h1', {}, 'Tuition teachers and coaching centres');
   const fail = (e) => show(lead, h('div', { class: 'empty' }, failText(e)));
@@ -110,6 +110,7 @@ export async function viewInstitutions({ h, show, toast, sub }) {
     show(lead, h('div', { class: 'empty' }, 'Loading.'));
     if (sub === 'plan') return await plan();
     if (sub === 'cost') return await cost();
+    if (sub === 'insights') { const m = await import('./insights-admin.mjs?v=m3b9-1'); return show(lead, tabs('insights'), m.insightsPanel({ h, toast })); }
     if (/^ins-[0-9a-f]{20}$/.test(sub)) return await detail(sub);
     const data = await call('adminInstitutionList');
     if (sub === 'tuition' || sub === 'coaching') return await directory(sub, data);
