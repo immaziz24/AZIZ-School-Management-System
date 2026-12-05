@@ -8597,8 +8597,14 @@ exports.adminGlobalAccount = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
   await requirePlatformAdmin(request); const d = request.data || {}; const family = text(d.family, 10); const id = text(d.id, 60); const key = tenantKey(family, id); if (!key) throw new HttpsError('invalid-argument', 'Unknown account.');
   const snap = await tenantSnapshot(family, id); if (!snap) throw new HttpsError('not-found', 'Unknown account.'); const t = await gxTable(); const row = t && Array.isArray(t.rows) ? t.rows.find((r) => r.f === family && r.id === id) || null : null;
   let enabled = []; let disabled = [];
-  if (family === 'school') { const [b, plans] = await Promise.all([db.doc('schools/' + id + '/billing/main').get(), db.collection('plans').limit(50).get()]); const mine = b.exists ? b.data() : {}; const all = new Set(); let on = [];
-    plans.docs.forEach((p) => { const fl = Array.isArray(p.data().features) ? p.data().features.map((x) => String(x).slice(0, 60)) : []; fl.forEach((x) => all.add(x)); if (p.id === mine.planId || (mine.plan && p.data().name === mine.plan)) on = fl; }); enabled = [...on].sort(); disabled = [...all].filter((x) => !on.includes(x)).sort(); }
+  if (family === 'school') {
+    // The same rule the school itself uses: the feature catalogue, the school's plan and any per-school switch decide what is on.
+    const [b, cat, ovs] = await Promise.all([db.doc('schools/' + id + '/billing/main').get(), db.collection('featureCatalogue').limit(500).get(), db.collection('schools/' + id + '/featureOverrides').limit(200).get()]);
+    const plan = b.exists ? String(b.data().plan || '') : ''; const overrides = {}; ovs.docs.forEach((o) => { overrides[o.id] = o.data().mode; });
+    const features = cat.docs.map((c) => { const x = c.data(); return { key: c.id, label: String(x.label || c.id).slice(0, 60), state: x.state, rollout: x.rollout, plans: Array.isArray(x.plans) ? x.plans : [], roles: Array.isArray(x.roles) ? x.roles : [] }; });
+    const ent = entitlementsOf({ schoolId: id, plan, features, overrides }); const off = new Set(ent.off); const label = (k) => (features.find((f) => f.key === k) || {}).label || k;
+    enabled = features.filter((f) => !off.has(f.key)).map((f) => f.label).sort(); disabled = features.filter((f) => off.has(f.key)).map((f) => label(f.key)).sort();
+  }
   else { const i = await db.doc('institutions/' + id).get(); const f = i.exists && i.data().features && typeof i.data().features === 'object' ? i.data().features : {}; const names = Object.keys(f).sort(); enabled = names.filter((n) => f[n] === true); disabled = names.filter((n) => f[n] !== true); }
   const groups = (await gxGroups()).filter((g) => g.keys.includes(key)).map((g) => ({ id: g.id, name: g.name }));
   return { family, id, name: snap.name, plan: snap.plan, status: snap.status, ownerEmail: snap.ownerEmail, createdMs: snap.createdMs, limits: { students: snap.studentLimit, storageMb: Math.round(snap.storageLimitMb) }, counts: row ? row.c : null, money: row ? row.m : null, years: row ? row.y : null, statsMs: t ? Number(t.updatedMs) || 0 : 0, features: { enabled, disabled }, groups, links: { explorer: '#/explorer/' + family + '/' + encodeURIComponent(id), profile: '#/tenant/' + family + '/' + encodeURIComponent(id) } };

@@ -16,20 +16,20 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 119 | 39.7% |
-| Partially completed | 144 | 48.0% |
+| Verified completed | 130 | 43.3% |
+| Partially completed | 133 | 44.3% |
 | Not started | 33 | 11.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 119 / 300 = **39.7%**.
+Overall verified percentage = 130 / 300 = **43.3%**.
 
 ## By mark
 
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
-| 1 | 60 | 43 | 17 | 0 | 0 | 0 | 71.7% |
+| 1 | 60 | 54 | 6 | 0 | 0 | 0 | 90.0% |
 | 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
 | 3 | 65 | 4 | 60 | 0 | 1 | 0 | 6.2% |
 | 4 | 60 | 10 | 46 | 2 | 2 | 0 | 16.7% |
@@ -41,7 +41,7 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 |---|---|---|---|---|---|
 | 01 Command Dashboard | 10 | 0 | 0 | 0 | 0 |
 | 02 School Registration & Management | 10 | 2 | 0 | 0 | 0 |
-| 03 School Owner & Account Management | 6 | 2 | 0 | 0 | 0 |
+| 03 School Owner & Account Management | 7 | 1 | 0 | 0 | 0 |
 | 04 Subscription Plans & Pricing | 8 | 2 | 0 | 0 | 0 |
 | 05 Billing, Payments & Invoices | 8 | 1 | 0 | 1 | 0 |
 | 06 Revenue & Business Analytics | 8 | 0 | 0 | 0 | 0 |
@@ -59,8 +59,8 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
 | 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
-| 21 Institution 360 Management | 7 | 3 | 0 | 0 | 0 |
-| 22 Centralized Data Explorer | 2 | 8 | 0 | 0 | 0 |
+| 21 Institution 360 Management | 9 | 1 | 0 | 0 | 0 |
+| 22 Centralized Data Explorer | 10 | 0 | 0 | 0 | 0 |
 | 23 Tuition Teacher Administration | 6 | 4 | 0 | 0 | 0 |
 | 24 Coaching Centre Administration | 5 | 4 | 1 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 0 | 5 | 5 | 0 | 0 |
@@ -131,4 +131,4 @@ Overall verified percentage = 119 / 300 = **39.7%**.
 | M4-B6 | 3 Dec 2026 | Message templates and scheduled sending: saved templates with school-name and plan fill-ins, and messages scheduled for a chosen India time (reason and recent-second-factor check, audit, cancel while waiting, sent in-app by a 15-minute check, never twice); #/comms screen (SA-281 and SA-284 now Partial) | 19 new backend tests and 3 screen tests pass here on the real code, 72 break-tests with two equivalent survivors; all older tests unchanged; owner run pending | pending commit |
 | M4-B7 | 3 Dec 2026 | Marketing and referrals: partner and referral codes, campaign tracking links with UTM tags, signup source captured at registration, rewards record (payouts stay manual); #/marketing screen (SA-241 to SA-245 now Partial) | 18 new backend tests and 4 screen tests pass here on the real code, 50 break-tests with 4 equivalent survivors; all older tests unchanged; owner run pending | pending commit |
 | M4-B8 | 3 Dec 2026 | Site monitoring: a check of 12 public pages every 3 hours (up or down, how fast), database read time, and a coarse browser and device report counted once a day per signed-in person; #/monitor screen (SA-276, SA-277, SA-278 now Partial; SA-272 and SA-274 stay Not started) | 16 new backend tests and 4 screen tests pass here on the real code, 48 break-tests with 9 equivalent or edge survivors; no older test changed except the marketing test slice end; owner run pending | pending commit |
-| M1-B9 | 3 Dec 2026 | Global explorer (SA-161 to SA-168): totals from a nightly summary, search by exact value, masked results, reveal with reason, 20 per hour and audit, drill-down, groups, lifecycle timeline, server-side owner list, server-prepared password reset, direct activation test. 28 backend tests, 7 screen tests, 3 activation tests pass here; 129 break-tests, 101 killed, rest equivalent or fallbacks. Items stay Partial until the owner run and live checks. | Deploy list in report | pending commit |
+| M1-B9 | 3 Dec 2026 | Global explorer (SA-161 to SA-168): totals from a nightly summary, search by exact value, masked results, reveal with reason, 20 per hour and audit, drill-down, groups, lifecycle timeline, server-side owner list, server-prepared password reset, direct activation test. 28 backend tests, 7 screen tests, 3 activation tests pass here; 129 break-tests, 101 killed, rest equivalent or fallbacks. Deployed to asia-south1 on 3 Dec 2026 (all B5 to B9 functions, deploy complete). Items stay Partial until the live checks. | pushed and deployed | pending live checks |
