@@ -16,11 +16,20 @@ service firebase.storage {
       return request.auth != null && hasMember(schoolId) && member(schoolId).active == true && member(schoolId).role in ['owner', 'principal'];
     }
 
+    // Storage plan limit (SA-037): a new file is refused once the school has used its plan's storage. Older records with no figures count as nothing
+    // used.
+    function withinStorage(schoolId) {
+      let billing = /databases/(default)/documents/schools/$(schoolId)/billing/main;
+      let usage = /databases/(default)/documents/schools/$(schoolId)/usage/main;
+      return !firestore.exists(billing) || !('storageMb' in firestore.get(billing).data) || !firestore.exists(usage)
+        || firestore.get(usage).data.get('storageMb', 0) < firestore.get(billing).data.storageMb;
+    }
+
     // Staff document vault (feature 141): one PDF, JPG or PNG of at most 5 MB per document. A file is written once and never
     // replaced; the owner removes it. The owner and principal can read it.
     match /schools/{schoolId}/staffDocs/{docId} {
       allow read: if isViewer(schoolId);
-      allow create: if isOwner(schoolId)
+      allow create: if isOwner(schoolId) && withinStorage(schoolId)
         && docId.matches('SD-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
@@ -38,7 +47,7 @@ service firebase.storage {
     }
     match /schools/{schoolId}/ebooks/{docId} {
       allow read: if canReadLibrary(schoolId);
-      allow create: if isOwner(schoolId)
+      allow create: if isOwner(schoolId) && withinStorage(schoolId)
         && docId.matches('EB-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType == 'application/pdf';

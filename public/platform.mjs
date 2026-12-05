@@ -539,7 +539,13 @@ admin.billing.addEventListener('submit', (event) => {
   data.legalHold = f.legalHold.checked; data.autoBilling = f.autoBilling.checked;
   if (f.note.value.trim()) data.note = f.note.value.trim();
   if (['suspended', 'cancelled'].includes(data.status) && !confirm('Make this school read-only for its owner?')) return;
-  run(admin.status, async () => { await setDoc(doc(db, 'schools', chosenSchool, 'billing', 'main'), data, { merge: true }); await loadAdmin(); await openSchool(chosenSchool); }, 'Plan saved.');
+  run(admin.status, async () => {
+    try { await setDoc(doc(db, 'schools', chosenSchool, 'billing', 'main'), data, { merge: true }); } catch (e) {
+      if (e && e.code === 'permission-denied') throw new Error('The plan, limits and price can no longer be changed here. Use the Plan tools in the Super Admin (/admin) so the change is checked and recorded. Status, grace days and notes still save here.');
+      throw e;
+    }
+    await loadAdmin(); await openSchool(chosenSchool);
+  }, 'Plan saved.');
 });
 admin.invoiceForm.addEventListener('submit', (event) => {
   event.preventDefault();

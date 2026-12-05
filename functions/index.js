@@ -8692,3 +8692,52 @@ exports.adminOwnerResetPrepare = onCall({ memory: '256MiB', timeoutSeconds: 60 }
   let auditId = ''; await db.runTransaction(async (tx) => { auditId = gxAudit(tx, uid, email, 'owner-reset-requested', 'school', schoolId, reason, { ownerUid, email: exMaskEmail(ownerEmail) }); });
   return { ok: true, email: ownerEmail, auditId };
 });
+
+// ----- Mark 2, batch M2-B9 (SA-049): a real PDF file for an invoice, made on the server -----
+// The page is built here with plain PDF code (no extra package), using the standard Helvetica fonts. Only plain letters, numbers and
+// common marks are written (the rupee sign becomes "Rs"), so the file is the same on every computer.
+// --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
+const pdfClean = (v, max) => String(v === null || v === undefined ? '' : v).replace(/₹/g, 'Rs ').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E]/g, '?').slice(0, max || 200);
+const pdfEsc = (s) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+const pdfMoney = (n) => 'Rs ' + (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const pdfWrap = (s, width) => { const words = pdfClean(s, 600).split(' ').filter(Boolean); const out = []; let line = ''; for (const w of words) { if ((line + ' ' + w).trim().length > width) { if (line) out.push(line); line = w; } else line = (line + ' ' + w).trim(); } if (line) out.push(line); return out; };
+// items: [{ x, y, size, bold, text }] on one A4 page (595 x 842 points). Returns a Buffer.
+function pdfBuild(items, title) {
+  const ops = items.map((i) => 'BT /' + (i.bold ? 'F2' : 'F1') + ' ' + (i.size || 11) + ' Tf ' + (i.x || 0) + ' ' + (i.y || 0) + ' Td (' + pdfEsc(pdfClean(i.text, 160)) + ') Tj ET').join('\n');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    '<< /Length ' + Buffer.byteLength(ops, 'latin1') + ' >>\nstream\n' + ops + '\nendstream', '<< /Title (' + pdfEsc(pdfClean(title, 80)) + ') /Producer (AZIZ School Management System) >>'];
+  let out = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(Buffer.byteLength(out, 'latin1')); out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  const xref = Buffer.byteLength(out, 'latin1');
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R /Info 7 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(out, 'latin1');
+}
+// Same figures as the Super Admin invoice list: balance = amount minus received, and nothing when the invoice is paid.
+const pdfOwing = (i) => (i.status === 'paid' ? 0 : Math.max(0, (Number(i.amount) || 0) - (Number(i.amountPaid) || 0)));
+function pdfInvoiceItems(school, inv, pay, nowMs) {
+  const items = []; let y = 790; const put = (text, o) => { items.push({ x: (o && o.x) || 50, y, size: (o && o.size) || 11, bold: !!(o && o.bold), text }); y -= (o && o.gap) || 16; };
+  put('AZIZ School Management System', { size: 20, bold: true, gap: 22 }); put('Tax invoice', { size: 12, gap: 28 });
+  put('Invoice: ' + pdfClean(inv.id, 60), { bold: true }); put('Period: ' + pdfClean(inv.period, 40)); put('Due: ' + pdfClean(inv.dueOn, 20)); put('Status: ' + pdfClean(inv.status, 20), { gap: 26 });
+  put('Billed to', { bold: true }); put(pdfClean(school.name, 100)); for (const l of pdfWrap(school.address || '', 80).slice(0, 3)) put(l); if (school.contactEmail) put(pdfClean(school.contactEmail, 100)); y -= 14;
+  put('Description', { bold: true }); items[items.length - 1].x = 50; items.push({ x: 440, y: y + 16, size: 11, bold: true, text: 'Amount' });
+  const row = (label, amount, bold) => { for (const [n, l] of pdfWrap(label, 62).entries()) { items.push({ x: 50, y, size: 11, bold: !!bold, text: l }); if (n === 0) items.push({ x: 440, y, size: 11, bold: !!bold, text: amount }); y -= 15; } };
+  row((inv.kind === 'setup' ? 'Setup fee ' : 'Subscription ') + pdfClean(inv.period, 40) + (inv.note ? ' (' + pdfClean(inv.note, 80) + ')' : ''), pdfMoney(inv.amount));
+  row('Received', pdfMoney(inv.amountPaid || 0)); if (Number(inv.refunded) > 0) row('Refunded', pdfMoney(inv.refunded)); row('Balance due', pdfMoney(pdfOwing(inv)), true); y -= 14;
+  const lines = [pay.gstNumber ? 'Tax number: ' + pay.gstNumber : '', pay.upiId ? 'UPI: ' + pay.upiId : '', pay.bankDetails || '', pay.instructions || ''].filter(Boolean);
+  if (lines.length) { put('How to pay', { bold: true }); for (const l of lines.flatMap((x) => pdfWrap(x, 90)).slice(0, 12)) put(l); y -= 10; }
+  put('Generated ' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST.', { size: 9 });
+  return items;
+}
+// --- invoice pdf end ---
+
+exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const d = request.data || {}; const schoolId = billSchoolId(d); const invoiceId = billInvoiceId(d.invoiceId); if (!invoiceId) throw new HttpsError('invalid-argument', 'Unknown invoice.');
+  const [school, inv, pay] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/invoices/' + invoiceId).get(), db.doc('platformConfig/payment').get()]);
+  if (!school.exists || !inv.exists) throw new HttpsError('not-found', 'Unknown invoice.');
+  const s = school.data(); const i = { id: inv.id, ...inv.data() };
+  const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, i, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
+  return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', bytes: buf.length, base64: buf.toString('base64') };
+});
