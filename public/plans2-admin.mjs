@@ -1,5 +1,5 @@
 // Super Admin plan tools (Mark 2, batch B4): plan changes with proration and contract check, trial extension and progress, plan limits report and entitlement publishing.
-// Server text is always shown as plain text. Every change asks for a reason and is audited on the server.
+// Server text is always shown as plain text. Every change is audited on the server.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
@@ -30,7 +30,7 @@ export async function viewPlanTools({ h, show, toast, parts }) {
   let tab = parts[1] || 'change'; if (!TABS.some(([k]) => k === tab)) tab = 'change';
   const body = h('div', {}); const tabs = h('div', { class: 'pt-row' });
   const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { tab = k; draw(); } }, l))); body.replaceChildren(); ({ change, trials, limits, access })[tab]({ h, body, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Plan tools'), h('p', { class: 'muted' }, 'Change a school\'s plan, extend or follow its trial, see who is close to a plan limit, and refresh which features each school can use. Every change asks for a reason and is recorded.'), tabs, body));
+  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Plan tools'), h('p', { class: 'muted' }, 'Change a school\'s plan, extend or follow its trial, see who is close to a plan limit, and refresh which features each school can use. Every change is recorded in the audit log.'), tabs, body));
   draw();
 }
 

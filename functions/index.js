@@ -6330,12 +6330,24 @@ async function smProbe(schoolId) {
   return { bytes: a.bytes, files: a.files, folders: a.folders, backupBytes: b.bytes, backupFiles: b.files, truncated: own.truncated || back.truncated };
 }
 const smSchoolRow = (id, d, billing, usage, m, nowMs) => smRow({ id, name: String(d.name || ''), plan: billing ? String(billing.plan || '') : '', limitMb: billing ? Number(billing.storageMb) || 0 : 0, reportedMb: usage ? Number(usage.storageMb) || 0 : 0, checkedMb: billing && billing.storageCheckedMb !== undefined ? billing.storageCheckedMb : null, m }, nowMs);
+// Writes the storage warning into the school's inbox and keeps a copy in the platform message log (same shape as the automatic payment reminders).
+async function smWarnSchool(schoolId, row, nowMs) {
+  const full = row.level === 'over'; const title = full ? 'Your storage is full' : row.level === 'high' ? 'Your storage is almost full' : 'Your storage is getting full';
+  const body = 'Your school has used ' + row.pct + '% of its storage allowance (' + row.usedMb + ' of ' + row.limitMb + ' MB).' + (full ? ' New files may be refused until space is freed or the allowance is raised.' : ' Please delete files you no longer need or ask AZIZ support for more storage.');
+  const id = 'M-STOR-' + row.level.toUpperCase() + '-' + smDay(nowMs).replace(/-/g, '');
+  await db.doc('platformMessages/' + id + '-' + schoolId.slice(0, 20)).set({ kind: 'storage', title, body, audience: 'Automatic storage warning', recipients: [schoolId], by: 'system', at: Timestamp.fromMillis(nowMs) });
+  await db.doc('schools/' + schoolId + '/platformInbox/' + id).set({ kind: 'storage', title, body, at: Timestamp.fromMillis(nowMs) });
+}
 // Counts one school, saves the count, and remembers the level it had before so a change can be shown.
 async function smMeasureOne(schoolId, nowMs) {
   const [school, billing, usage, old] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/usage/main').get(), db.doc('platformStorage/' + schoolId).get()]);
   if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); const p = await smProbe(schoolId); const was = old.exists ? old.data() : {};
   const m = { ...p, measuredMs: nowMs }; const row = smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usage.exists ? usage.data() : null, m, nowMs);
   const doc = { ...p, measuredMs: nowMs, level: row.level, prevLevel: was.level && was.level !== row.level ? was.level : (was.prevLevel || ''), levelMs: was.level && was.level !== row.level ? nowMs : (was.levelMs || nowMs) };
+  // A school that reaches 80, 90 or 100 percent of its allowance is told once per level in its inbox (SA-084). Falling back below a level lets it be told again later.
+  const told = String(was.notifiedLevel || ''); const rankNow = SM_RANK[row.level] || 0; const rankTold = SM_RANK[told] || 0; let notified = rankNow >= 2 ? (rankNow < rankTold ? row.level : told) : '';
+  if (rankNow >= 2 && rankNow > rankTold) { try { await smWarnSchool(schoolId, row, nowMs); notified = row.level; } catch (e) { notified = told; logger.warn('storage warning not sent', schoolId, String((e && e.message) || e).slice(0, 200)); } }
+  doc.notifiedLevel = notified;
   await db.doc('platformStorage/' + schoolId).set(doc); return smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usage.exists ? usage.data() : null, doc, nowMs);
 }
 const smLoadSchools = async () => {

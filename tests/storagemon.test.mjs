@@ -210,3 +210,17 @@ test('SA-081 to SA-088: only a platform administrator may call these; the two th
   for (const n of ['adminStorageOverview', 'adminRetentionReport']) assert.doesNotMatch(bodyOf(n), /sensitive: true|\.set\(|\.update\(|\.delete\(|\.create\(|batch\(|deleteFiles|\.delete\b/, n);
   assert.doesNotMatch(src.slice(src.indexOf('// --- storage rules begin'), src.indexOf('// --- tenant 360 rules begin')), /deleteFiles|file\([^)]*\)\.delete|\.delete\(\)/, 'nothing in the storage code deletes a file or a record');
 });
+
+test('SA-084: a school reaching 80, 90 or 100 percent is told once per level in its inbox, falling back lets it be told again, and the level is remembered', async () => {
+  const seedWarn = (id, extra) => ({ ['schools/' + id]: { name: id }, ['schools/' + id + '/billing/main']: { plan: 'pro', storageMb: 100 }, ...extra });
+  const inbox = (b) => [...b.db.store.keys()].filter((k) => k.includes('/platformInbox/'));
+  const a = build({ ...seedWarn('warn-sch'), ...seedWarn('fine-sch') }, [F('schools/warn-sch/ebooks/x', 85), F('schools/fine-sch/ebooks/x', 10)]); await a.fns.storageWatch.run();
+  assert.equal(inbox(a).length, 1, 'only the school at 85 percent is told'); const m = a.db.store.get(inbox(a)[0]); assert.deepEqual([m.kind, m.title], ['storage', 'Your storage is getting full']); assert.match(m.body, /85% of its storage allowance \(85 of 100 MB\)/);
+  assert.equal(a.db.store.get('platformStorage/warn-sch').notifiedLevel, 'warn'); assert.equal(a.db.store.get('platformStorage/fine-sch').notifiedLevel, ''); assert.ok([...a.db.store.keys()].some((k) => k.startsWith('platformMessages/M-STOR-WARN-')), 'a copy is kept in the platform log');
+  await a.fns.storageWatch.run(); assert.equal(inbox(a).length, 1, 'the same level is not sent again');
+  const hi = build(seedWarn('warn-sch', { 'platformStorage/warn-sch': { bytes: 1, measuredMs: 1, level: 'warn', notifiedLevel: 'warn' } }), [F('schools/warn-sch/ebooks/x', 95)]); await hi.fns.storageWatch.run();
+  assert.equal(inbox(hi).length, 1); assert.equal(hi.db.store.get(inbox(hi)[0]).title, 'Your storage is almost full'); assert.equal(hi.db.store.get('platformStorage/warn-sch').notifiedLevel, 'high');
+  const full = build(seedWarn('warn-sch', { 'platformStorage/warn-sch': { bytes: 1, measuredMs: 1, level: 'high', notifiedLevel: 'high' } }), [F('schools/warn-sch/ebooks/x', 120)]); await full.fns.storageWatch.run(); assert.equal(full.db.store.get(inbox(full)[0]).title, 'Your storage is full');
+  const back = build(seedWarn('warn-sch', { 'platformStorage/warn-sch': { bytes: 1, measuredMs: 1, level: 'high', notifiedLevel: 'high' } }), [F('schools/warn-sch/ebooks/x', 20)]); await back.fns.storageWatch.run(); assert.equal(inbox(back).length, 0); assert.equal(back.db.store.get('platformStorage/warn-sch').notifiedLevel, '', 'back to fine, so the next climb is told again');
+  assert.match(src, /async function smWarnSchool\(schoolId, row, nowMs\)/);
+});
