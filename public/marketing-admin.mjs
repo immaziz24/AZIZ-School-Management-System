@@ -10,7 +10,7 @@ const STYLE = '.mk-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;
 const TABS = [['report', 'Report'], ['partners', 'Partners'], ['campaigns', 'Campaigns'], ['rewards', 'Rewards']];
 const KIND = { referrer: 'Referrer', affiliate: 'Affiliate' }; const RSTAT = { pending: 'Pending', approved: 'Approved', paid: 'Paid', void: 'Voided' };
 const NEXT = { pending: ['approved', 'void'], approved: ['paid', 'void'], paid: [], void: [] };
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const rupees = (n) => 'Rs ' + Number(n || 0).toLocaleString('en-IN');
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 10) : '');
 const table = (h, head, rows) => h('div', { class: 'mk-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),

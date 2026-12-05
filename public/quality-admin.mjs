@@ -9,7 +9,7 @@ const STYLE = '.ql-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;
   + '.ql-card{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}.ql-bad{color:#b3261e}.ql-warn{color:#8a5a00}.ql-ok{color:#1b6b3a}.ql-bar{display:inline-block;background:#c9a24b;height:10px;border-radius:3px;vertical-align:middle}';
 const TABS = [['overview', 'Errors and health'], ['releases', 'Releases']];
 const KINDS = [['feature', 'New feature'], ['fix', 'Fix'], ['security', 'Security'], ['maintenance', 'Maintenance']];
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') : '');
 const table = (h, head, rows) => h('div', { class: 'ql-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));

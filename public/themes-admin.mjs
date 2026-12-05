@@ -13,7 +13,7 @@ const TABS = [['themes', 'Marketplace themes'], ['edit', 'Publish or update'], [
 const hex = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v)) ? String(v) : '#000000');
 const dim = (c) => '#' + [1, 3, 5].map((at) => Math.round(parseInt(hex(c).slice(at, at + 2), 16) * 0.75).toString(16).padStart(2, '0')).join('');
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().replace('T', ' ').slice(0, 16) + ' IST' : '');
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const table = (h, head, rows) => h('div', { class: 'tm-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));
 const swatch = (h, t) => h('span', { class: 'tm-sw' }, [t.navy, t.ivory, t.gold].map((c) => h('i', { style: 'background:' + hex(c) })));

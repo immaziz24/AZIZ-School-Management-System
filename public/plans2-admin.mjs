@@ -12,7 +12,7 @@ const TABS = [['change', 'Change a plan'], ['trials', 'Trials and onboarding'], 
 const table = (h, head, rows, numCols = []) => h('div', { class: 'pt-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t, i) => h('th', { class: numCols.includes(i) ? 'pt-num' : '' }, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'pt-num' : '' }, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here yet.'))])));
 const field = (h, label, el) => h('label', { class: 'pt-row' }, h('span', { style: 'min-width:150px' }, label), el);
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 10 characters)', ''); return v && v.trim().length >= 10 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 10 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const retry = (h, e, load) => [h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')];
 
 function picker({ h, onPick }) {

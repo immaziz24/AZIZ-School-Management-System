@@ -11,7 +11,7 @@ const TABS = [['templates', 'Templates'], ['schedule', 'Schedule a message']];
 const KIND = { announcement: 'Announcement', renewal: 'Renewal reminder', payment: 'Payment alert', maintenance: 'Maintenance notice', targeted: 'Targeted message' };
 const FIXED = [['all', 'All schools (not archived)'], ['status:trial', 'Schools on trial'], ['status:active', 'Active schools'], ['status:suspended', 'Suspended schools'], ['ids', 'Chosen schools (type their IDs)']];
 const STATUS = { pending: 'Waiting', sending: 'Sending', sent: 'Sent', failed: 'Failed', cancelled: 'Cancelled' };
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST' : '');
 const table = (h, head, rows) => h('div', { class: 'cm-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here yet.'))])));
@@ -59,7 +59,7 @@ export async function viewCommsTools({ h, show, toast, parts }) {
         h('div', { class: 'cm-card cm-col' }, h('b', {}, 'Schedule a message'), h('div', { class: 'muted' }, 'It goes to the top of each school owner\'s dashboard at the chosen time. Email, SMS and WhatsApp are not connected. Messages are checked every 15 minutes, so a message may arrive up to 15 minutes after the chosen time.'),
           field(h, 'Start from a template', tpl), field(h, 'Type', kind), field(h, 'Title', title), field(h, 'Message', msg), field(h, 'Send to', aud), ids, field(h, 'Send at (India time)', at), h('div', { class: 'cm-row' }, h('button', { class: 'btn', type: 'button', onclick: preview }, 'Preview'), go), out),
         h('div', { class: 'cm-card' }, h('b', {}, 'Scheduled and sent'), table(h, ['Send time', 'Title', 'Type', 'Status', 'Schools', ''], l.items.map((x) => [when(x.sendAtMs), x.title, KIND[x.kind] || x.kind, h('span', { class: x.status === 'sent' ? 'cm-ok' : x.status === 'failed' ? 'cm-bad' : x.status === 'pending' ? 'cm-warn' : '' }, STATUS[x.status] || x.status, x.error ? ' - ' + x.error : ''), x.schools ? String(x.schools) : '',
-          x.status === 'pending' ? h('button', { class: 'btn', type: 'button', onclick: async () => { const reason = ask(toast, 'Why is it being cancelled?'); if (!reason) return; try { await call('adminScheduleCancel', { id: x.id, reason }); toast('Cancelled.'); loadSchedule(); } catch (e) { toast(failText(e)); } } }, 'Cancel') : ''])),
+          x.status === 'pending' ? h('button', { class: 'btn', type: 'button', onclick: async () => { if (!window.confirm('Cancel this scheduled message?')) return; const reason = ask(toast, 'Why is it being cancelled?'); if (!reason) return; try { await call('adminScheduleCancel', { id: x.id, reason }); toast('Cancelled.'); loadSchedule(); } catch (e) { toast(failText(e)); } } }, 'Cancel') : ''])),
           h('div', { class: 'muted' }, 'Delivery and read counts for sent messages are on the Reminders and delivery screen.')));
     } catch (e) { failed(h, body, e, loadSchedule); }
   }

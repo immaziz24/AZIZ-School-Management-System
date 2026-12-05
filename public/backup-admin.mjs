@@ -12,7 +12,7 @@ const STATE = { ok: ['bk-ok', 'Good'], stale: ['bk-warn', 'Out of date'], failed
 const RUN = { complete: ['bk-ok', 'Complete'], partial: ['bk-bad', 'Some schools failed'], missing: ['bk-bad', 'Did not run'], skipped: ['muted', 'Not due (weekly)'], pending: ['muted', 'Not run yet today'] };
 const SRC = { fresh: ['bk-ok', 'Real figures from Google'], stale: ['bk-warn', 'Out of date'], error: ['bk-bad', 'Not working'], 'never-run': ['bk-warn', 'Never run'] };
 const kb = (n) => { const x = Number(n) || 0; return x >= 1048576 ? Math.round((x / 1048576) * 10) / 10 + ' MB' : Math.round(x / 1024) + ' KB'; };
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const table = (h, head, rows) => h('div', { class: 'bk-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));
 const pill = (h, map, k) => h('span', { class: (map[k] || ['muted', k])[0] }, (map[k] || ['muted', k])[1]);

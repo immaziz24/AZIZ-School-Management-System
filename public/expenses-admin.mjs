@@ -18,7 +18,7 @@ const field = (h, label, el) => h('label', { class: 'ex-row' }, h('span', { styl
 const thisMonth = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const options = (h, list, value) => list.map(([k, l]) => h('option', { value: k, ...(k === value ? { selected: 'selected' } : {}) }, l));
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 10 characters)', ''); return v && v.trim().length >= 10 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 10 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 
 export async function viewExpenses({ h, show, toast, parts }) {
   let tab = parts[1] || 'ledger'; if (!TABS.some(([k]) => k === tab)) tab = 'ledger';
@@ -40,7 +40,7 @@ function ledger({ h, body, toast }) {
           x.voided ? 'Voided: ' + x.voidReason : h('button', { class: 'btn', type: 'button', onclick: () => voidOne(x) }, 'Void')] })), [5]));
     } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
   }
-  async function voidOne(x) { const reason = ask(toast, 'Why void ' + rs(x.amount) + ' paid to ' + x.vendor + '?'); if (!reason) return; try { await call('adminExpenseVoid', { id: x.id, reason }); toast('Voided.'); load(); } catch (e) { toast(failText(e)); } }
+  async function voidOne(x) { if (!window.confirm('Void this expense of ' + rs(x.amount) + ' paid to ' + x.vendor + '? It stays in the history but is no longer counted.')) return; const reason = ask(toast, 'Why void ' + rs(x.amount) + ' paid to ' + x.vendor + '?'); if (!reason) return; try { await call('adminExpenseVoid', { id: x.id, reason }); toast('Voided.'); load(); } catch (e) { toast(failText(e)); } }
   const f = { date: h('input', { type: 'date', value: today(), max: today() }), category: h('select', {}), vendor: h('input', { maxlength: '80', placeholder: 'Who was paid' }), amount: h('input', { type: 'number', min: '1', step: '1', placeholder: 'Whole rupees' }),
     product: h('select', {}, ...options(h, PRODUCTS, '')), note: h('input', { maxlength: '200', placeholder: 'Optional note' }), basis: h('input', { type: 'number', min: '1', step: '1', placeholder: 'Sales amount (commission only)' }), rate: h('input', { type: 'number', min: '0.1', max: '100', step: '0.1', placeholder: 'Rate % (commission only)' }), school: h('input', { maxlength: '40', placeholder: 'School id (commission only)' }) };
   f.category.replaceChildren(...options(h, [['hosting', 'Hosting'], ['domain', 'Domain names'], ['firebase', 'Firebase and cloud'], ['payroll', 'Employee salaries'], ['contractor', 'Contractors'], ['marketing', 'Marketing'], ['commission', 'Sales commissions'], ['tools', 'Software and tools'], ['legal', 'Legal and accounting'], ['other', 'Other']], 'hosting'));
