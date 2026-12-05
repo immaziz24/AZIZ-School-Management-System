@@ -97,7 +97,7 @@ beforeEach(async () => {
     [`${A}/students/S1`, { name: 'Test Student', admissionNo: 'S1' }],
     [`${B}/students/S9`, { name: 'Other Student', admissionNo: 'S9' }],
     [`${A}/healthRecords/S1`, { note: 'synthetic' }],
-    [`${A}/billing/main`, { status: 'active', storageMb: 500 }],
+    [`${A}/billing/main`, { plan: 'standard', status: 'active', storageMb: 500 }],
     ['platformAdmins/padmin', { active: true }],
   ];
   for (const [seedPath, data] of seed) assert.equal(await set(ADMIN, seedPath, data), 200, seedPath);

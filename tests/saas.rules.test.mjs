@@ -93,7 +93,7 @@ test('grace period: a trial that ended is read-only once its grace days run out'
   await allowed(get('owner-a', P('students', 'a-1')), 'owner still reads');
   await billing({ trialEnds: { ts: iso(-1) } });
   await denied(set('owner-a', P('students', 'a-3'), student(3)), 'no grace set');
-  await allowed(set('pa', P('billing', 'main'), { plan: 'standard', status: 'active' }), 'platform admin reactivates');
+  await allowed(set('pa', P('billing', 'main'), { plan: 'trial', status: 'active' }), 'platform admin reactivates');
   await allowed(set('owner-a', P('students', 'a-3'), student(3)), 'writes work again');
   await billing({ status: 'active' });
   await allowed(set('owner-a', P('students', 'a-4'), student(4)), 'paid plan is not a trial');

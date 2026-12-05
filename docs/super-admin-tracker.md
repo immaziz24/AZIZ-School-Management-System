@@ -2,7 +2,7 @@
 
 Source of truth: `docs/AZIZ_Super_Admin_Master_Roadmap_V2_300_Features.pdf`. Full rows: `docs/super-admin-tracker.csv` (300 rows, one per SA ID). Audit report: `docs/super-admin-phase0-audit.md`.
 
-Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B8 and M3-B1 to M3-B8 and M4-B1 to M4-B8 are pending commit. Last full test run: **1174 of 1174 pass** (owner run, 3 Dec 2026, after M4-B3, covering M3-B7, M3-B8 and M4-B1 to M4-B3); M4-B4 to M4-B6 add 58 more (1232, which the owner run confirmed passing; M4-B7 and M4-B8 add 22 and 20 more (expected 1328), not yet run on the PC; the PC run of B4 and B5 gave 1208 passing and 2 older tests that needed a one-line limit change, now fixed), not yet re-run on the PC. B1 to B5 built items are Verified on the earlier full run. Built Mark 2 items B1 to B5 are marked Verified on that run.
+Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1-B1 to M1-B8 are committed and deployed. Mark 2 batches M2-B1 to M2-B9 and M3-B1 to M3-B8 and M4-B1 to M4-B8 are built; the latest code is pending commit and push. Last full test run: **1328 of 1328 pass** (owner run, 5 Dec 2026, covering everything through M2-B9; two older rules tests were updated for the plan-name lock first). Verified here still means built, enforced on the server, covered by a passing test, and (from Mark 2 batch 9 on) checked live by the owner.
 
 ## How statuses are decided
 
@@ -16,21 +16,21 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 132 | 44.0% |
-| Partially completed | 131 | 43.7% |
+| Verified completed | 134 | 44.7% |
+| Partially completed | 129 | 43.0% |
 | Not started | 33 | 11.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 132 / 300 = **44.0%**.
+Overall verified percentage = 134 / 300 = **44.7%**.
 
 ## By mark
 
 | Mark | Features | Verified | Partial | Not started | Blocked | Unverified | Verified % |
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 56 | 4 | 0 | 0 | 0 | 93.3% |
-| 2 | 65 | 57 | 6 | 1 | 1 | 0 | 87.7% |
+| 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 4 | 60 | 0 | 1 | 0 | 6.2% |
 | 4 | 60 | 10 | 46 | 2 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
@@ -43,7 +43,7 @@ Overall verified percentage = 132 / 300 = **44.0%**.
 | 02 School Registration & Management | 10 | 2 | 0 | 0 | 0 |
 | 03 School Owner & Account Management | 8 | 0 | 0 | 0 | 0 |
 | 04 Subscription Plans & Pricing | 8 | 2 | 0 | 0 | 0 |
-| 05 Billing, Payments & Invoices | 8 | 1 | 0 | 1 | 0 |
+| 05 Billing, Payments & Invoices | 9 | 0 | 0 | 1 | 0 |
 | 06 Revenue & Business Analytics | 8 | 0 | 0 | 0 | 0 |
 | 07 School Website & Domain Management | 1 | 7 | 0 | 0 | 0 |
 | 08 Theme Marketplace | 0 | 6 | 0 | 0 | 0 |
@@ -66,7 +66,7 @@ Overall verified percentage = 132 / 300 = **44.0%**.
 | 25 Platform User and Activity Intelligence | 0 | 5 | 5 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 5 | 5 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |
-| 28 Advanced Billing and Financial Control | 7 | 3 | 0 | 0 | 0 |
+| 28 Advanced Billing and Financial Control | 8 | 2 | 0 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 0 | 10 | 0 | 0 | 0 |
 | 30 Marketing and Customer Growth | 0 | 5 | 5 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 0 | 9 | 0 | 1 | 0 |
@@ -132,4 +132,4 @@ Overall verified percentage = 132 / 300 = **44.0%**.
 | M4-B7 | 3 Dec 2026 | Marketing and referrals: partner and referral codes, campaign tracking links with UTM tags, signup source captured at registration, rewards record (payouts stay manual); #/marketing screen (SA-241 to SA-245 now Partial) | 18 new backend tests and 4 screen tests pass here on the real code, 50 break-tests with 4 equivalent survivors; all older tests unchanged; owner run pending | pending commit |
 | M4-B8 | 3 Dec 2026 | Site monitoring: a check of 12 public pages every 3 hours (up or down, how fast), database read time, and a coarse browser and device report counted once a day per signed-in person; #/monitor screen (SA-276, SA-277, SA-278 now Partial; SA-272 and SA-274 stay Not started) | 16 new backend tests and 4 screen tests pass here on the real code, 48 break-tests with 9 equivalent or edge survivors; no older test changed except the marketing test slice end; owner run pending | pending commit |
 | M1-B9 | 3 Dec 2026 | Global explorer (SA-161 to SA-168): totals from a nightly summary, search by exact value, masked results, reveal with reason, 20 per hour and audit, drill-down, groups, lifecycle timeline, server-side owner list, server-prepared password reset, direct activation test. 28 backend tests, 7 screen tests, 3 activation tests pass here; 129 break-tests, 101 killed, rest equivalent or fallbacks. Deployed to asia-south1 on 3 Dec 2026 (all B5 to B9 functions, deploy complete). Items stay Partial until the live checks. | pushed and deployed | pending live checks |
-| M2-B9 | 5 Dec 2026 | Mark 2 Partial features: server PDF invoices (SA-049), storage hard stop in storage rules (SA-037), plan/limits/price locked against browser writes (SA-039); live checks given for SA-221, SA-222, SA-227. +16 tests (1328 expected). | Built; owner run and deploy of functions:adminInvoicePdf, storage and firestore rules pending |
+| M2-B9 | 5 Dec 2026 | Mark 2 Partial features: server PDF invoices (SA-049), storage hard stop in storage rules (SA-037), plan/limits/price locked against browser writes (SA-039); live checks given for SA-221, SA-222, SA-227. +16 tests (1328 expected). | Built; functions, storage rules and Firestore rules deployed; full test run 1328 of 1328 passed 5 Dec 2026; SA-049 and SA-227 verified live |

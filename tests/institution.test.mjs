@@ -85,7 +85,7 @@ test('the server functions exist, require sign-in, and the email must be verifie
 });
 
 test('the rules file did not grow (except for the billing cycle field added in Mark 2 batch B8) and no password field is written to the database', () => {
-  assert.equal(readFileSync(new URL('../firestore.rules', import.meta.url)).length, 204783);
+  assert.equal(readFileSync(new URL('../firestore.rules', import.meta.url)).length, 204850);
   const page = read('public/register.mjs');
   assert.equal(/localStorage\.setItem\([^)]*password/.test(page), false);
   assert.match(page, /delete v\.password/);

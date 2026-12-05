@@ -71,7 +71,9 @@ function leads({ h, body, toast }) {
   const f = { name: h('input', { placeholder: 'School or centre name', maxlength: '80' }), contactName: h('input', { placeholder: 'Contact person', maxlength: '60' }), phone: h('input', { placeholder: 'Phone', maxlength: '20' }), email: h('input', { type: 'email', placeholder: 'Email', maxlength: '100' }), city: h('input', { placeholder: 'City', maxlength: '60' }),
     type: h('select', {}, ...opts(h, TYPES, 'school')), source: h('select', {}, ...opts(h, SOURCES, 'website')), value: h('input', { type: 'number', min: '0', step: '1', placeholder: 'Expected monthly value (₹)' }), follow: h('input', { type: 'date', min: today() }), notes: h('input', { maxlength: '500', placeholder: 'Notes' }) };
   async function run(name, data, done) { try { const r = await call(name, data); if (done) toast(done); await load(); return r; } catch (e) { toast(failText(e)); return null; } }
-  async function add() { const r = await run('adminLeadSave', { name: f.name.value, contactName: f.contactName.value, phone: f.phone.value, email: f.email.value, city: f.city.value, type: f.type.value, source: f.source.value, value: f.value.value === '' ? 0 : Number(f.value.value), nextFollowUp: f.follow.value, notes: f.notes.value }, 'Lead added.'); if (r) for (const k of ['name', 'contactName', 'phone', 'email', 'city', 'value', 'notes']) f[k].value = ''; }
+  let adding = false; const addBtn = h('button', { class: 'btn gold', type: 'button' }, 'Add lead');
+  async function add() { if (adding) return; adding = true; addBtn.disabled = true; addBtn.textContent = 'Saving…'; try { await addLead(); } finally { adding = false; addBtn.disabled = false; addBtn.textContent = 'Add lead'; } }
+  async function addLead() { const r = await run('adminLeadSave', { name: f.name.value, contactName: f.contactName.value, phone: f.phone.value, email: f.email.value, city: f.city.value, type: f.type.value, source: f.source.value, value: f.value.value === '' ? 0 : Number(f.value.value), nextFollowUp: f.follow.value, notes: f.notes.value }, 'Lead added.'); if (r) for (const k of ['name', 'contactName', 'phone', 'email', 'city', 'value', 'notes']) f[k].value = ''; }
   async function move(l, to) {
     const data = { leadId: l.id, to };
     if (to === 'demo-scheduled') { const on = window.prompt('Demo date (YYYY-MM-DD)', today()); if (on === null) return; const t = window.prompt('Demo time (HH:MM), optional', ''); if (t === null) return; data.demoOn = on.trim(); data.demoTime = t.trim(); }
@@ -104,7 +106,8 @@ function leads({ h, body, toast }) {
     } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
   }
   for (const k of ['stage', 'source']) flt[k].addEventListener('change', load); flt.q.addEventListener('change', load); flt.owner.addEventListener('change', load);
-  body.replaceChildren(h('div', { class: 'sl-card' }, h('h3', {}, 'Add a lead'), h('div', { class: 'sl-row' }, f.name, f.contactName), h('div', { class: 'sl-row' }, f.phone, f.email, f.city), h('div', { class: 'sl-row' }, f.type, f.source, f.value), h('div', { class: 'sl-row' }, h('span', {}, 'First follow-up'), f.follow, f.notes), h('button', { class: 'btn gold', type: 'button', onclick: add }, 'Add lead')),
+  addBtn.addEventListener('click', add);
+  body.replaceChildren(h('div', { class: 'sl-card' }, h('h3', {}, 'Add a lead'), h('div', { class: 'sl-row' }, f.name, f.contactName), h('div', { class: 'sl-row' }, f.phone, f.email, f.city), h('div', { class: 'sl-row' }, f.type, f.source, f.value), h('div', { class: 'sl-row' }, h('span', {}, 'First follow-up'), f.follow, f.notes), addBtn),
     h('div', { class: 'sl-row' }, flt.stage, flt.source, flt.owner, flt.q), out, quotes);
   load();
 }
