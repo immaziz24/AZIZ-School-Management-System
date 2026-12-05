@@ -2309,7 +2309,7 @@ async function route() {
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
     else if (name === 'insights') { const m = await import('./insights-admin.mjs?v=m2b5-1'); await m.viewInsights({ h, show, toast, parts }); }
     else if (name === 'reconcile') { const m = await import('./reconcile-admin.mjs?v=m2b9-2'); await m.viewReconcile({ h, show, toast, parts }); }
-    else if (name === 'sales') { const m = await import('./sales-admin.mjs?v=m3b1-1'); await m.viewSales({ h, show, toast, parts }); }
+    else if (name === 'sales') { const m = await import('./sales-admin.mjs?v=m3b9-2'); await m.viewSales({ h, show, toast, parts }); }
     else if (name === 'accountmoney') { const m = await import('./accounts-money-admin.mjs?v=m3b2-1'); await m.viewAccountMoney({ h, show, toast, parts }); }
     else if (name === 'activity') { const m = await import('./activity-admin.mjs?v=m3b3-1'); await m.viewActivity({ h, show, toast, parts }); }
     else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
