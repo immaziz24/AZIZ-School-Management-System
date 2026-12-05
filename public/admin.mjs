@@ -521,8 +521,8 @@ async function completeTransfer(school, keep) {
 
 async function resetPassword(school, owner) {
   if (!owner.uid) { toast('This owner has not accepted the invitation yet, so there is no sign-in to reset.'); return; }
-  const v = await formDialog({ title: 'Send a password reset email to ' + owner.email, ok: 'Send email', fields: [REASON] });
-  if (!v) return;
+  if (!window.confirm('Send a password reset email to ' + owner.email + '?')) return;
+  const v = { reason: 'Super Admin password reset for ' + owner.email };
   // The server checks that this person really is an active owner of this school, writes the audit entry first, and gives back the address it holds.
   const prep = await serverCall('adminOwnerResetPrepare', { schoolId: school.id, ownerUid: owner.uid, reason: v.reason });
   await sendPasswordResetEmail(auth, prep.email);
@@ -2305,7 +2305,7 @@ async function route() {
     else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
     else if (name === 'featurechecks') { const m = await import('./features-admin.mjs?v=m3b5-1'); await m.viewFeatureChecks({ h, show, toast, parts }); }
     else if (name === 'domainhealth') { const m = await import('./domains-admin.mjs?v=m3b6-1'); await m.viewDomainHealth({ h, show, toast, parts }); }
-    else if (name === 'globalx') { const m = await import('./global-admin.mjs?v=m1b9-1'); await m.viewGlobalExplorer({ h, show, toast, parts }); }
+    else if (name === 'globalx') { const m = await import('./global-admin.mjs?v=m1b9-2'); await m.viewGlobalExplorer({ h, show, toast, parts }); }
     else if (name === 'monitor') { const m = await import('./monitor-admin.mjs?v=m4b8-1'); await m.viewSiteMonitor({ h, show, toast, parts }); }
     else if (name === 'marketing') { const m = await import('./marketing-admin.mjs?v=m4b7-1'); await m.viewMarketingTools({ h, show, toast, parts }); }
     else if (name === 'comms') { const m = await import('./comms-admin.mjs?v=m4b6-1'); await m.viewCommsTools({ h, show, toast, parts }); }
