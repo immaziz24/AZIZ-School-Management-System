@@ -18,7 +18,7 @@ const table = (h, head, rows, numCols = []) => h('div', { class: 'sl-wrap' }, h(
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'sl-num' : '' }, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here.'))])));
 const opts = (h, list, value) => list.map((k) => { const [v, l] = Array.isArray(k) ? k : [k, k]; return h('option', { value: v, ...(v === value ? { selected: 'selected' } : {}) }, l); });
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 10 characters)', ''); return v && v.trim().length >= 10 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 10 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 
 export async function viewSales({ h, show, toast, parts }) {
   let tab = parts[1] || 'overview'; if (!TABS.some(([k]) => k === tab)) tab = 'overview';
