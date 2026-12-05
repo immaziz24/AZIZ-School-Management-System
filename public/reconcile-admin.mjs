@@ -9,7 +9,7 @@ const rs = (n) => '₹' + (Number(n) || 0).toLocaleString('en-IN');
 const rsPaise = (p) => '₹' + ((Number(p) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STYLE = '.rc-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}.rc-row input,.rc-row select,.rc-row textarea{flex:1;min-width:140px}.rc-wrap{overflow-x:auto}.rc-wrap table{width:100%;border-collapse:collapse}'
   + '.rc-wrap th,.rc-wrap td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}.rc-num{text-align:right!important;white-space:nowrap}.rc-card{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}';
-const TABS = [['schedule', 'Invoice schedule'], ['bank', 'Bank reconciliation']];
+const TABS = [['schedule', 'Recurring invoices'], ['bank', 'Bank reconciliation']];
 const STATE_LABEL = { misconfigured: 'Needs fixing', overdue: 'Overdue invoice', inactive: 'School not active', 'waiting-payment': 'Waiting for payment', 'invoice-due': 'Invoice made tonight', 'will-renew': 'Renews next night', scheduled: 'Scheduled', off: 'Automatic billing off', none: 'No billing record' };
 const table = (h, head, rows, numCols = []) => h('div', { class: 'rc-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t, i) => h('th', { class: numCols.includes(i) ? 'rc-num' : '' }, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'rc-num' : '' }, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here.'))])));
@@ -18,9 +18,9 @@ const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10
 
 export async function viewReconcile({ h, show, toast, parts }) {
   let tab = parts[1] || 'schedule'; if (!TABS.some(([k]) => k === tab)) tab = 'schedule';
-  const body = h('div', {}); const tabs = h('div', { class: 'rc-row' });
-  const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { tab = k; draw(); } }, l))); body.replaceChildren(); ({ schedule, bank })[tab]({ h, body, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Invoice schedule and bank reconciliation'), h('p', { class: 'muted' }, 'See when each school is invoiced next, and match money that reached the bank to the invoices it pays. Matching is a record only. It never marks an invoice paid; record the payment on the school as before.'), tabs, body));
+  const title = h('h2', {}); const body = h('div', {}); const tabs = h('div', { class: 'rc-row' });
+  const draw = () => { title.textContent = tab === 'bank' ? 'Bank reconciliation' : 'Recurring invoices'; tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { tab = k; draw(); } }, l))); body.replaceChildren(); ({ schedule, bank })[tab]({ h, body, toast }); };
+  show(h('div', {}, h('style', {}, STYLE), title, h('p', { class: 'muted' }, 'See when each school is invoiced next, and match money that reached the bank to the invoices it pays. Matching is a record only. It never marks an invoice paid; record the payment on the school as before.'), tabs, body));
   draw();
 }
 

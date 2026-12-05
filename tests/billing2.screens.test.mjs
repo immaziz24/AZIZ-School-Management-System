@@ -7,8 +7,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const screen = read('public/reconcile-admin.mjs'); const admin = read('public/admin.mjs'); const html = read('public/admin.html'); const htaccess = read('.htaccess'); const cmd = read('tests/run-tests.cmd');
 
 test('SA-221 and SA-227: the screen is routed, titled, linked in the sidebar and allowed through the web server whitelist', () => {
-  assert.match(admin, /name === 'reconcile'\) \{ const m = await import\('\.\/reconcile-admin\.mjs\?v=[^']+'\); await m\.viewReconcile\(/); assert.match(admin, /reconcile: 'Invoice schedule and bank reconciliation'/);
-  assert.match(html, /data-r="reconcile" href="#\/reconcile"/); assert.match(htaccess, /\|reconcile-admin\\\.mjs\|/);
+  assert.match(admin, /name === 'reconcile'\) \{ const m = await import\('\.\/reconcile-admin\.mjs\?v=[^']+'\); await m\.viewReconcile\(/); assert.match(admin, /reconcile: 'Recurring invoices and bank reconciliation'/);
+  assert.match(html, /data-r="reconcile" href="#\/reconcile\/schedule">Recurring invoices/); assert.match(html, /data-r="reconcile" href="#\/reconcile\/bank">Bank reconciliation/); assert.match(htaccess, /\|reconcile-admin\\\.mjs\|/);
   assert.match(cmd, /tests\/billing2\.test\.mjs tests\/billing2\.screens\.test\.mjs/);
 });
 test('the screen calls only the six B6 functions and renders text as plain text', () => {
