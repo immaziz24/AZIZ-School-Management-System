@@ -2313,7 +2313,7 @@ async function route() {
     else if (name === 'accountmoney') { const m = await import('./accounts-money-admin.mjs?v=m3b2-1'); await m.viewAccountMoney({ h, show, toast, parts }); }
     else if (name === 'activity') { const m = await import('./activity-admin.mjs?v=m3b3-1'); await m.viewActivity({ h, show, toast, parts }); }
     else if (name === 'costattr') { const m = await import('./costs-admin.mjs?v=m3b4-1'); await m.viewCostAttribution({ h, show, toast, parts }); }
-    else if (name === 'featurechecks') { const m = await import('./features-admin.mjs?v=m4b9-1'); await m.viewFeatureChecks({ h, show, toast, parts }); }
+    else if (name === 'featurechecks') { const m = await import('./features-admin.mjs?v=m4b9-2'); await m.viewFeatureChecks({ h, show, toast, parts }); }
     else if (name === 'domainhealth') { const m = await import('./domains-admin.mjs?v=m3b6-1'); await m.viewDomainHealth({ h, show, toast, parts }); }
     else if (name === 'globalx') { const m = await import('./global-admin.mjs?v=m1b9-2'); await m.viewGlobalExplorer({ h, show, toast, parts }); }
     else if (name === 'monitor') { const m = await import('./monitor-admin.mjs?v=m4b8-1'); await m.viewSiteMonitor({ h, show, toast, parts }); }
@@ -2324,9 +2324,9 @@ async function route() {
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
     else if (name === 'governance') { const m = await import('./governance-admin.mjs?v=m4b9-1'); await m.viewGovernanceTools({ h, show, toast, parts }); }
     else if (name === 'backuptools') { const m = await import('./backup-admin.mjs?v=m4b9-1'); await m.viewBackupTools({ h, show, toast, parts }); }
-    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=m4b9-1'); await m.viewStorageTools({ h, show, toast, parts }); }
+    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=m4b9-2'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
-    else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=m4b9-1'); await m.viewPlanTools({ h, show, toast, parts }); }
+    else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=m4b9-2'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }

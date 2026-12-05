@@ -20,7 +20,7 @@ export async function viewFeatureChecks({ h, show, toast, parts }) {
   let tab = parts[1] || 'school'; if (!TABS.some(([k]) => k === tab)) tab = 'school';
   const body = h('div', {}); const tabs = h('div', { class: 'fa-row' });
   const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => { tab = k; draw(); } }, l))); body.replaceChildren(); ({ school, preview, drift, history })[tab]({ h, body, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Feature checks'), h('p', { class: 'muted' }, 'Explains and double-checks the Feature access settings. Nothing changes except when you press Save the correct settings, which asks for a reason. This does not yet block the underlying records: it controls what the app shows.'), tabs, body));
+  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Feature checks'), h('p', { class: 'muted' }, 'Explains and double-checks the Feature access settings. Nothing changes except when you press Save the correct settings. This does not yet block the underlying records: it controls what the app shows.'), tabs, body));
   draw();
 }
 

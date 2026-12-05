@@ -22,7 +22,7 @@ export async function viewStorageTools({ h, show, toast, parts }) {
   const body = h('div', {}); const tabs = h('div', { class: 'sm-row' });
   const go = (k) => { tab = k; draw(); };
   const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => go(k) }, l))); body.replaceChildren(); ({ overview, requests, retention })[tab]({ h, body, toast, go }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Storage tools'), h('p', { class: 'muted' }, 'Counted from the real files in the cloud bucket, once a night and whenever you press Count. Nothing here deletes a file or a record. Every change to a school\'s allowance asks for a reason and is written to the audit log.'), tabs, body));
+  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Storage tools'), h('p', { class: 'muted' }, 'Counted from the real files in the cloud bucket, once a night and whenever you press Count. Nothing here deletes a file or a record. Every change to a school\'s allowance is written to the audit log with who made it.'), tabs, body));
   draw();
 }
 
