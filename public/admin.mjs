@@ -1815,6 +1815,8 @@ async function viewSupport() {
       { key: 'dueOn', label: 'Deadline (optional)', type: 'date', value: t.dueOn || '' },
       { key: 'assignedTo', label: 'Assigned to', type: 'select', options: [['', 'Nobody'], ...people], value: t.assignedTo || '' }] });
     if (!v) return;
+    // Closing rule (SA-114): a ticket cannot be closed until the school has been given a reply.
+    if (v.status === 'closed' && !String(v.reply || '').trim()) { toast('Write a reply to the school before closing this ticket.'); return; }
     const patch = { status: v.status, priority: v.priority };
     patch.reply = v.reply ? v.reply.slice(0, 2000) : deleteField();
     patch.dueOn = v.dueOn ? v.dueOn : deleteField();
