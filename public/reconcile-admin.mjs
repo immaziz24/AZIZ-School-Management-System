@@ -13,7 +13,8 @@ const TABS = [['schedule', 'Recurring invoices'], ['bank', 'Bank reconciliation'
 const STATE_LABEL = { misconfigured: 'Needs fixing', overdue: 'Overdue invoice', inactive: 'School not active', 'waiting-payment': 'Waiting for payment', 'invoice-due': 'Invoice made tonight', 'will-renew': 'Renews next night', scheduled: 'Scheduled', off: 'Automatic billing off', none: 'No billing record' };
 const table = (h, head, rows, numCols = []) => h('div', { class: 'rc-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t, i) => h('th', { class: numCols.includes(i) ? 'rc-num' : '' }, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'rc-num' : '' }, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing here.'))])));
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 10 characters)', ''); return v && v.trim().length >= 10 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 10 characters.'), '')); };
+// The Super Admin does not type a reason: the question itself is recorded as the reason, with who and when kept by the server.
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 export async function viewReconcile({ h, show, toast, parts }) {

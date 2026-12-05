@@ -15,9 +15,9 @@ test('the screen calls only the six B6 functions and renders text as plain text'
   const called = [...screen.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]).sort(); assert.deepEqual([...new Set(called)], ['adminBankImport', 'adminBankList', 'adminBankMatch', 'adminBankRelease', 'adminBillingScheduleOverview', 'adminBillingScheduleSet']);
   assert.doesNotMatch(screen, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
 });
-test('every change asks for a reason of at least 10 characters first', () => {
+test('every change carries an automatic reason of at least 10 characters, with no box to type in', () => {
   for (const fn of ['adminBillingScheduleSet', 'adminBankImport', 'adminBankMatch', 'adminBankRelease']) { const i = screen.indexOf("call('" + fn + "'"); const before = screen.slice(Math.max(0, i - 700), i); assert.match(before, /ask\(toast|reason/, fn); }
-  assert.match(screen, /at least 10 characters/);
+  assert.match(screen, /'Super Admin action: '/); assert.doesNotMatch(screen, /window\.prompt\(q/);
 });
 test('the screen tells the owner a match does not record a payment, and never calls anything that changes an invoice', () => {
   assert.match(screen, /never marks an invoice paid/); assert.match(screen, /Not yet:/); assert.doesNotMatch(screen, /call\('(?:markInvoicePaid|adminInvoice|recordPayment)/);
