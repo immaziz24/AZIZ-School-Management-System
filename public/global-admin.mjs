@@ -19,7 +19,8 @@ const table = (h, head, rows) => h('div', { class: 'gx-wrap' }, h('table', {}, h
 const stat = (h, l, v) => h('div', { class: 'gx-card' }, h('div', { class: 'muted' }, l), h('div', { class: 'gx-big' }, String(v)));
 const bars = (h, title, items) => { const max = Math.max(1, ...items.map((i) => i.v)); return h('div', { class: 'gx-card' }, h('b', {}, title), items.length ? items.map((i) => h('div', { class: 'gx-line' }, h('span', {}, i.l), h('div', {}, h('div', { class: 'gx-bar', style: 'width:' + Math.max(1, Math.round((i.v / max) * 100)) + '%' })), h('span', { class: 'muted' }, i.t === undefined ? num(i.v) : i.t))) : h('div', { class: 'muted' }, 'Nothing yet.')); };
 const failed = (h, out, e, again) => out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: again }, 'Try again'));
-const ask = (what) => { const r = window.prompt(what + '\nWrite the reason (at least 10 characters). It is saved in the audit log.'); return r && r.trim().length >= 10 ? r.trim() : ''; };
+// The signed-in person is the platform Super Admin, so no typed reason is asked. The server still needs a reason and records one with who did it and when.
+const ask = (what) => 'Super Admin action: ' + what;
 const fields = (h, o) => h('div', { class: 'muted' }, Object.entries(o || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined && typeof v !== 'object').map(([k, v]) => label(k) + ': ' + String(v)).join(' | '));
 
 export async function viewGlobalExplorer({ h, show, toast, parts }) {
@@ -66,15 +67,15 @@ export async function viewGlobalExplorer({ h, show, toast, parts }) {
       if (!window.confirm('Show the full details for ' + (it.name || it.id) + '? This is saved in the audit log with your reason.')) return; const reason = ask('Reveal details in ' + (it.name || it.id) + '.'); if (!reason) { toast('A reason of at least 10 characters is needed.'); return; }
       btn.disabled = true; try { const r = await call('adminGlobalReveal', { family: it.family, id: it.id, kind: q.kind, by: q.by, value: q.value, reason }); btn.parentNode.before(...r.items.map((x) => h('div', { class: 'gx-card' }, fields(h, x)))); btn.remove(); } catch (e) { toast(failText(e)); btn.disabled = false; }
     }
-    body.replaceChildren(h('div', { class: 'muted' }, 'Find a record in any account by an exact value. Results show masked details only. Revealing full details needs a reason each time and is logged. A school also needs a sensitive access pass for that school. Passwords, tokens, fingerprint data and document links are never shown.'), h('div', { class: 'gx-row' }, kind, by, value, go), out);
+    body.replaceChildren(h('div', { class: 'muted' }, 'Find a record in any account by an exact value. Results show masked details only. Revealing full details is logged with your name and the time. A school also needs a sensitive access pass for that school. Passwords, tokens, fingerprint data and document links are never shown.'), h('div', { class: 'gx-row' }, kind, by, value, go), out);
   }
 
   async function account() {
     if (!target.id) { body.replaceChildren(h('div', { class: 'muted' }, 'Open an account from the Overview, or from a search result.')); return; }
     const [a, t] = await Promise.all([call('adminGlobalAccount', target), call('adminLifecycleTimeline', target)]);
-    const c = a.counts; const exp = h('a', { href: a.links.explorer }, 'Open detailed records (data explorer)'); const t360 = h('a', { href: a.links.profile }, 'Open account 360');
+    const c = a.counts; const exp = h('a', { href: a.links.explorer }, 'Open detailed records (data explorer)'); const own = a.family === 'school' ? h('a', { href: '#/school/' + encodeURIComponent(a.id) }, 'Owners, password reset and school settings') : null; const t360 = h('a', { href: a.links.profile }, 'Open account 360');
     body.replaceChildren(h('h3', {}, a.name || a.id), h('div', { class: 'muted' }, (FAM[a.family] || a.family) + ' | ' + (a.plan || 'No plan') + ' | ' + a.status + ' | created ' + when(a.createdMs) + ' | owner ' + (a.ownerEmail || 'unknown')),
-      h('div', { class: 'gx-row' }, exp, t360),
+      h('div', { class: 'gx-row' }, exp, t360, own),
       c ? h('div', { class: 'gx-row' }, ...KINDS.map(([k, tt]) => stat(h, tt, num(c[k])))) : h('div', { class: 'muted' }, 'Totals for this account appear after the next Refresh totals.'),
       h('div', { class: 'muted' }, 'Limits: ' + num(a.limits.students) + ' students, ' + num(a.limits.storageMb) + ' MB storage. Totals as of ' + when(a.statsMs) + '.' + (a.money ? ' Collected ' + rupees(a.money.rupees) + '.' : '')),
       a.years ? bars(h, 'Year-wise fees collected', Object.entries(a.years).map(([k, v]) => ({ l: k, v: v.r, t: rupees(v.r) }))) : null,

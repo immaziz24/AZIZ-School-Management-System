@@ -16,8 +16,8 @@ test('the screen calls only functions that exist, uses plain text only and never
   for (const n of called) assert.match(fns, new RegExp('exports\\.' + n + ' = onCall'), n);
   assert.doesNotMatch(screen, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/); assert.doesNotMatch(screen, /firebase-firestore|firebase-storage|setDoc|writeBatch|updateDoc|deleteDoc|addDoc|deleteObject|fetch\(/);
 });
-test('searching and revealing both ask for a written reason, and a reveal also asks for confirmation; the screen says details are masked and logged', () => {
-  assert.match(screen, /const ask = \(what\) =>[^\n]*at least 10 characters/); assert.match(screen, /ask\('Search every account/); assert.match(screen, /window\.confirm\('Show the full details/); assert.match(screen, /Results show masked details only/); assert.match(screen, /Passwords, tokens, fingerprint data and document links are never shown/);
+test('searching and revealing send a standard Super Admin reason with no typing, and a reveal still asks for confirmation; the screen says details are masked and logged', () => {
+  assert.match(screen, /const ask = \(what\) => 'Super Admin action: ' \+ what;/); assert.doesNotMatch(screen, /window\.prompt/); assert.match(screen, /ask\('Search every account/); assert.match(screen, /window\.confirm\('Show the full details/); assert.match(screen, /Results show masked details only/); assert.match(screen, /Passwords, tokens, fingerprint data and document links are never shown/);
 });
 test('the screen is responsive: tables scroll sideways, controls wrap and there is a narrow-screen layout', () => { assert.match(screen, /overflow-x:auto/); assert.match(screen, /flex-wrap:wrap/); assert.match(screen, /@media \(max-width:640px\)/); });
 test('SA-030: the owner list comes from the server in pages and no longer reads every school from the browser', () => {
@@ -25,6 +25,6 @@ test('SA-030: the owner list comes from the server in pages and no longer reads 
 });
 test('SA-027: the password reset is prepared and audited by the server first, and the email goes to the address the server returns, not the one in the browser', () => {
   const v = admin.slice(admin.indexOf('async function resetPassword('), admin.indexOf('// Open school administration')); const prep = v.indexOf("serverCall('adminOwnerResetPrepare'"); const send = v.indexOf('sendPasswordResetEmail(auth, prep.email)');
-  assert.ok(prep > 0 && send > prep); assert.doesNotMatch(v, /sendPasswordResetEmail\(auth, owner\.email\)/);
+  assert.ok(prep > 0 && send > prep); assert.match(v, /window\.confirm\('Send a password reset email to /); assert.doesNotMatch(v, /formDialog/); assert.doesNotMatch(v, /sendPasswordResetEmail\(auth, owner\.email\)/);
 });
 test('SA-152: the school page links to the full profile with timeline and totals', () => { assert.match(admin, /'#\/globalx\/account\/school\/' \+ encodeURIComponent\(school\.id\)/); });
