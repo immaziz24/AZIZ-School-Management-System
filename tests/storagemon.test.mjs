@@ -224,3 +224,12 @@ test('SA-084: a school reaching 80, 90 or 100 percent is told once per level in 
   const back = build(seedWarn('warn-sch', { 'platformStorage/warn-sch': { bytes: 1, measuredMs: 1, level: 'high', notifiedLevel: 'high' } }), [F('schools/warn-sch/ebooks/x', 20)]); await back.fns.storageWatch.run(); assert.equal(inbox(back).length, 0); assert.equal(back.db.store.get('platformStorage/warn-sch').notifiedLevel, '', 'back to fine, so the next climb is told again');
   assert.match(src, /async function smWarnSchool\(schoolId, row, nowMs\)/);
 });
+
+test('SA-085: the count copies the real use into the school record the Storage rules read, and never deletes files', () => {
+  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  const i = src.indexOf('async function smMeasureOne'); const body = src.slice(i, src.indexOf('const smLoadSchools', i));
+  assert.ok(/usage\/main'\)\.set\(\{ storageMb: realMb \}, \{ merge: true \}\)/.test(body));
+  assert.ok(!/\.delete\(/.test(body));
+  const rules = readFileSync(new URL('../storage.rules', import.meta.url), 'utf8');
+  assert.ok(/function withinStorage/.test(rules) && /usage\/main/.test(rules) && (rules.match(/withinStorage\(schoolId\)/g) || []).length >= 2);
+});

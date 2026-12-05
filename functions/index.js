@@ -2523,6 +2523,16 @@ function estimateRecords(usage) {
   return { records, approxBytes: records * 700 + (u.storageBytes || 0) };
 }
 const CONVERSION_STATES = ['none', 'interested', 'converted'];
+// Free-to-paid upgrade (SA-180): the Super Admin moves one account to a paid plan by hand after money has been received outside the app. Pure checking only.
+function upgradeInput(data) {
+  const d = data && typeof data === 'object' ? data : {}; const target = d.target;
+  if (target === 'free') return { ok: true, target: 'free' };
+  if (target !== 'paid') return { ok: false, error: 'Choose paid or free.' };
+  const c = checkLimits(d.limits); if (!c.ok) return { ok: false, error: Object.values(c.errors)[0], errors: c.errors };
+  const price = Number(d.monthlyInr); if (d.monthlyInr === '' || d.monthlyInr === null || d.monthlyInr === undefined || !Number.isInteger(price) || price < 1 || price > 10000000) return { ok: false, error: 'The monthly price is a whole number of rupees from 1 to 10,000,000.' };
+  const note = typeof d.paymentNote === 'string' ? d.paymentNote.trim().slice(0, 200) : ''; if (!note) return { ok: false, error: 'Write how the payment was received (for example cash, UPI, receipt number).' };
+  return { ok: true, target: 'paid', limits: c.limits, monthlyInr: price, paymentNote: note };
+}
 // Cost forecast (SA-257, SA-260): what a number of active students would cost each month, worked out from the same record estimate and from assumptions the Super Admin can change.
 // The prices are ASSUMED figures in rupees, not Google's bill; the screen says so.
 const CF_DEFAULTS = { readsPerStudent: 300, writesPerStudent: 40, rupeesPer100kReads: 2.55, rupeesPer100kWrites: 7.65, rupeesPerGbMonth: 15.3 };
@@ -6360,7 +6370,14 @@ async function smMeasureOne(schoolId, nowMs) {
   const told = String(was.notifiedLevel || ''); const rankNow = SM_RANK[row.level] || 0; const rankTold = SM_RANK[told] || 0; let notified = rankNow >= 2 ? (rankNow < rankTold ? row.level : told) : '';
   if (rankNow >= 2 && rankNow > rankTold) { try { await smWarnSchool(schoolId, row, nowMs); notified = row.level; } catch (e) { notified = told; logger.warn('storage warning not sent', schoolId, String((e && e.message) || e).slice(0, 200)); } }
   doc.notifiedLevel = notified;
-  await db.doc('platformStorage/' + schoolId).set(doc); return smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usage.exists ? usage.data() : null, doc, nowMs);
+  await db.doc('platformStorage/' + schoolId).set(doc);
+  // Upload blocking (SA-085): the Storage rules compare the school's plan allowance with usage/main.storageMb, so the real count is copied there on every count. The school's own files are never deleted; only new uploads are refused once it is over.
+  let usageNow = usage.exists ? usage.data() : null;
+  const realMb = Math.round(smMb(p.bytes) * 100) / 100;
+  if (billing.exists && !p.truncated && Math.abs((Number(usageNow && usageNow.storageMb) || 0) - realMb) >= 0.01) {
+    try { await db.doc('schools/' + schoolId + '/usage/main').set({ storageMb: realMb }, { merge: true }); usageNow = { ...(usageNow || {}), storageMb: realMb }; } catch (e) { logger.warn('storage usage sync failed', schoolId, String((e && e.message) || e).slice(0, 200)); }
+  }
+  return smSchoolRow(schoolId, school.data(), billing.exists ? billing.data() : null, usageNow, doc, nowMs);
 }
 const smLoadSchools = async () => {
   const sch = await db.collection('schools').limit(501).get(); const docs = sch.docs.slice(0, 500);
@@ -7900,7 +7917,7 @@ exports.adminInstitutionDetail = onCall({ memory: '256MiB', timeoutSeconds: 60 }
   const [own, plat, ent] = await Promise.all([ref.collection('audit').orderBy('at', 'desc').limit(30).get(), db.collection('platformAudit').where('tenantId', '==', tenantId).limit(60).get(), ref.collection('config').doc('entitlements').get()]);
   const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
   const row = instRow(tenantId, inst);
-  return { ...row, ownerUid: inst.ownerUid, owner, statusReason: inst.statusReason || '', features: inst.features || {}, featureKeys: ADMIN_FEATURE_KEYS[inst.type] || [], conversionNote: inst.conversionNote || '', estimate: estimateRecords(inst.usage), entitlements: ent.exists ? { version: ent.data().version, planId: ent.data().planId } : null,
+  return { ...row, ownerUid: inst.ownerUid, owner, statusReason: inst.statusReason || '', features: inst.features || {}, featureKeys: ADMIN_FEATURE_KEYS[inst.type] || [], conversionNote: inst.conversionNote || '', plan: inst.plan === 'paid' ? 'paid' : 'free', paidPlan: inst.plan === 'paid' && inst.paidPlan ? { monthlyInr: Number(inst.paidPlan.monthlyInr) || 0, paymentNote: String(inst.paidPlan.paymentNote || ''), sinceMs: inst.paidPlan.since && inst.paidPlan.since.toMillis ? inst.paidPlan.since.toMillis() : 0 } : null, estimate: estimateRecords(inst.usage), entitlements: ent.exists ? { version: ent.data().version, planId: ent.data().planId } : null,
     activityState: activityState(row.lastSeenMs, Date.now()),
     history: [...own.docs.map((d) => ({ at: ms(d.data().at), who: 'Account', action: d.data().action })), ...plat.docs.map((d) => ({ at: ms(d.data().at), who: d.data().actorEmail || 'Super Admin', action: d.data().action, reason: d.data().reason || '' }))].sort((a, b) => b.at - a.at).slice(0, 60) };
 });
@@ -8003,6 +8020,28 @@ exports.institutionUpgradeInterest = onCall({ memory: '256MiB', timeoutSeconds: 
   const ctx = await requireInstitution(request, request.data);
   if (!ctx.inst.conversion || ctx.inst.conversion === 'none') await ctx.ref.update({ conversion: 'interested', conversionAt: Timestamp.now() });
   return { ok: true };
+});
+// Free-to-paid upgrade (SA-180). Payment is taken by hand outside the app; this records it and gives the account its paid quotas. 'free' puts the account back on the free plan quotas.
+exports.adminInstitutionUpgrade = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data);
+  const r = upgradeInput(request.data); if (!r.ok) throw new HttpsError('invalid-argument', r.error, r.errors ? { errors: r.errors } : undefined);
+  const before = inst.limits || {}; const version = (inst.entitlementVersion || 1) + 1; let limits; let update;
+  if (r.target === 'paid') {
+    if (inst.type === 'tuition' && r.limits.extraTeachers > 0) throw new HttpsError('invalid-argument', 'Tuition accounts have no extra teachers.', { errors: { extraTeachers: 'Tuition accounts have no extra teachers.' } });
+    limits = { ...before, ...r.limits };
+    update = { limits, entitlementVersion: version, limitsCustom: true, plan: 'paid', paidPlan: { monthlyInr: r.monthlyInr, paymentNote: r.paymentNote, since: Timestamp.now(), by: uid }, conversion: 'converted', conversionNote: r.paymentNote, conversionAt: Timestamp.now() };
+  } else {
+    const saved = await db.doc('platformConfig/institutionPlans').get(); const base = institutionEntitlements(inst.type, saved.exists ? saved.data()[inst.type] : undefined);
+    limits = { ...before, ...base.limits };
+    update = { limits, entitlementVersion: version, limitsCustom: false, plan: 'free', paidPlan: FieldValue.delete(), conversion: 'none', conversionAt: Timestamp.now() };
+  }
+  await adminAudit(uid, email, r.target === 'paid' ? 'institution-upgraded' : 'institution-back-to-free', tenantId, r.target === 'paid' ? r.paymentNote : 'Back to free plan', { before, after: limits, version, monthlyInr: r.target === 'paid' ? r.monthlyInr : 0 });
+  await db.runTransaction(async (tx) => {
+    tx.update(ref, update);
+    tx.set(ref.collection('config').doc('entitlements'), { limits, version, setAt: Timestamp.now(), setBy: uid }, { merge: true });
+    tx.set(ref.collection('entitlementHistory').doc('v' + version), { version, before, after: limits, by: uid, reason: r.target === 'paid' ? 'Upgraded to paid' : 'Back to free plan', at: Timestamp.now() });
+  });
+  return { ok: true, version, plan: r.target, limits };
 });
 
 // Controls 11: record counts and rough size, labelled as an estimate. Actual billing is in Google Cloud Billing.
