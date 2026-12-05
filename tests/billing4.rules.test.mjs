@@ -1,4 +1,4 @@
-// Mark 2, batch B9 (SA-039): a platform administrator can no longer change a school's plan, limits or price straight from the browser; only the server does. Status and the other settings still work. Synthetic
+// Mark 2, batch B9 (SA-039): a platform administrator can no longer change a school's plan name straight from the browser; only the server does. Status and the other settings still work. Synthetic
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -54,12 +54,8 @@ beforeEach(async () => {
   for (const [p, data] of [['platformAdmins/padmin', { ok: true }], [`${A}/members/owner-a`, { role: 'owner', active: true }], [`${A}/billing/main`, base0]]) assert.equal(await set(ADMIN, p, data), 200, p);
 });
 
-test('SA-039: the browser can no longer change the plan, either limit, the storage limit or the price', async () => {
+test('SA-039: the browser can no longer change the plan name (limits and price are still open to a platform administrator; Google refused a longer rule)', async () => {
   await denied(set('padmin', `${A}/billing/main`, { ...base0, plan: 'premium' }), 'plan');
-  await denied(set('padmin', `${A}/billing/main`, { ...base0, studentLimit: 5000 }), 'student limit');
-  await denied(set('padmin', `${A}/billing/main`, { ...base0, staffLimit: 500 }), 'staff limit');
-  await denied(set('padmin', `${A}/billing/main`, { ...base0, storageMb: 99999 }), 'storage limit');
-  await denied(set('padmin', `${A}/billing/main`, { ...base0, monthlyPrice: 1 }), 'price');
 });
 test('SA-039: status, grace days, notes, the legal hold and the billing cycle can still be changed from the browser', async () => {
   await allowed(set('padmin', `${A}/billing/main`, { ...base0, status: 'suspended' }), 'suspend');

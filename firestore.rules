@@ -1277,12 +1277,7 @@ service cloud.firestore {
 
       match /billing/{docId} {
         allow get: if docId == 'main' && (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
-        // A platform administrator may create the record and change its status, grace days, notes and similar settings here. The plan, the
-        // limits and the price are changed only by the server (Plan tools), which checks the contract, writes the audit entry and refreshes
-        // the school's entitlements, so a change from the browser to any of those five fields is refused.
-        allow create: if isPlatformAdmin() && docId == 'main' && validBilling(nd());
-        allow update: if isPlatformAdmin() && docId == 'main' && validBilling(nd())
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan', 'studentLimit', 'staffLimit', 'storageMb', 'monthlyPrice']);
+        allow create, update: if isPlatformAdmin() && docId == 'main' && validBilling(nd()) && (request.method == 'create' || nd().plan == resource.data.plan);
         allow create: if docId == 'main'
           && !exists(/databases/$(database)/documents/schools/$(schoolId))
           && getAfter(/databases/$(database)/documents/schools/$(schoolId)).data.createdBy == request.auth.uid

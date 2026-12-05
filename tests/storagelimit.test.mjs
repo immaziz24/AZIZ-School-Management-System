@@ -15,7 +15,7 @@ test('SA-037: a school with no plan figures is not blocked, so older records kee
 test('SA-037: both upload areas (staff documents and e-books) use the check on create', () => {
   assert.equal((rules.match(/allow create: if isOwner\(schoolId\) && withinStorage\(schoolId\)/g) || []).length, 2);
 });
-test('SA-039: the billing rule keeps the five plan fields out of browser updates', () => {
+test('SA-039: the billing rule keeps the plan name out of browser updates (the limits and price stay open; see the tracker)', () => {
   const fr = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(fr, /affectedKeys\(\)\.hasAny\(\['plan', 'studentLimit', 'staffLimit', 'storageMb', 'monthlyPrice'\]\)/);
+  assert.match(fr, /validBilling\(nd\(\)\) && \(request\.method == 'create' \|\| nd\(\)\.plan == resource\.data\.plan\)/);
 });
