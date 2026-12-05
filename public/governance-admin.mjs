@@ -12,7 +12,7 @@ const AREAS = [['students', 'Students'], ['guardians', 'Parents and guardians'],
 const EXPORT = { pending: ['gv-warn', 'Waiting for a decision'], approved: ['gv-ok', 'Approved'], rejected: ['gv-bad', 'Rejected'], closed: ['muted', 'Closed'], expired: ['muted', 'Approval ran out'], unknown: ['muted', 'Unknown'] };
 const SLA = { overdue: ['gv-bad', 'Past deadline'], 'due-today': ['gv-warn', 'Due today'], 'due-soon': ['gv-warn', 'Due soon'], 'on-track': ['gv-ok', 'On track'], 'no-deadline': ['muted', 'No deadline'], closed: ['gv-warn', 'Closed with no reply'] };
 const FLAG = { 'no-recent-activity': 'No action in the last 90 days', 'quiet-over-60-days': 'No action for over 60 days', revoked: 'Access removed' };
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') : '');
 const table = (h, head, rows) => h('div', { class: 'gv-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));

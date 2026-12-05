@@ -16,14 +16,14 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 152 | 50.7% |
-| Partially completed | 111 | 37.0% |
+| Verified completed | 155 | 51.7% |
+| Partially completed | 108 | 36.0% |
 | Not started | 33 | 11.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 152 / 300 = **50.7%**.
+Overall verified percentage = 155 / 300 = **51.7%**.
 
 ## By mark
 
@@ -31,7 +31,7 @@ Overall verified percentage = 152 / 300 = **50.7%**.
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 56 | 4 | 0 | 0 | 0 | 93.3% |
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
-| 3 | 65 | 22 | 42 | 0 | 1 | 0 | 33.8% |
+| 3 | 65 | 25 | 39 | 0 | 1 | 0 | 38.5% |
 | 4 | 60 | 10 | 46 | 2 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
@@ -62,7 +62,7 @@ Overall verified percentage = 152 / 300 = **50.7%**.
 | 21 Institution 360 Management | 9 | 1 | 0 | 0 | 0 |
 | 22 Centralized Data Explorer | 10 | 0 | 0 | 0 | 0 |
 | 23 Tuition Teacher Administration | 9 | 1 | 0 | 0 | 0 |
-| 24 Coaching Centre Administration | 5 | 4 | 1 | 0 | 0 |
+| 24 Coaching Centre Administration | 8 | 1 | 1 | 0 | 0 |
 | 25 Platform User and Activity Intelligence | 5 | 0 | 5 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 0 | 5 | 5 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |

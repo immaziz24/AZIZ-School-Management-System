@@ -14,7 +14,7 @@ const table = (h, head, rows, numCols = []) => h('div', { class: 'fa-wrap' }, h(
 const card = (h, title, ...kids) => h('div', { class: 'fa-card' }, h('b', {}, title), ...kids);
 const csv = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().replace('T', ' ').slice(0, 16) + ' IST' : '');
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 
 export async function viewFeatureChecks({ h, show, toast, parts }) {
   let tab = parts[1] || 'school'; if (!TABS.some(([k]) => k === tab)) tab = 'school';

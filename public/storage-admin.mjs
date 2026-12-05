@@ -10,7 +10,7 @@ const STYLE = '.sm-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;
 const TABS = [['overview', 'Schools and storage'], ['requests', 'Storage requests'], ['retention', 'Retention (dry run)']];
 const mbText = (mb) => { const n = Number(mb) || 0; return n >= 1024 ? Math.round((n / 1024) * 100) / 100 + ' GB' : Math.round(n * 100) / 100 + ' MB'; };
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().replace('T', ' ').slice(0, 16) + ' IST' : 'Never counted');
-const ask = (toast, q) => { const v = window.prompt(q + ' (at least 5 characters)', ''); return v && v.trim().length >= 5 ? v.trim() : (v === null ? '' : (toast('Give a reason of at least 5 characters.'), '')); };
+const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
 const table = (h, head, rows) => h('div', { class: 'sm-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));
 const LEVEL = { over: ['sm-bad', 'Over its limit'], high: ['sm-bad', 'Almost full'], warn: ['sm-warn', 'Getting full'], ok: ['sm-ok', 'Fine'], none: ['muted', 'No limit set'] };
