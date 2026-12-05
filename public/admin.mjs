@@ -817,6 +817,15 @@ function printInvoice(school, inv) {
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* the button is still there */ } }, 400);
 }
 
+// A real PDF file made on the server, so the figures and layout are the same on every computer.
+async function downloadInvoicePdf(school, inv) {
+  const r = await serverCall('adminInvoicePdf', { schoolId: school.id, invoiceId: inv.id });
+  const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = h('a', { href: url, download: r.fileName }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast('Invoice PDF downloaded.');
+}
+
 function invoiceTable(rows, withSchool, after) {
   const body = h('tbody');
   for (const { school, inv } of rows.slice(0, 300)) {
@@ -831,7 +840,8 @@ function invoiceTable(rows, withSchool, after) {
         left > 0 ? h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await moneyEntry(school, inv, 'failed')) await after(); }) }, 'Failed attempt') : null,
         (inv.amountPaid || 0) - (inv.refunded || 0) > 0 ? h('button', { class: 'btn sm red', onclick: () => guarded(async () => { if (await moneyEntry(school, inv, 'refund')) await after(); }) }, 'Refund') : null,
         h('button', { class: 'btn sm', onclick: () => guarded(() => paymentHistory(school, inv)) }, 'History'),
-        h('button', { class: 'btn sm', onclick: () => printInvoice(school, inv) }, 'PDF')))));
+        h('button', { class: 'btn sm', onclick: () => guarded(() => downloadInvoicePdf(school, inv)) }, 'PDF'),
+        h('button', { class: 'btn sm', onclick: () => printInvoice(school, inv) }, 'Print')))));
   }
   if (!rows.length) body.append(h('tr', {}, h('td', { colspan: 8 }, h('div', { class: 'empty' }, 'No invoices.'))));
   return h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Invoice', withSchool ? 'School' : null, 'Amount', 'Received', 'Balance', 'Due', 'Status', ''].filter((t) => t !== null).map((t) => h('th', {}, t)))), body));
