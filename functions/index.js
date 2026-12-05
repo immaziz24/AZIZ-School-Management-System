@@ -2523,6 +2523,18 @@ function estimateRecords(usage) {
   return { records, approxBytes: records * 700 + (u.storageBytes || 0) };
 }
 const CONVERSION_STATES = ['none', 'interested', 'converted'];
+// Cost forecast (SA-257, SA-260): what a number of active students would cost each month, worked out from the same record estimate and from assumptions the Super Admin can change.
+// The prices are ASSUMED figures in rupees, not Google's bill; the screen says so.
+const CF_DEFAULTS = { readsPerStudent: 300, writesPerStudent: 40, rupeesPer100kReads: 2.55, rupeesPer100kWrites: 7.65, rupeesPerGbMonth: 15.3 };
+function costForecast(students, input) {
+  const n = students === null || students === undefined || students === '' ? NaN : Number(students); if (!Number.isInteger(n) || n < 0 || n > 1000000) return { ok: false, error: 'Students must be a whole number from 0 to 1,000,000.' };
+  const a = { ...CF_DEFAULTS }; const given = input && typeof input === 'object' ? input : {};
+  for (const k of Object.keys(CF_DEFAULTS)) { if (given[k] === undefined || given[k] === null || given[k] === '') continue; const v = Number(given[k]); if (!Number.isFinite(v) || v < 0 || v > 1000000) return { ok: false, error: 'Each assumption must be a number from 0 to 1,000,000.' }; a[k] = v; }
+  const e = estimateRecords({ activeStudents: n }); const reads = n * a.readsPerStudent; const writes = n * a.writesPerStudent; const gb = e.approxBytes / 1073741824;
+  const r2 = (v) => Math.round(v * 100) / 100; const cost = { reads: r2(reads / 100000 * a.rupeesPer100kReads), writes: r2(writes / 100000 * a.rupeesPer100kWrites), storage: r2(gb * a.rupeesPerGbMonth) };
+  const total = r2(cost.reads + cost.writes + cost.storage);
+  return { ok: true, students: n, records: e.records, approxBytes: e.approxBytes, reads, writes, monthlyInr: { ...cost, total }, perStudentInr: n > 0 ? r2(total / n) : 0, assumptions: a };
+}
 // --- institution admin rules end ---
 
 exports.reserveSchoolId = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -7997,8 +8009,15 @@ exports.institutionUpgradeInterest = onCall({ memory: '256MiB', timeoutSeconds: 
 exports.adminInstitutionCost = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   await requirePlatformAdmin(request); const snap = await db.collection('institutions').limit(2000).get();
   const total = { records: 0, approxBytes: 0 }; const byType = { tuition: { accounts: 0, records: 0, approxBytes: 0 }, coaching: { accounts: 0, records: 0, approxBytes: 0 } }; const top = [];
-  for (const d of snap.docs) { const x = d.data(); const e = estimateRecords(x.usage); const t = byType[x.type]; if (!t) continue; t.accounts += 1; t.records += e.records; t.approxBytes += e.approxBytes; total.records += e.records; total.approxBytes += e.approxBytes; top.push({ tenantId: d.id, name: x.name || '', type: x.type, records: e.records, approxBytes: e.approxBytes }); }
-  return { estimate: true, total, byType, top: top.sort((a, b) => b.records - a.records).slice(0, 10), note: 'These numbers are estimates worked out from student, batch and teacher counts. They are not a bill. Actual Firebase charges are only in Google Cloud Billing.' };
+  for (const d of snap.docs) { const x = d.data(); const e = estimateRecords(x.usage); const t = byType[x.type]; if (!t) continue; t.accounts += 1; t.records += e.records; t.approxBytes += e.approxBytes; total.records += e.records; total.approxBytes += e.approxBytes; top.push({ tenantId: d.id, name: x.name || '', type: x.type, students: (x.usage && x.usage.activeStudents) || 0, records: e.records, approxBytes: e.approxBytes, ...(() => { const f = costForecast((x.usage && x.usage.activeStudents) || 0); return { monthlyInr: f.monthlyInr.total, perStudentInr: f.perStudentInr }; })() }); }
+  return { estimate: true, assumptions: CF_DEFAULTS, total, byType, top: top.sort((a, b) => b.records - a.records).slice(0, 10), note: 'These numbers are estimates worked out from student, batch and teacher counts. They are not a bill. Actual Firebase charges are only in Google Cloud Billing.' };
+});
+
+// Cost forecast (SA-257): what a given number of active students would cost each month. Nothing is read from or written to any account.
+exports.adminInstitutionForecast = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request); const data = request.data || {}; const r = costForecast(data.students, data.assumptions);
+  if (!r.ok) throw new HttpsError('invalid-argument', r.error);
+  return { estimate: true, ...r, note: 'ESTIMATE, not a bill. The prices and the reads and writes per student are assumptions you can change. Actual charges are only in Google Cloud Billing.' };
 });
 
 // Private records: a reason is required and is written to platformAudit BEFORE anything is returned. Names and amounts only, at most 100 rows, no passwords.

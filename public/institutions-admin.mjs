@@ -67,10 +67,24 @@ export async function viewInstitutions({ h, show, toast, sub }) {
 
   // ---------- Cost ----------
   async function cost() {
-    const c = await call('adminInstitutionCost');
+    const c = await call('adminInstitutionCost'); const rs = (v) => 'Rs ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); const A = c.assumptions || {};
+    const students = h('input', { type: 'number', min: '0', max: '1000000', value: '100', style: 'width:140px' }); const forecastOut = h('div', {});
+    const asm = [['readsPerStudent', 'Reads per student per month'], ['writesPerStudent', 'Writes per student per month'], ['rupeesPer100kReads', 'Rs per 100,000 reads'], ['rupeesPer100kWrites', 'Rs per 100,000 writes'], ['rupeesPerGbMonth', 'Rs per GB stored per month']]
+      .map(([k, l]) => [k, l, h('input', { type: 'number', min: '0', step: 'any', value: String(A[k] === undefined ? '' : A[k]), style: 'width:110px' })]);
+    async function calc() {
+      forecastOut.replaceChildren(h('div', { class: 'muted' }, 'Working it out...'));
+      try {
+        const assumptions = {}; for (const [k, , i] of asm) assumptions[k] = i.value; const r = await call('adminInstitutionForecast', { students: Number(students.value), assumptions });
+        forecastOut.replaceChildren(h('div', { class: 'card' }, h('b', {}, num(r.students) + ' active students: about ' + rs(r.monthlyInr.total) + ' a month (estimate)'),
+          ...fields([['Estimated records', num(r.records)], ['Estimated stored size', mb(r.approxBytes)], ['Reads and writes a month', num(r.reads) + ' and ' + num(r.writes)], ['Reads cost', rs(r.monthlyInr.reads)], ['Writes cost', rs(r.monthlyInr.writes)], ['Storage cost', rs(r.monthlyInr.storage)], ['Cost per student per month', rs(r.perStudentInr)]]), h('div', { class: 'muted' }, r.note)));
+      } catch (er) { forecastOut.replaceChildren(h('div', { class: 'muted' }, failText(er))); }
+    }
+    const forecast = h('div', { class: 'card' }, h('h3', {}, 'Cost forecast calculator'), h('p', { class: 'muted' }, 'Type a number of active students to see what they would cost each month. Change the assumptions if you know better; they are guesses, not Google\'s prices.'),
+      h('div', { style: 'display:flex;gap:.6rem;flex-wrap:wrap;align-items:end' }, h('label', {}, 'Active students ', students), ...asm.map(([, l, i]) => h('label', {}, l + ' ', i)), h('button', { class: 'btn gold', type: 'button', onclick: calc }, 'Work it out')), forecastOut);
     show(lead, tabs('cost'), h('div', { class: 'card' }, h('h3', {}, 'ESTIMATE, not a bill'), h('p', {}, c.note),
       ...fields([['Estimated records', num(c.total.records)], ['Estimated stored size', mb(c.total.approxBytes)], ['Tuition accounts', c.byType.tuition.accounts + ' · ' + num(c.byType.tuition.records) + ' records'], ['Coaching accounts', c.byType.coaching.accounts + ' · ' + num(c.byType.coaching.records) + ' records']])),
-      h('h3', {}, 'Largest accounts (estimate)'), table(['Name', 'Type', 'Estimated records', 'Estimated size'], c.top.map((r) => h('tr', {}, h('td', {}, h('a', { href: '#/institutions/' + r.tenantId }, r.name || r.tenantId)), h('td', {}, TYPE_LABEL[r.type]), h('td', {}, num(r.records)), h('td', {}, mb(r.approxBytes)))), 'No accounts yet.'),
+      h('h3', {}, 'Largest accounts (estimate)'), table(['Name', 'Type', 'Active students', 'Estimated records', 'Estimated size', 'Monthly cost (estimate)', 'Cost per student (estimate)'], c.top.map((r) => h('tr', {}, h('td', {}, h('a', { href: '#/institutions/' + r.tenantId }, r.name || r.tenantId)), h('td', {}, TYPE_LABEL[r.type]), h('td', {}, num(r.students)), h('td', {}, num(r.records)), h('td', {}, mb(r.approxBytes)), h('td', {}, rs(r.monthlyInr)), h('td', {}, r.students ? rs(r.perStudentInr) : '-'))), 'No accounts yet.'),
+      forecast,
       h('p', { class: 'muted' }, 'For the real Firebase charges open Google Cloud Billing for the project. The existing Infrastructure page shows measured platform usage.'));
   }
 

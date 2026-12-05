@@ -16,14 +16,14 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 177 | 59.0% |
-| Partially completed | 86 | 28.7% |
+| Verified completed | 188 | 62.7% |
+| Partially completed | 75 | 25.0% |
 | Not started | 33 | 11.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 177 / 300 = **59.0%**.
+Overall verified percentage = 188 / 300 = **62.7%**.
 
 ## By mark
 
@@ -31,7 +31,7 @@ Overall verified percentage = 177 / 300 = **59.0%**.
 |---|---|---|---|---|---|---|---|
 | 1 | 60 | 56 | 4 | 0 | 0 | 0 | 93.3% |
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
-| 3 | 65 | 47 | 17 | 0 | 1 | 0 | 72.3% |
+| 3 | 65 | 58 | 6 | 0 | 1 | 0 | 89.2% |
 | 4 | 60 | 10 | 46 | 2 | 2 | 0 | 16.7% |
 | 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
 
@@ -48,7 +48,7 @@ Overall verified percentage = 177 / 300 = **59.0%**.
 | 07 School Website & Domain Management | 7 | 1 | 0 | 0 | 0 |
 | 08 Theme Marketplace | 6 | 0 | 0 | 0 | 0 |
 | 09 Feature Access & Permissions | 8 | 0 | 0 | 0 | 0 |
-| 10 Cloud Storage & Usage | 3 | 5 | 0 | 0 | 0 |
+| 10 Cloud Storage & Usage | 7 | 1 | 0 | 0 | 0 |
 | 11 Firebase & Infrastructure Monitoring | 0 | 6 | 0 | 0 | 0 |
 | 12 Security & Audit Logs | 7 | 1 | 0 | 0 | 0 |
 | 13 Backup & Disaster Recovery | 0 | 6 | 0 | 0 | 0 |
@@ -69,7 +69,7 @@ Overall verified percentage = 177 / 300 = **59.0%**.
 | 28 Advanced Billing and Financial Control | 8 | 2 | 0 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 10 | 0 | 0 | 0 | 0 |
 | 30 Marketing and Customer Growth | 0 | 5 | 5 | 0 | 0 |
-| 31 Firebase FinOps and Cost Intelligence | 0 | 9 | 0 | 1 | 0 |
+| 31 Firebase FinOps and Cost Intelligence | 7 | 2 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 5 | 5 | 0 | 0 | 0 |
 | 33 Platform Quality and Release Management | 0 | 8 | 2 | 0 | 0 |
 | 34 Communication and Messaging Centre | 0 | 3 | 5 | 2 | 0 |
