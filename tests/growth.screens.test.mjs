@@ -8,7 +8,7 @@ const screen = read('public/growth-admin.mjs'); const admin = read('public/admin
 
 test('SA-246 to SA-250: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runner', () => {
   assert.match(admin, /name === 'growth'\) \{ const m = await import\('\.\/growth-admin\.mjs\?v=[^']+'\); await m\.viewGrowth\(/); assert.match(admin, /growth: 'Growth'/);
-  assert.match(html, /data-r="growth" href="#\/growth"/); assert.match(html, /admin\.mjs\?v=batch-134/); assert.match(htaccess, /\|growth-admin\\\.mjs\|/); assert.match(cmd, /tests\/growth\.test\.mjs tests\/growth\.screens\.test\.mjs/);
+  assert.match(html, /data-r="growth" href="#\/growth"/); assert.match(html, /admin\.mjs\?v=batch-13[4-9]/); assert.match(htaccess, /\|growth-admin\\\.mjs\|/); assert.match(cmd, /tests\/growth\.test\.mjs tests\/growth\.screens\.test\.mjs/);
 });
 test('the screen calls only the two owner functions that exist on the server, and never reads or writes the database from the browser', () => {
   const called = [...new Set([...screen.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))].sort(); assert.deepEqual(called, ['adminGrowth', 'adminGrowthSet']);

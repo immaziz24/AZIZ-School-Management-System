@@ -74,7 +74,8 @@ function makeDb(seed) {
   return db;
 }
 const lineOf = (m) => src.slice(src.indexOf(m), src.indexOf('\n', src.indexOf(m)) + 1);
-const slice = src.slice(src.indexOf('// --- comms rules begin'), src.indexOf('// --- tenant 360 rules begin'));
+// The scheduled sender also skips schools that switched an optional notice off (Mark 5, batch C3), so its helpers come first.
+const slice = src.slice(src.indexOf('// --- messaging rules begin'), src.indexOf('exports.adminMessaging = onCall')) + src.slice(src.indexOf('// --- comms rules begin'), src.indexOf('// --- tenant 360 rules begin'));
 class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
 class Timestamp { constructor(ms) { this.ms = ms; } toMillis() { return this.ms; } static fromMillis(m) { return new Timestamp(m); } }
 function build(seed) {

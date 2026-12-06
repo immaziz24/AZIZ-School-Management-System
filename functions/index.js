@@ -7088,13 +7088,15 @@ exports.adminScheduleList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asy
 async function csDeliver(s, nowMs) {
   const { rows } = await csSchoolRows(); const picked = csResolve(rows, s.audience, s.ids);
   if (!picked.length) return { ok: false, error: 'No school matched when the time came.' };
+  const split = mqSkip(s.kind, await mqLoadPrefs(picked.map((r) => r.schoolId)), picked); const sendTo = split.send;
+  if (!sendTo.length) return { ok: false, error: 'Every matching school has switched off this kind of notice, so nothing was sent.' };
   const id = newEventId('M'); let auditId = '';
   await db.runTransaction(async (tx) => {
-    auditId = accessAudit(tx, s.by, s.byEmail || '', 'scheduled-send', '', 'Scheduled message ' + s.id, { schools: picked.length, title: s.title });
-    tx.set(db.doc('platformMessages/' + id), { kind: s.kind, title: s.title, body: s.body, audience: csLabel(s.audience), recipients: picked.map((r) => r.schoolId), by: s.by, at: Timestamp.fromMillis(nowMs), auditId });
-    for (const r of picked) tx.set(db.doc('schools/' + r.schoolId + '/platformInbox/' + id), { kind: s.kind, title: csRender(s.title, { schoolName: r.name, planName: r.plan }), body: csRender(s.body, { schoolName: r.name, planName: r.plan }), at: Timestamp.fromMillis(nowMs) });
+    auditId = accessAudit(tx, s.by, s.byEmail || '', 'scheduled-send', '', 'Scheduled message ' + s.id, { schools: sendTo.length, title: s.title, switchedOff: split.skipped.length });
+    tx.set(db.doc('platformMessages/' + id), { kind: s.kind, title: s.title, body: s.body, audience: csLabel(s.audience), recipients: sendTo.map((r) => r.schoolId), by: s.by, at: Timestamp.fromMillis(nowMs), auditId });
+    for (const r of sendTo) tx.set(db.doc('schools/' + r.schoolId + '/platformInbox/' + id), { kind: s.kind, title: csRender(s.title, { schoolName: r.name, planName: r.plan }), body: csRender(s.body, { schoolName: r.name, planName: r.plan }), at: Timestamp.fromMillis(nowMs) });
   });
-  return { ok: true, messageId: id, schools: picked.length };
+  return { ok: true, messageId: id, schools: sendTo.length };
 }
 
 exports.commsSendWatch = onSchedule({ schedule: '*/15 * * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
@@ -9125,6 +9127,150 @@ exports.adminGrowthSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async 
     await ref.update({ status: c.clean.status, updatedMs: nowMs }); await adminAudit(uid, email, 'growth-testimonial-status', '', 'Super Admin action: changed a testimonial status', { id, status: c.clean.status }); return { ok: true };
   }
   throw new HttpsError('invalid-argument', 'Choose settings, a score or a testimonial action.');
+});
+
+// --- messaging rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 5, batch C3 (SA-286 to SA-290): messaging bills typed in by the owner, a retry queue for scheduled messages that failed, which optional notices a school has switched off,
+// a consent log, and delivery and reading figures. Delivery is inside each school's own dashboard only: no email or text message provider is connected.
+const mqN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const mqClip = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const MQ_ESSENTIAL = ['renewal', 'payment', 'maintenance', 'storage']; const MQ_OPTIONAL = ['announcement', 'targeted'];
+const MQ_COST_CHANNELS = [['email', 'Email'], ['sms', 'Text message'], ['whatsapp', 'WhatsApp'], ['other', 'Other']]; const MQ_HOW = ['phone', 'whatsapp', 'email', 'visit', 'other'];
+const MQ_RETRY_MAX = 3; const MQ_BACKOFF_MS = 15 * 60000; const MQ_TRANSIENT = 'Something went wrong while sending'; const MQ_STUCK = 'did not finish';
+const mqDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+// A bill from an email, text message or WhatsApp provider. Whole rupees. The messages figure is how many messages the bill covers.
+function mqCostCheck(v, today) {
+  const x = v || {}; const provider = mqClip(x.provider, 60); const note = mqClip(x.note, 200); const date = String(x.date || '').trim();
+  const amount = typeof x.amount === 'string' && x.amount.trim() !== '' ? Number(x.amount) : x.amount; const messages = typeof x.messages === 'string' && x.messages.trim() !== '' ? Number(x.messages) : x.messages;
+  if (!MQ_COST_CHANNELS.some((c) => c[0] === x.channel)) return { ok: false, error: 'Choose email, text message, WhatsApp or other.' };
+  if (provider.length < 2) return { ok: false, error: 'Say who sent the bill.' };
+  if (!mqDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' }; if (date > today) return { ok: false, error: 'The date cannot be in the future.' };
+  if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) return { ok: false, error: 'The amount is whole rupees from 1 to 10,000,000.' };
+  if (!Number.isInteger(messages) || messages < 1 || messages > 100000000) return { ok: false, error: 'Say how many messages the bill covers (1 or more).' };
+  return { ok: true, clean: { channel: x.channel, provider, date, month: date.slice(0, 7), amount, messages, note } };
+}
+// costs: saved bills (voided ones are left out). inApp: { 'YYYY-MM': count } of messages sent inside the app, which cost nothing.
+function mqCostSummary(costs, months, inApp) {
+  const live = (costs || []).filter((c) => c && c.voided !== true);
+  const channels = MQ_COST_CHANNELS.map(([key, label]) => { const mine = live.filter((c) => c.channel === key); const spend = mine.reduce((t, c) => t + mqN(c.amount), 0); const messages = mine.reduce((t, c) => t + mqN(c.messages), 0); return { key, label, spend, messages, perMessage: messages > 0 ? Math.round(spend / messages * 100) / 100 : null }; });
+  const byMonth = months.map((m) => ({ month: m, spend: live.filter((c) => c.month === m).reduce((t, c) => t + mqN(c.amount), 0), inApp: mqN((inApp || {})[m]) }));
+  return { channels, months: byMonth, total: channels.reduce((t, c) => t + c.spend, 0), bills: live.length };
+}
+// A school may switch off announcements and targeted notices. Renewal, payment, maintenance and storage notices are essential and always go out.
+function mqPrefCheck(v) {
+  const x = v || {}; const schoolId = String(x.schoolId || '').trim(); const note = mqClip(x.note, 200);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(schoolId)) return { ok: false, error: 'Choose a school.' };
+  if (MQ_ESSENTIAL.includes(x.kind)) return { ok: false, error: 'Renewal, payment, maintenance and storage notices are essential and cannot be switched off.' };
+  if (!MQ_OPTIONAL.includes(x.kind)) return { ok: false, error: 'Choose announcements or targeted notices.' };
+  if (typeof x.optOut !== 'boolean') return { ok: false, error: 'Choose switch off or switch on.' };
+  if (!MQ_HOW.includes(x.how)) return { ok: false, error: 'Say how the school asked: phone, whatsapp, email, visit or other.' };
+  return { ok: true, clean: { schoolId, kind: x.kind, optOut: x.optOut, how: x.how, note } };
+}
+// picked: [{ schoolId, ... }]; prefs: { schoolId: ['announcement', ...] } of notices the school switched off. Only optional kinds can be skipped.
+function mqSkip(kind, prefs, picked) {
+  if (!MQ_OPTIONAL.includes(kind)) return { send: picked, skipped: [] };
+  const off = (r) => Array.isArray((prefs || {})[r.schoolId]) && prefs[r.schoolId].includes(kind);
+  return { send: picked.filter((r) => !off(r)), skipped: picked.filter(off) };
+}
+// items: scheduled messages { id, title, status, error, attempts, lastTryMs }. A failure that left nothing delivered is tried again up to 3 times, waiting 15, 30 and 45 minutes. Anything else waits for the owner.
+function mqRetryQueue(items, nowMs) {
+  const out = [];
+  for (const it of items || []) {
+    if (!it || it.status !== 'failed') continue; const attempts = mqN(it.attempts); const err = String(it.error || ''); const stuck = err.includes(MQ_STUCK); const transient = err.includes(MQ_TRANSIENT);
+    const nextMs = mqN(it.lastTryMs) + MQ_BACKOFF_MS * (attempts + 1);
+    let state = 'manual'; if (transient && attempts < MQ_RETRY_MAX) state = nowMs >= nextMs ? 'ready' : 'waiting';
+    out.push({ id: it.id, title: it.title || '', error: err, attempts, stuck, state, nextMs: state === 'waiting' ? nextMs : 0 });
+  }
+  return out;
+}
+// sent: [{ id, kind, atMs, recipients: [schoolId] }]; inbox: { 'messageId|schoolId': readAtMs or 0 when delivered and not yet read, absent when not delivered }.
+function mqAnalytics(sent, inbox, nowMs) {
+  const kinds = new Map(); const weeks = new Map(); const hours = []; let delivered = 0; let read = 0; let messages = 0; let checked = 0;
+  for (const m of sent || []) {
+    let d = 0; let r = 0; const waits = []; const rec = m.recipients || [];
+    for (const s of rec) { const k = m.id + '|' + s; if (!(k in (inbox || {}))) continue; d++; const at = mqN(inbox[k]); if (at > 0) { r++; waits.push(Math.max(0, (at - mqN(m.atMs)) / 3600000)); } }
+    const g = kinds.get(m.kind) || { kind: m.kind, messages: 0, delivered: 0, read: 0, checked: 0, waits: [] }; g.messages++; g.delivered += d; g.read += r; g.checked += rec.length; g.waits.push(...waits); kinds.set(m.kind, g);
+    const wk = Math.floor((nowMs - mqN(m.atMs)) / (7 * 86400000)); if (wk >= 0 && wk < 8) { const w = weeks.get(wk) || { weeksAgo: wk, messages: 0, delivered: 0, read: 0 }; w.messages++; w.delivered += d; w.read += r; weeks.set(wk, w); }
+    delivered += d; read += r; messages++; checked += rec.length; hours.push(...waits);
+  }
+  const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const mid = Math.floor(s.length / 2); return Math.round((s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2) * 10) / 10; };
+  const pct = (a, b) => (b > 0 ? Math.round(a / b * 100) : null);
+  return { total: { messages, checked, delivered, read, deliveredPct: pct(delivered, checked), readPct: pct(read, delivered), medianHoursToRead: median(hours) },
+    byKind: [...kinds.values()].map((g) => ({ kind: g.kind, messages: g.messages, delivered: g.delivered, read: g.read, deliveredPct: pct(g.delivered, g.checked), readPct: pct(g.read, g.delivered), medianHoursToRead: median(g.waits) })).sort((a, b) => b.messages - a.messages || a.kind.localeCompare(b.kind)),
+    weeks: [...weeks.values()].sort((a, b) => b.weeksAgo - a.weeksAgo) };
+}
+// --- messaging rules end ---
+
+async function mqLoadPrefs(ids) {
+  const out = {}; for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); const docs = part.length ? await db.getAll(...part.map((s) => db.doc('platformCommPrefs/' + s))) : []; docs.forEach((d, k) => { if (d.exists && Array.isArray(d.data().optOut)) out[part[k]] = d.data().optOut; }); }
+  return out;
+}
+
+exports.adminMessaging = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const months = revMonths(nowMs, 6);
+  const [costSnap, msgSnap, schedSnap, prefSnap, logSnap, sch] = await Promise.all([
+    db.collection('platformMsgCosts').orderBy('createdMs', 'desc').limit(301).get(), db.collection('platformMessages').orderBy('at', 'desc').limit(30).get(),
+    db.collection('platformScheduled').orderBy('createdMs', 'desc').limit(60).get(), db.collection('platformCommPrefs').limit(501).get(),
+    db.collection('platformCommLog').orderBy('atMs', 'desc').limit(40).get(), db.collection('schools').select('name', 'archived').limit(501).get()]);
+  const names = new Map(sch.docs.map((d) => [d.id, String(d.get('name') || d.id)]));
+  const sent = msgSnap.docs.map((d) => ({ id: d.id, kind: String(d.data().kind || ''), title: String(d.data().title || ''), atMs: nfMs(d.data().at), recipients: (Array.isArray(d.data().recipients) ? d.data().recipients : []).slice(0, 60) }));
+  const inbox = {}; for (const m of sent) { const docs = m.recipients.length ? await db.getAll(...m.recipients.map((s) => db.doc('schools/' + s + '/platformInbox/' + m.id))) : []; docs.forEach((x, i) => { if (x.exists) inbox[m.id + '|' + m.recipients[i]] = nfMs(x.data().readAt); }); }
+  const inApp = {}; for (const m of sent) { const k = new Date(m.atMs + 330 * 60000).toISOString().slice(0, 7); inApp[k] = (inApp[k] || 0) + 1; }
+  const costs = costSnap.docs.slice(0, 300).map((d) => ({ id: d.id, ...d.data() }));
+  const queue = mqRetryQueue(schedSnap.docs.map((d) => ({ id: d.id, ...d.data() })), nowMs);
+  const prefs = prefSnap.docs.slice(0, 500).map((d) => ({ schoolId: d.id, name: names.get(d.id) || d.id, optOut: Array.isArray(d.data().optOut) ? d.data().optOut : [], updatedMs: mqN(d.data().updatedMs) })).filter((p) => p.optOut.length);
+  return { costs: { items: costs.slice(0, 50), ...mqCostSummary(costs, months, inApp) }, queue, prefs, log: logSnap.docs.map((d) => ({ id: d.id, ...d.data() })), analytics: mqAnalytics(sent, inbox, nowMs),
+    schools: sch.docs.slice(0, 500).filter((d) => d.get('archived') !== true).map((d) => ({ id: d.id, name: names.get(d.id) })), essential: MQ_ESSENTIAL, optional: MQ_OPTIONAL, today: actDay(nowMs),
+    truncated: costSnap.size > 300 || sch.size > 500 || prefSnap.size > 500, note: 'Delivery figures cover the latest 30 messages and up to 60 schools each.', now: nowMs };
+});
+
+exports.adminMessagingSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const nowMs = Date.now(); const today = actDay(nowMs);
+  if (d.kind === 'costAdd') {
+    const c = mqCostCheck(d.item, today); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    const id = newEventId('MC'); await db.doc('platformMsgCosts/' + id).set({ ...c.clean, voided: false, createdMs: nowMs, byUid: uid, byEmail: email });
+    await adminAudit(uid, email, 'messaging-cost-added', '', 'Super Admin action: recorded a messaging bill', { id, channel: c.clean.channel, amount: c.clean.amount }); return { ok: true, id };
+  }
+  if (d.kind === 'costVoid') {
+    const id = mkId(d.id, 'MC'); if (!id) throw new HttpsError('invalid-argument', 'Unknown bill.');
+    const ref = db.doc('platformMsgCosts/' + id); const s = await ref.get(); if (!s.exists) throw new HttpsError('not-found', 'That bill no longer exists.');
+    await ref.update({ voided: true, voidedMs: nowMs }); await adminAudit(uid, email, 'messaging-cost-voided', '', 'Super Admin action: voided a messaging bill', { id }); return { ok: true };
+  }
+  if (d.kind === 'retryNow') {
+    const id = text(d.id, 40); if (!/^S-[A-Za-z0-9_-]+$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown scheduled message.');
+    await db.runTransaction(async (tx) => {
+      const ref = db.doc('platformScheduled/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'That scheduled message no longer exists.');
+      const x = s.data(); if (x.status !== 'failed') throw new HttpsError('failed-precondition', 'It is ' + x.status + ', so there is nothing to retry.');
+      if (String(x.error || '').includes(MQ_STUCK) && d.confirmStuck !== true) throw new HttpsError('failed-precondition', 'It may have been delivered to some schools before it stopped. Check the delivery report, then retry and confirm.');
+      tx.update(ref, { status: 'pending', sendAtMs: nowMs, attempts: mqN(x.attempts) + 1, lastTryMs: nowMs, lastError: String(x.error || '').slice(0, 200), error: '' });
+    });
+    await adminAudit(uid, email, 'messaging-retry', '', 'Super Admin action: retried a failed scheduled message', { id }); return { ok: true };
+  }
+  if (d.kind === 'prefSet') {
+    const c = mqPrefCheck(d.item); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    const sch = await db.doc('schools/' + c.clean.schoolId).get(); if (!sch.exists) throw new HttpsError('not-found', 'That school does not exist.');
+    const logId = newEventId('CL'); const ref = db.doc('platformCommPrefs/' + c.clean.schoolId);
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref); const list = cur.exists && Array.isArray(cur.data().optOut) ? cur.data().optOut.slice() : []; const has = list.includes(c.clean.kind);
+      if (c.clean.optOut === has) throw new HttpsError('failed-precondition', has ? 'That school has already switched this off.' : 'That school already receives this.');
+      const next = c.clean.optOut ? [...list, c.clean.kind] : list.filter((k) => k !== c.clean.kind);
+      tx.set(ref, { optOut: next, updatedMs: nowMs, byEmail: email });
+      tx.set(db.doc('platformCommLog/' + logId), { schoolId: c.clean.schoolId, schoolName: String(sch.data().name || c.clean.schoolId), kind: c.clean.kind, action: c.clean.optOut ? 'opt-out' : 'opt-in', how: c.clean.how, note: c.clean.note, atMs: nowMs, byEmail: email });
+    });
+    await adminAudit(uid, email, c.clean.optOut ? 'messaging-opt-out' : 'messaging-opt-in', c.clean.schoolId, 'Super Admin action: recorded a school notice choice', { kind: c.clean.kind, how: c.clean.how }); return { ok: true };
+  }
+  throw new HttpsError('invalid-argument', 'Choose a bill, a retry or a notice choice.');
+});
+
+// Every half hour, puts failed scheduled messages that delivered nothing back in line, up to 3 tries with a longer wait each time. The 15-minute sender then delivers them.
+exports.msgRetryRun = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => {
+  try {
+    const nowMs = Date.now(); const snap = await db.collection('platformScheduled').where('status', '==', 'failed').limit(50).get(); let n = 0;
+    for (const q of mqRetryQueue(snap.docs.map((d) => ({ id: d.id, ...d.data() })), nowMs).filter((x) => x.state === 'ready')) {
+      await db.runTransaction(async (tx) => { const ref = db.doc('platformScheduled/' + q.id); const s = await tx.get(ref); if (!s.exists || s.data().status !== 'failed') return; tx.update(ref, { status: 'pending', sendAtMs: nowMs, attempts: mqN(s.data().attempts) + 1, lastTryMs: nowMs, lastError: String(s.data().error || '').slice(0, 200), error: '' }); n++; });
+    }
+    if (n) logger.info('messages put back in line', n);
+  } catch (e) { logger.error('message retry failed', e); }
 });
 
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---

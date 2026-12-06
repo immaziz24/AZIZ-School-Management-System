@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 223 | 74.3% |
-| Partially completed | 55 | 18.3% |
-| Not started | 18 | 6.0% |
+| Partially completed | 60 | 20.0% |
+| Not started | 13 | 4.3% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
@@ -33,7 +33,7 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 60 | 4 | 0 | 1 | 0 | 92.3% |
 | 4 | 60 | 43 | 13 | 2 | 2 | 0 | 71.7% |
-| 5 | 50 | 5 | 30 | 15 | 0 | 0 | 10.0% |
+| 5 | 50 | 5 | 35 | 10 | 0 | 0 | 10.0% |
 
 ## By module
 
@@ -72,7 +72,7 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 31 Firebase FinOps and Cost Intelligence | 9 | 0 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 9 | 1 | 0 | 0 | 0 |
 | 33 Platform Quality and Release Management | 7 | 1 | 2 | 0 | 0 |
-| 34 Communication and Messaging Centre | 2 | 1 | 5 | 2 | 0 |
+| 34 Communication and Messaging Centre | 2 | 6 | 0 | 2 | 0 |
 | 35 Executive Business Intelligence | 0 | 10 | 0 | 0 | 0 |
 
 ## Capabilities listed more than once (tracked at each ID, counted once in effort)
