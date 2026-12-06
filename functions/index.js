@@ -8767,6 +8767,221 @@ exports.adminOwnerResetPrepare = onCall({ memory: '256MiB', timeoutSeconds: 60 }
 // ----- Mark 2, batch M2-B9 (SA-049): a real PDF file for an invoice, made on the server -----
 // The page is built here with plain PDF code (no extra package), using the standard Helvetica fonts. Only plain letters, numbers and
 // common marks are written (the rupee sign becomes "Rs"), so the file is the same on every computer.
+// =====================================================================================================================
+// Mark 5, batch C1 (SA-291 to SA-300): the executive view. One page for the owner: a scorecard against targets he sets, this month against last month,
+// the three kinds of account side by side, a simple projection, a growth simulator, a saved layout, a weekly or monthly saved report, a few plain-rule
+// recommendations and keyword answers to simple questions. Everything is worked out from records that already exist; nothing here writes to a school.
+// The recommendations and the question box are fixed rules and keyword matching, not an AI model, and the screen says so.
+// =====================================================================================================================
+// --- executive rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const EX_KPIS = [
+  { id: 'mrr', label: 'Monthly recurring revenue (Rs)', better: 'higher', max: 1000000000 },
+  { id: 'payingSchools', label: 'Paying schools', better: 'higher', max: 1000000 },
+  { id: 'collectedThisMonth', label: 'Collected this month (Rs)', better: 'higher', max: 1000000000 },
+  { id: 'trialRatePct', label: 'Trial conversion (%)', better: 'higher', max: 100 },
+  { id: 'churnRatePct', label: 'Churn (%)', better: 'lower', max: 100 },
+  { id: 'receivable', label: 'Money owed to you (Rs)', better: 'lower', max: 1000000000 },
+];
+const EX_WIDGETS = ['scorecard', 'periods', 'products', 'projections', 'recommendations'];
+const EX_FREQ = ['off', 'weekly', 'monthly'];
+const xvN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const exPct = (now, before) => (xvN(before) > 0 ? Math.round(((xvN(now) - xvN(before)) / xvN(before)) * 1000) / 10 : null);
+// Targets: a number per KPI, or empty for "no target". Anything else is refused so a typing mistake is never saved.
+function exTargetsClean(input) {
+  const out = {}; const src = input && typeof input === 'object' ? input : {};
+  for (const k of EX_KPIS) {
+    const raw = src[k.id]; if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > k.max) return { ok: false, error: k.label + ' must be a number from 0 to ' + k.max + ', or left empty.' };
+    out[k.id] = Math.round(n * 100) / 100;
+  }
+  return { ok: true, targets: out };
+}
+// Layout: which blocks to show, in this order, and how often a report is saved.
+function exLayoutClean(input) {
+  const src = input && typeof input === 'object' ? input : {}; const widgets = [];
+  for (const w of Array.isArray(src.widgets) ? src.widgets : []) if (EX_WIDGETS.includes(w) && !widgets.includes(w)) widgets.push(w);
+  if (!widgets.length) return { ok: false, error: 'Keep at least one block on the page.' };
+  const frequency = src.frequency === undefined ? 'off' : src.frequency;
+  if (!EX_FREQ.includes(frequency)) return { ok: false, error: 'Report frequency must be off, weekly or monthly.' };
+  return { ok: true, layout: { widgets, frequency } };
+}
+// Each KPI against its target. Within 10% of the target in the wrong direction is "near".
+function exScorecard(values, targets) {
+  return EX_KPIS.map((k) => {
+    const value = xvN(values && values[k.id]); const has = targets && targets[k.id] !== undefined; const target = has ? xvN(targets[k.id]) : null;
+    let status = 'no-target'; let pctOfTarget = null;
+    if (has) {
+      pctOfTarget = target > 0 ? Math.round((value / target) * 100) : null;
+      const ok = k.better === 'higher' ? value >= target : value <= target;
+      const near = k.better === 'higher' ? value >= target * 0.9 : value <= target * 1.1;
+      status = ok ? 'on-track' : near ? 'near' : 'behind';
+    }
+    return { id: k.id, label: k.label, better: k.better, value, target, status, pctOfTarget };
+  });
+}
+// Six months of money collected, new paying schools and business expenses, with this month against last month and the last three months against the three before.
+function exPeriods(months, expensesByMonth) {
+  const rows = (months || []).map((m) => { const spent = xvN(expensesByMonth && expensesByMonth[m.month]); return { month: m.month, collected: xvN(m.collected), newSubscriptions: xvN(m.newSubscriptions), expenses: spent, net: xvN(m.collected) - spent }; });
+  const n = rows.length; const cur = rows[n - 1] || null; const prev = rows[n - 2] || null;
+  const sum = (a, f) => a.reduce((t, r) => t + r[f], 0);
+  const recent = rows.slice(-3); const before = rows.slice(-6, -3);
+  return {
+    months: rows,
+    thisMonth: cur, lastMonth: prev,
+    changes: cur && prev ? { collectedPct: exPct(cur.collected, prev.collected), expensesPct: exPct(cur.expenses, prev.expenses), newSubscriptions: cur.newSubscriptions - prev.newSubscriptions } : null,
+    threeMonths: before.length === 3 ? { recent: sum(recent, 'collected'), before: sum(before, 'collected'), changePct: exPct(sum(recent, 'collected'), sum(before, 'collected')) } : null,
+  };
+}
+// A straight line through the months we have (needs at least three), carried forward. It is a trend, not a promise.
+function exProject(series, ahead) {
+  const ys = (series || []).map(xvN); const n = ys.length; const steps = Math.max(1, Math.min(12, Math.floor(xvN(ahead)) || 6));
+  if (n < 3 || ys.every((y) => y === 0)) return { ok: false, note: 'Needs at least 3 months with some figures before a trend can be drawn.', points: [] };
+  const xs = ys.map((_, i) => i); const mx = (n - 1) / 2; const my = ys.reduce((t, y) => t + y, 0) / n;
+  let num = 0; let den = 0; for (let i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+  const slope = den ? num / den : 0; const base = my - slope * mx;
+  const points = []; for (let i = 1; i <= steps; i++) points.push(Math.max(0, Math.round(base + slope * (n - 1 + i))));
+  return { ok: true, slope: Math.round(slope), points, note: 'A straight-line trend through the last ' + n + ' months. It does not know about price changes, seasons or one-off payments.' };
+}
+// What if: new paying schools each month, a churn percentage and a price change. Month by month recurring revenue.
+function exSimulate(input) {
+  const d = input || {}; const num = (v) => (v === undefined || v === null || String(v).trim() === '' ? NaN : Number(v));
+  const mrr = num(d.mrr); const schools = num(d.payingSchools); const add = num(d.newPerMonth); const churn = num(d.churnPct); const price = num(d.priceChangePct); const months = num(d.months);
+  if (![mrr, schools, add, churn, price, months].every(Number.isFinite)) return { ok: false, error: 'Fill in every box with a number.' };
+  if (mrr < 0 || mrr > 1e9 || schools < 0 || schools > 1e6 || !Number.isInteger(schools)) return { ok: false, error: 'Current revenue and paying schools must be whole, positive numbers.' };
+  if (add < 0 || add > 1000) return { ok: false, error: 'New paying schools per month must be from 0 to 1000.' };
+  if (churn < 0 || churn > 100) return { ok: false, error: 'Churn must be from 0 to 100 percent.' };
+  if (price < -90 || price > 500) return { ok: false, error: 'Price change must be from -90 to 500 percent.' };
+  if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, error: 'Months must be a whole number from 1 to 36.' };
+  const arps = (schools ? mrr / schools : 0) * (1 + price / 100); let s = schools; const out = [];
+  for (let m = 1; m <= months; m++) { s = s * (1 - churn / 100) + add; out.push({ month: m, schools: Math.round(s * 10) / 10, mrr: Math.round(s * arps) }); }
+  const last = out[out.length - 1];
+  return { ok: true, points: out, endMrr: last.mrr, endSchools: last.schools, change: last.mrr - Math.round(mrr), note: 'Average price per school stays at ' + Math.round(arps) + ' Rs. It is a what-if, not a forecast.' };
+}
+// The three kinds of account side by side. Tuition and coaching accounts are not billed through the school invoices yet, so no money is shown for them.
+function exProducts(rev) {
+  const free = (rev && rev.freeAccounts) || { tuition: 0, coaching: 0 };
+  return [
+    { kind: 'School', accounts: xvN(rev && rev.payingSchools) + xvN(rev && rev.trial && rev.trial.inTrial), paying: xvN(rev && rev.payingSchools), trials: xvN(rev && rev.trial && rev.trial.inTrial), mrr: xvN(rev && rev.mrr) },
+    { kind: 'Tuition teacher', accounts: xvN(free.tuition), paying: 0, trials: 0, mrr: null },
+    { kind: 'Coaching centre', accounts: xvN(free.coaching), paying: 0, trials: 0, mrr: null },
+  ];
+}
+// Plain rules. Each one says what was seen and what to look at; none of it is a model's guess.
+function exRecommend(kpis, scorecard, rev) {
+  const out = []; const k = kpis || {};
+  if (xvN(k.receivable) > 0) out.push({ level: xvN(k.mrr) > 0 && xvN(k.receivable) >= xvN(k.mrr) * 0.5 ? 'act' : 'watch', text: 'Rs ' + Math.round(xvN(k.receivable)) + ' is owed to you. Send payment reminders from Reminders and delivery.' });
+  if (xvN(k.churnRatePct) > 5) out.push({ level: 'act', text: 'Churn is ' + xvN(k.churnRatePct) + '%. Look at the schools that cancelled and ask why.' });
+  const trials = xvN(rev && rev.trial && rev.trial.inTrial);
+  if (trials > 0) out.push({ level: 'watch', text: trials + ' school(s) are on a trial. Follow up before the trial ends.' });
+  for (const s of scorecard || []) if (s.status === 'behind') out.push({ level: 'watch', text: s.label + ' is ' + s.value + ' against a target of ' + s.target + '.' });
+  if (!xvN(k.payingSchools) && (xvN(rev && rev.freeAccounts && rev.freeAccounts.tuition) + xvN(rev && rev.freeAccounts && rev.freeAccounts.coaching)) > 0) out.push({ level: 'watch', text: 'No school pays yet. Tuition and coaching accounts are free accounts.' });
+  if (!out.length) out.push({ level: 'ok', text: 'Nothing needs attention right now.' });
+  return out;
+}
+// Keyword answers to a few plain questions. It matches words; it does not understand sentences.
+function exAnswer(question, d) {
+  const q = String(question || '').toLowerCase().trim().slice(0, 200); const k = (d && d.kpis) || {};
+  if (!q) return { ok: false, text: 'Type a short question, for example "what is my MRR" or "how much is overdue".' };
+  const rs = (n) => 'Rs ' + Math.round(xvN(n));
+  const rules = [
+    [/(^|\W)arr(\W|$)|annual/, () => 'Annual recurring revenue is ' + rs(xvN(k.mrr) * 12) + ' (monthly recurring revenue times 12).'],
+    [/mrr|monthly recurring|recurring revenue/, () => 'Monthly recurring revenue is ' + rs(k.mrr) + ' from ' + xvN(k.payingSchools) + ' paying school(s).'],
+    [/churn|cancel/, () => 'Churn is ' + xvN(k.churnRatePct) + '%.'],
+    [/trial|conversion|convert/, () => 'Trial conversion is ' + xvN(k.trialRatePct) + '%, with ' + xvN(d && d.trialsNow) + ' school(s) on a trial now.'],
+    [/overdue|owe|receivable|unpaid|pending/, () => rs(k.receivable) + ' is owed to you.'],
+    [/collect|income|paid this|revenue this|this month/, () => rs(k.collectedThisMonth) + ' was collected this month.'],
+    [/expense|cost|spend|spent|profit/, () => 'Business expenses this month are ' + rs(d && d.expensesThisMonth) + '; collected minus expenses is ' + rs(xvN(k.collectedThisMonth) - xvN(d && d.expensesThisMonth)) + '.'],
+    [/tuition/, () => xvN(d && d.tuition) + ' tuition account(s).'],
+    [/coaching/, () => xvN(d && d.coaching) + ' coaching centre account(s).'],
+    [/school|paying|customer/, () => xvN(k.payingSchools) + ' paying school(s) and ' + xvN(d && d.trialsNow) + ' on a trial.'],
+  ];
+  for (const [re, f] of rules) if (re.test(q)) return { ok: true, text: f() };
+  return { ok: false, text: 'I can only answer about MRR, ARR, churn, trials, money owed, money collected, expenses, schools, tuition and coaching accounts.' };
+}
+// Weekly reports are saved on Monday, monthly ones on the 1st (India time).
+function exReportDue(frequency, nowMs) {
+  const ist = new Date(xvN(nowMs) + 330 * 60000);
+  return (frequency === 'weekly' && ist.getUTCDay() === 1) || (frequency === 'monthly' && ist.getUTCDate() === 1);
+}
+// --- executive rules end ---
+
+async function execBuild(nowMs) {
+  const months6 = revMonths(nowMs, 6);
+  const [data, expSnap, tgt, lay] = await Promise.all([
+    loadRevenueSchools(),
+    db.collection('platformExpenses').where('month', '>=', months6[0]).where('month', '<=', months6[5]).limit(5001).get(),
+    db.doc('platformExec/targets').get(), db.doc('platformExec/layout').get(),
+  ]);
+  const rev = revAggregate({ schools: data.schools, institutions: data.institutions, nowMs });
+  const expenses = {}; for (const d of expSnap.docs.slice(0, 5000)) { const x = d.data(); if (x.voided === true) continue; expenses[x.month] = (expenses[x.month] || 0) + xvN(x.amount); }
+  const kpis = { mrr: rev.mrr, payingSchools: rev.payingSchools, collectedThisMonth: rev.collectedThisMonth, trialRatePct: rev.trial.ratePct, churnRatePct: rev.churn.ratePct, receivable: rev.receivable };
+  const targets = tgt.exists ? tgt.data().targets || {} : {};
+  const layout = lay.exists ? { widgets: Array.isArray(lay.data().widgets) ? lay.data().widgets : EX_WIDGETS.slice(), frequency: EX_FREQ.includes(lay.data().frequency) ? lay.data().frequency : 'off' } : { widgets: EX_WIDGETS.slice(), frequency: 'off' };
+  const periods = exPeriods(rev.months, expenses); const scorecard = exScorecard(kpis, targets);
+  return {
+    kpis, targets, layout, scorecard, periods, products: exProducts(rev),
+    projections: { revenue: exProject(periods.months.map((m) => m.collected), 6), expenses: exProject(periods.months.map((m) => m.expenses), 6) },
+    recommendations: exRecommend(kpis, scorecard, rev),
+    answerBase: { kpis, trialsNow: rev.trial.inTrial, expensesThisMonth: periods.thisMonth ? periods.thisMonth.expenses : 0, tuition: rev.freeAccounts.tuition, coaching: rev.freeAccounts.coaching },
+    truncated: data.truncated || expSnap.size > 5000, incompleteSchools: data.incomplete, now: nowMs,
+  };
+}
+const execSnapshot = (b, day, kind, by) => ({ day, kind, by, kpis: b.kpis, scorecard: b.scorecard.map((s) => ({ id: s.id, value: s.value, target: s.target, status: s.status })), thisMonth: b.periods.thisMonth, recommendations: b.recommendations.slice(0, 6), createdAt: Timestamp.now() });
+
+exports.adminExecutive = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const b = await execBuild(Date.now());
+  const rep = await db.collection('platformExecReports').orderBy('day', 'desc').limit(12).get();
+  const { answerBase, ...out } = b;
+  return { ...out, reports: rep.docs.map((d) => { const x = d.data(); return { id: d.id, day: x.day, kind: x.kind, by: x.by, kpis: x.kpis, scorecard: x.scorecard, thisMonth: x.thisMonth, recommendations: x.recommendations }; }) };
+});
+
+// Saves the targets or the layout, or saves a report right now. Only the owner reaches it, the entries are cleaned first, and each change is written to the audit log.
+exports.adminExecutiveSet = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {};
+  if (d.kind === 'targets') {
+    const c = exTargetsClean(d.targets); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    await db.doc('platformExec/targets').set({ targets: c.targets, byUid: uid, byEmail: email, at: Timestamp.now() });
+    await adminAudit(uid, email, 'executive-targets', '', 'Super Admin action: set executive targets', c.targets); return { ok: true, targets: c.targets };
+  }
+  if (d.kind === 'layout') {
+    const c = exLayoutClean(d.layout); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    await db.doc('platformExec/layout').set({ ...c.layout, byUid: uid, byEmail: email, at: Timestamp.now() });
+    await adminAudit(uid, email, 'executive-layout', '', 'Super Admin action: set executive layout', c.layout); return { ok: true, layout: c.layout };
+  }
+  if (d.kind === 'reportNow') {
+    const nowMs = Date.now(); const b = await execBuild(nowMs); const day = actDay(nowMs);
+    const id = day + '-now-' + String(nowMs).slice(-5);
+    await db.doc('platformExecReports/' + id).set(execSnapshot(b, day, 'manual', email));
+    await adminAudit(uid, email, 'executive-report', '', 'Super Admin action: saved an executive report', { id }); return { ok: true, id };
+  }
+  throw new HttpsError('invalid-argument', 'Choose targets, layout or report.');
+});
+
+exports.adminExecutiveSimulate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const r = exSimulate(request.data); if (!r.ok) throw new HttpsError('invalid-argument', r.error); return r;
+});
+
+exports.adminExecutiveAsk = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const q = String((request.data || {}).question || ''); if (!q.trim()) return exAnswer('', null);
+  return exAnswer(q, (await execBuild(Date.now())).answerBase);
+});
+
+// Saves the weekly (Monday) or monthly (1st) executive report in the morning when the owner switched it on, and keeps the newest 24.
+exports.execReportRun = onSchedule({ schedule: '10 6 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
+  const nowMs = Date.now(); const lay = await db.doc('platformExec/layout').get(); const freq = lay.exists ? lay.data().frequency : 'off';
+  if (!exReportDue(freq, nowMs)) return;
+  const day = actDay(nowMs); const ref = db.doc('platformExecReports/' + day + '-auto');
+  if ((await ref.get()).exists) return;
+  await ref.set(execSnapshot(await execBuild(nowMs), day, freq, 'automatic'));
+  const old = await db.collection('platformExecReports').orderBy('day', 'desc').offset(24).limit(50).get();
+  if (!old.empty) { const batch = db.batch(); old.docs.forEach((d) => batch.delete(d.ref)); await batch.commit(); }
+  logger.info('executive report saved', day);
+});
+
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
 const pdfClean = (v, max) => String(v === null || v === undefined ? '' : v).replace(/₹/g, 'Rs ').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E]/g, '?').slice(0, max || 200);
 const pdfEsc = (s) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');

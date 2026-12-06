@@ -16,14 +16,14 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 217 | 72.3% |
-| Partially completed | 46 | 15.3% |
-| Not started | 33 | 11.0% |
+| Verified completed | 223 | 74.3% |
+| Partially completed | 50 | 16.7% |
+| Not started | 23 | 7.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 217 / 300 = **72.3%**.
+Overall verified percentage = 223 / 300 = **74.3%**.
 
 ## By mark
 
@@ -32,8 +32,8 @@ Overall verified percentage = 217 / 300 = **72.3%**.
 | 1 | 60 | 56 | 4 | 0 | 0 | 0 | 93.3% |
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 60 | 4 | 0 | 1 | 0 | 92.3% |
-| 4 | 60 | 37 | 19 | 2 | 2 | 0 | 61.7% |
-| 5 | 50 | 5 | 15 | 30 | 0 | 0 | 10.0% |
+| 4 | 60 | 43 | 13 | 2 | 2 | 0 | 71.7% |
+| 5 | 50 | 5 | 25 | 20 | 0 | 0 | 10.0% |
 
 ## By module
 
@@ -49,7 +49,7 @@ Overall verified percentage = 217 / 300 = **72.3%**.
 | 08 Theme Marketplace | 6 | 0 | 0 | 0 | 0 |
 | 09 Feature Access & Permissions | 8 | 0 | 0 | 0 | 0 |
 | 10 Cloud Storage & Usage | 7 | 1 | 0 | 0 | 0 |
-| 11 Firebase & Infrastructure Monitoring | 0 | 6 | 0 | 0 | 0 |
+| 11 Firebase & Infrastructure Monitoring | 5 | 1 | 0 | 0 | 0 |
 | 12 Security & Audit Logs | 7 | 1 | 0 | 0 | 0 |
 | 13 Backup & Disaster Recovery | 2 | 4 | 0 | 0 | 0 |
 | 14 Customer Support & Tickets | 5 | 1 | 0 | 0 | 0 |
@@ -71,9 +71,9 @@ Overall verified percentage = 217 / 300 = **72.3%**.
 | 30 Marketing and Customer Growth | 3 | 2 | 5 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 9 | 0 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 9 | 1 | 0 | 0 | 0 |
-| 33 Platform Quality and Release Management | 6 | 2 | 2 | 0 | 0 |
+| 33 Platform Quality and Release Management | 7 | 1 | 2 | 0 | 0 |
 | 34 Communication and Messaging Centre | 2 | 1 | 5 | 2 | 0 |
-| 35 Executive Business Intelligence | 0 | 0 | 10 | 0 | 0 |
+| 35 Executive Business Intelligence | 0 | 10 | 0 | 0 | 0 |
 
 ## Capabilities listed more than once (tracked at each ID, counted once in effort)
 
