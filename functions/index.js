@@ -6357,8 +6357,9 @@ async function smWarnSchool(schoolId, row, nowMs) {
   const full = row.level === 'over'; const title = full ? 'Your storage is full' : row.level === 'high' ? 'Your storage is almost full' : 'Your storage is getting full';
   const body = 'Your school has used ' + row.pct + '% of its storage allowance (' + row.usedMb + ' of ' + row.limitMb + ' MB).' + (full ? ' New files may be refused until space is freed or the allowance is raised.' : ' Please delete files you no longer need or ask AZIZ support for more storage.');
   const id = 'M-STOR-' + row.level.toUpperCase() + '-' + smDay(nowMs).replace(/-/g, '');
-  await db.doc('platformMessages/' + id + '-' + schoolId.slice(0, 20)).set({ kind: 'storage', title, body, audience: 'Automatic storage warning', recipients: [schoolId], by: 'system', at: Timestamp.fromMillis(nowMs) });
-  await db.doc('schools/' + schoolId + '/platformInbox/' + id).set({ kind: 'storage', title, body, at: Timestamp.fromMillis(nowMs) });
+  const msgId = id + '-' + schoolId.slice(0, 20); // the inbox copy uses the same id, so Delivery tracking can find it
+  await db.doc('platformMessages/' + msgId).set({ kind: 'storage', title, body, audience: 'Automatic storage warning', recipients: [schoolId], by: 'system', at: Timestamp.fromMillis(nowMs) });
+  await db.doc('schools/' + schoolId + '/platformInbox/' + msgId).set({ kind: 'storage', title, body, at: Timestamp.fromMillis(nowMs) });
 }
 // Counts one school, saves the count, and remembers the level it had before so a change can be shown.
 async function smMeasureOne(schoolId, nowMs) {
@@ -8067,7 +8068,7 @@ exports.adminInstitutionPrivateAccess = onCall({ memory: '256MiB', timeoutSecond
   await adminAudit(uid, email, 'private-access-' + kind, tenantId, why.reason, { kind });
   if (kind === 'students') {
     const s = await ref.collection('students').limit(100).get();
-    return { kind, items: s.docs.map((d) => ({ id: d.id, name: d.data().name, className: d.data().className, guardianName: d.data().guardianName, guardianMobile: d.data().guardianMobile, status: d.data().status })), logged: true };
+    return { kind, items: s.docs.map((d) => ({ id: d.id, name: d.data().name, className: d.data().className, guardianName: d.data().guardianName, guardianMobile: maskPhone(d.data().guardianMobile), status: d.data().status })), logged: true, masked: true };
   }
   const p = await ref.collection('payments').limit(100).get();
   return { kind, items: p.docs.map((d) => ({ id: d.id, receiptNo: d.data().receiptNo, amountPaise: d.data().amountPaise, method: d.data().method, paidOn: d.data().paidOn, status: d.data().status })).sort((a, b) => (a.paidOn < b.paidOn ? 1 : -1)), logged: true };

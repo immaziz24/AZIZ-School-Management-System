@@ -35,3 +35,11 @@ test('SA-085: new uploads are refused over the allowance by the Storage rules, a
 test('SA-114: a support ticket cannot be closed without a reply to the school', () => {
   const a = read('public/admin.mjs'); const i = a.indexOf("v.status === 'closed' && !String(v.reply"); assert.ok(i > 0); assert.ok(i < a.indexOf("batch.update(doc(db, 'supportTickets'"));
 });
+test('SA-267: private student records show guardian phone numbers masked, not in full', () => {
+  const b = bodyOf('adminInstitutionPrivateAccess'); assert.ok(/guardianMobile: maskPhone\(d\.data\(\)\.guardianMobile\)/.test(b)); assert.ok(!/guardianMobile: d\.data\(\)\.guardianMobile/.test(b));
+  const m = src.match(/const maskPhone = [^\n]+/); assert.ok(m); const maskPhone = new Function(m[0] + '; return maskPhone;')(); assert.equal(maskPhone('9830696872'), '********72'); assert.equal(maskPhone(''), '');
+});
+test('SA-120: the storage warning inbox copy uses the same id as the sent message, so Delivery tracking can find it', () => {
+  const i = src.indexOf('async function smWarnSchool'); const body = src.slice(i, src.indexOf('async function smMeasureOne', i));
+  assert.ok(/const msgId = /.test(body) && /platformMessages\/' \+ msgId/.test(body) && /platformInbox\/' \+ msgId/.test(body));
+});
