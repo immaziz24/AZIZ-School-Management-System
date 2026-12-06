@@ -249,7 +249,10 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.email)).data.perms == request.resource.data.perms
         && getAfter(/databases/$(database)/documents/staffInvites/$(request.resource.data.email)).data.status == 'accepted'
         && existsAfter(/databases/$(database)/documents/platformAudit/$(request.resource.data.auditId));
+      // The status (and when it was revoked) is changed only by the server function adminStaffSetStatus, which also signs the person out everywhere.
+      // A direct write from the browser may change the role and permissions, never revoke or restore.
       allow update: if isPlatformAdmin() && validStaffMember(nd()) && request.resource.data.email == resource.data.email
+        && request.resource.data.status == resource.data.status && request.resource.data.get('revokedAt', null) == resource.data.get('revokedAt', null)
         && request.resource.data.joinedAt == resource.data.joinedAt && request.resource.data.changedAt == request.time
         && existsAfter(/databases/$(database)/documents/platformAudit/$(request.resource.data.auditId));
     }

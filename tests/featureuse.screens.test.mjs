@@ -8,7 +8,7 @@ const screen = read('public/features-use-admin.mjs'); const admin = read('public
 
 test('SA-206 to SA-210: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runner', () => {
   assert.match(admin, /name === 'featureuse'\) \{ const m = await import\('\.\/features-use-admin\.mjs\?v=[^']+'\); await m\.viewFeatureUse\(/); assert.match(admin, /featureuse: 'Feature usage'/);
-  assert.match(html, /data-r="featureuse" href="#\/featureuse"/); assert.match(html, /admin\.mjs\?v=batch-137/); assert.match(htaccess, /\|features-use-admin\\\.mjs/); assert.match(cmd, /tests\/featureuse\.test\.mjs tests\/featureuse\.screens\.test\.mjs/);
+  assert.match(html, /data-r="featureuse" href="#\/featureuse"/); assert.match(html, /admin\.mjs\?v=batch-13[7-9]/); assert.match(htaccess, /\|features-use-admin\\\.mjs/); assert.match(cmd, /tests\/featureuse\.test\.mjs tests\/featureuse\.screens\.test\.mjs/);
 });
 test('the screen calls only the two owner functions, uses only actions the server knows, and never reads or writes the database from the browser', () => {
   assert.deepEqual([...new Set([...screen.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))].sort(), ['adminFeatureUsage', 'adminFeatureUsageSet']);

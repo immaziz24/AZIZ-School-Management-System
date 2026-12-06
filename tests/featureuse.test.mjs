@@ -46,7 +46,7 @@ test('SA-209: a request needs a title and a known status, and votes are ranked w
 });
 
 test('SA-206 to SA-210: the owner functions check the owner, never take a reason box, audit every change, and keep new code before the invoice block', () => {
-  const at = src.indexOf('async function fuBuild'); const end = src.indexOf('// --- invoice pdf begin'); assert.ok(at > 0 && end > at); const code = src.slice(at, end);
+  const at = src.indexOf('async function fuBuild'); const end = src.indexOf('// Mark 5, batch D'); assert.ok(at > 0 && end > at); const code = src.slice(at, end);
   assert.equal((code.match(/requirePlatformAdmin\(request\)/g) || []).length, 2); assert.doesNotMatch(code, /d\.reason|data\.reason/);
   for (const a of ['feedback-added', 'feedback-voided', 'feature-request-saved', 'feature-request-status']) assert.match(code, new RegExp("adminAudit\\(uid, email, '" + a + "'")); assert.match(code, /'feature-vote-added' : 'feature-vote-removed'/);
 });

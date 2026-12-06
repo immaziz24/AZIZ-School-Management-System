@@ -727,6 +727,7 @@ exports.sendTestEmail = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (
   const to = request.auth.token.email;
   if (!to) return { ok: false, error: 'Your account has no email address.' };
   const result = await sendEmail({ to, subject: 'AZIZ test email', text: 'This is a test email from the AZIZ Super Admin panel. If you can read it, platform email works.' });
+  await db.doc('platformJobs/emailTest').set({ ok: result.ok === true, to, atMs: Date.now(), error: String(result.error || result.hint || '').slice(0, 200) }).catch(() => {});
   return { ...result, to };
 });
 
@@ -794,44 +795,9 @@ exports.triageOpenTickets = onCall({ memory: '256MiB', timeoutSeconds: 180 }, as
   return { done, by };
 });
 
-// Failed-payment follow-up. When the platform records a failed payment attempt on an invoice that is still unpaid, the school gets a payment notice
-// in its dashboard (and an email to its owner when email is set up): the day after the next run, then every 3 days, at most 3 times, and never once
-// the invoice is paid or the failed attempt is more than 14 days old. It never takes a payment. The result is saved to platformJobs/followups.
-async function followUpRun() {
-  const ref = db.doc('platformJobs/followups');
-  const items = ((await ref.get()).data() || {}).items || {};
-  const schools = await db.collection('schools').select().get();
-  let sent = 0; let emailed = 0;
-  for (const school of schools.docs) {
-    try {
-      const unpaid = await db.collection('schools/' + school.id + '/invoices').where('status', 'in', ['due', 'overdue']).get();
-      for (const invoice of unpaid.docs) {
-        const data = invoice.data();
-        const failed = await invoice.ref.collection('payments').where('status', '==', 'failed').get();
-        if (failed.empty) continue;
-        const latest = Math.max(...failed.docs.map((entry) => (entry.data().at && entry.data().at.toMillis ? entry.data().at.toMillis() : 0)));
-        if (!latest || Date.now() - latest > 14 * 86400000) continue;
-        const balance = Math.max(0, (Number(data.amount) || 0) - (Number(data.amountPaid) || 0));
-        const key = school.id + '_' + invoice.id;
-        const seen = items[key] || { n: 0, last: 0 };
-        if (balance <= 0 || seen.n >= 3 || (seen.n > 0 && Date.now() - seen.last < 3 * 86400000)) continue;
-        const title = seen.n >= 2 ? 'Final reminder: payment for invoice ' + invoice.id : 'A payment for invoice ' + invoice.id + ' did not go through';
-        const text = 'A payment attempt for invoice ' + invoice.id + ' did not go through. The balance still due is Rs ' + balance + (data.dueOn ? ' (due ' + data.dueOn + ')' : '') +
-          '. Please pay using the instructions on the invoice, or contact AZIZ support if you already paid.';
-        const id = 'M-AUTO-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
-        await db.doc('platformMessages/' + id).set({ kind: 'payment', title, body: text, audience: 'Automatic follow-up', recipients: [school.id], by: 'system', at: Timestamp.now() });
-        await db.doc('schools/' + school.id + '/platformInbox/' + id).set({ kind: 'payment', title, body: text, at: Timestamp.now() });
-        items[key] = { n: seen.n + 1, last: Date.now() };
-        sent += 1;
-        const owners = await db.collection('invites').where('schoolId', '==', school.id).where('role', '==', 'owner').get();
-        const to = owners.docs.map((entry) => entry.data().email).find(Boolean);
-        if (to && (await sendEmail({ to, subject: title, text })).ok) emailed += 1;
-      }
-    } catch (error) { logger.error('Payment follow-up failed for ' + school.id, error); }
-  }
-  await ref.set({ items, at: Timestamp.now(), sent, emailed });
-  return { sent, emailed };
-}
+// Failed-payment follow-up and renewal reminders (SA-146, SA-145). The notices are decided by the rules in the "automation rules" block further down. With "review first"
+// (the default) the daily run only puts each notice in a queue for the super admin to send or skip; with "send automatically" it sends them as before.
+// It never takes a payment. followUpRun itself is defined with the rest of that block.
 exports.paymentFollowUp = onSchedule({ schedule: '0 10 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { await followUpRun(); });
 exports.runFollowUpNow = onCall({ memory: '256MiB', timeoutSeconds: 300 }, async (request) => { await requireAdmin(request); return followUpRun(); });
 
@@ -9481,6 +9447,406 @@ exports.adminFeatureUsageSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
     await adminAudit(uid, email, d.on ? 'feature-vote-added' : 'feature-vote-removed', voterKey, 'Super Admin action: recorded an account vote', { requestId: id }); return { ok: true };
   }
   throw new HttpsError('invalid-argument', 'Choose feedback, a request or a vote.');
+});
+
+
+// =====================================================================================================================================
+// Mark 5, batch D (SA-127 to SA-132, SA-135, SA-143, SA-145 to SA-150): reports made on the server, an email key check, scoped support
+// access, a review queue for automatic notices, and signals (anomalies, churn, health, ticket sorting) with a review workflow.
+// =====================================================================================================================================
+
+// ---- Reports and exports (SA-127 to SA-132): built on the server, scope-checked, audited, and kept as a download that expires ----
+// --- report rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const RP_TABS = { schools: '', subscriptions: 'finance', revenue: 'finance', storage: '', support: 'support' };
+const RP_HOURS = 24; const RP_MAX_CHARS = 600000; const RP_MAX_ROWS = 5000;
+const rpN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+// A report is allowed for the super admin, or for staff who hold the permission that tab needs. Schools and storage reports are for the super admin only.
+const rpAllowed = (tab, who) => Object.prototype.hasOwnProperty.call(RP_TABS, tab) && !!who && (who.admin === true || (RP_TABS[tab] !== '' && !!who.perms && who.perms[RP_TABS[tab]] === true));
+const rpMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'string' ? (Date.parse(v) || 0) : 0);
+const rpDayText = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : rpMs(v) ? new Date(rpMs(v)).toISOString().slice(0, 10) : '');
+const rpStatus = (s) => (s.archived ? 'archived' : (s.billing && s.billing.status) || 'no plan');
+const rpMb = (s) => Math.max(rpN(s.usage && s.usage.storageMb), rpN(s.billing && s.billing.storageCheckedMb));
+const rpOwing = (i) => (i.status === 'paid' ? 0 : Math.max(0, rpN(i.amount) - rpN(i.amountPaid)));
+const rpPct = (a, b) => (b > 0 ? Math.round(a / b * 100) : 0);
+// d.schools: [{ id, name, archived, billing, usage, invoices }], d.tickets: [{ schoolId, status, priority, dueOn, createdOn }]. Returns the same table the screen shows.
+function rpBuild(tab, d, day) {
+  const schools = (d && d.schools) || []; const live = schools.filter((s) => !s.archived);
+  if (tab === 'support') {
+    const nameOf = (id) => { const s = schools.find((x) => x.id === id); return s ? s.name : id; }; const by = new Map();
+    for (const t of (d && d.tickets) || []) {
+      const row = by.get(t.schoolId) || { open: 0, closed: 0, hot: 0, late: 0, oldest: '' };
+      if (t.status === 'closed') row.closed += 1; else { row.open += 1; if (t.priority === 'urgent' || t.priority === 'high') row.hot += 1; if (t.dueOn && t.dueOn < day) row.late += 1; const c = String(t.createdOn || ''); if (!row.oldest || c < row.oldest) row.oldest = c; }
+      by.set(t.schoolId, row);
+    }
+    const rows = [...by.entries()].sort((a, b) => b[1].open - a[1].open || String(a[0]).localeCompare(String(b[0]))).map(([id, r]) => [nameOf(id), r.open, r.closed, r.hot, r.late, r.oldest]); const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+    return { title: 'Support report', header: ['School', 'Open tickets', 'Closed tickets', 'Urgent or high (open)', 'Past deadline', 'Oldest open since'], rows, stats: [['Open tickets', sum(1), 'n'], ['Closed tickets', sum(2), 'n'], ['Urgent or high, open', sum(3), 'n'], ['Past deadline', sum(4), 'n']] };
+  }
+  if (tab === 'schools') {
+    const rows = schools.map((s) => [s.name, s.id, rpStatus(s), s.billing ? s.billing.plan || '' : '', s.usage ? rpN(s.usage.students) : 0, s.usage ? rpN(s.usage.staff) : 0, s.billing ? rpN(s.billing.studentLimit) || '' : '', rpMb(s)]);
+    return { title: 'School report', header: ['School', 'School ID', 'Status', 'Plan', 'Students', 'Staff', 'Student limit', 'Storage used (MB)'], rows, stats: [['Schools', schools.length, 'n'], ['Live', live.length, 'n'], ['Students', rows.reduce((t, r) => t + r[4], 0), 'n'], ['Staff', rows.reduce((t, r) => t + r[5], 0), 'n']] };
+  }
+  if (tab === 'subscriptions') {
+    const rows = live.map((s) => { const inv = (s.invoices || []).filter((i) => i.status !== 'paid'); return [s.name, s.billing ? s.billing.plan || '' : 'none', rpStatus(s), s.billing ? rpN(s.billing.monthlyPrice) : 0, s.billing ? rpDayText(s.billing.startedOn) : '', s.billing ? rpDayText(s.billing.trialEnds) : '', inv.length, inv.reduce((t, i) => t + rpOwing(i), 0)]; });
+    const active = live.filter((s) => s.billing && s.billing.status === 'active');
+    return { title: 'Subscription report', header: ['School', 'Plan', 'Status', 'Monthly price (Rs)', 'Paid plan started', 'Trial ends', 'Unpaid invoices', 'Amount owing (Rs)'], rows,
+      stats: [['Active subscriptions', active.length, 'n'], ['On trial', live.filter((s) => s.billing && s.billing.status === 'trial').length, 'n'], ['Monthly recurring revenue', active.reduce((t, s) => t + rpN(s.billing.monthlyPrice), 0), 'money'], ['Owing', rows.reduce((t, r) => t + r[7], 0), 'money']] };
+  }
+  if (tab === 'revenue') {
+    const months = new Map();
+    for (const s of schools) for (const i of s.invoices || []) { const key = i.period || 'unknown'; const m = months.get(key) || { n: 0, billed: 0, paid: 0, refunded: 0, owing: 0 }; m.n += 1; m.billed += rpN(i.amount); m.paid += rpN(i.amountPaid); m.refunded += rpN(i.refunded); m.owing += rpOwing(i); months.set(key, m); }
+    const rows = [...months.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([k, m]) => [k, m.n, m.billed, m.paid, m.refunded, m.owing]); const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+    return { title: 'Revenue report', header: ['Period', 'Invoices', 'Billed (Rs)', 'Collected (Rs)', 'Refunded (Rs)', 'Still owing (Rs)'], rows, stats: [['Billed', sum(2), 'money'], ['Collected', sum(3), 'money'], ['Refunded', sum(4), 'money'], ['Still owing', sum(5), 'money']] };
+  }
+  const rows = live.filter((s) => s.billing).map((s) => { const used = rpMb(s); const limit = rpN(s.billing.storageMb); return [s.name, used, limit, rpPct(used, limit), s.billing.storageCheckedOn || '']; }).sort((a, b) => b[3] - a[3] || String(a[0]).localeCompare(String(b[0])));
+  return { title: 'Storage report', header: ['School', 'Used (MB)', 'Limit (MB)', 'Used (%)', 'Last measured on'], rows, stats: [['Total used (MB)', rows.reduce((t, r) => t + r[1], 0), 'n'], ['Over 80%', rows.filter((r) => r[3] >= 80).length, 'n'], ['Over limit', rows.filter((r) => r[3] >= 100).length, 'n']] };
+}
+// A cell that starts with = + - @ can be run as a formula by a spreadsheet, so text cells get a leading apostrophe. Numbers are left alone.
+const rpCell = (v) => { if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''; let t = String(v === null || v === undefined ? '' : v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const rpCsv = (header, rows) => [header, ...rows].map((r) => r.map(rpCell).join(',')).join('\r\n') + '\r\n';
+const rpClean = (v, max) => String(v === null || v === undefined ? '' : v).replace(/₹/g, 'Rs ').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E]/g, '?').slice(0, max || 120);
+const rpEsc = (s) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+// A4 landscape table, as many pages as the rows need. Returns a Buffer. meta is one line of small print (who made it and when).
+function rpPdf(title, header, rows, meta) {
+  const W = 842; const H = 595; const M = 30; const PER = 28; const RH = 16; const weights = header.map((_, i) => (i === 0 ? 1.8 : 1)); const wsum = weights.reduce((a, b) => a + b, 0);
+  const widths = weights.map((w) => (W - 2 * M) * w / wsum); const xs = widths.map((_, i) => M + widths.slice(0, i).reduce((a, b) => a + b, 0)); const pages = Math.max(1, Math.ceil(rows.length / PER));
+  const fit = (v, w) => { const t = rpClean(typeof v === 'number' ? v.toLocaleString('en-IN') : v, 160); const max = Math.max(3, Math.floor((w - 6) / 4.4)); return t.length > max ? t.slice(0, max - 1) + '.' : t; };
+  const col = (c) => c.map((n) => Number(n).toFixed(3)).join(' '); const NAVY = [0.043, 0.122, 0.227]; const GOLD = [0.788, 0.635, 0.271]; const GREY = [0.42, 0.45, 0.5]; const INK = [0.114, 0.133, 0.196]; const WHITE = [1, 1, 1]; const ZEBRA = [0.955, 0.965, 0.98];
+  const T = (x, y, size, font, c, s) => 'BT /' + font + ' ' + size + ' Tf ' + col(c) + ' rg ' + x.toFixed(1) + ' ' + y.toFixed(1) + ' Td (' + rpEsc(s) + ') Tj ET'; const R = (x, y, w, h, c) => col(c) + ' rg ' + x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + w.toFixed(1) + ' ' + h.toFixed(1) + ' re f';
+  const streams = [];
+  for (let p = 0; p < pages; p++) {
+    const ops = [R(0, H - 52, W, 52, NAVY), R(0, H - 56, W, 4, GOLD), T(M, H - 34, 16, 'F2', WHITE, rpClean(title, 80)), T(W - M - 190, H - 32, 9, 'F2', GOLD, 'AZIZ SCHOOL MANAGEMENT SYSTEM'), T(M, H - 72, 8, 'F1', GREY, rpClean(meta, 190))];
+    const y0 = H - 92; ops.push(R(M, y0 - 4, W - 2 * M, 18, NAVY)); header.forEach((t, i) => ops.push(T(xs[i] + 3, y0 + 2, 8, 'F2', WHITE, fit(t, widths[i]))));
+    rows.slice(p * PER, p * PER + PER).forEach((r, k) => { const y = y0 - 8 - (k + 1) * RH + 6; if (k % 2 === 1) ops.push(R(M, y - 4, W - 2 * M, RH, ZEBRA)); r.forEach((c, i) => ops.push(T(xs[i] + 3, y, 8, 'F1', INK, fit(c, widths[i])))); });
+    if (!rows.length) ops.push(T(M + 3, y0 - 24, 10, 'F1', GREY, 'Nothing to report.'));
+    ops.push(T(M, 18, 8, 'F1', GREY, 'Confidential: do not share outside the company.'), T(W - M - 60, 18, 8, 'F1', GREY, 'Page ' + (p + 1) + ' of ' + pages)); streams.push(ops.join('\n'));
+  }
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [' + streams.map((_, i) => (6 + 2 * i) + ' 0 R').join(' ') + '] /Count ' + pages + ' >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>', '<< /Title (' + rpEsc(rpClean(title, 80)) + ') /Producer (AZIZ School Management System) >>'];
+  streams.forEach((s, i) => { objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (7 + 2 * i) + ' 0 R >>'); objs.push('<< /Length ' + Buffer.byteLength(s, 'latin1') + ' >>\nstream\n' + s + '\nendstream'); });
+  let out = '%PDF-1.4\n'; const at = []; objs.forEach((o, i) => { at.push(Buffer.byteLength(out, 'latin1')); out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; }); const xref = Buffer.byteLength(out, 'latin1');
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(out, 'latin1');
+}
+// A stored download is ready until its time is up. Nobody else can open it, and an old one cannot be opened at all.
+const rpState = (f, nowMs) => (f && rpN(f.expiresMs) > nowMs ? 'ready' : 'expired');
+const rpMay = (f, who) => !!f && !!who && (who.admin === true || f.createdBy === who.uid);
+// --- report rules end ---
+
+// Who is calling: the super admin, or an active staff member with their permissions. Anyone else is refused.
+async function rpWho(request) {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = request.auth.uid; const email = String(request.auth.token?.email || '');
+  const [a, s] = await Promise.all([db.doc('platformAdmins/' + uid).get(), db.doc('platformStaff/' + uid).get()]);
+  if (a.exists) return { uid, email, admin: true, perms: {} };
+  if (s.exists && s.data().status === 'active') return { uid, email, admin: false, perms: s.data().perms || {} };
+  throw new HttpsError('permission-denied', 'Only the platform team can do this.');
+}
+async function rpPool(list, size, fn) { let next = 0; await Promise.all(Array.from({ length: Math.min(size, list.length) || 1 }, async () => { while (next < list.length) { const i = next++; try { await fn(list[i]); } catch (error) { logger.warn('A record could not be read for a report', error); } } })); }
+async function rpRead(tab) {
+  const snap = await db.collection('schools').limit(501).get(); const docs = snap.docs.slice(0, 500);
+  const schools = docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || d.id), archived: x.archived === true, billing: null, usage: null, invoices: [] }; });
+  if (tab === 'support') { const t = await db.collection('supportTickets').limit(RP_MAX_ROWS + 1).get(); return { schools, tickets: t.docs.slice(0, RP_MAX_ROWS).map((d) => d.data()), truncated: snap.size > 500 || t.size > RP_MAX_ROWS }; }
+  await rpPool(schools, 10, async (s) => {
+    const [b, u] = await Promise.all([db.doc('schools/' + s.id + '/billing/main').get(), db.doc('schools/' + s.id + '/usage/main').get()]); s.billing = b.exists ? b.data() : null; s.usage = u.exists ? u.data() : null;
+    if (tab === 'subscriptions' || tab === 'revenue') s.invoices = (await db.collection('schools/' + s.id + '/invoices').limit(500).get()).docs.map((d) => d.data());
+  });
+  return { schools, tickets: [], truncated: snap.size > 500 };
+}
+exports.adminReportMake = onCall({ memory: '512MiB', timeoutSeconds: 180 }, async (request) => {
+  const who = await rpWho(request); const d = request.data || {}; const tab = text(d.tab, 20); const format = text(d.format, 5);
+  if (!Object.prototype.hasOwnProperty.call(RP_TABS, tab)) throw new HttpsError('invalid-argument', 'Choose a report.'); if (format !== 'csv' && format !== 'pdf') throw new HttpsError('invalid-argument', 'Choose CSV or PDF.');
+  if (!rpAllowed(tab, who)) { try { await adminAudit(who.uid, who.email, 'report-refused', '', 'Report refused: this role has no access to the ' + tab + ' report.', { tab, format }); } catch (error) { logger.error('Could not write the refusal to the audit log', error); } throw new HttpsError('permission-denied', 'Your role cannot export this report.'); }
+  const nowMs = Date.now(); const data = await rpRead(tab); const rep = rpBuild(tab, data, billIstDay(nowMs));
+  const meta = 'Made ' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST by ' + (who.email || who.uid) + '. ' + rep.rows.length + ' rows.' + (data.truncated ? ' Only the first records are included.' : '');
+  const fileName = 'aziz-' + tab + '-report-' + billIstDay(nowMs) + '.' + format; const content = format === 'csv' ? rpCsv(rep.header, rep.rows) : rpPdf(rep.title, rep.header, rep.rows, meta).toString('base64');
+  if (content.length > RP_MAX_CHARS) throw new HttpsError('failed-precondition', 'This report is too large to keep as a download. Use the CSV, or ask for it in smaller parts.');
+  const id = newEventId('RF'); const expiresMs = nowMs + RP_HOURS * 3600000;
+  await db.doc('platformReportFiles/' + id).set({ tab, format, fileName, rows: rep.rows.length, chars: content.length, content, createdBy: who.uid, createdByEmail: who.email, createdMs: nowMs, expiresMs, downloads: 1, truncated: data.truncated === true });
+  await adminAudit(who.uid, who.email, 'report-export', '', 'Report export', { id, tab, format, rows: rep.rows.length, expiresMs, role: who.admin ? 'admin' : 'staff' });
+  return { ok: true, id, fileName, format, rows: rep.rows.length, expiresMs, truncated: data.truncated === true, content };
+});
+exports.adminReportList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const who = await rpWho(request); const nowMs = Date.now(); const snap = await (who.admin ? db.collection('platformReportFiles').orderBy('createdMs', 'desc') : db.collection('platformReportFiles').where('createdBy', '==', who.uid)).limit(30).get();
+  const items = snap.docs.map((x) => { const f = x.data(); return { id: x.id, tab: f.tab, format: f.format, fileName: f.fileName, rows: f.rows, createdByEmail: f.createdByEmail, createdMs: f.createdMs, expiresMs: f.expiresMs, downloads: f.downloads || 0, state: rpState(f, nowMs) }; }).filter((f) => who.admin || rpAllowed(f.tab, who)).sort((a, b) => b.createdMs - a.createdMs);
+  return { items, hours: RP_HOURS, now: nowMs };
+});
+exports.adminReportGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const who = await rpWho(request); const id = mkId((request.data || {}).id, 'RF'); if (!id) throw new HttpsError('invalid-argument', 'Unknown download.');
+  const ref = db.doc('platformReportFiles/' + id); const snap = await ref.get(); const f = snap.exists ? snap.data() : null;
+  if (!f || !rpMay(f, who) || !rpAllowed(f.tab, who)) throw new HttpsError('permission-denied', 'You cannot open this download.');
+  if (rpState(f, Date.now()) !== 'ready') throw new HttpsError('failed-precondition', 'This download has expired. Make the report again.');
+  await ref.update({ downloads: FieldValue.increment(1) }); await adminAudit(who.uid, who.email, 'report-download', '', 'Report download', { id, tab: f.tab, format: f.format });
+  return { ok: true, id, fileName: f.fileName, format: f.format, content: f.content, expiresMs: f.expiresMs };
+});
+// Old downloads are removed every few hours, so a report never stays on the server after its link has expired.
+exports.reportFileClean = onSchedule({ schedule: '45 */6 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => {
+  const old = await db.collection('platformReportFiles').where('expiresMs', '<', Date.now()).limit(300).get(); await Promise.all(old.docs.map((d) => d.ref.delete())); return null;
+});
+
+// ---- Email setup check (SA-135): proves the saved key works without ever showing it ----
+// --- email check rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const EM_MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// cfg: platformConfig/email. keyPresent: true when the secret could be read (the secret itself is never passed on). domains: { status: 'ok'|'restricted'|'rejected'|'error'|'skipped', list: [{ name, status }] }.
+function emChecks(cfg, keyPresent, domains) {
+  const c = cfg || {}; const out = []; const add = (key, label, state, detail) => out.push({ key, label, state, detail });
+  add('provider', 'Mail service chosen', c.provider === 'resend' ? 'ok' : c.provider && c.provider !== 'none' ? 'bad' : 'bad', c.provider === 'resend' ? 'Resend is chosen.' : c.provider && c.provider !== 'none' ? 'Only Resend is connected. Choose Resend in Platform settings, Email.' : 'No mail service is chosen. Choose Resend in Platform settings, Email.');
+  const from = String(c.fromAddress || ''); add('from', 'From address', EM_MAIL.test(from) ? 'ok' : 'bad', EM_MAIL.test(from) ? 'Set to ' + from + '.' : 'Set a real From address on a domain verified in Resend.');
+  if (c.replyTo) add('reply', 'Reply-to address', EM_MAIL.test(String(c.replyTo)) ? 'ok' : 'warn', EM_MAIL.test(String(c.replyTo)) ? 'Set.' : 'This does not look like an email address.');
+  add('secret', 'Key saved in Secret Manager', keyPresent ? 'ok' : 'bad', keyPresent ? 'The server can read RESEND_API_KEY. The key itself is never shown.' : 'Save the Resend key in Google Secret Manager as RESEND_API_KEY and give the server account the Secret Manager Secret Accessor role.');
+  const d = domains || { status: 'skipped', list: [] };
+  add('accepted', 'Resend accepts the key', !keyPresent ? 'bad' : d.status === 'ok' ? 'ok' : d.status === 'restricted' ? 'warn' : d.status === 'rejected' ? 'bad' : 'warn', !keyPresent ? 'There is no key to try.' : d.status === 'ok' ? 'Resend accepted the key.' : d.status === 'restricted' ? 'The key is allowed to send but not to list domains, so the domain could not be checked. Send a test email to confirm.' : d.status === 'rejected' ? 'Resend refused the key. Make a new key in Resend and save it again.' : 'Resend could not be reached just now. Try again.');
+  const dom = EM_MAIL.test(from) ? from.split('@')[1].toLowerCase() : ''; const hit = (d.list || []).find((x) => String(x.name || '').toLowerCase() === dom);
+  add('domain', 'From domain verified in Resend', !dom ? 'bad' : d.status !== 'ok' ? 'warn' : hit && hit.status === 'verified' ? 'ok' : hit ? 'bad' : 'bad', !dom ? 'There is no From address to check.' : d.status !== 'ok' ? 'Not checked, because the key could not list domains.' : hit && hit.status === 'verified' ? dom + ' is verified.' : hit ? dom + ' is in Resend but is not verified yet (' + hit.status + ').' : dom + ' is not in your Resend domains. Add and verify it in Resend.');
+  const bad = out.filter((x) => x.state === 'bad').length; const warn = out.filter((x) => x.state === 'warn').length;
+  return { checks: out, verdict: bad ? 'not-ready' : warn ? 'probably-ready' : 'ready', bad, warn };
+}
+// --- email check rules end ---
+exports.adminEmailCheck = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const cfg = (await db.doc('platformConfig/email').get()).data() || {}; const key = await getSecret('RESEND_API_KEY'); let domains = { status: 'skipped', list: [] };
+  if (key) {
+    try {
+      const res = await fetch('https://api.resend.com/domains', { headers: { Authorization: 'Bearer ' + key } });
+      if (res.ok) { const body = await res.json(); domains = { status: 'ok', list: (Array.isArray(body.data) ? body.data : []).slice(0, 100).map((x) => ({ name: String(x.name || ''), status: String(x.status || '') })) }; }
+      else if (res.status === 401 || res.status === 403) { const body = await res.text(); domains = { status: /restricted/i.test(body) ? 'restricted' : 'rejected', list: [] }; } else domains = { status: 'error', list: [] };
+    } catch (error) { logger.warn('Could not reach Resend for the email check', error); domains = { status: 'error', list: [] }; }
+  }
+  const r = emChecks(cfg, !!key, domains); const lastDoc = await db.doc('platformJobs/emailTest').get(); const last = lastDoc.exists ? lastDoc.data() : null;
+  await adminAudit(uid, email, 'email-check', '', 'Super Admin action: checked the email setup', { verdict: r.verdict, bad: r.bad, warn: r.warn });
+  return { ok: true, ...r, lastTest: last ? { ok: last.ok === true, atMs: rpN(last.atMs), to: String(last.to || ''), error: String(last.error || '').slice(0, 200) } : null, now: Date.now() };
+});
+
+// ---- Scoped support access (SA-143): a member of staff can look at one school, for a short time, in read-only summaries ----
+// --- support access rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const SAC_AREAS = ['profile', 'billing', 'usage', 'tickets'];
+const SAC_ID = /^SG-[A-Za-z0-9]{4,40}$/;
+function sacCheck(d, nowMs) {
+  const x = d || {}; const staffUid = String(x.staffUid || '').trim(); const schoolId = String(x.schoolId || '').trim(); const areas = Array.isArray(x.areas) ? [...new Set(x.areas.map(String))] : [];
+  if (!/^[A-Za-z0-9_-]{6,128}$/.test(staffUid)) return { ok: false, error: 'Choose a staff member.' }; if (!/^[A-Za-z0-9_-]{3,60}$/.test(schoolId)) return { ok: false, error: 'Choose a school.' };
+  if (!areas.length || areas.some((a) => !SAC_AREAS.includes(a))) return { ok: false, error: 'Choose what the staff member may see: ' + SAC_AREAS.join(', ') + '.' };
+  const hours = x.hours === undefined || x.hours === '' ? 24 : Math.floor(Number(x.hours)); if (!Number.isFinite(hours) || hours < 1 || hours > 72) return { ok: false, error: 'Access lasts from 1 to 72 hours.' };
+  const note = String(x.note || '').trim().slice(0, 200); return { ok: true, clean: { staffUid, schoolId, areas: SAC_AREAS.filter((a) => areas.includes(a)), hours, note, expiresMs: nowMs + hours * 3600000 } };
+}
+const sacState = (g, nowMs) => (!g ? 'none' : Number(g.revokedMs) > 0 ? 'revoked' : Number(g.expiresMs) <= nowMs ? 'expired' : 'active');
+// Only the areas the grant names are returned. Student, family and money records are never part of any area.
+const sacProject = (areas, src) => { const out = {}; for (const a of areas || []) if (SAC_AREAS.includes(a) && src && src[a] !== undefined) out[a] = src[a]; return out; }
+// --- support access rules end ---
+exports.adminSupportAccessSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const nowMs = Date.now();
+  if (d.kind === 'revoke') {
+    const id = text(d.id, 60); if (!SAC_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown access grant.'); const ref = db.doc('platformSupportGrants/' + id);
+    const out = await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown access grant.'); if (sacState(s.data(), nowMs) !== 'active') return { unchanged: true, schoolId: s.data().schoolId }; tx.update(ref, { revokedMs: nowMs, revokedByEmail: email }); return { unchanged: false, schoolId: s.data().schoolId }; });
+    if (!out.unchanged) await adminAudit(uid, email, 'support-access-revoked', out.schoolId, 'Super Admin action: ended support access early', { id }); return { ok: true, unchanged: out.unchanged };
+  }
+  if (d.kind !== 'grant') throw new HttpsError('invalid-argument', 'Choose grant or revoke.');
+  const c = sacCheck(d, nowMs); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const w = c.clean;
+  const [staff, inst, school] = await Promise.all([db.doc('platformStaff/' + w.staffUid).get(), db.doc('institutions/' + w.schoolId).get(), db.doc('schools/' + w.schoolId).get()]);
+  if (!staff.exists || staff.data().status !== 'active') throw new HttpsError('failed-precondition', 'That staff member is not active.'); if (!(staff.data().perms && staff.data().perms.support === true)) throw new HttpsError('failed-precondition', 'Only staff with the support permission can be given support access.');
+  if (!inst.exists && !school.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const id = newEventId('SG'); await db.doc('platformSupportGrants/' + id).set({ staffUid: w.staffUid, staffEmail: String(staff.data().email || ''), schoolId: w.schoolId, schoolName: String((inst.exists ? inst.data().name : school.data().name) || w.schoolId), areas: w.areas, note: w.note, grantedBy: uid, grantedByEmail: email, grantedMs: nowMs, expiresMs: w.expiresMs, revokedMs: 0, views: 0 });
+  await adminAudit(uid, email, 'support-access-granted', w.schoolId, 'Super Admin action: gave scoped support access', { id, staffUid: w.staffUid, areas: w.areas, hours: w.hours }); return { ok: true, id, expiresMs: w.expiresMs };
+});
+exports.adminSupportAccessList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const who = await rpWho(request); const nowMs = Date.now(); if (!who.admin && who.perms.support !== true) throw new HttpsError('permission-denied', 'Only staff with the support permission can see support access.');
+  const snap = await (who.admin ? db.collection('platformSupportGrants').orderBy('grantedMs', 'desc') : db.collection('platformSupportGrants').where('staffUid', '==', who.uid)).limit(60).get();
+  const items = snap.docs.map((x) => { const g = x.data(); return { id: x.id, staffUid: g.staffUid, staffEmail: g.staffEmail, schoolId: g.schoolId, schoolName: g.schoolName, areas: g.areas || [], note: g.note || '', grantedByEmail: g.grantedByEmail, grantedMs: g.grantedMs, expiresMs: g.expiresMs, revokedMs: g.revokedMs || 0, views: g.views || 0, state: sacState(g, nowMs) }; }).sort((a, b) => b.grantedMs - a.grantedMs);
+  let team = []; let schools = []; if (who.admin) { const [st, sc, ins] = await Promise.all([db.collection('platformStaff').limit(100).get(), db.collection('schools').select('name').limit(300).get(), db.collection('institutions').select('name').limit(500).get()]); team = st.docs.filter((x) => x.data().status === 'active' && x.data().perms && x.data().perms.support === true).map((x) => ({ uid: x.id, email: String(x.data().email || '') })); schools = [...sc.docs.map((x) => ({ id: x.id, name: String(x.get('name') || x.id) })), ...ins.docs.map((x) => ({ id: x.id, name: String(x.get('name') || x.id) }))].sort((a, b) => a.name.localeCompare(b.name)); }
+  return { items, team, schools, areas: SAC_AREAS, now: nowMs };
+});
+exports.adminSupportView = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const who = await rpWho(request); const id = text((request.data || {}).id, 60); if (!SAC_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown access grant.'); const nowMs = Date.now();
+  const ref = db.doc('platformSupportGrants/' + id); const snap = await ref.get(); const g = snap.exists ? snap.data() : null;
+  if (!g || g.staffUid !== who.uid || who.perms.support !== true) throw new HttpsError('permission-denied', 'You do not have access to this school.'); const st = sacState(g, nowMs); if (st !== 'active') throw new HttpsError('failed-precondition', st === 'revoked' ? 'This access was ended.' : 'This access has expired. Ask the super admin for new access.');
+  const [inst, school] = await Promise.all([db.doc('institutions/' + g.schoolId).get(), db.doc('schools/' + g.schoolId).get()]); const src = {};
+  if (g.areas.includes('profile')) src.profile = inst.exists ? { name: String(inst.data().name || ''), kind: String(inst.data().type || ''), status: String(inst.data().status || 'active'), ownerEmail: String(inst.data().ownerEmail || ''), city: instRow(g.schoolId, inst.data()).city } : { name: String(school.data().name || ''), kind: 'school', status: school.data().archived === true ? 'archived' : 'live', ownerEmail: '', city: String(school.data().city || '') };
+  if (g.areas.includes('billing')) { if (inst.exists) src.billing = { plan: String(inst.data().planId || ''), status: String(inst.data().status || 'active') }; else { const [b, inv] = await Promise.all([db.doc('schools/' + g.schoolId + '/billing/main').get(), db.collection('schools/' + g.schoolId + '/invoices').where('status', 'in', ['due', 'overdue']).limit(50).get()]); const bb = b.exists ? b.data() : {}; src.billing = { plan: String(bb.plan || ''), status: String(bb.status || ''), renewsOn: String(bb.renewsOn || ''), unpaidInvoices: inv.size, owing: inv.docs.reduce((t, x) => t + rpOwing(x.data()), 0) }; } }
+  if (g.areas.includes('usage')) { if (inst.exists) { const row = instRow(g.schoolId, inst.data()); src.usage = { students: rpN(row.usage.activeStudents), limit: rpN(row.limits.activeStudents), lastSeenMs: row.lastSeenMs }; } else { const u = await db.doc('schools/' + g.schoolId + '/usage/main').get(); const uu = u.exists ? u.data() : {}; src.usage = { students: rpN(uu.students), staff: rpN(uu.staff), storageMb: rpN(uu.storageMb) }; } }
+  if (g.areas.includes('tickets')) { const t = await db.collection('supportTickets').where('schoolId', '==', g.schoolId).limit(30).get(); src.tickets = t.docs.map((x) => ({ id: x.id, subject: String(x.get('subject') || '').slice(0, 120), status: String(x.get('status') || ''), priority: String(x.get('priority') || ''), createdOn: String(x.get('createdOn') || '') })); }
+  await ref.update({ views: FieldValue.increment(1), lastViewMs: nowMs }); await adminAudit(who.uid, who.email, 'support-view', g.schoolId, 'Scoped support access', { id, areas: g.areas });
+  return { ok: true, id, schoolId: g.schoolId, schoolName: g.schoolName, expiresMs: g.expiresMs, data: sacProject(g.areas, src) };
+});
+
+// ---- Automatic notices with a review step (SA-145 renewal reminders, SA-146 failed-payment follow-up) ----
+// By default nothing is sent to a school until the super admin looks at it. "Review first" puts each notice in a queue with a preview; "Send automatically" keeps the old behaviour.
+// --- automation rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const AQ_DAY = 86400000;
+const aqN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const aqMode = (cfg) => (cfg && cfg.followUpMode === 'auto' ? 'auto' : 'review');
+const aqDays = (cfg) => { const n = Math.floor(Number(cfg && cfg.renewalDays)); return Number.isFinite(n) && n >= 1 && n <= 30 ? n : 7; };
+const aqRenewalsOn = (cfg) => !(cfg && cfg.renewals === false);
+// A failed payment on an unpaid invoice gets a notice the day after the next run, then every 3 days, at most 3 times, never once the invoice is paid or the failed attempt is over 14 days old.
+function aqFollowUp({ invoice, latestFailedMs, seen, nowMs, invoiceId }) {
+  const s = seen || { n: 0, last: 0 }; if (!latestFailedMs || nowMs - latestFailedMs > 14 * AQ_DAY) return null;
+  const balance = Math.max(0, aqN(invoice.amount) - aqN(invoice.amountPaid)); if (balance <= 0 || s.n >= 3 || (s.n > 0 && nowMs - s.last < 3 * AQ_DAY)) return null;
+  const title = s.n >= 2 ? 'Final reminder: payment for invoice ' + invoiceId : 'A payment for invoice ' + invoiceId + ' did not go through';
+  const body = 'A payment attempt for invoice ' + invoiceId + ' did not go through. The balance still due is Rs ' + balance + (invoice.dueOn ? ' (due ' + invoice.dueOn + ')' : '') + '. Please pay using the instructions on the invoice, or contact AZIZ support if you already paid.';
+  return { kind: 'followup', n: s.n + 1, invoiceId, balance, title, body, noticeKind: 'payment', id: 'FU_' + invoiceId + '_' + (s.n + 1) };
+}
+// A school that renews by hand (automatic billing off) gets a reminder when its renewal is within N days. Schools on automatic billing already get their invoice made for them.
+function aqRenewal({ billing, day, daysAhead }) {
+  const b = billing || {}; if (b.status !== 'active' || b.autoBilling === true || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.renewsOn || ''))) return null;
+  const left = Math.round((Date.parse(b.renewsOn) - Date.parse(day)) / AQ_DAY); if (!Number.isFinite(left) || left < 0 || left > daysAhead) return null;
+  const price = aqN(b.monthlyPrice);
+  return { kind: 'renewal', renewsOn: b.renewsOn, left, balance: price, title: 'Your plan renews on ' + b.renewsOn, body: 'Your AZIZ plan renews on ' + b.renewsOn + (left === 0 ? ' (today)' : ' (in ' + left + ' day' + (left === 1 ? '' : 's') + ')') + (price > 0 ? '. The plan price is Rs ' + price + '.' : '.') + ' Please renew using the instructions on your invoice, or contact AZIZ support if you need help.', noticeKind: 'renewal', id: 'RN_' + b.renewsOn };
+}
+// A waiting notice that is no longer needed: a follow-up older than the 14-day window, or a renewal date that has passed.
+const aqStale = (item, day, nowMs) => item.state === 'pending' && ((item.kind === 'renewal' && String(item.renewsOn || '') < day) || nowMs - aqN(item.createdMs) > 14 * AQ_DAY);
+const AQ_DECISIONS = ['send', 'skip'];
+const aqDecide = (item, decision) => (!item || item.state !== 'pending' ? { ok: false, error: 'This notice was already decided.' } : !AQ_DECISIONS.includes(decision) ? { ok: false, error: 'Choose send or skip.' } : { ok: true });
+// --- automation rules end ---
+
+const AQ_CFG = 'platformConfig/automation';
+// Every notice that would be made now, without writing anything. This is the dry run.
+async function aqCollect(nowMs) {
+  const day = billIstDay(nowMs); const cfg = (await db.doc(AQ_CFG).get()).data() || {}; const seenAll = ((await db.doc('platformJobs/followups').get()).data() || {}).items || {}; const out = [];
+  const schools = await db.collection('schools').select('name').get();
+  await rpPool(schools.docs, 8, async (school) => {
+    const name = String(school.get('name') || school.id);
+    if (aqRenewalsOn(cfg)) { const b = await db.doc('schools/' + school.id + '/billing/main').get(); const r = b.exists ? aqRenewal({ billing: b.data(), day, daysAhead: aqDays(cfg) }) : null; if (r) out.push({ ...r, schoolId: school.id, schoolName: name, queueId: r.id + '_' + school.id }); }
+    const unpaid = await db.collection('schools/' + school.id + '/invoices').where('status', 'in', ['due', 'overdue']).get();
+    for (const invoice of unpaid.docs) {
+      const failed = await invoice.ref.collection('payments').where('status', '==', 'failed').get(); if (failed.empty) continue;
+      const latest = Math.max(...failed.docs.map((e) => (e.data().at && e.data().at.toMillis ? e.data().at.toMillis() : 0)));
+      const f = aqFollowUp({ invoice: invoice.data(), latestFailedMs: latest, seen: seenAll[school.id + '_' + invoice.id], nowMs, invoiceId: invoice.id }); if (f) out.push({ ...f, schoolId: school.id, schoolName: name, queueId: f.id + '_' + school.id });
+    }
+  });
+  return { items: out.sort((a, b) => a.schoolName.localeCompare(b.schoolName) || a.kind.localeCompare(b.kind)), mode: aqMode(cfg), day };
+}
+// Puts one notice in the school's dashboard (and emails its owner when email is set up). Never takes a payment.
+async function aqSend(item) {
+  const id = 'M-AUTO-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); const kind = item.kind === 'renewal' ? 'renewal' : 'payment';
+  await db.doc('platformMessages/' + id).set({ kind, title: item.title, body: item.body, audience: 'Automatic notice', recipients: [item.schoolId], by: 'system', at: Timestamp.now() });
+  await db.doc('schools/' + item.schoolId + '/platformInbox/' + id).set({ kind, title: item.title, body: item.body, at: Timestamp.now() });
+  const owners = await db.collection('invites').where('schoolId', '==', item.schoolId).where('role', '==', 'owner').get(); const to = owners.docs.map((e) => e.data().email).find(Boolean);
+  return { emailed: !!(to && (await sendEmail({ to, subject: item.title, text: item.body })).ok) };
+}
+async function aqCount(item, nowMs) {
+  if (item.kind !== 'followup') return; const ref = db.doc('platformJobs/followups');
+  await db.runTransaction(async (tx) => { const items = ((await tx.get(ref)).data() || {}).items || {}; items[item.schoolId + '_' + item.invoiceId] = { n: aqN(item.n), last: nowMs }; tx.set(ref, { items, at: Timestamp.now() }, { merge: true }); });
+}
+async function aqRun(nowMs, forceQueue) {
+  const plan = await aqCollect(nowMs); const auto = plan.mode === 'auto' && !forceQueue; let queued = 0; let sent = 0; let emailed = 0;
+  for (const item of plan.items) {
+    const ref = db.doc('platformAutomationQueue/' + item.queueId); const rec = { kind: item.kind, schoolId: item.schoolId, schoolName: item.schoolName, invoiceId: item.invoiceId || '', renewsOn: item.renewsOn || '', n: item.n || 0, balance: item.balance || 0, title: item.title, body: item.body, state: 'pending', createdMs: nowMs, decidedMs: 0, decidedByEmail: '', autoSent: false, emailed: false };
+    try { await ref.create(rec); } catch { continue; }
+    if (auto) { try { const r = await aqSend(item); await aqCount(item, nowMs); await ref.update({ state: 'sent', decidedMs: nowMs, decidedByEmail: 'automatic', autoSent: true, emailed: r.emailed }); sent += 1; if (r.emailed) emailed += 1; } catch (error) { logger.error('Automatic notice failed for ' + item.schoolId, error); await ref.update({ state: 'failed', decidedMs: nowMs, error: String(error.message || error).slice(0, 200) }); } } else queued += 1;
+  }
+  const day = billIstDay(nowMs); const pend = await db.collection('platformAutomationQueue').where('state', '==', 'pending').limit(300).get();
+  for (const p of pend.docs) if (aqStale({ ...p.data() }, day, nowMs)) await p.ref.update({ state: 'expired', decidedMs: nowMs, decidedByEmail: 'automatic' });
+  await db.doc('platformJobs/followupsRun').set({ at: Timestamp.now(), mode: plan.mode, queued, sent, emailed, found: plan.items.length });
+  return { queued, sent, emailed, found: plan.items.length, mode: plan.mode };
+}
+async function followUpRun() { return aqRun(Date.now(), false); }
+exports.adminAutomation = onCall({ memory: '512MiB', timeoutSeconds: 180 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const cfg = (await db.doc(AQ_CFG).get()).data() || {}; const wantPreview = (request.data || {}).preview === true;
+  const [q, lastRun] = await Promise.all([db.collection('platformAutomationQueue').orderBy('createdMs', 'desc').limit(80).get(), db.doc('platformJobs/followupsRun').get()]);
+  const items = q.docs.map((d) => ({ id: d.id, ...d.data() })).map((x) => ({ id: x.id, kind: x.kind, schoolId: x.schoolId, schoolName: x.schoolName, invoiceId: x.invoiceId, renewsOn: x.renewsOn, n: x.n, balance: x.balance, title: x.title, body: x.body, state: aqStale(x, billIstDay(nowMs), nowMs) ? 'expired' : x.state, createdMs: x.createdMs, decidedMs: x.decidedMs, decidedByEmail: x.decidedByEmail, autoSent: x.autoSent === true, emailed: x.emailed === true, error: x.error || '' }));
+  let preview = null; if (wantPreview) { const p = await aqCollect(nowMs); const known = new Set(items.map((x) => x.id)); preview = p.items.map((x) => ({ kind: x.kind, schoolId: x.schoolId, schoolName: x.schoolName, title: x.title, body: x.body, balance: x.balance, alreadyQueued: known.has(x.queueId) })); }
+  return { mode: aqMode(cfg), renewals: aqRenewalsOn(cfg), renewalDays: aqDays(cfg), items, pending: items.filter((x) => x.state === 'pending').length, preview, lastRun: lastRun.exists ? { atMs: lastRun.data().at.toMillis(), mode: lastRun.data().mode, queued: lastRun.data().queued, sent: lastRun.data().sent, found: lastRun.data().found } : null, now: nowMs };
+});
+exports.adminAutomationSet = onCall({ memory: '512MiB', timeoutSeconds: 180 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const nowMs = Date.now();
+  if (d.kind === 'settings') {
+    const mode = d.followUpMode === 'auto' ? 'auto' : d.followUpMode === 'review' ? 'review' : ''; if (!mode) throw new HttpsError('invalid-argument', 'Choose review first or send automatically.'); const days = Math.floor(Number(d.renewalDays)); if (!(days >= 1 && days <= 30)) throw new HttpsError('invalid-argument', 'Renewal reminders go out 1 to 30 days ahead.');
+    await db.doc(AQ_CFG).set({ followUpMode: mode, renewals: d.renewals !== false, renewalDays: days, updatedBy: email, updatedMs: nowMs }, { merge: true }); await adminAudit(uid, email, 'automation-settings', '', 'Super Admin action: changed automatic notices', { mode, renewals: d.renewals !== false, days }); return { ok: true };
+  }
+  if (d.kind === 'runNow') { const r = await aqRun(nowMs, d.queueOnly === true); await adminAudit(uid, email, 'automation-run', '', 'Super Admin action: looked for notices to send', r); return { ok: true, ...r }; }
+  if (d.kind === 'decide') {
+    const ids = (Array.isArray(d.ids) ? d.ids : [d.id]).map((x) => text(x, 120)).filter(Boolean).slice(0, 50); if (!ids.length) throw new HttpsError('invalid-argument', 'Choose a notice.'); const out = { sent: 0, skipped: 0, emailed: 0, expired: 0, failed: 0 }; const day = billIstDay(nowMs);
+    for (const id of ids) {
+      const ref = db.doc('platformAutomationQueue/' + id); const claim = await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) return { error: 'missing' }; const x = s.data(); const ok = aqDecide(x, d.decision); if (!ok.ok) return { error: 'decided' }; if (d.decision === 'send' && aqStale(x, day, nowMs)) { tx.update(ref, { state: 'expired', decidedMs: nowMs, decidedByEmail: email }); return { expired: true }; } tx.update(ref, { state: d.decision === 'send' ? 'sent' : 'skipped', decidedMs: nowMs, decidedByEmail: email }); return { item: x }; });
+      if (claim.error) { out.failed += 1; continue; } if (claim.expired) { out.expired += 1; continue; }
+      const x = claim.item; if (d.decision === 'skip') { await aqCount(x, nowMs); out.skipped += 1; continue; }
+      // A follow-up is only sent while the invoice is still unpaid, and a renewal notice only while the school is still due to renew by hand.
+      let still = true; if (x.kind === 'followup') { const inv = await db.doc('schools/' + x.schoolId + '/invoices/' + x.invoiceId).get(); still = inv.exists && ['due', 'overdue'].includes(inv.data().status) && aqN(inv.data().amount) - aqN(inv.data().amountPaid) > 0; } else { const b = await db.doc('schools/' + x.schoolId + '/billing/main').get(); still = b.exists && aqRenewal({ billing: b.data(), day, daysAhead: 30 }) !== null; }
+      if (!still) { await ref.update({ state: 'expired', error: 'No longer needed when it was approved.' }); out.expired += 1; continue; }
+      try { const r = await aqSend(x); await aqCount(x, nowMs); await ref.update({ emailed: r.emailed }); out.sent += 1; if (r.emailed) out.emailed += 1; } catch (error) { logger.error('Notice failed for ' + x.schoolId, error); await ref.update({ state: 'failed', error: String(error.message || error).slice(0, 200) }); out.failed += 1; }
+    }
+    await adminAudit(uid, email, d.decision === 'send' ? 'automation-notices-sent' : 'automation-notices-skipped', '', 'Super Admin action: decided waiting notices', { ids: ids.length, ...out }); return { ok: true, ...out };
+  }
+  throw new HttpsError('invalid-argument', 'Choose settings, run or decide.');
+});
+
+// ---- Signals with a review workflow (SA-148 anomalies, SA-149 churn, SA-150 health summary) and a review of ticket sorting (SA-147) ----
+// Fixed rules, worked out on the server. Each signal can be marked reviewed, dismissed for 30 days, or acted on, with a note.
+// --- signal rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const SG_DAY = 86400000; const SG_DISMISS_DAYS = 30; const SG_STATUSES = ['open', 'acknowledged', 'dismissed', 'actioned'];
+const sgN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const sgLevel = (score) => (score >= 5 ? 'High' : score >= 3 ? 'Medium' : score >= 1 ? 'Low' : 'None');
+// A school on the older plan model. s: { id, name, status, plan, studentLimit, storageMb, storageCheckedMb, students, studentsKnown, reportedMb, usageUpdatedMs, trialEndsMs, overdue, openTickets }.
+function sgSchool(s, nowMs) {
+  const sig = []; const an = (rule, level, text) => sig.push({ kind: 'anomaly', rule, level, points: 0, text }); const rk = (rule, points, text) => sig.push({ kind: 'risk', rule, level: '', points, text });
+  const limit = sgN(s.studentLimit); const st = sgN(s.students); const cap = sgN(s.storageMb); const used = Math.max(sgN(s.reportedMb), sgN(s.storageCheckedMb)); const quiet = s.usageUpdatedMs ? Math.floor((nowMs - s.usageUpdatedMs) / SG_DAY) : null;
+  if (limit && st >= limit) an('student-limit', 'bad', 'At the student limit (' + st + ' of ' + limit + ')'); else if (limit && st >= limit * 0.9) an('student-limit', 'warn', 'Near the student limit (' + st + ' of ' + limit + ')');
+  if (cap && used >= cap) an('storage-limit', 'bad', 'Storage is over its limit (' + used + ' of ' + cap + ' MB)'); else if (cap && used >= cap * 0.9) an('storage-limit', 'warn', 'Storage is above 90% (' + used + ' of ' + cap + ' MB)');
+  const reported = sgN(s.reportedMb); const measured = s.storageCheckedMb; if (measured !== null && measured !== undefined && reported && Math.abs(measured - reported) / Math.max(measured, reported) > 0.1) an('storage-mismatch', 'warn', 'Reported and measured storage differ by more than 10%');
+  if (s.status === 'active' && s.plan !== 'trial' && s.studentsKnown && st === 0) an('no-students', 'warn', 'Paying school with no students recorded'); if (s.status === 'active' && quiet !== null && quiet > 14) an('usage-stale', 'warn', 'Usage record not updated for ' + quiet + ' days');
+  if (['suspended', 'cancelled'].includes(s.status)) rk('suspended', 3, 'Suspended or cancelled'); if (sgN(s.overdue)) rk('overdue', 2, s.overdue + ' overdue invoice(s)');
+  if (s.status === 'trial' && s.trialEndsMs) { const left = Math.ceil((s.trialEndsMs - nowMs) / SG_DAY); if (left < 0) rk('trial', 3, 'Trial ended ' + (-left) + ' days ago'); else if (left <= 7) rk('trial', 2, 'Trial ends in ' + left + ' days'); }
+  if (quiet !== null && quiet > 14) rk('quiet', 2, 'Quiet for ' + quiet + ' days'); if (sgN(s.openTickets) >= 3) rk('tickets', 1, s.openTickets + ' open support tickets');
+  return sig;
+}
+// A tuition or coaching account, from the insight row (accountInsight). ageDays is how long ago it signed up.
+function sgAccount(x, nowMs) {
+  const sig = []; const an = (rule, level, text) => sig.push({ kind: 'anomaly', rule, level, points: 0, text }); const rk = (rule, points, text) => sig.push({ kind: 'risk', rule, level: '', points, text }); const age = x.createdMs ? Math.floor((nowMs - x.createdMs) / SG_DAY) : 0;
+  if (x.studentsLevel === 'full') an('student-limit', 'bad', 'At the student limit (' + x.students + ' of ' + x.studentLimit + ')'); else if (x.studentsLevel === 'near') an('student-limit', 'warn', 'Near the student limit (' + x.students + ' of ' + x.studentLimit + ')');
+  if (sgN(x.paymentsPending30) >= 10) an('fees-pending', 'warn', sgN(x.paymentsPending30) + ' fee receipts are waiting to be confirmed'); if (sgN(x.students) >= 5 && !x.usesAttendance && age > 14) an('no-attendance', 'warn', 'Has ' + x.students + ' students but marked no attendance in 30 days');
+  if (x.status !== 'active') rk('suspended', 3, 'Suspended'); else if (x.retention === 'quiet90') rk('quiet', 3, 'Not signed in for 90 days or more'); else if (x.retention === 'quiet60') rk('quiet', 2, 'Not signed in for 60 to 89 days'); else if (x.retention === 'quiet30') rk('quiet', 1, 'Not signed in for 30 to 59 days'); else if (x.retention === 'never' && age > 7) rk('quiet', 2, 'Has never signed in');
+  if (sgN(x.stage) < 2 && age > 14 && x.status === 'active') rk('setup', 2, 'Setup stalled after ' + age + ' days (' + (x.stageLabel || 'registered') + ')'); return sig;
+}
+// reviews: { '<tenantId>__<rule>': { status, note, byEmail, atMs } }. A dismissed signal stays hidden for 30 days, then returns.
+function sgReview(rev, nowMs) { if (!rev || !SG_STATUSES.includes(rev.status) || rev.status === 'open') return { status: 'open', note: '', hidden: false }; const hidden = rev.status === 'dismissed' && nowMs - sgN(rev.atMs) < SG_DISMISS_DAYS * SG_DAY; return { status: rev.status, note: String(rev.note || ''), byEmail: String(rev.byEmail || ''), atMs: sgN(rev.atMs), hidden }; }
+// accounts: [{ tenantId, name, family, signals }]. Hidden (dismissed) signals do not count towards risk.
+function sgRank(accounts, reviews, nowMs) {
+  const rows = accounts.map((a) => { const sigs = a.signals.map((s) => { const key = a.tenantId + '__' + s.rule; return { ...s, key, review: sgReview(reviews && reviews[key], nowMs) }; }); const counted = sigs.filter((s) => s.kind === 'risk' && !s.review.hidden); const score = counted.reduce((t, s) => t + s.points, 0);
+    return { tenantId: a.tenantId, name: a.name, family: a.family, status: a.status || '', score, level: sgLevel(score), risks: sigs.filter((s) => s.kind === 'risk'), anomalies: sigs.filter((s) => s.kind === 'anomaly') }; });
+  return rows.sort((x, y) => y.score - x.score || x.name.localeCompare(y.name));
+}
+function sgSummary(rows, extra) {
+  const e = extra || {}; const risky = rows.filter((r) => r.score > 0 && r.risks.some((s) => !s.review.hidden)); const odd = rows.filter((r) => r.anomalies.some((s) => !s.review.hidden)); const lines = [];
+  lines.push(rows.length + ' accounts were checked: ' + (e.active || 0) + ' active' + (e.trial ? ', ' + e.trial + ' on trial' : '') + (e.inactive ? ', ' + e.inactive + ' suspended or cancelled' : '') + '.');
+  lines.push(risky.length ? risky.length + ' account(s) show churn signals; the most at risk are ' + risky.slice(0, 3).map((r) => r.name + ' (' + r.level + ')').join(', ') + '.' : 'No account shows a churn signal today.');
+  const first = odd[0] ? odd[0].anomalies.find((s) => !s.review.hidden) : null; lines.push(odd.length ? odd.length + ' account(s) have a usage anomaly, for example ' + odd[0].name + ': ' + first.text + '.' : 'No usage anomalies found.');
+  if (e.owing) lines.push('Money owing across schools: Rs ' + e.owing + '.'); const waiting = rows.reduce((t, r) => t + [...r.risks, ...r.anomalies].filter((s) => s.review.status === 'open' && !s.review.hidden).length, 0); lines.push(waiting ? waiting + ' signal(s) have not been reviewed yet.' : 'Every signal has been reviewed.');
+  return lines;
+}
+// Ticket sorting review. A person confirms or corrects the suggestion; the share confirmed shows how much to trust it.
+const SG_CATS = ['billing', 'technical', 'account', 'data', 'feature', 'other']; const SG_PRIOS = ['low', 'normal', 'high', 'urgent'];
+function sgTriageCheck(d) { const c = String((d && d.category) || ''); const p = String((d && d.priority) || ''); if (!SG_CATS.includes(c)) return { ok: false, error: 'Choose a category.' }; if (!SG_PRIOS.includes(p)) return { ok: false, error: 'Choose a priority.' }; return { ok: true, clean: { category: c, priority: p, note: String((d && d.note) || '').trim().slice(0, 200) } }; }
+function sgAccuracy(reviews) { const done = (reviews || []).filter((r) => r && r.suggested); const agreed = done.filter((r) => r.suggested.category === r.final.category && r.suggested.priority === r.final.priority).length; return { reviewed: done.length, agreed, pct: done.length ? Math.round(agreed / done.length * 100) : null }; }
+// --- signal rules end ---
+
+async function sgBuild(nowMs) {
+  const [schoolSnap, ticketSnap, instSnap, revSnap] = await Promise.all([db.collection('schools').limit(501).get(), db.collection('supportTickets').where('status', '!=', 'closed').limit(2001).get(), db.collection('institutions').where('type', 'in', ['tuition', 'coaching']).limit(301).get(), db.collection('platformSignalReviews').limit(2001).get()]);
+  const openBy = new Map(); for (const t of ticketSnap.docs.slice(0, 2000)) openBy.set(t.get('schoolId'), (openBy.get(t.get('schoolId')) || 0) + 1);
+  const accounts = []; const sdocs = schoolSnap.docs.slice(0, 500); let owing = 0;
+  await rpPool(sdocs.filter((d) => d.get('archived') !== true), 10, async (d) => {
+    const [b, u, inv] = await Promise.all([db.doc('schools/' + d.id + '/billing/main').get(), db.doc('schools/' + d.id + '/usage/main').get(), db.collection('schools/' + d.id + '/invoices').where('status', 'in', ['due', 'overdue']).limit(100).get()]);
+    const bb = b.exists ? b.data() : {}; const uu = u.exists ? u.data() : null; const unpaid = inv.docs.map((x) => x.data()); owing += unpaid.reduce((t, x) => t + rpOwing(x), 0);
+    const s = { id: d.id, name: String(d.get('name') || d.id), status: String(bb.status || 'no plan'), plan: String(bb.plan || ''), studentLimit: bb.studentLimit, storageMb: bb.storageMb, storageCheckedMb: bb.storageCheckedMb === undefined ? null : bb.storageCheckedMb, students: uu ? uu.students : 0, studentsKnown: !!(uu && uu.students !== undefined), reportedMb: uu ? uu.storageMb : 0, usageUpdatedMs: uu && uu.updatedAt && uu.updatedAt.toMillis ? uu.updatedAt.toMillis() : 0, trialEndsMs: rpMs(bb.trialEnds), overdue: unpaid.filter((x) => x.status === 'overdue').length, openTickets: openBy.get(d.id) || 0 };
+    accounts.push({ tenantId: d.id, name: s.name, family: 'school', status: s.status, signals: sgSchool(s, nowMs) });
+  });
+  const from = new Date(nowMs + 330 * 60000 - 30 * 86400000).toISOString().slice(0, 10); const today = billIstDay(nowMs); let next = 0; const idocs = instSnap.docs.slice(0, 300);
+  const worker = async () => { while (next < idocs.length) { const d = idocs[next++]; try { const row = instRow(d.id, d.data()); const x = accountInsight({ row, c: await insightCounts(d.id, from, today), nowMs }); accounts.push({ tenantId: d.id, name: row.name || d.id, family: row.type, status: row.status, signals: sgAccount({ ...x, stageLabel: FUNNEL_LABELS[x.stage] }, nowMs) }); } catch (error) { logger.warn('Could not read the records of one account', error); } } };
+  await Promise.all(Array.from({ length: 8 }, worker)); const reviews = Object.fromEntries(revSnap.docs.map((r) => [r.id, r.data()]));
+  const rows = sgRank(accounts, reviews, nowMs); const cnt = (st) => accounts.filter((a) => a.status === st).length;
+  return { rows, summary: sgSummary(rows, { active: cnt('active'), trial: cnt('trial'), inactive: cnt('suspended') + cnt('cancelled'), owing }), counts: { accounts: rows.length, risky: rows.filter((r) => r.score > 0).length, high: rows.filter((r) => r.level === 'High').length, odd: rows.filter((r) => r.anomalies.length).length }, truncated: schoolSnap.size > 500 || instSnap.size > 300, now: nowMs };
+}
+exports.adminSignals = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => { await requirePlatformAdmin(request); return sgBuild(Date.now()); });
+exports.adminSignalReview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const key = text(d.key, 120); const status = text(d.status, 20);
+  if (!/^[A-Za-z0-9_-]{2,60}__[a-z-]{3,30}$/.test(key)) throw new HttpsError('invalid-argument', 'Unknown signal.'); if (!SG_STATUSES.includes(status)) throw new HttpsError('invalid-argument', 'Choose a review status.'); const note = text(d.note, 200); const nowMs = Date.now();
+  await db.doc('platformSignalReviews/' + key).set({ status, note, byEmail: email, atMs: nowMs }); await adminAudit(uid, email, 'signal-reviewed', key.split('__')[0], 'Super Admin action: reviewed a signal', { key, status }); return { ok: true, status, atMs: nowMs };
+});
+exports.adminTriageList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request); const [jobs, open, revs, key] = await Promise.all([db.doc('platformJobs/triage').get(), db.collection('supportTickets').where('status', '==', 'open').limit(60).get(), db.collection('platformTriageReviews').orderBy('atMs', 'desc').limit(300).get(), getSecret('ANTHROPIC_API_KEY')]);
+  const sug = (jobs.data() || {}).items || {}; const rev = Object.fromEntries(revs.docs.map((r) => [r.id, r.data()]));
+  const items = open.docs.map((t) => ({ id: t.id, schoolId: String(t.get('schoolId') || ''), subject: String(t.get('subject') || '').slice(0, 120), suggested: sug[t.id] ? { category: sug[t.id].category, priority: sug[t.id].priority, by: sug[t.id].by } : null, review: rev[t.id] ? { category: rev[t.id].final.category, priority: rev[t.id].final.priority, note: rev[t.id].note || '', byEmail: rev[t.id].byEmail, atMs: rev[t.id].atMs } : null }));
+  return { items, accuracy: sgAccuracy(Object.values(rev)), aiConfigured: !!key, categories: SG_CATS, priorities: SG_PRIOS, now: Date.now() };
+});
+exports.adminTriageReview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const id = text(d.ticketId, 60); if (!/^[A-Za-z0-9_-]{4,60}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown ticket.');
+  const c = sgTriageCheck(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const [t, jobs] = await Promise.all([db.doc('supportTickets/' + id).get(), db.doc('platformJobs/triage').get()]); if (!t.exists) throw new HttpsError('not-found', 'Unknown ticket.');
+  const s = ((jobs.data() || {}).items || {})[id]; const suggested = s ? { category: s.category, priority: s.priority, by: s.by } : null; const nowMs = Date.now();
+  await db.doc('platformTriageReviews/' + id).set({ suggested, final: { category: c.clean.category, priority: c.clean.priority }, note: c.clean.note, byEmail: email, atMs: nowMs }); await adminAudit(uid, email, 'triage-reviewed', String(t.get('schoolId') || ''), 'Super Admin action: reviewed a ticket sorting suggestion', { ticketId: id, agreed: !!suggested && suggested.category === c.clean.category && suggested.priority === c.clean.priority }); return { ok: true };
 });
 
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
