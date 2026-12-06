@@ -17,8 +17,8 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 | Status | Count | % of 300 |
 |---|---|---|
 | Verified completed | 223 | 74.3% |
-| Partially completed | 60 | 20.0% |
-| Not started | 13 | 4.3% |
+| Partially completed | 65 | 21.7% |
+| Not started | 8 | 2.7% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
@@ -33,7 +33,7 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 60 | 4 | 0 | 1 | 0 | 92.3% |
 | 4 | 60 | 43 | 13 | 2 | 2 | 0 | 71.7% |
-| 5 | 50 | 5 | 35 | 10 | 0 | 0 | 10.0% |
+| 5 | 50 | 5 | 40 | 5 | 0 | 0 | 10.0% |
 
 ## By module
 
@@ -63,7 +63,7 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 22 Centralized Data Explorer | 10 | 0 | 0 | 0 | 0 |
 | 23 Tuition Teacher Administration | 9 | 1 | 0 | 0 | 0 |
 | 24 Coaching Centre Administration | 8 | 1 | 1 | 0 | 0 |
-| 25 Platform User and Activity Intelligence | 5 | 0 | 5 | 0 | 0 |
+| 25 Platform User and Activity Intelligence | 5 | 5 | 0 | 0 | 0 |
 | 26 Product and Feature Usage Analytics | 5 | 0 | 5 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |
 | 28 Advanced Billing and Financial Control | 8 | 2 | 0 | 0 | 0 |

@@ -53,7 +53,7 @@ test('SA-290: delivery and reading are counted per kind and per week, with the t
 });
 
 test('SA-286 to SA-290: the owner functions check the owner, never take a reason box, audit every change, and keep new code before the invoice block', () => {
-  const at = src.indexOf('exports.adminMessaging = onCall'); const end = src.indexOf('// --- invoice pdf begin'); assert.ok(at > 0 && end > at);
+  const at = src.indexOf('exports.adminMessaging = onCall'); const end = src.indexOf('// --- behaviour rules begin'); assert.ok(at > 0 && end > at);
   const code = src.slice(at, end); assert.equal((code.match(/requirePlatformAdmin\(request\)/g) || []).length, 2); assert.doesNotMatch(code, /d\.reason|data\.reason/);
   for (const a of ['messaging-cost-added', 'messaging-cost-voided', 'messaging-retry']) assert.match(code, new RegExp("adminAudit\\(uid, email, '" + a + "'")); assert.match(code, /'messaging-opt-out' : 'messaging-opt-in'/);
   assert.doesNotMatch(code, /\.delete\(\)/);

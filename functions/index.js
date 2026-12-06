@@ -5841,9 +5841,10 @@ const actDay = (ms) => new Date((Number(ms) || 0) + 330 * 60000).toISOString().s
 const actClean = (v) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 128);
 const actId = (day, tenantId, uid) => day + '_' + actClean(tenantId) + '_' + actClean(uid);
 function actNext(cur, nowMs, who) {
-  if (!cur) return { create: { day: actDay(nowMs), uid: actClean(who.uid), tenantId: actClean(who.tenantId), role: actClean(who.role).slice(0, 20) || 'unknown', type: actClean(who.type).slice(0, 20), firstMs: nowMs, lastMs: nowMs, opens: 1, sessions: 1 } };
+  if (!cur) return { create: { day: actDay(nowMs), uid: actClean(who.uid), tenantId: actClean(who.tenantId), role: actClean(who.role).slice(0, 20) || 'unknown', type: actClean(who.type).slice(0, 20), firstMs: nowMs, lastMs: nowMs, opens: 1, sessions: 1, activeMs: 0 } };
   const last = Number(cur.lastMs) || 0; if (nowMs - last < ACT_TOUCH_MS) return null;
-  return { update: { lastMs: nowMs, opens: (Number(cur.opens) || 0) + 1, sessions: (Number(cur.sessions) || 0) + (nowMs - last > ACT_GAP_MS ? 1 : 0) } };
+  // Time between two opens counts as active time only when it is under 30 minutes (the same gap that starts a new session). An estimate, not a stopwatch.
+  return { update: { lastMs: nowMs, opens: (Number(cur.opens) || 0) + 1, sessions: (Number(cur.sessions) || 0) + (nowMs - last > ACT_GAP_MS ? 1 : 0), activeMs: (Number(cur.activeMs) || 0) + (nowMs - last <= ACT_GAP_MS ? nowMs - last : 0) } };
 }
 const actDays = (nowMs, n) => { const out = []; for (let i = n - 1; i >= 0; i--) out.push(actDay(nowMs - i * 86400000)); return out; };
 function activityStats(rows, nowMs) {
@@ -6960,6 +6961,7 @@ exports.recordFeatureUse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
   const ids = usIds((request.data || {}).features, ctx.role === 'teacher' ? US_NAV.teacher : (US_NAV[ctx.inst.type] || []));
   if (!ids.length) return { ok: true, recorded: 0 };
   const nowMs = Date.now(); const ref = db.doc('platformUsage/' + usId(actDay(nowMs), ctx.tenantId)); let done = 0;
+  await recordActivity({ uid: ctx.uid, tenantId: ctx.tenantId, role: ctx.role, type: ctx.inst.type }, nowMs);
   await db.runTransaction(async (tx) => { const s = await tx.get(ref); const cur = s.exists ? s.data() : null; if (usFull(cur)) return; tx.set(ref, usNext(cur, nowMs, { tenantId: ctx.tenantId, type: ctx.inst.type, planId: ctx.inst.planId }, ids)); done = ids.length; });
   return { ok: true, recorded: done };
 });
@@ -9271,6 +9273,85 @@ exports.msgRetryRun = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kol
     }
     if (n) logger.info('messages put back in line', n);
   } catch (e) { logger.error('message retry failed', e); }
+});
+
+// --- behaviour rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 5, batch C4 (SA-196 to SA-200): how people use the tuition and coaching apps over time, worked out from the small daily activity records (one per person, per account, per day)
+// and the daily device counts. Nobody is named: people are counted, never listed. Time spent is an estimate from the moments people open the app or one of its sections.
+const ubN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const ubIst = (ms) => new Date(ubN(ms) + 330 * 60000).toISOString().slice(0, 10);
+const ubDayNo = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : NaN; };
+const ubDayOf = (no) => new Date(no * 86400000).toISOString().slice(0, 10);
+const ubWeekStart = (no) => no - ((no + 3) % 7);
+const ubPct = (a, b) => (b > 0 ? Math.round(a / b * 100) : null);
+const UB_GAP_DAYS = 14;
+const ubValid = (rows) => (rows || []).filter((r) => r && typeof r.uid === 'string' && r.uid && Number.isFinite(ubDayNo(r.day)));
+const ubMedian = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = Math.floor(s.length / 2); return Math.round((s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) * 10) / 10; };
+// SA-198: on how many of the last 30 days each person opened the app.
+function ubFrequency(rows, nowMs) {
+  const today = ubDayNo(ubIst(nowMs)); const per = new Map(); const role = new Map();
+  for (const r of ubValid(rows)) { const n = ubDayNo(r.day); if (n < today - 29 || n > today) continue; if (!per.has(r.uid)) per.set(r.uid, new Set()); per.get(r.uid).add(n); role.set(r.uid, String(r.role || 'unknown')); }
+  const counts = [...per.values()].map((s) => s.size); const users = counts.length;
+  const defs = [['1 day', 1, 1], ['2 to 3 days', 2, 3], ['4 to 9 days', 4, 9], ['10 to 19 days', 10, 19], ['20 days or more', 20, 99]];
+  const byRole = [...new Set(role.values())].sort().map((name) => { const c = [...per.entries()].filter(([u]) => role.get(u) === name).map(([, s]) => s.size); return { role: name, users: c.length, avgDays: Math.round(c.reduce((a, b) => a + b, 0) / c.length * 10) / 10 }; }).sort((a, b) => b.users - a.users || a.role.localeCompare(b.role));
+  return { users, avgDays: users ? Math.round(counts.reduce((a, b) => a + b, 0) / users * 10) / 10 : null, buckets: defs.map(([label, lo, hi]) => { const n = counts.filter((c) => c >= lo && c <= hi).length; return { label, users: n, pct: ubPct(n, users) }; }), byRole };
+}
+// SA-197: time active per person per day, counting only gaps of under 30 minutes between opens (the record's activeMs). Days recorded before that was kept, or with one open only, are left out.
+function ubDuration(rows, nowMs) {
+  const today = ubDayNo(ubIst(nowMs)); const days = ubValid(rows).filter((r) => { const n = ubDayNo(r.day); return n >= today - 29 && n <= today; });
+  const measured = days.filter((r) => typeof r.activeMs === 'number' && ubN(r.opens) >= 2); const mins = measured.map((r) => r.activeMs / 60000);
+  const defs = [['Under 5 minutes', 0, 5], ['5 to 15 minutes', 5, 15], ['15 to 30 minutes', 15, 30], ['30 to 60 minutes', 30, 60], ['An hour or more', 60, Infinity]];
+  const byRole = [...new Set(measured.map((r) => String(r.role || 'unknown')))].sort().map((name) => { const m = measured.filter((r) => String(r.role || 'unknown') === name).map((r) => r.activeMs / 60000); return { role: name, days: m.length, avgMinutes: Math.round(m.reduce((a, b) => a + b, 0) / m.length * 10) / 10 }; }).sort((a, b) => b.days - a.days || a.role.localeCompare(b.role));
+  return { userDays: days.length, measuredDays: measured.length, avgMinutes: mins.length ? Math.round(mins.reduce((a, b) => a + b, 0) / mins.length * 10) / 10 : null, medianMinutes: ubMedian(mins),
+    buckets: defs.map(([label, lo, hi]) => { const n = mins.filter((m) => m >= lo && m < hi).length; return { label, days: n, pct: ubPct(n, mins.length) }; }), byRole,
+    sessionsPerDay: days.length ? Math.round(days.reduce((t, r) => t + ubN(r.sessions), 0) / days.length * 10) / 10 : null };
+}
+// SA-199: people grouped by the week they first appeared in the records, and how many of them came back in each later week. Anyone first seen on the oldest day kept is "older" and cannot be dated.
+function ubCohorts(rows, nowMs, keepDays) {
+  const today = ubDayNo(ubIst(nowMs)); const windowStart = today - (keepDays - 1); const days = new Map();
+  for (const r of ubValid(rows)) { const n = ubDayNo(r.day); if (n > today) continue; if (!days.has(r.uid)) days.set(r.uid, new Set()); days.get(r.uid).add(n); }
+  let older = 0; const groups = new Map();
+  for (const [uid, set] of days) { const first = Math.min(...set); if (first <= windowStart) { older++; continue; } const w = ubWeekStart(first); if (!groups.has(w)) groups.set(w, []); groups.get(w).push(set); }
+  const cohorts = [...groups.entries()].sort((a, b) => a[0] - b[0]).slice(-8).map(([w, sets]) => ({ weekStart: ubDayOf(w), size: sets.length, retained: Array.from({ length: 8 }, (_, k) => { const from = w + 7 * k; if (from > today) return null; const n = sets.filter((s) => [...s].some((d) => d >= from && d < from + 7)).length; return ubPct(n, sets.length); }) }));
+  return { cohorts, olderUsers: older };
+}
+// SA-200: who stopped for 14 days or more and then came back, and how long each account has been quiet.
+function ubReactivation(rows, nowMs) {
+  const today = ubDayNo(ubIst(nowMs)); const users = new Map(); const tenants = new Map();
+  for (const r of ubValid(rows)) { const n = ubDayNo(r.day); if (n > today) continue; if (!users.has(r.uid)) users.set(r.uid, new Set()); users.get(r.uid).add(n);
+    const t = String(r.tenantId || ''); if (!t) continue; const x = tenants.get(t) || { days: new Set(), people: new Set(), type: String(r.type || '') }; x.days.add(n); x.people.add(r.uid); tenants.set(t, x); }
+  const back = (set) => { const d = [...set].sort((a, b) => a - b); for (let i = 1; i < d.length; i++) if (d[i] - d[i - 1] >= UB_GAP_DAYS && d[i] >= today - 29) return true; return false; };
+  const segs = { active: 0, cooling: 0, atRisk: 0, dormant: 0 }; const quiet = [];
+  for (const [id, x] of tenants) { const last = Math.max(...x.days); const since = today - last; if (since <= 7) segs.active++; else if (since < UB_GAP_DAYS) segs.cooling++; else if (since < 30) segs.atRisk++; else segs.dormant++;
+    if (since >= UB_GAP_DAYS) quiet.push({ tenantId: id, type: x.type, lastDay: ubDayOf(last), daysQuiet: since, people: x.people.size }); }
+  return { reactivatedUsers: [...users.values()].filter(back).length, reactivatedAccounts: [...tenants.values()].filter((x) => back(x.days)).length, accounts: tenants.size, segments: segs,
+    quiet: quiet.sort((a, b) => a.daysQuiet - b.daysQuiet || a.tenantId.localeCompare(b.tenantId)).slice(0, 25) };
+}
+// SA-196: browsers, systems and device kinds from the daily device counts: the last 30 days against the 30 before, and the device mix week by week.
+function ubDevices(docs, nowMs) {
+  const today = ubDayNo(ubIst(nowMs)); const list = (docs || []).filter((d) => d && Number.isFinite(ubDayNo(d.day)));
+  const win = (lo, hi) => list.filter((d) => { const n = ubDayNo(d.day); return n >= today - hi && n <= today - lo; });
+  const sum = (ds, key) => { const m = {}; for (const d of ds) for (const [k, c] of Object.entries(d[key] || {})) m[k] = (m[k] || 0) + ubN(c); return m; };
+  const people = (ds) => ds.reduce((t, d) => t + ubN(d.total), 0); const cur = win(0, 29); const prev = win(30, 59); const pc = people(cur); const pp = people(prev);
+  const rank = (key) => { const a = sum(cur, key); const b = sum(prev, key); return Object.entries(a).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([name, n]) => { const p = ubPct(n, pc); const q = pp ? ubPct(ubN(b[name]), pp) : null; return { name, n, pct: p, changePoints: q === null ? null : p - q }; }); };
+  const weeks = Array.from({ length: 8 }, (_, i) => { const lo = (7 - i) * 7; const ds = win(lo, lo + 6); const dev = sum(ds, 'device'); const p = people(ds); return { from: ubDayOf(today - lo - 6), people: p, mobilePct: ubPct(ubN(dev.mobile), p), tabletPct: ubPct(ubN(dev.tablet), p), desktopPct: ubPct(ubN(dev.desktop), p) }; });
+  const old = cur.reduce((t, d) => t + ubN(d.old), 0);
+  return { people: pc, previousPeople: pp, oldBrowserPct: ubPct(old, pc), browser: rank('browser'), os: rank('os'), device: rank('device'), screen: rank('screen'), weeks };
+}
+// --- behaviour rules end ---
+
+exports.adminUserBehaviour = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request); const nowMs = Date.now(); const from = actDays(nowMs, ACT_KEEP_DAYS)[0];
+  const [act, compat] = await Promise.all([
+    db.collection('platformActivity').where('day', '>=', from).select('day', 'uid', 'tenantId', 'role', 'type', 'opens', 'sessions', 'activeMs').limit(40001).get(),
+    db.collection('platformCompat').where('day', '>=', actDays(nowMs, 60)[0]).limit(61).get()]);
+  const rows = act.docs.slice(0, 40000).map((d) => d.data());
+  const re = ubReactivation(rows, nowMs); const ids = re.quiet.map((q) => q.tenantId).filter((t) => /^[A-Za-z0-9_-]{3,60}$/.test(t));
+  const docs = ids.length ? await db.getAll(...ids.map((t) => db.doc('institutions/' + t)), { fieldMask: ['name', 'status'] }) : [];
+  const names = new Map(docs.map((x, i) => [ids[i], x.exists ? String(x.get('name') || ids[i]) : '(removed account)']));
+  re.quiet = re.quiet.map((q) => ({ ...q, name: names.get(q.tenantId) || q.tenantId }));
+  return { frequency: ubFrequency(rows, nowMs), duration: ubDuration(rows, nowMs), cohorts: ubCohorts(rows, nowMs, ACT_KEEP_DAYS), reactivation: re, devices: ubDevices(compat.docs.map((d) => d.data()), nowMs),
+    firstDay: rows.reduce((m, r) => (!m || (typeof r.day === 'string' && r.day < m) ? r.day : m), ''), keepDays: ACT_KEEP_DAYS, truncated: act.size > 40000, now: nowMs };
 });
 
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
