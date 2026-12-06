@@ -8982,6 +8982,151 @@ exports.execReportRun = onSchedule({ schedule: '10 6 * * *', timeZone: 'Asia/Kol
   logger.info('executive report saved', day);
 });
 
+// --- growth rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+const gwN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const GW_LIFE_DEFAULT = 24; const GW_CHANNELS = ['phone', 'whatsapp', 'email', 'visit', 'other']; const GW_TESTI = ['draft', 'approved', 'hidden'];
+const gwMonthOfMs = (ms) => new Date(gwN(ms) + 330 * 60000).toISOString().slice(0, 7);
+const gwDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const gwClip = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+// How many months the owner expects a paying school to stay. A plain assumption the owner sets, not something measured.
+function gwSettingsClean(v) {
+  const x = (v || {}).lifetimeMonths; const n = x === '' || x === null || x === undefined ? GW_LIFE_DEFAULT : Number(x);
+  if (!Number.isInteger(n) || n < 1 || n > 120) return { ok: false, error: 'Expected lifetime is a whole number of months from 1 to 120.' };
+  return { ok: true, settings: { lifetimeMonths: n } };
+}
+// spend and newPaying are maps of month -> number. Customer acquisition cost = what was spent on marketing and sales commissions divided by the paying accounts won.
+function gwCac(months, spend, newPaying) {
+  const rows = months.map((m) => { const s = gwN((spend || {})[m]); const n = gwN((newPaying || {})[m]); return { month: m, spend: s, newPaying: n, cac: n > 0 ? Math.round(s / n) : null }; });
+  const spendTotal = rows.reduce((t, r) => t + r.spend, 0); const newTotal = rows.reduce((t, r) => t + r.newPaying, 0);
+  return { rows, total: { spend: spendTotal, newPaying: newTotal, cac: newTotal > 0 ? Math.round(spendTotal / newTotal) : null } };
+}
+// Lifetime value two ways: what paying schools have really paid so far, and average revenue per school times the months the owner expects a school to stay.
+function gwLtv({ arps, lifetimeMonths, totalRevenue, paying, churned, cac }) {
+  const ever = gwN(paying) + gwN(churned); const observed = ever > 0 ? Math.round(gwN(totalRevenue) / ever) : null;
+  const projected = gwN(arps) > 0 ? Math.round(gwN(arps) * gwN(lifetimeMonths)) : null;
+  const ratio = projected !== null && cac ? Math.round(projected / cac * 10) / 10 : null; const payback = gwN(arps) > 0 && cac ? Math.ceil(cac / gwN(arps)) : null;
+  const verdict = ratio === null ? 'Not enough data yet' : ratio >= 3 ? 'Healthy: 3 or more' : ratio >= 1 ? 'Thin: between 1 and 3' : 'Each new school costs more than it is expected to bring in';
+  return { observed, projected, lifetimeMonths: gwN(lifetimeMonths), ratio, paybackMonths: payback, verdict };
+}
+const gwTitle = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+// schools: [{ state, district, month }], institutions: [{ type, locality, month }], months: last six YYYY-MM (oldest first). Counts new accounts by place.
+function gwGeo(schools, institutions, months) {
+  const idx = new Map(months.map((m, k) => [m, k])); const norm = (s) => gwClip(s, 60).toLowerCase().replace(/\s+/g, ' ');
+  const group = (items, keyOf) => {
+    const map = new Map();
+    for (const it of items || []) { const key = keyOf(it); const g = map.get(key) || { key, byMonth: months.map(() => 0), total: 0 }; g.total++; if (idx.has(it.month)) g.byMonth[idx.get(it.month)]++; map.set(key, g); }
+    return [...map.values()].map((g) => { const last3 = g.byMonth.slice(-3).reduce((a, b) => a + b, 0); const before3 = g.byMonth.slice(0, -3).reduce((a, b) => a + b, 0);
+      return { name: g.key ? gwTitle(g.key) : 'Not given', total: g.total, last3, before3, changePct: before3 > 0 ? Math.round((last3 - before3) / before3 * 1000) / 10 : null, byMonth: g.byMonth }; })
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)).slice(0, 15);
+  };
+  const place = (types) => (institutions || []).filter((i) => i.type === types);
+  return { states: group(schools, (s) => norm(s.state)), districts: group(schools, (s) => (norm(s.district) ? norm(s.district) + (norm(s.state) ? ', ' + norm(s.state) : '') : '')),
+    tuition: group(place('tuition'), (i) => norm(i.locality)), coaching: group(place('coaching'), (i) => norm(i.locality)) };
+}
+// Net promoter score: percent who scored 9 or 10 minus percent who scored 0 to 6. Voided answers are left out.
+function gwNps(list) {
+  const rows = (list || []).filter((r) => r && r.voided !== true && Number.isInteger(r.score) && r.score >= 0 && r.score <= 10);
+  const promoters = rows.filter((r) => r.score >= 9).length; const detractors = rows.filter((r) => r.score <= 6).length; const passives = rows.length - promoters - detractors;
+  return { responses: rows.length, promoters, passives, detractors, nps: rows.length ? Math.round((promoters - detractors) / rows.length * 100) : null,
+    note: rows.length === 0 ? 'No answers recorded yet.' : rows.length < 10 ? 'Fewer than 10 answers: treat this score as a rough guide only.' : '' };
+}
+function gwNpsCheck(v, today) {
+  const x = v || {}; const from = gwClip(x.from, 80); const comment = gwClip(x.comment, 300); const score = typeof x.score === 'string' && x.score.trim() !== '' ? Number(x.score) : x.score; const date = String(x.date || '').trim();
+  if (from.length < 2) return { ok: false, error: 'Say which school or person gave the answer.' };
+  if (!Number.isInteger(score) || score < 0 || score > 10) return { ok: false, error: 'The score is a whole number from 0 to 10.' };
+  if (!GW_CHANNELS.includes(x.channel)) return { ok: false, error: 'Choose how you asked: phone, whatsapp, email, visit or other.' };
+  if (!gwDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' };
+  if (date > today) return { ok: false, error: 'The date cannot be in the future.' };
+  return { ok: true, clean: { from, score, channel: x.channel, date, comment } };
+}
+// A testimonial can only be approved once the person has agreed to it being used and you have written down how they agreed.
+function gwTestimonialCheck(v) {
+  const x = v || {}; const quote = gwClip(x.quote, 400); const person = gwClip(x.person, 60); const role = gwClip(x.role, 60); const org = gwClip(x.org, 80); const consentNote = gwClip(x.consentNote, 200);
+  const consent = x.consent === true; const status = x.status === undefined || x.status === '' ? 'draft' : x.status;
+  if (quote.length < 10) return { ok: false, error: 'The quote needs at least 10 characters.' };
+  if (person.length < 2) return { ok: false, error: 'Add the name of the person who said it.' };
+  if (org.length < 2) return { ok: false, error: 'Add the school or centre name.' };
+  if (!GW_TESTI.includes(status)) return { ok: false, error: 'Choose draft, approved or hidden.' };
+  if (status === 'approved' && !(consent && consentNote.length >= 5)) return { ok: false, error: 'To approve a testimonial, tick that the person agreed and write how (for example: WhatsApp message on 5 Dec).' };
+  return { ok: true, clean: { quote, person, role, org, consent, consentNote, status } };
+}
+// --- growth rules end ---
+
+async function gwBuild(nowMs) {
+  const months6 = revMonths(nowMs, 6);
+  const [data, expSnap, instSnap, setDoc, npsSnap, testiSnap, rewSnap] = await Promise.all([
+    loadRevenueSchools(),
+    db.collection('platformExpenses').where('month', '>=', months6[0]).where('month', '<=', months6[5]).limit(5001).get(),
+    db.collection('institutions').select('type', 'planId', 'status', 'createdAt', 'profile.locality').limit(5001).get(),
+    db.doc('platformGrowth/settings').get(),
+    db.collection('platformNps').orderBy('createdMs', 'desc').limit(501).get(),
+    db.collection('platformTestimonials').orderBy('createdMs', 'desc').limit(201).get(),
+    db.collection('platformRewards').limit(2001).get(),
+  ]);
+  const rev = revAggregate({ schools: data.schools, institutions: data.institutions, nowMs });
+  const spend = {}; for (const d of expSnap.docs.slice(0, 5000)) { const x = d.data(); if (x.voided === true || (x.category !== 'marketing' && x.category !== 'commission')) continue; spend[x.month] = (spend[x.month] || 0) + gwN(x.amount); }
+  const insts = instSnap.docs.slice(0, 5000).map((d) => ({ type: d.get('type'), planId: String(d.get('planId') || ''), status: d.get('status') || 'active', month: gwMonthOfMs(d.get('createdAt') && d.get('createdAt').toMillis ? d.get('createdAt').toMillis() : 0), locality: String(d.get('profile.locality') || '') }));
+  const newPaying = {}; for (const m of rev.months) newPaying[m.month] = m.newSubscriptions;
+  for (const i of insts) if (mkPaidPlan(i.planId) && i.status === 'active' && months6.includes(i.month)) newPaying[i.month] = (newPaying[i.month] || 0) + 1;
+  const withBilling = data.schools.filter((s) => s.billing); const reg = new Map();
+  for (let i = 0; i < withBilling.length; i += 300) {
+    const part = withBilling.slice(i, i + 300);
+    const docs = part.length ? await db.getAll(...part.map((s) => db.doc('schools/' + s.id + '/registration/main')), { fieldMask: ['state', 'district'] }) : [];
+    part.forEach((s, k) => { if (docs[k].exists) reg.set(s.id, { state: String(docs[k].get('state') || ''), district: String(docs[k].get('district') || '') }); });
+  }
+  const geoSchools = withBilling.map((s) => ({ state: (reg.get(s.id) || {}).state || '', district: (reg.get(s.id) || {}).district || '', month: String(s.billing.startedOn || '').slice(0, 7) }));
+  const settings = setDoc.exists ? gwSettingsClean(setDoc.data()).settings || { lifetimeMonths: GW_LIFE_DEFAULT } : { lifetimeMonths: GW_LIFE_DEFAULT };
+  const cac = gwCac(months6, spend, newPaying);
+  const nps = npsSnap.docs.slice(0, 500).map((d) => ({ id: d.id, ...d.data() }));
+  const rewards = rewSnap.docs.slice(0, 2000).map((d) => d.data()).filter((r) => r.status === 'approved' || r.status === 'paid').reduce((t, r) => t + gwN(r.amountRupees), 0);
+  return {
+    settings, cac, ltv: gwLtv({ arps: rev.arps, lifetimeMonths: settings.lifetimeMonths, totalRevenue: rev.totalRevenue, paying: rev.payingSchools, churned: rev.churn.churned, cac: cac.total.cac }),
+    arps: rev.arps, geo: gwGeo(geoSchools, insts, months6), months: months6, partnerRewardsRupees: rewards,
+    nps: { ...gwNps(nps), items: nps.slice(0, 50) }, testimonials: testiSnap.docs.slice(0, 200).map((d) => ({ id: d.id, ...d.data() })), today: rev.today,
+    truncated: data.truncated || expSnap.size > 5000 || instSnap.size > 5000 || npsSnap.size > 500 || testiSnap.size > 200, incompleteSchools: data.incomplete, now: nowMs,
+  };
+}
+
+exports.adminGrowth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  return gwBuild(Date.now());
+});
+
+exports.adminGrowthSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const nowMs = Date.now(); const today = actDay(nowMs);
+  if (d.kind === 'settings') {
+    const c = gwSettingsClean(d); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    await db.doc('platformGrowth/settings').set({ ...c.settings, byUid: uid, byEmail: email, at: Timestamp.now() });
+    await adminAudit(uid, email, 'growth-settings', '', 'Super Admin action: set expected school lifetime', c.settings); return { ok: true };
+  }
+  if (d.kind === 'npsAdd') {
+    const c = gwNpsCheck(d.item, today); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    if ((await db.collection('platformNps').select().limit(2000).get()).size >= 2000) throw new HttpsError('resource-exhausted', 'You can keep up to 2000 answers.');
+    const id = newEventId('N'); await db.doc('platformNps/' + id).set({ ...c.clean, voided: false, createdMs: nowMs, byUid: uid, byEmail: email });
+    await adminAudit(uid, email, 'growth-nps-added', '', 'Super Admin action: recorded a satisfaction score', { id, score: c.clean.score }); return { ok: true, id };
+  }
+  if (d.kind === 'npsVoid') {
+    const id = mkId(d.id, 'N'); if (!id) throw new HttpsError('invalid-argument', 'Unknown answer.');
+    const ref = db.doc('platformNps/' + id); const s = await ref.get(); if (!s.exists) throw new HttpsError('not-found', 'That answer no longer exists.');
+    await ref.update({ voided: true, voidedMs: nowMs }); await adminAudit(uid, email, 'growth-nps-voided', '', 'Super Admin action: voided a satisfaction score', { id }); return { ok: true };
+  }
+  if (d.kind === 'testimonialSave') {
+    const c = gwTestimonialCheck(d.item); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    const id = d.id ? mkId(d.id, 'T') : newEventId('T'); if (!id) throw new HttpsError('invalid-argument', 'Unknown testimonial.');
+    const ref = db.doc('platformTestimonials/' + id); const s = await ref.get(); if (d.id && !s.exists) throw new HttpsError('not-found', 'That testimonial no longer exists.');
+    if (!d.id && (await db.collection('platformTestimonials').select().limit(200).get()).size >= 200) throw new HttpsError('resource-exhausted', 'You can keep up to 200 testimonials.');
+    await ref.set({ ...c.clean, createdMs: s.exists ? gwN(s.data().createdMs) : nowMs, updatedMs: nowMs, byUid: uid, byEmail: email });
+    await adminAudit(uid, email, 'growth-testimonial-saved', '', 'Super Admin action: saved a testimonial', { id, status: c.clean.status }); return { ok: true, id };
+  }
+  if (d.kind === 'testimonialStatus') {
+    const id = mkId(d.id, 'T'); if (!id) throw new HttpsError('invalid-argument', 'Unknown testimonial.');
+    const ref = db.doc('platformTestimonials/' + id); const s = await ref.get(); if (!s.exists) throw new HttpsError('not-found', 'That testimonial no longer exists.');
+    const c = gwTestimonialCheck({ ...s.data(), status: d.status }); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    await ref.update({ status: c.clean.status, updatedMs: nowMs }); await adminAudit(uid, email, 'growth-testimonial-status', '', 'Super Admin action: changed a testimonial status', { id, status: c.clean.status }); return { ok: true };
+  }
+  throw new HttpsError('invalid-argument', 'Choose settings, a score or a testimonial action.');
+});
+
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
 const pdfClean = (v, max) => String(v === null || v === undefined ? '' : v).replace(/₹/g, 'Rs ').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E]/g, '?').slice(0, max || 200);
 const pdfEsc = (s) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
