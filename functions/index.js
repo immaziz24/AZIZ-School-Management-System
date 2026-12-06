@@ -9354,6 +9354,135 @@ exports.adminUserBehaviour = onCall({ memory: '512MiB', timeoutSeconds: 120 }, a
     firstDay: rows.reduce((m, r) => (!m || (typeof r.day === 'string' && r.day < m) ? r.day : m), ''), keepDays: ACT_KEEP_DAYS, truncated: act.size > 40000, now: nowMs };
 });
 
+// --- feature rules begin (pure code: no database access, so the unit tests can run it on its own) ---
+// Mark 5, batch C5 (SA-206 to SA-210): how far accounts get through the apps, which sections are busy on which days, what each section costs to run (an estimate),
+// and a place to keep product feedback and feature requests with the votes of the accounts that asked. Feedback and votes are typed in by the owner: schools cannot send them from their app yet.
+const fuN = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const fuClip = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const FU_STEPS = { tuition: ['Students', 'Batches', 'Attendance', 'Fees', 'Reports'], coaching: ['Students', 'Teachers', 'Batches', 'Attendance', 'Fees', 'Reports'] };
+const FU_SENTIMENT = ['positive', 'neutral', 'negative']; const FU_STATUS = ['open', 'planned', 'done', 'declined']; const FU_HOW = ['phone', 'whatsapp', 'email', 'visit', 'other'];
+const fuDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === t; };
+const fuFeatureOf = (r) => (r && r.features && typeof r.features === 'object' ? r.features : {});
+// SA-206: of the accounts that signed up, how many ever opened the app, and then how many opened each section in the usual order of setting up. Accounts may skip steps, so this counts who reached each section, not a strict path.
+// institutions: [{ tenantId, type, status }]; usage: daily records [{ tenantId, features }].
+function fuFunnel(institutions, usage) {
+  const seen = new Map(); for (const r of usage || []) { if (!r || !r.tenantId) continue; const m = seen.get(r.tenantId) || {}; for (const [f, c] of Object.entries(fuFeatureOf(r))) if (fuN(c) > 0) m[f] = (m[f] || 0) + fuN(c); seen.set(r.tenantId, m); }
+  return ['tuition', 'coaching'].map((type) => {
+    const accounts = (institutions || []).filter((i) => i && i.type === type && (i.status || 'active') === 'active'); const ids = new Set(accounts.map((i) => i.tenantId));
+    const opened = accounts.filter((i) => seen.has(i.tenantId) && Object.keys(seen.get(i.tenantId)).length > 0);
+    const rows = [{ step: 'Signed up', accounts: accounts.length }, { step: 'Opened a section', accounts: opened.length }, ...FU_STEPS[type].map((f) => ({ step: f, accounts: accounts.filter((i) => ((seen.get(i.tenantId) || {})[f] || 0) > 0).length }))];
+    let worst = null; rows.forEach((r, k) => { r.pctOfSignups = rows[0].accounts ? Math.round(r.accounts / rows[0].accounts * 100) : null; r.pctOfPrevious = k === 0 ? null : (rows[k - 1].accounts ? Math.round(r.accounts / rows[k - 1].accounts * 100) : null); r.lost = k === 0 ? 0 : Math.max(0, rows[k - 1].accounts - r.accounts); if (k > 0 && r.lost > 0 && (!worst || r.lost > worst.lost)) worst = r; });
+    return { type, accounts: accounts.length, steps: rows, biggestDrop: worst ? { step: worst.step, lost: worst.lost } : null };
+  });
+}
+// SA-207: section opens by day of the week (Monday first) and by week, over the last 8 weeks. Only opens are counted, not people.
+function fuHeatmap(usage, nowMs) {
+  const dayNo = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t || '')); return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : NaN; };
+  const today = dayNo(new Date(fuN(nowMs) + 330 * 60000).toISOString().slice(0, 10)); const features = {}; let max = 0;
+  for (const r of usage || []) { const n = dayNo(r && r.day); if (!Number.isFinite(n) || n > today || n < today - 55) continue; const wd = (n + 3) % 7; const wk = 8 - Math.floor((today - n) / 7);
+    for (const [f, c] of Object.entries(fuFeatureOf(r))) { if (fuN(c) <= 0) continue; const x = features[f] || { feature: f, byWeekday: [0, 0, 0, 0, 0, 0, 0], byWeek: [0, 0, 0, 0, 0, 0, 0, 0], total: 0 }; x.byWeekday[wd] += fuN(c); x.byWeek[wk - 1] += fuN(c); x.total += fuN(c); features[f] = x; } }
+  const rows = Object.values(features).sort((a, b) => b.total - a.total || a.feature.localeCompare(b.feature)); for (const r of rows) max = Math.max(max, ...r.byWeekday, ...r.byWeek);
+  const weekdays = [0, 1, 2, 3, 4, 5, 6].map((i) => rows.reduce((t, r) => t + r.byWeekday[i], 0)); const busiest = weekdays.some((x) => x > 0) ? weekdays.indexOf(Math.max(...weekdays)) : -1;
+  return { rows, max, weekdayTotals: weekdays, busiestWeekday: busiest };
+}
+// SA-210: each account's estimated cost (from cost attribution) is shared across the sections it opened, in proportion to how often it opened each. usage: last 30 days' records;
+// tenantCost: { tenantId: cost }; meta: { tenantId: { planId, name, type } }. An estimate built on an estimate: say so wherever it is shown.
+function fuCost(usage, tenantCost, meta) {
+  const per = new Map(); for (const r of usage || []) { if (!r || !r.tenantId) continue; const m = per.get(r.tenantId) || {}; for (const [f, c] of Object.entries(fuFeatureOf(r))) if (fuN(c) > 0) m[f] = (m[f] || 0) + fuN(c); per.set(r.tenantId, m); }
+  const feat = {}; const plans = {}; const accounts = []; let total = 0; let unallocated = 0;
+  for (const [id, cost] of Object.entries(tenantCost || {})) { const c = fuN(cost); total += c; const m = per.get(id); const opens = m ? Object.values(m).reduce((a, b) => a + b, 0) : 0;
+    const planId = ((meta || {})[id] || {}).planId || 'none'; const p = plans[planId] || { planId, accounts: 0, opens: 0, cost: 0 }; p.accounts++; p.opens += opens; p.cost += c; plans[planId] = p;
+    if (!opens) { unallocated += c; continue; } for (const [f, n] of Object.entries(m)) { const x = feat[f] || { feature: f, opens: 0, cost: 0 }; x.opens += n; x.cost += c * n / opens; feat[f] = x; }
+    accounts.push({ tenantId: id, name: ((meta || {})[id] || {}).name || id, planId, opens, cost: Math.round(c * 100) / 100, costPer1000: Math.round(c / opens * 100000) / 100 }); }
+  const totalOpens = Object.values(feat).reduce((t, x) => t + x.opens, 0); const r2 = (n) => Math.round(n * 100) / 100;
+  return { total: r2(total), unallocated: r2(unallocated), features: Object.values(feat).map((x) => ({ feature: x.feature, opens: x.opens, sharePct: totalOpens ? Math.round(x.opens / totalOpens * 1000) / 10 : null, cost: r2(x.cost), costPer1000: x.opens ? r2(x.cost / x.opens * 1000) : null })).sort((a, b) => b.cost - a.cost || a.feature.localeCompare(b.feature)),
+    plans: Object.values(plans).map((p) => ({ ...p, cost: r2(p.cost), costPer1000: p.opens ? r2(p.cost / p.opens * 1000) : null })).sort((a, b) => b.cost - a.cost || a.planId.localeCompare(b.planId)), costliest: accounts.sort((a, b) => b.costPer1000 - a.costPer1000 || a.name.localeCompare(b.name)).slice(0, 10) };
+}
+// SA-208: a piece of feedback you heard from an account.
+function fuFeedbackCheck(v, today) {
+  const x = v || {}; const text = fuClip(x.text, 500); const from = fuClip(x.from, 80); const feature = fuClip(x.feature, 40) || 'General'; const date = String(x.date || '').trim();
+  if (text.length < 5) return { ok: false, error: 'Write what they said (at least 5 characters).' }; if (from.length < 2) return { ok: false, error: 'Say which account or person it came from.' };
+  if (!FU_SENTIMENT.includes(x.sentiment)) return { ok: false, error: 'Choose positive, neutral or negative.' }; if (!FU_HOW.includes(x.channel)) return { ok: false, error: 'Choose how you heard it.' };
+  if (!fuDate(date)) return { ok: false, error: 'The date must be YYYY-MM-DD.' }; if (date > today) return { ok: false, error: 'The date cannot be in the future.' };
+  return { ok: true, clean: { text, from, feature, sentiment: x.sentiment, channel: x.channel, date } };
+}
+function fuFeedbackSummary(list) {
+  const live = (list || []).filter((f) => f && f.voided !== true); const count = (k) => FU_SENTIMENT.map((s) => ({ sentiment: s, n: live.filter((f) => f.sentiment === s).length }));
+  const by = new Map(); for (const f of live) { const g = by.get(f.feature) || { feature: f.feature, total: 0, negative: 0, positive: 0 }; g.total++; if (f.sentiment === 'negative') g.negative++; if (f.sentiment === 'positive') g.positive++; by.set(f.feature, g); }
+  return { total: live.length, sentiments: count(), byFeature: [...by.values()].sort((a, b) => b.total - a.total || a.feature.localeCompare(b.feature)).slice(0, 15) };
+}
+// SA-209: a feature people asked for. Votes are one per account.
+function fuRequestCheck(v) {
+  const x = v || {}; const title = fuClip(x.title, 80); const details = fuClip(x.details, 400); const status = x.status === undefined || x.status === '' ? 'open' : x.status;
+  if (title.length < 3) return { ok: false, error: 'Give the request a title of at least 3 characters.' }; if (!FU_STATUS.includes(status)) return { ok: false, error: 'Choose open, planned, done or declined.' };
+  return { ok: true, clean: { title, details, status } };
+}
+// requests: [{ id, title, status, createdMs }]; votes: [{ requestId, voterKey }]. One vote per account per request, most votes first.
+function fuRank(requests, votes) {
+  const seen = new Set(); const n = new Map();
+  for (const v of votes || []) { if (!v || !v.requestId || !v.voterKey) continue; const k = v.requestId + '|' + v.voterKey; if (seen.has(k)) continue; seen.add(k); n.set(v.requestId, (n.get(v.requestId) || 0) + 1); }
+  return (requests || []).map((r) => ({ ...r, votes: n.get(r.id) || 0 })).sort((a, b) => b.votes - a.votes || fuN(b.createdMs) - fuN(a.createdMs) || String(a.id).localeCompare(String(b.id)));
+}
+// --- feature rules end ---
+
+async function fuBuild(nowMs) {
+  const from120 = actDays(nowMs, ACT_KEEP_DAYS)[0]; const from30 = actDays(nowMs, 30)[0];
+  const [useSnap, instSnap, actSnap, usageDoc, costDoc, cfgDoc, fbSnap, reqSnap, voteSnap] = await Promise.all([
+    db.collection('platformUsage').where('day', '>=', from120).limit(30001).get(), db.collection('institutions').select('name', 'type', 'status', 'planId').limit(2001).get(),
+    db.collection('platformActivity').where('day', '>=', from30).select('tenantId', 'uid', 'opens').limit(20001).get(), db.doc('platformJobs/usage').get(), db.doc('platformJobs/cost').get(), db.doc(COST_ATTR_DOC).get(),
+    db.collection('platformFeedback').orderBy('createdMs', 'desc').limit(201).get(), db.collection('platformRequests').orderBy('createdMs', 'desc').limit(101).get(), db.collection('platformVotes').limit(3001).get()]);
+  const usage = useSnap.docs.slice(0, 30000).map((d) => d.data()); const insts = instSnap.docs.slice(0, 2000).map((d) => ({ tenantId: d.id, name: String(d.get('name') || d.id), type: d.get('type'), status: d.get('status') || 'active', planId: String(d.get('planId') || '') }));
+  const meta = Object.fromEntries(insts.map((i) => [i.tenantId, i])); const cfg = cfgDoc.exists ? cfgDoc.data() : {}; const ud = usageDoc.exists ? usageDoc.data() : null; const cd = costDoc.exists ? costDoc.data() : null;
+  const days = ud && ud.ok ? (ud.days || []).slice(0, 30) : []; const u = { reads: caSum(days, 'reads'), writes: caSum(days, 'writes'), deletes: caSum(days, 'deletes') };
+  const opens = new Map(); const people = new Map(); for (const d of actSnap.docs.slice(0, 20000)) { const r = d.data(); if (!r.tenantId) continue; opens.set(r.tenantId, (opens.get(r.tenantId) || 0) + (Number(r.opens) || 0)); if (!people.has(r.tenantId)) people.set(r.tenantId, new Set()); people.get(r.tenantId).add(r.uid); }
+  const tenants = insts.filter((i) => i.type === 'tuition' || i.type === 'coaching').map((i) => ({ tenantId: i.tenantId, name: i.name, type: i.type, opens: opens.get(i.tenantId) || 0, users: people.has(i.tenantId) ? people.get(i.tenantId).size : 0, records: 0 }));
+  const attr = costAttribution({ tenants, usage: u, services: cd && cd.ok ? cd.services : [], tcPct: cfg.tuitionCoachingPct }); const tenantCost = Object.fromEntries(attr.rows.map((r) => [r.tenantId, r.totalCost]));
+  const last30 = usage.filter((r) => typeof r.day === 'string' && r.day >= from30); const currency = cd && cd.ok && cd.months && cd.months[0] ? cd.months[0].currency || '' : '';
+  const feedback = fbSnap.docs.slice(0, 200).map((d) => ({ id: d.id, ...d.data() })); const requests = reqSnap.docs.slice(0, 100).map((d) => ({ id: d.id, ...d.data() })); const votes = voteSnap.docs.slice(0, 3000).map((d) => d.data());
+  const ranked = fuRank(requests, votes).map((r) => ({ ...r, voters: votes.filter((v) => v.requestId === r.id).slice(0, 30).map((v) => ({ key: v.voterKey, name: v.voterName || v.voterKey })) }));
+  return { funnel: fuFunnel(insts, usage), heatmap: fuHeatmap(usage, nowMs), cost: { ...fuCost(last30, tenantCost, meta), currency, haveCost: !!(cd && cd.ok && (cd.services || []).length), basis: attr.basis },
+    feedback: { items: feedback.slice(0, 60), ...fuFeedbackSummary(feedback) }, requests: ranked, accounts: insts.filter((i) => i.status !== 'archived').map((i) => ({ id: i.tenantId, name: i.name, type: i.type })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 500),
+    features: [...US_FEATURES], today: actDay(nowMs), firstDay: usage.reduce((m, r) => (!m || (typeof r.day === 'string' && r.day < m) ? r.day : m), ''), truncated: useSnap.size > 30000 || instSnap.size > 2000 || fbSnap.size > 200 || reqSnap.size > 100 || voteSnap.size > 3000, now: nowMs };
+}
+
+exports.adminFeatureUsage = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  await requirePlatformAdmin(request);
+  return fuBuild(Date.now());
+});
+
+exports.adminFeatureUsageSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request); const d = request.data || {}; const nowMs = Date.now(); const today = actDay(nowMs);
+  if (d.kind === 'feedbackAdd') {
+    const c = fuFeedbackCheck(d.item, today); if (!c.ok) throw new HttpsError('invalid-argument', c.error);
+    if ((await db.collection('platformFeedback').select().limit(2000).get()).size >= 2000) throw new HttpsError('resource-exhausted', 'You can keep up to 2000 pieces of feedback.');
+    const id = newEventId('FB'); await db.doc('platformFeedback/' + id).set({ ...c.clean, voided: false, createdMs: nowMs, byUid: uid, byEmail: email });
+    await adminAudit(uid, email, 'feedback-added', '', 'Super Admin action: recorded product feedback', { id, sentiment: c.clean.sentiment }); return { ok: true, id };
+  }
+  if (d.kind === 'feedbackVoid') {
+    const id = mkId(d.id, 'FB'); if (!id) throw new HttpsError('invalid-argument', 'Unknown feedback.'); const ref = db.doc('platformFeedback/' + id); const s = await ref.get(); if (!s.exists) throw new HttpsError('not-found', 'That feedback no longer exists.');
+    await ref.update({ voided: true, voidedMs: nowMs }); await adminAudit(uid, email, 'feedback-voided', '', 'Super Admin action: voided product feedback', { id }); return { ok: true };
+  }
+  if (d.kind === 'requestSave') {
+    const c = fuRequestCheck(d.item); if (!c.ok) throw new HttpsError('invalid-argument', c.error); const id = d.id ? mkId(d.id, 'FR') : newEventId('FR'); if (!id) throw new HttpsError('invalid-argument', 'Unknown request.');
+    const ref = db.doc('platformRequests/' + id); const s = await ref.get(); if (d.id && !s.exists) throw new HttpsError('not-found', 'That request no longer exists.');
+    if (!d.id && (await db.collection('platformRequests').select().limit(100).get()).size >= 100) throw new HttpsError('resource-exhausted', 'You can keep up to 100 requests.');
+    await ref.set({ ...c.clean, createdMs: s.exists ? fuN(s.data().createdMs) : nowMs, updatedMs: nowMs, byEmail: email }); await adminAudit(uid, email, 'feature-request-saved', '', 'Super Admin action: saved a feature request', { id, status: c.clean.status }); return { ok: true, id };
+  }
+  if (d.kind === 'requestStatus') {
+    const id = mkId(d.id, 'FR'); if (!id) throw new HttpsError('invalid-argument', 'Unknown request.'); if (!FU_STATUS.includes(d.status)) throw new HttpsError('invalid-argument', 'Choose open, planned, done or declined.');
+    const ref = db.doc('platformRequests/' + id); const s = await ref.get(); if (!s.exists) throw new HttpsError('not-found', 'That request no longer exists.');
+    await ref.update({ status: d.status, updatedMs: nowMs }); await adminAudit(uid, email, 'feature-request-status', '', 'Super Admin action: changed a feature request status', { id, status: d.status }); return { ok: true };
+  }
+  if (d.kind === 'voteSet') {
+    const id = mkId(d.requestId, 'FR'); const voterKey = String(d.voterKey || '').trim(); if (!id || !/^[A-Za-z0-9_-]{3,60}$/.test(voterKey)) throw new HttpsError('invalid-argument', 'Choose a request and an account.'); if (typeof d.on !== 'boolean') throw new HttpsError('invalid-argument', 'Choose add or remove.');
+    const [r, inst] = await Promise.all([db.doc('platformRequests/' + id).get(), db.doc('institutions/' + voterKey).get()]); if (!r.exists) throw new HttpsError('not-found', 'That request no longer exists.'); if (!inst.exists) throw new HttpsError('not-found', 'That account does not exist.');
+    const ref = db.doc('platformVotes/' + id + '_' + voterKey); const s = await ref.get(); if (d.on === s.exists) throw new HttpsError('failed-precondition', d.on ? 'That account has already voted for this.' : 'That account has no vote on this.');
+    if (d.on) await ref.set({ requestId: id, voterKey, voterName: String(inst.data().name || voterKey).slice(0, 80), atMs: nowMs, byEmail: email }); else await ref.delete();
+    await adminAudit(uid, email, d.on ? 'feature-vote-added' : 'feature-vote-removed', voterKey, 'Super Admin action: recorded an account vote', { requestId: id }); return { ok: true };
+  }
+  throw new HttpsError('invalid-argument', 'Choose feedback, a request or a vote.');
+});
+
 // --- invoice pdf begin (pure code: no database access, so the unit tests can run it on its own) ---
 const pdfClean = (v, max) => String(v === null || v === undefined ? '' : v).replace(/₹/g, 'Rs ').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E]/g, '?').slice(0, max || 200);
 const pdfEsc = (s) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');

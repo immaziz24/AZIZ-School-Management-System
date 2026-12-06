@@ -53,7 +53,7 @@ test('SA-250: a testimonial can be saved as a draft, but is only approved when t
 test('months are worked out in India time', () => { assert.equal(G.gwMonthOfMs(Date.UTC(2026, 11, 31, 20, 0)), '2027-01'); assert.equal(G.gwMonthOfMs(0), '1970-01'); });
 
 test('SA-246 to SA-250: the two owner functions check the owner, never take a reason box, write an audit entry for every change, and keep new code before the invoice block', () => {
-  const at = src.indexOf('exports.adminGrowth = onCall'); const set = src.indexOf('exports.adminGrowthSet = onCall'); const end = src.indexOf('// --- invoice pdf begin');
+  const at = src.indexOf('exports.adminGrowth = onCall'); const set = src.indexOf('exports.adminGrowthSet = onCall'); const end = src.indexOf('// --- messaging rules begin');
   assert.ok(at > 0 && set > at && end > set, 'growth code sits before the invoice pdf block');
   const code = src.slice(at, end); assert.match(code.slice(0, 300), /requirePlatformAdmin\(request\)/); assert.match(code.slice(code.indexOf('exports.adminGrowthSet')), /requirePlatformAdmin\(request\)/);
   for (const a of ['growth-settings', 'growth-nps-added', 'growth-nps-voided', 'growth-testimonial-saved', 'growth-testimonial-status']) assert.match(code, new RegExp("adminAudit\\(uid, email, '" + a + "'"));

@@ -61,7 +61,7 @@ test('records with no person or a bad day are ignored everywhere', () => {
 });
 
 test('SA-196 to SA-200: the owner function checks the owner, reads only counts and day records (never names or emails), and keeps new code before the invoice block', () => {
-  const at = src.indexOf('exports.adminUserBehaviour = onCall'); const end = src.indexOf('// --- invoice pdf begin'); assert.ok(at > 0 && end > at);
+  const at = src.indexOf('exports.adminUserBehaviour = onCall'); const end = src.indexOf('// --- feature rules begin'); assert.ok(at > 0 && end > at);
   const code = src.slice(at, end); assert.match(code.slice(0, 200), /requirePlatformAdmin\(request\)/); assert.match(code, /\.select\('day', 'uid', 'tenantId', 'role', 'type', 'opens', 'sessions', 'activeMs'\)/); assert.match(code, /fieldMask: \['name', 'status'\]/);
   assert.doesNotMatch(code, /email|\.set\(|\.update\(|\.delete\(/i, 'read only, and no email addresses');
 });
