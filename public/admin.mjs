@@ -1503,7 +1503,7 @@ async function viewStorage() {
 const show = (...parts) => view().replaceChildren(...parts.flat().filter((p) => p !== null && p !== undefined && p !== false));
 const isAdmin = () => S.role === 'admin';
 const can = (perm) => isAdmin() || Boolean(S.staff && S.staff.perms && S.staff.perms[perm] === true);
-const ROUTE_PERM = { support: 'support', billing: 'finance', audit: 'audit', incidents: 'audit', infra: 'ops', backups: 'ops' };
+const ROUTE_PERM = { supportaccess: 'support', support: 'support', billing: 'finance', audit: 'audit', incidents: 'audit', infra: 'ops', backups: 'ops' };
 const routeAllowed = (name) => isAdmin() || (name === 'reports' ? can('finance') || can('support') : ROUTE_PERM[name] !== undefined && can(ROUTE_PERM[name]));
 const ROLE_PRESETS = { support: ['support'], finance: ['finance'], auditor: ['audit'], operations: ['ops', 'support'] };
 const ROLE_LABEL = { support: 'Support', finance: 'Finance', auditor: 'Auditor', operations: 'Operations' };
@@ -2125,6 +2125,7 @@ function printReport(title, header, rows) {
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* the page stays open */ } }, 400);
 }
 
+const callFn = async (name, data) => { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); return (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data; };
 async function viewReports(tab) {
   const tabs = REPORT_TABS.filter(([k]) => reportTabAllowed(k));
   if (!tabs.length) { show(h('div', { class: 'empty' }, 'Your staff role has no reports yet.')); return; }
@@ -2132,21 +2133,30 @@ async function viewReports(tab) {
   setCrumbs('Reports', (tabs.find(([k]) => k === tab) || [])[1]);
   show(loading('Building the report.'));
   const data = await buildReport(tab);
-  // An export needs a reason, which is kept in the audit log with what was exported. CSV and print both count as exports.
+  // Exports are made on the server (Mark 5, batch D): it checks your role, writes the audit entry and keeps the file for 24 hours. Nothing is built in this page any more.
+  const recentBox = h('div', {});
+  const saveFile = (r) => {
+    const blob = r.format === 'csv' ? new Blob([r.content], { type: 'text/csv;charset=utf-8' }) : new Blob([Uint8Array.from(atob(r.content), (c) => c.charCodeAt(0))], { type: 'application/pdf' });
+    const link = h('a', { href: URL.createObjectURL(blob), download: r.fileName }); document.body.append(link); link.click(); link.remove();
+  };
+  const refreshRecent = async () => {
+    let r; try { r = await callFn('adminReportList'); } catch { recentBox.replaceChildren(h('p', { class: 'muted' }, 'The list of recent downloads could not be loaded. Check that the server functions are deployed.')); return; }
+    recentBox.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Recent exports'), h('p', { class: 'muted' }, 'Each file is kept for ' + r.hours + ' hours and then removed. Opening one again is written to the audit log.'),
+      r.items.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['File', 'Rows', 'Made by', 'Made', 'Link works until', ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, r.items.map((f) => h('tr', {}, h('td', {}, f.fileName), h('td', {}, String(f.rows)), h('td', {}, f.createdByEmail), h('td', {}, new Date(f.createdMs).toLocaleString('en-IN')), h('td', {}, f.state === 'ready' ? new Date(f.expiresMs).toLocaleString('en-IN') : 'Expired'),
+          h('td', {}, f.state === 'ready' ? h('button', { class: 'btn sm', onclick: () => guarded(async () => { let g; try { g = await callFn('adminReportGet', { id: f.id }); } catch (e) { toast(String((e && e.message) || 'Could not open it.').replace(/^.*?: /, '')); return; } saveFile(g); await refreshRecent(); }) }, 'Download again') : ''))))))
+        : h('div', { class: 'empty' }, 'No exports yet.')));
+  };
   const exportIt = (kind) => guarded(async () => {
-    const v = await formDialog({ title: kind === 'csv' ? 'Download this report as CSV' : 'Print or save this report as PDF',
-      note: 'The report holds business data about every school. The reason, your name and the number of rows are kept in the audit log.', ok: 'Export', fields: [REASON] });
-    if (!v) return;
-    const batch = writeBatch(db);
-    audit(batch, 'export-report', '', v.reason, tab + ' ' + (kind === 'csv' ? 'CSV' : 'PDF') + ', ' + data.rows.length + ' rows');
-    await batch.commit();
-    if (kind === 'csv') exportCsv('aziz-' + tab + '-report-' + today() + '.csv', data.header, data.rows); else printReport(data.title, data.header, data.rows);
+    let r; try { r = await callFn('adminReportMake', { tab, format: kind }); } catch (e) { toast(String((e && e.message) || 'The report could not be made.').replace(/^.*?: /, '')); return; }
+    saveFile(r); toast('Report made (' + r.rows + ' rows). The link works until ' + new Date(r.expiresMs).toLocaleString('en-IN') + '.'); await refreshRecent();
   });
-  show(h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, data.title), h('button', { class: 'btn', onclick: () => exportIt('pdf') }, 'Print or save as PDF'), h('button', { class: 'btn gold', onclick: () => exportIt('csv') }, 'Download CSV')),
+  show(h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, data.title), h('button', { class: 'btn', onclick: () => exportIt('pdf') }, 'Download PDF'), h('button', { class: 'btn gold', onclick: () => exportIt('csv') }, 'Download CSV')),
     h('div', { class: 'row' }, tabs.map(([k, t]) => h('a', { class: 'btn' + (k === tab ? ' gold' : ''), href: '#/reports/' + k }, t))),
     h('div', { class: 'grid' }, data.stats.map(([label, value]) => stat(label, value))),
     h('div', { class: 'card' }, data.rows.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, data.header.map((t) => h('th', {}, t)))),
-      h('tbody', {}, data.rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, typeof c === 'number' ? num(c) : String(c ?? '')))))))) : h('div', { class: 'empty' }, 'Nothing to report yet.')));
+      h('tbody', {}, data.rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, typeof c === 'number' ? num(c) : String(c ?? '')))))))) : h('div', { class: 'empty' }, 'Nothing to report yet.')), recentBox);
+  await refreshRecent();
 }
 
 // ---- platform settings: one document per group in platformConfig; every change is audited ----
@@ -2225,11 +2235,20 @@ async function viewSettings(tab) {
     try { r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'sendTestEmail')()).data; } catch { toast('Could not run it. Check that the server functions are deployed.'); return; }
     toast(r.ok ? 'Test email sent to ' + r.to + '.' : (r.hint || r.error || 'Not sent.'));
   });
-  show(h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, 'Platform settings'), id === 'email' ? h('button', { class: 'btn', onclick: testEmail }, 'Send me a test email') : null, h('button', { class: 'btn gold', onclick: edit }, 'Change')),
+  const checkBox = h('div', {});
+  const checkEmail = () => guarded(async () => {
+    let r; try { r = await callFn('adminEmailCheck'); } catch (e) { toast(String((e && e.message) || 'Could not run the check.').replace(/^.*?: /, '')); return; }
+    const verdict = { ready: 'Ready: email should work.', 'probably-ready': 'Probably ready: one thing could not be checked.', 'not-ready': 'Not ready: fix the items marked Fix.' }[r.verdict];
+    checkBox.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Email setup check'), h('p', {}, verdict), h('p', { class: 'muted' }, 'The key itself is never shown or saved here; the check only proves the server can read it and Resend accepts it.'),
+      h('table', {}, h('tbody', {}, r.checks.map((c) => h('tr', {}, h('td', {}, h('span', { class: 'pill ' + (c.state === 'ok' ? 'ok' : c.state === 'warn' ? 'warn' : 'bad') }, c.state === 'ok' ? 'OK' : c.state === 'warn' ? 'Check' : 'Fix')), h('td', {}, c.label), h('td', { class: 'muted' }, c.detail))))),
+      h('p', { class: 'muted' }, r.lastTest ? 'Last test email: ' + new Date(r.lastTest.atMs).toLocaleString('en-IN') + (r.lastTest.ok ? ', sent to ' + r.lastTest.to + '.' : ', not sent' + (r.lastTest.error ? ': ' + r.lastTest.error : '.')) : 'No test email has been sent yet.')));
+  });
+  show(h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, 'Platform settings'), id === 'email' ? h('button', { class: 'btn', onclick: checkEmail }, 'Check email setup') : null, id === 'email' ? h('button', { class: 'btn', onclick: testEmail }, 'Send me a test email') : null, h('button', { class: 'btn gold', onclick: edit }, 'Change')),
     h('div', { class: 'row' }, SETTING_GROUPS.map(([k, t]) => h('a', { class: 'btn' + (k === id ? ' gold' : ''), href: '#/settings/' + k }, t))),
     h('div', { class: 'card' }, h('h3', {}, label), h('p', { class: 'muted' }, note),
       h('table', {}, h('tbody', {}, fields.map((f) => h('tr', {}, h('td', { style: 'width:40%' }, f.label), h('td', {}, shown(f)))))),
       current.updatedBy ? h('p', { class: 'muted' }, 'Last changed by ' + current.updatedBy + ' on ' + (current.updatedOn || '?') + '. Every change is in the audit log with the old and new values.') : h('p', { class: 'muted' }, 'Nothing saved yet.')),
+    id === 'email' ? checkBox : null,
     id === 'maintenance' ? h('div', { class: 'card' }, h('h3', {}, 'What people see'), current.on === true && current.message ? h('div', { class: 'alert' }, h('span', { class: 'pill warn' }, 'Notice'), h('span', {}, current.message)) : h('div', { class: 'empty' }, 'No notice is showing.')) : null);
 }
 
@@ -2301,7 +2320,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name) && (!a.dataset.tab || a.dataset.tab === (parts[1] === 'bank' ? 'bank' : 'schedule')));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
@@ -2326,6 +2345,8 @@ async function route() {
     else if (name === 'growth') { const m = await import('./growth-admin.mjs?v=m5c2-1'); await m.viewGrowth({ h, show, toast, parts }); }
     else if (name === 'messaging') { const m = await import('./messaging-admin.mjs?v=m5c3-1'); await m.viewMessaging({ h, show, toast, parts }); }
     else if (name === 'behaviour') { const m = await import('./behaviour-admin.mjs?v=m5c4-1'); await m.viewBehaviour({ h, show, toast, parts }); }
+    else if (name === 'supportaccess') { const m = await import('./automation-admin.mjs?v=m5d-1'); await m.viewSupportAccess({ h, show, toast, parts }); }
+    else if (name === 'automation') { const m = await import('./automation-admin.mjs?v=m5d-1'); await m.viewAutomation({ h, show, toast, parts }); }
     else if (name === 'featureuse') { const m = await import('./features-use-admin.mjs?v=m5c5-1'); await m.viewFeatureUse({ h, show, toast, parts }); }
     else if (name === 'notifytools') { const m = await import('./notify-admin.mjs?v=m4b9-1'); await m.viewNotifyTools({ h, show, toast, parts }); }
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
