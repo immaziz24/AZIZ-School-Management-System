@@ -167,11 +167,9 @@ test('changing and revoking staff: super admin only, with an audit entry, nothin
   await denied(change('padmin', 'CHG3', 'suspended'), 'unknown status');
   await denied(change('padmin', 'CHG4', 'active', 'boss'), 'unknown role');
   await allowed(get('staff-ops', 'platformInfra/2026-11'), 'operations staff work before the revoke');
-  await allowed(commit('padmin', [auditEntry('A-REV1', 'staff-revoke'), W('platformStaff/staff-ops', { status: 'revoked', auditId: 'A-REV1' }, ['changedAt', 'revokedAt'], ['status', 'auditId'])]), 'revoke');
-  await denied(get('staff-ops', 'platformInfra/2026-11'), 'revoked staff lose their access');
-  await denied(get('staff-ops', 'supportTickets/T1'), 'including the ticket access they had');
-  await allowed(commit('padmin', [auditEntry('A-RES1', 'staff-restore'), W('platformStaff/staff-ops', { status: 'active', auditId: 'A-RES1' }, ['changedAt'], ['status', 'auditId'])]), 'restore');
-  await allowed(get('staff-ops', 'platformInfra/2026-11'), 'access is back');
+  // Mark 5 batch D (SA-144): status can no longer be changed from the browser. Revoking and restoring go through the server function adminStaffSetStatus, which needs a recent second factor and writes the audit row. tests/staffstatus.rules.test.mjs covers this in detail.
+  await denied(commit('padmin', [auditEntry('A-REV1', 'staff-revoke'), W('platformStaff/staff-ops', { status: 'revoked', auditId: 'A-REV1' }, ['changedAt', 'revokedAt'], ['status', 'auditId'])]), 'a browser can no longer revoke');
+  await allowed(get('staff-ops', 'platformInfra/2026-11'), 'so the staff member keeps their access until the server revokes them');
   await denied(remove('padmin', 'platformStaff/staff-support'), 'nobody deletes staff records');
   await denied(get('staff-finance', 'platformStaff/staff-support'), 'staff cannot read each other');
   await allowed(get('padmin', 'platformStaff/staff-support'), 'super admin reads any');
