@@ -1,5 +1,6 @@
 // App shell: turns each dashboard into a launcher of module tiles. Only the chosen module is shown, so
 // every role gets a clean home screen instead of one very long page. The modules keep working as before.
+import { oxfordOn } from './oxford-royal.mjs?v=or-1';
 const $ = (s, r = document) => r.querySelector(s);
 const ICONS = [[/activity log|audit log/, '📜'], [/member/, '👥'], [/attention/, '⚠️'], [/activit|club/, '🎭'], [/hostel/, '🛏️'], [/canteen|meal/, '🍽️'], [/pickup/, '🚸'], [/reminder|notification/, '🔔'], [/question|online test/, '🧠'], [/risk|benchmark/, '📊'], [/reservation/, '📚'], [/approval rule/, '⚙️'], [/qr/, '🔳'], [/shift|hours/, '⏰'], [/check-in|check in/, '📍'], [/fee|payment|defaulter|concession|sales|scholarship|ledger/, '💳'], [/attend/, '🗓️'], [/exam|mark|assess|result/, '📝'], [/report|card|certificate/, '📄'],
   [/student|roster|profile|alumni|family/, '🎓'], [/library|book/, '📚'], [/timetable|cover|workload/, '⏱️'], [/homework|lesson|syllabus|diary|submit/, '📒'],
@@ -218,7 +219,9 @@ if (platform && owner) {
 
 function refreshShell() {
   const active = dashes.some((d) => !d.hidden);
-  document.body.classList.toggle('signed-in', active || !$('#sign-out').hidden);
+  const signedIn = active || !$('#sign-out').hidden;
+  document.body.classList.toggle('signed-in', signedIn);
+  oxfordOn(signedIn, 'school'); // off unless switched on; removed again on sign-out
   if (active) window.__bootDone?.();
 }
 const shell = new MutationObserver(refreshShell);

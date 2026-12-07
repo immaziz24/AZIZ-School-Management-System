@@ -1,0 +1,94 @@
+/* AZIZ Oxford Royal: the signed-in look. Visual layer only.
+   Every rule starts with [data-theme="oxford-royal"], which oxford-royal.mjs sets on <html> only after sign-in and removes on sign-out.
+   Nothing here touches markup, data, permissions or plans. The public Black & Gold site, sign-in, registration, Super Admin and each
+   school's own public website never receive the attribute. Gold is decorative only (lines, markers), never body text. */
+
+/* ---------- 1. Tokens ---------- */
+[data-theme="oxford-royal"]{
+  --az-primary:#2457A7;--az-primary-hover:#1B468C;
+  --az-sidebar:#142C50;--az-sidebar-active:#294A76;--az-sidebar-text:#DCE6F5;
+  --az-accent:#C5A15A;
+  --az-bg:#F4F7FC;--az-surface:#FFFFFF;--az-selected:#E8EFFB;
+  --az-text:#182C46;--az-text-secondary:#64748B;--az-border:#DCE4EF;
+  --az-success:#15803D;--az-success-bg:#E8F5EC;
+  --az-warning:#B45309;--az-warning-bg:#FFF4DE;
+  --az-danger:#B91C1C;--az-danger-bg:#FDECEC;
+  --az-info:#2457A7;--az-info-bg:#E8EFFB;
+  --az-purple:#7C3AED;--az-teal:#0D9488;
+  --az-radius:12px;--az-radius-lg:16px;--az-radius-sm:8px;
+  --az-shadow:0 1px 2px rgba(20,44,80,.06),0 4px 14px -6px rgba(20,44,80,.10);
+  --az-font-body:"Inter","Noto Sans Bengali","Noto Sans Devanagari","Segoe UI",system-ui,sans-serif;
+  --az-font-heading:"Playfair Display",Georgia,"Times New Roman",serif;
+  /* the older variable names used by the shared pages, mapped onto the light palette */
+  --bg:var(--az-bg);--bg2:var(--az-surface);--ink:var(--az-text);--mut:var(--az-text-secondary);
+  --gold:var(--az-primary);--gold2:var(--az-primary);--line:var(--az-border);--card:var(--az-surface);
+  color-scheme:light;
+}
+
+/* ---------- 2. Page ---------- */
+[data-theme="oxford-royal"] body{background:var(--az-bg);color:var(--az-text);font-family:var(--az-font-body);font-size:16px;line-height:1.55}
+[data-theme="oxford-royal"] body::before,[data-theme="oxford-royal"] body::after{display:none}
+[data-theme="oxford-royal"] a{color:var(--az-primary)}
+[data-theme="oxford-royal"] h1,[data-theme="oxford-royal"] h2{font-family:var(--az-font-heading);font-weight:600;color:var(--az-text)}
+[data-theme="oxford-royal"] h3,[data-theme="oxford-royal"] h4{font-family:var(--az-font-body);font-weight:600;color:var(--az-text)}
+[data-theme="oxford-royal"] ::selection{background:var(--az-selected);color:var(--az-text)}
+[data-theme="oxford-royal"] :focus-visible{outline:2px solid var(--az-primary);outline-offset:2px}
+
+/* ---------- 3. Tuition and coaching shell (institution.html) ---------- */
+[data-theme="oxford-royal"] header.bar{background:var(--az-surface);border-bottom:1px solid var(--az-border);box-shadow:var(--az-shadow)}
+[data-theme="oxford-royal"] header.bar .brand{color:var(--az-text)}
+[data-theme="oxford-royal"] header.bar .brand i{background:var(--az-sidebar);color:#fff;box-shadow:inset 0 -2px 0 var(--az-accent)}
+[data-theme="oxford-royal"] .tag{color:var(--az-primary);background:var(--az-selected);border:1px solid var(--az-border)}
+[data-theme="oxford-royal"] nav.side{background:var(--az-sidebar);border-right:0;--ink:var(--az-sidebar-text);--mut:var(--az-sidebar-text);color:var(--az-sidebar-text)}
+[data-theme="oxford-royal"] nav.side button{color:var(--az-sidebar-text);min-height:44px;border-radius:var(--az-radius-sm);position:relative}
+[data-theme="oxford-royal"] nav.side button:hover{background:rgba(255,255,255,.07);color:#fff}
+[data-theme="oxford-royal"] nav.side button[aria-current=page]{background:var(--az-sidebar-active);color:#fff}
+[data-theme="oxford-royal"] nav.side button[aria-current=page]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--az-accent)}
+[data-theme="oxford-royal"] nav.side :focus-visible{outline-color:#fff}
+[data-theme="oxford-royal"] .layout{grid-template-columns:240px minmax(0,1fr)}
+[data-theme="oxford-royal"] main{background:var(--az-bg)}
+
+/* ---------- 4. Cards and numbers ---------- */
+[data-theme="oxford-royal"] .card,[data-theme="oxford-royal"] .formcard{background:var(--az-surface);border:1px solid var(--az-border);border-radius:var(--az-radius-lg);box-shadow:var(--az-shadow);color:var(--az-text)}
+[data-theme="oxford-royal"] .card small{color:var(--az-text-secondary)}
+[data-theme="oxford-royal"] .card b{color:var(--az-text);font-variant-numeric:tabular-nums}
+[data-theme="oxford-royal"] .empty{background:var(--az-surface);color:var(--az-text-secondary);border:1px dashed var(--az-border);border-radius:var(--az-radius)}
+
+/* ---------- 5. Buttons ---------- */
+[data-theme="oxford-royal"] button,[data-theme="oxford-royal"] .btn{color:var(--az-primary);background:var(--az-surface);border:1px solid var(--az-border);border-radius:var(--az-radius-sm);font-weight:500}
+[data-theme="oxford-royal"] button:hover,[data-theme="oxford-royal"] .btn:hover{background:var(--az-selected)}
+[data-theme="oxford-royal"] button.gold,[data-theme="oxford-royal"] button[type=submit]{background:var(--az-primary);color:#fff;border:1px solid var(--az-primary);font-weight:600}
+[data-theme="oxford-royal"] button.gold:hover,[data-theme="oxford-royal"] button[type=submit]:hover{background:var(--az-primary-hover);border-color:var(--az-primary-hover)}
+[data-theme="oxford-royal"] button:disabled{opacity:.5}
+[data-theme="oxford-royal"] nav.side button,[data-theme="oxford-royal"] nav.side button:hover{border:0}
+[data-theme="oxford-royal"] nav.side button{background:transparent}
+
+/* ---------- 6. Forms ---------- */
+[data-theme="oxford-royal"] label{color:var(--az-text-secondary)}
+[data-theme="oxford-royal"] input,[data-theme="oxford-royal"] select,[data-theme="oxford-royal"] textarea{background:var(--az-surface);color:var(--az-text);border:1px solid var(--az-border);border-radius:var(--az-radius-sm);color-scheme:light}
+[data-theme="oxford-royal"] input:focus,[data-theme="oxford-royal"] select:focus,[data-theme="oxford-royal"] textarea:focus{border-color:var(--az-primary);box-shadow:0 0 0 3px var(--az-selected);outline:none}
+[data-theme="oxford-royal"] input::placeholder,[data-theme="oxford-royal"] textarea::placeholder{color:#7B8798}
+[data-theme="oxford-royal"] select option{background:var(--az-surface);color:var(--az-text)}
+[data-theme="oxford-royal"] .err{color:var(--az-danger)}
+
+/* ---------- 7. Tables ---------- */
+[data-theme="oxford-royal"] .tbl{background:var(--az-surface);border:1px solid var(--az-border);border-radius:var(--az-radius)}
+[data-theme="oxford-royal"] th{background:var(--az-selected);color:var(--az-text);font-weight:600}
+[data-theme="oxford-royal"] td{color:var(--az-text);border-bottom:1px solid var(--az-border)}
+[data-theme="oxford-royal"] tbody tr:hover td{background:#F8FAFD}
+
+/* ---------- 8. Status colours (always paired with words in the markup) ---------- */
+[data-theme="oxford-royal"] .ok,[data-theme="oxford-royal"] .good{color:var(--az-success)}
+[data-theme="oxford-royal"] .warn{color:var(--az-warning)}
+[data-theme="oxford-royal"] .bad,[data-theme="oxford-royal"] .danger{color:var(--az-danger)}
+
+/* ---------- 9. Phones ---------- */
+@media (max-width:760px){
+  [data-theme="oxford-royal"] .layout{grid-template-columns:1fr}
+  [data-theme="oxford-royal"] nav.side{border-bottom:1px solid var(--az-border)}
+  [data-theme="oxford-royal"] main{padding:1rem}
+}
+
+/* ---------- 10. Motion and print ---------- */
+@media (prefers-reduced-motion:reduce){[data-theme="oxford-royal"] *{transition:none!important;animation:none!important}}
+@media print{[data-theme="oxford-royal"] body{background:#fff;color:#000}}

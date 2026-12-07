@@ -7,6 +7,7 @@ import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
+import { oxfordOn } from './oxford-royal.mjs?v=or-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -51,6 +52,7 @@ let chosen = 0;
 let joining = false;
 
 function signInPanel(note = '') {
+  oxfordOn(false);
   root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Sign in'), h('p', { style: 'color:var(--mut)' }, 'Use the email and password you registered with.'),
     h('form', { onsubmit: async (e) => {
       e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); msg.textContent = 'Signing in.';
@@ -131,7 +133,7 @@ function render(mode) {
   reportUse(inst, current);
   reportClient(inst);
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
-  const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
+  const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs); oxfordOn(true, inst.type);
   const layout = h('div', { class: 'layout' });
   const label = (n) => (n === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : n);
   const side = h('nav', { class: 'side', id: 'side-nav', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, obs ? [icon(NAV_ICONS[n] || 'dashboard', 18), h('span', {}, label(n))] : label(n))));

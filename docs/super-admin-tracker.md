@@ -16,14 +16,14 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 254 | 84.7% |
-| Partially completed | 39 | 13.0% |
+| Verified completed | 256 | 85.3% |
+| Partially completed | 37 | 12.3% |
 | Not started | 3 | 1.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 254 / 300 = **84.7%**.
+Overall verified percentage = 256 / 300 = **85.3%**.
 
 ## By mark
 
@@ -33,7 +33,7 @@ Overall verified percentage = 254 / 300 = **84.7%**.
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 60 | 4 | 0 | 1 | 0 | 92.3% |
 | 4 | 60 | 43 | 13 | 2 | 2 | 0 | 71.7% |
-| 5 | 50 | 36 | 14 | 0 | 0 | 0 | 72.0% |
+| 5 | 50 | 38 | 12 | 0 | 0 | 0 | 76.0% |
 
 ## By module
 
@@ -56,7 +56,7 @@ Overall verified percentage = 254 / 300 = **84.7%**.
 | 15 Notifications & Announcements | 5 | 1 | 0 | 0 | 0 |
 | 16 School Onboarding & Trials | 5 | 1 | 0 | 0 | 0 |
 | 17 Reports & Data Exports | 6 | 0 | 0 | 0 | 0 |
-| 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
+| 18 Platform Settings & Configuration | 6 | 0 | 0 | 0 | 0 |
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
 | 20 Advanced Automation & AI | 3 | 3 | 0 | 0 | 0 |
 | 21 Institution 360 Management | 9 | 1 | 0 | 0 | 0 |
@@ -73,7 +73,7 @@ Overall verified percentage = 254 / 300 = **84.7%**.
 | 32 Data Privacy and Governance | 9 | 1 | 0 | 0 | 0 |
 | 33 Platform Quality and Release Management | 7 | 1 | 2 | 0 | 0 |
 | 34 Communication and Messaging Centre | 5 | 3 | 0 | 2 | 0 |
-| 35 Executive Business Intelligence | 7 | 3 | 0 | 0 | 0 |
+| 35 Executive Business Intelligence | 8 | 2 | 0 | 0 | 0 |
 
 ## Capabilities listed more than once (tracked at each ID, counted once in effort)
 
