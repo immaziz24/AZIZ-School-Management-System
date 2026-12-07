@@ -16,14 +16,14 @@ Baseline: branch `main`, commit `aae858d`, audited 2 Dec 2026. Mark 1 batches M1
 
 | Status | Count | % of 300 |
 |---|---|---|
-| Verified completed | 223 | 74.3% |
-| Partially completed | 70 | 23.3% |
+| Verified completed | 254 | 84.7% |
+| Partially completed | 39 | 13.0% |
 | Not started | 3 | 1.0% |
 | Blocked | 4 | 1.3% |
 | Unverified | 0 | 0.0% |
 | **Total** | **300** | |
 
-Overall verified percentage = 223 / 300 = **74.3%**.
+Overall verified percentage = 254 / 300 = **84.7%**.
 
 ## By mark
 
@@ -33,7 +33,7 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 2 | 65 | 59 | 4 | 1 | 1 | 0 | 90.8% |
 | 3 | 65 | 60 | 4 | 0 | 1 | 0 | 92.3% |
 | 4 | 60 | 43 | 13 | 2 | 2 | 0 | 71.7% |
-| 5 | 50 | 5 | 45 | 0 | 0 | 0 | 10.0% |
+| 5 | 50 | 36 | 14 | 0 | 0 | 0 | 72.0% |
 
 ## By module
 
@@ -55,25 +55,25 @@ Overall verified percentage = 223 / 300 = **74.3%**.
 | 14 Customer Support & Tickets | 5 | 1 | 0 | 0 | 0 |
 | 15 Notifications & Announcements | 5 | 1 | 0 | 0 | 0 |
 | 16 School Onboarding & Trials | 5 | 1 | 0 | 0 | 0 |
-| 17 Reports & Data Exports | 0 | 6 | 0 | 0 | 0 |
+| 17 Reports & Data Exports | 6 | 0 | 0 | 0 | 0 |
 | 18 Platform Settings & Configuration | 5 | 1 | 0 | 0 | 0 |
 | 19 Staff & Internal Admin Management | 4 | 2 | 0 | 0 | 0 |
-| 20 Advanced Automation & AI | 0 | 6 | 0 | 0 | 0 |
+| 20 Advanced Automation & AI | 3 | 3 | 0 | 0 | 0 |
 | 21 Institution 360 Management | 9 | 1 | 0 | 0 | 0 |
 | 22 Centralized Data Explorer | 10 | 0 | 0 | 0 | 0 |
 | 23 Tuition Teacher Administration | 9 | 1 | 0 | 0 | 0 |
 | 24 Coaching Centre Administration | 8 | 1 | 1 | 0 | 0 |
-| 25 Platform User and Activity Intelligence | 5 | 5 | 0 | 0 | 0 |
-| 26 Product and Feature Usage Analytics | 5 | 5 | 0 | 0 | 0 |
+| 25 Platform User and Activity Intelligence | 9 | 1 | 0 | 0 | 0 |
+| 26 Product and Feature Usage Analytics | 9 | 1 | 0 | 0 | 0 |
 | 27 AZIZ Business Expenses and Profitability | 10 | 0 | 0 | 0 | 0 |
 | 28 Advanced Billing and Financial Control | 8 | 2 | 0 | 0 | 0 |
 | 29 Sales CRM and Lead Management | 10 | 0 | 0 | 0 | 0 |
-| 30 Marketing and Customer Growth | 3 | 7 | 0 | 0 | 0 |
+| 30 Marketing and Customer Growth | 7 | 3 | 0 | 0 | 0 |
 | 31 Firebase FinOps and Cost Intelligence | 9 | 0 | 0 | 1 | 0 |
 | 32 Data Privacy and Governance | 9 | 1 | 0 | 0 | 0 |
 | 33 Platform Quality and Release Management | 7 | 1 | 2 | 0 | 0 |
-| 34 Communication and Messaging Centre | 2 | 6 | 0 | 2 | 0 |
-| 35 Executive Business Intelligence | 0 | 10 | 0 | 0 | 0 |
+| 34 Communication and Messaging Centre | 5 | 3 | 0 | 2 | 0 |
+| 35 Executive Business Intelligence | 7 | 3 | 0 | 0 | 0 |
 
 ## Capabilities listed more than once (tracked at each ID, counted once in effort)
 

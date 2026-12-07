@@ -2345,8 +2345,8 @@ async function route() {
     else if (name === 'growth') { const m = await import('./growth-admin.mjs?v=m5c2-1'); await m.viewGrowth({ h, show, toast, parts }); }
     else if (name === 'messaging') { const m = await import('./messaging-admin.mjs?v=m5c3-1'); await m.viewMessaging({ h, show, toast, parts }); }
     else if (name === 'behaviour') { const m = await import('./behaviour-admin.mjs?v=m5c4-1'); await m.viewBehaviour({ h, show, toast, parts }); }
-    else if (name === 'supportaccess') { const m = await import('./automation-admin.mjs?v=m5d-1'); await m.viewSupportAccess({ h, show, toast, parts }); }
-    else if (name === 'automation') { const m = await import('./automation-admin.mjs?v=m5d-1'); await m.viewAutomation({ h, show, toast, parts }); }
+    else if (name === 'supportaccess') { const m = await import('./automation-admin.mjs?v=m5d-2'); await m.viewSupportAccess({ h, show, toast, parts }); }
+    else if (name === 'automation') { const m = await import('./automation-admin.mjs?v=m5d-2'); await m.viewAutomation({ h, show, toast, parts }); }
     else if (name === 'featureuse') { const m = await import('./features-use-admin.mjs?v=m5c5-1'); await m.viewFeatureUse({ h, show, toast, parts }); }
     else if (name === 'notifytools') { const m = await import('./notify-admin.mjs?v=m4b9-1'); await m.viewNotifyTools({ h, show, toast, parts }); }
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
