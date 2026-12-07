@@ -82,6 +82,46 @@
 [data-theme="oxford-royal"] .warn{color:var(--az-warning)}
 [data-theme="oxford-royal"] .bad,[data-theme="oxford-royal"] .danger{color:var(--az-danger)}
 
+/* ---------- 9a. School app (index.html): Owner, Principal, Teacher, Student and Parent ----------
+   These screens keep their layout (header bar, module tiles, one module at a time). Only colours, type and surfaces change. */
+[data-theme="oxford-royal"]{--line2:#B8C7DD;--ok:var(--az-success);--bad:var(--az-danger)}
+[data-theme="oxford-royal"] body.signed-in{background:var(--az-bg)}
+[data-theme="oxford-royal"] body.signed-in main>h1{background:var(--az-surface);border:1px solid var(--az-border);box-shadow:var(--az-shadow);color:var(--az-text);font-family:var(--az-font-heading);-webkit-text-fill-color:currentColor}
+[data-theme="oxford-royal"] body.signed-in main>h1::before{background:var(--az-sidebar);color:#fff;box-shadow:inset 0 -2px 0 var(--az-accent)}
+[data-theme="oxford-royal"] .dash>h2{background:none;-webkit-text-fill-color:currentColor;color:var(--az-text);font-family:var(--az-font-heading)}
+[data-theme="oxford-royal"] .launcher-bar{background:var(--az-surface);border:1px solid var(--az-border);box-shadow:var(--az-shadow)}
+[data-theme="oxford-royal"] .launcher-bar strong{font-family:var(--az-font-heading);color:var(--az-text)}
+[data-theme="oxford-royal"] .launch-head h3{font-family:var(--az-font-heading);color:var(--az-text)}
+[data-theme="oxford-royal"] button.cat-tab{background:var(--az-surface);border:1px solid var(--az-border);color:var(--az-text);font-weight:500;min-height:44px}
+[data-theme="oxford-royal"] button.cat-tab:hover{background:var(--az-selected);border-color:var(--az-primary);transform:none}
+[data-theme="oxford-royal"] button.cat-tab.on,[data-theme="oxford-royal"] button.cat-tab[aria-selected=true]{background:var(--az-primary);border-color:var(--az-primary);color:#fff;font-weight:600;box-shadow:none}
+[data-theme="oxford-royal"] button.cat-tab.on .cat-count,[data-theme="oxford-royal"] button.cat-tab[aria-selected=true] .cat-count{background:#fff;color:var(--az-primary);border-color:#fff}
+[data-theme="oxford-royal"] .cat-count{border:1px solid var(--az-border);color:var(--az-text-secondary)}
+[data-theme="oxford-royal"] button.tile{background:var(--az-surface);border:1px solid var(--az-border);border-radius:var(--az-radius-lg);color:var(--az-text);box-shadow:var(--az-shadow)}
+[data-theme="oxford-royal"] button.tile:hover{background:var(--az-surface);border-color:var(--az-primary);box-shadow:0 6px 18px -8px rgba(36,87,167,.35);transform:translateY(-2px)}
+[data-theme="oxford-royal"] .ti{background:var(--az-selected);border:1px solid var(--az-border)}
+[data-theme="oxford-royal"] .tt{font:600 1rem/1.25 var(--az-font-body);color:var(--az-text)}
+[data-theme="oxford-royal"] .mod{background:var(--az-surface);border:1px solid var(--az-border);border-radius:var(--az-radius-lg);box-shadow:var(--az-shadow)}
+[data-theme="oxford-royal"] .mod::before{background:linear-gradient(90deg,transparent,var(--az-accent),transparent);opacity:.8}
+[data-theme="oxford-royal"] .mod h3:first-child,[data-theme="oxford-royal"] .mod>h2:first-child{font-family:var(--az-font-heading);color:var(--az-text);font-size:1.75rem}
+[data-theme="oxford-royal"] dd{background:var(--az-selected);border:1px solid var(--az-border);color:var(--az-primary)}
+[data-theme="oxford-royal"] li{background:var(--az-surface);border:1px solid var(--az-border);color:var(--az-text)}
+[data-theme="oxford-royal"] li:hover{background:#F8FAFD;border-color:var(--az-border)}
+[data-theme="oxford-royal"] table{background:var(--az-surface);border:1px solid var(--az-border)}
+[data-theme="oxford-royal"] th{letter-spacing:.06em}
+[data-theme="oxford-royal"] details{background:var(--az-surface);border:1px solid var(--az-border)}
+[data-theme="oxford-royal"] summary{font:600 1rem var(--az-font-body);color:var(--az-text)}
+[data-theme="oxford-royal"] input[type=date],[data-theme="oxford-royal"] input[type=month],[data-theme="oxford-royal"] input[type=time]{color-scheme:light}
+[data-theme="oxford-royal"] input[type=checkbox],[data-theme="oxford-royal"] input[type=radio]{accent-color:var(--az-primary)}
+[data-theme="oxford-royal"] input:hover,[data-theme="oxford-royal"] select:hover,[data-theme="oxford-royal"] textarea:hover{border-color:var(--az-text-secondary)}
+[data-theme="oxford-royal"] input:focus,[data-theme="oxford-royal"] select:focus,[data-theme="oxford-royal"] textarea:focus{background:var(--az-surface)}
+[data-theme="oxford-royal"] button:hover{transform:none}
+[data-theme="oxford-royal"] button[type=submit],[data-theme="oxford-royal"] .btn-gold{box-shadow:none;border:1px solid var(--az-primary);padding:10px 22px}
+[data-theme="oxford-royal"] #clock{color:var(--az-text)}
+[data-theme="oxford-royal"] #clock .clock-time{color:var(--az-primary)}
+[data-theme="oxford-royal"] #sign-out{background:var(--az-surface);color:var(--az-primary);border:1px solid var(--az-border)}
+[data-theme="oxford-royal"] ::placeholder{color:#7B8798}
+
 /* ---------- 9. Phones ---------- */
 @media (max-width:760px){
   [data-theme="oxford-royal"] .layout{grid-template-columns:1fr}

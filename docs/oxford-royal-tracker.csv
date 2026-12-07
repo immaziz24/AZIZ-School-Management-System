@@ -1,14 +1,14 @@
 ID,Mark,Phase,Phase name,Requirement,Status,Evidence / note
-OR-001,1,1,Audit and baseline,Inventory authenticated routes and subpages for all seven roles,Partial,"Code-level inventory in docs/oxford-royal-tracker.md (7 Tuition, 13 Coaching, 6 staff teacher, 147 school-app sections). Counts are estimates; no signed-in route walk yet."
+OR-001,1,1,Audit and baseline,Inventory authenticated routes and subpages for all seven roles,Partial,"Code-level inventory in docs/oxford-royal-tracker.md (7 Tuition, 13 Coaching, 6 staff teacher, 147 school-app sections). Counts are estimates; no signed-in route walk yet. Tuition (7 pages) Coaching (13 pages) School Owner (102 module tiles), Student (16) and Parent (21) walked live; Principal and School Teacher pending: see docs/oxford-route-matrix.md."
 OR-002,1,1,Audit and baseline,"Map public, Super Admin and school public routes to exclusion list",Partial,"Exclusion list recorded: public site, /app sign-in, /admin, /school and school domains, printables."
 OR-003,1,1,Audit and baseline,Inspect authentication and authorized portal entry lifecycle,Partial,School app: body.signed-in via ui.mjs refreshShell. Tuition/coaching: onAuthStateChanged in institution.mjs. Not yet exercised live.
 OR-004,1,1,Audit and baseline,"Inventory CSS selectors, variables and hard-coded dark styles",Partial,Variables and hard-coded dark styles identified at file level only.
 OR-005,1,1,Audit and baseline,"Identify shared layouts, components and overlay mount points",Partial,"Shared layouts found (institution.html shell, index.html sections). Overlay mount points not yet mapped."
 OR-006,1,1,Audit and baseline,Map existing 158 school feature IDs to routes and roles,Not started,
 OR-007,1,1,Audit and baseline,"Record Starter, Elite and Growth entitlement behavior",Not started,
-OR-008,1,1,Audit and baseline,Inventory tuition and coaching workflows and exports,Not started,
+OR-008,1,1,Audit and baseline,Inventory tuition and coaching workflows and exports,Partial,Tuition workflows and exports listed in docs/oxford-route-matrix.md. Coaching not yet.
 OR-009,1,1,Audit and baseline,"Capture public homepage, marketing and authentication screenshots",Partial,"Computed-style baseline of public pages saved in docs/oxford-baseline-public.json (colours, fonts, stylesheets). No image screenshots saved. /app sign-in not captured (browser session was signed in as Super Admin)."
-OR-010,1,1,Audit and baseline,Capture authenticated desktop and mobile baselines,Blocked,Needs signed-in test sessions for each portal.
+OR-010,1,1,Audit and baseline,Capture authenticated desktop and mobile baselines,Partial,"Tuition structure baseline recorded (text, not images). Image screenshots and other portals pending."
 OR-011,1,1,Audit and baseline,"Record Git remote, branch, working tree and concurrent changes",Blocked,Waiting for the owner to run git status and paste the result.
 OR-012,1,1,Audit and baseline,"Record existing build, test and deployment commands",Partial,tests\run-tests.cmd; GitHub Action hostinger.yml publishes public/ and .htaccess on push to main. No build step.
 OR-013,1,1,Audit and baseline,Record Firebase interfaces and Android compatibility boundaries,Partial,"Rule: no backend, rules, Functions or Android changes. Enforced by tests/oxford.test.mjs."
@@ -59,7 +59,7 @@ OR-057,2,4,Coaching Centre,Preserve receipt and export output,Not started,
 OR-058,2,4,Coaching Centre,Restyle profile and authenticated registration-related settings,Not started,
 OR-059,2,4,Coaching Centre,Cover remaining inventoried subpages and mobile layouts,Not started,
 OR-060,2,4,Coaching Centre,"Verify teacher, student and financial workflows against baseline",Not started,
-OR-061,3,5,School Owner,Restyle school overview,Not started,
+OR-061,3,5,School Owner,Restyle school overview,Not started,Owner tile inventory done in the route matrix; no redesign yet.
 OR-062,3,5,School Owner,Restyle student management,Not started,
 OR-063,3,5,School Owner,Restyle staff management,Not started,
 OR-064,3,5,School Owner,Restyle admissions,Not started,
@@ -104,7 +104,7 @@ OR-102,4,7,School Teacher,Restyle QR attendance where available,Not started,
 OR-103,4,7,School Teacher,Restyle selfie attendance where available,Not started,
 OR-104,4,7,School Teacher,Restyle biometric attendance where available,Not started,
 OR-105,4,7,School Teacher,"Verify frequent teaching actions, remaining routes and permissions",Not started,
-OR-106,4,8,Student,Restyle profile and dashboard,Not started,
+OR-106,4,8,Student,Restyle profile and dashboard,Not started,Student tile inventory done in the route matrix; no redesign yet.
 OR-107,4,8,Student,Restyle attendance,Not started,
 OR-108,4,8,Student,Restyle timetable,Not started,
 OR-109,4,8,Student,Restyle homework,Not started,
@@ -119,7 +119,7 @@ OR-117,4,8,Student,Restyle notices,Not started,
 OR-118,4,8,Student,Restyle transport,Not started,
 OR-119,4,8,Student,Restyle leave and certificates where available,Not started,
 OR-120,4,8,Student,"Verify remaining routes, learning workflows, age-appropriate readability and mobile",Not started,
-OR-121,4,9,Parent,Restyle child profile and dashboard,Not started,
+OR-121,4,9,Parent,Restyle child profile and dashboard,Not started,Parent tile inventory done in the route matrix; no redesign yet.
 OR-122,4,9,Parent,Restyle attendance,Not started,
 OR-123,4,9,Parent,Restyle homework,Not started,
 OR-124,4,9,Parent,Restyle timetable,Not started,
@@ -132,7 +132,7 @@ OR-130,4,9,Parent,Restyle messages,Not started,
 OR-131,4,9,Parent,Restyle notices,Not started,
 OR-132,4,9,Parent,Restyle parent-teacher meetings,Not started,
 OR-133,4,9,Parent,Restyle progress reports,Not started,
-OR-134,4,9,Parent,Preserve existing multiple-child switching,Not started,
+OR-134,4,9,Parent,Preserve existing multiple-child switching,Not started,Blocked for testing until a test parent with two children exists; this account has one child (switch hidden).
 OR-135,4,9,Parent,"Verify remaining routes, mobile and child-level authorization",Not started,
 OR-136,5,10,Regression and release,Verify all public pages against baseline,Not started,
 OR-137,5,10,Regression and release,"Verify login, registration, free trial and logout appearance",Not started,
