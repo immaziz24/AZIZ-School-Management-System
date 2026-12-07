@@ -1,0 +1,15 @@
+{
+  "captured": "2026-12-07, live site before any Oxford Royal deploy, built-in browser, 1440px frame",
+  "note": "Computed-style fingerprint of the signed-out pages. After release (OR-136, OR-137, OR-138) every value must still match. dataTheme must stay null on all of these.",
+  "marketing_and_register": {
+    "pages": ["/", "/features", "/pricing", "/security", "/about", "/contact", "/privacy", "/terms", "/register"],
+    "bodyBg": "rgb(6, 10, 20)", "bodyColor": "rgb(244, 239, 227)", "bodyFont": "Inter, system-ui, sans-serif",
+    "h1Font": "\"Cormorant Garamond\", Georgia, serif", "h1Color": "rgb(244, 239, 227)",
+    "stylesheets": ["/site.css?v=m1-2"], "dataTheme": null, "oxfordLinked": false
+  },
+  "/tuition_signin": {"bodyBg": "rgb(7, 10, 16)", "bodyColor": "rgb(245, 235, 217)", "h1Font": "Playfair Display", "stylesheets": ["/tuition-obsidian.css?v=ob-3"], "dataTheme": null},
+  "/coaching_signin": {"bodyBg": "rgb(6, 10, 20)", "bodyColor": "rgb(244, 239, 227)", "h1Font": "Cormorant Garamond", "dataTheme": null},
+  "/school_public_demo": {"title": "ABCD School - Demo", "bodyBg": "rgb(241, 247, 250)", "bodyColor": "rgb(29, 36, 51)", "bodyFont": "Georgia, serif", "dataTheme": null},
+  "/admin_super_admin": {"bodyBg": "rgb(6, 11, 23)", "bodyColor": "rgb(244, 238, 220)", "bodyFont": "Inter, system-ui, sans-serif", "dataTheme": null},
+  "/app_signin": "not captured: the browser session was signed in as Super Admin and /app redirected to /admin. Capture later in a signed-out browser."
+}
