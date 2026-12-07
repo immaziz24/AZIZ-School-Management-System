@@ -190,6 +190,11 @@
 [data-theme="oxford-royal"] body.t-obs .ps label input,[data-theme="oxford-royal"] body.t-obs .ps label select,[data-theme="oxford-royal"] body.t-obs .ps label textarea{background:#FFFFFF;color:#182C46;border-color:#DCE4EF}
 [data-theme="oxford-royal"] body.t-obs .ps-colls button[aria-selected="true"]{color:#1B468C;border-color:#2457A7;background:#E8EFFB}
 
+[data-theme="oxford-royal"] body.t-obs .ovl{background:rgba(20,44,80,.45);backdrop-filter:none}
+[data-theme="oxford-royal"] body.t-obs .ovl button.gold,[data-theme="oxford-royal"] body.t-obs .setwrap button.gold,[data-theme="oxford-royal"] body.t-obs button.gold.ob-primary,[data-theme="oxford-royal"] body.t-obs .ps-btn.gold{background:#2457A7;color:#FFFFFF;border:1px solid #2457A7;box-shadow:none}
+[data-theme="oxford-royal"] body.t-obs .ovl button.gold:hover,[data-theme="oxford-royal"] body.t-obs .setwrap button.gold:hover,[data-theme="oxford-royal"] body.t-obs button.gold.ob-primary:hover,[data-theme="oxford-royal"] body.t-obs .ps-btn.gold:hover{background:#1B468C;border-color:#1B468C}
+[data-theme="oxford-royal"] body.t-obs .ob-shade{background:rgba(20,44,80,.45)}
+
 /* ---------- 9. Phones ---------- */
 @media (max-width:760px){
   [data-theme="oxford-royal"] .layout{grid-template-columns:1fr}
