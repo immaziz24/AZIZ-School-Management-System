@@ -70,3 +70,21 @@ test('no backend, rules or Android files are part of this change', () => {
   assert.ok(!/oxford/i.test(read('firestore.rules')));
   assert.ok(!/oxford/i.test(read('storage.rules')));
 });
+
+test('Tuition: every colour token the dark Obsidian look defines is replaced, and the Obsidian file itself is unchanged', () => {
+  const ob = read('public/tuition-obsidian.css');
+  const first = ob.slice(ob.indexOf('body.t-obs{'), ob.indexOf('}', ob.indexOf('body.t-obs{')));
+  const tokens = [...new Set([...first.matchAll(/(--ob-[a-z0-9-]+):/g)].map((m) => m[1]))].filter((t) => /^--ob-(bg|side|head|card|raise|input|gold|gold-h|gold-ink|gold-tint|gold-tint2|text|text2|mut|line|line-soft|line-gold|ok|warn|bad|ok-tint|warn-tint|bad-tint)$/.test(t));
+  assert.ok(tokens.length >= 20, 'found ' + tokens.length);
+  const start = css.indexOf('[data-theme="oxford-royal"] body.t-obs{');
+  assert.ok(start > 0);
+  const mine = css.slice(start, css.indexOf('}', start));
+  for (const t of tokens) assert.ok(mine.includes(t + ':'), t);
+  assert.ok(!/oxford/i.test(ob));
+});
+
+test('Tuition: the sidebar is Royal Navy and gold is only the active marker', () => {
+  assert.match(css, /body\.t-obs nav\.side\{background:#142C50/);
+  assert.match(css, /nav\.side button\[aria-current=page\]::before\{background:#C5A15A\}/);
+  assert.ok(!/color:#C5A15A/i.test(css));
+});

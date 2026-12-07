@@ -122,6 +122,74 @@
 [data-theme="oxford-royal"] #sign-out{background:var(--az-surface);color:var(--az-primary);border:1px solid var(--az-border)}
 [data-theme="oxford-royal"] ::placeholder{color:#7B8798}
 
+/* ---------- 9b. Tuition Teacher (replaces the dark Obsidian look) ----------
+   tuition-obsidian.css keeps the layout, icons and spacing. These rules swap its colour tokens and the few hard-coded dark surfaces.
+   Receipt paper, card art and printed output are not touched. */
+[data-theme="oxford-royal"] body.t-obs{
+  --ob-bg:#F4F7FC;--ob-side:#142C50;--ob-head:#FFFFFF;--ob-card:#FFFFFF;--ob-raise:#F8FAFD;--ob-input:#FFFFFF;
+  --ob-gold:#2457A7;--ob-gold-h:#1B468C;--ob-gold-ink:#FFFFFF;--ob-gold-tint:#E8EFFB;--ob-gold-tint2:#DCE6F7;
+  --ob-text:#182C46;--ob-text2:#64748B;--ob-mut:#64748B;--ob-line:#DCE4EF;--ob-line-soft:#E8EEF6;--ob-line-gold:#C5A15A;
+  --ob-ok:#15803D;--ob-warn:#B45309;--ob-bad:#B91C1C;--ob-ok-tint:#E8F5EC;--ob-warn-tint:#FFF4DE;--ob-bad-tint:#FDECEC;
+  --ob-serif:"Playfair Display",Georgia,"Times New Roman",serif;--ob-sans:"Inter","Noto Sans Bengali","Noto Sans Devanagari","Segoe UI",system-ui,sans-serif;
+  --ob-card-grad:#FFFFFF;--sh-1:0 1px 2px rgba(20,44,80,.06);--sh-2:0 4px 14px -6px rgba(20,44,80,.12);
+  background-color:var(--ob-bg);background-image:none;color:var(--ob-text);
+}
+[data-theme="oxford-royal"] body.t-obs ::selection{background:#E8EFFB;color:#182C46}
+[data-theme="oxford-royal"] body.t-obs header.bar{background:#FFFFFF;border-bottom:1px solid #DCE4EF;box-shadow:0 1px 2px rgba(20,44,80,.06)}
+[data-theme="oxford-royal"] body.t-obs .brand i{background:#142C50;color:#FFFFFF;box-shadow:inset 0 -2px 0 #C5A15A}
+[data-theme="oxford-royal"] body.t-obs .brand .wordmark{color:#142C50}
+[data-theme="oxford-royal"] body.t-obs .brand .tag{color:#64748B;border-left:1px solid #C5A15A;background:none}
+[data-theme="oxford-royal"] body.t-obs .bar-actions>a.btn,[data-theme="oxford-royal"] body.t-obs .bar .btn{color:#64748B}
+[data-theme="oxford-royal"] body.t-obs .bar-actions>a.btn:hover,[data-theme="oxford-royal"] body.t-obs .bar .btn:hover{background:#E8EFFB;color:#182C46}
+[data-theme="oxford-royal"] body.t-obs .bar-actions>button{border-color:#DCE4EF;color:#2457A7;background:#FFFFFF}
+[data-theme="oxford-royal"] body.t-obs .bar-actions>button:hover{border-color:#2457A7;color:#1B468C;background:#E8EFFB}
+/* sidebar: Royal Navy with light text, gold only as the active marker */
+[data-theme="oxford-royal"] body.t-obs nav.side{background:#142C50;border-right:0;box-shadow:none;--ob-text:#FFFFFF;--ob-text2:#DCE6F5;--ob-mut:#DCE6F5;--ob-gold:#FFFFFF;--ob-gold-h:#FFFFFF}
+[data-theme="oxford-royal"] body.t-obs nav.side button{color:#DCE6F5;background:transparent;border:1px solid transparent;border-radius:8px}
+[data-theme="oxford-royal"] body.t-obs nav.side button:hover{background:rgba(255,255,255,.08);color:#FFFFFF}
+[data-theme="oxford-royal"] body.t-obs nav.side button[aria-current=page]{background:#294A76;border-color:transparent;color:#FFFFFF}
+[data-theme="oxford-royal"] body.t-obs nav.side button[aria-current=page]::before{background:#C5A15A}
+[data-theme="oxford-royal"] body.t-obs nav.side button:nth-child(7)::after{background:rgba(255,255,255,.14)}
+[data-theme="oxford-royal"] body.t-obs .ob-pagehead::after{background:linear-gradient(90deg,#C5A15A,#DCE4EF 30%,transparent)}
+[data-theme="oxford-royal"] body.t-obs .ob-plan i{box-shadow:0 0 0 3px #E8EFFB}
+[data-theme="oxford-royal"] body.t-obs .ob-metric,[data-theme="oxford-royal"] body.t-obs .ob-quick{background:#FFFFFF;border-color:#DCE4EF;box-shadow:0 1px 2px rgba(20,44,80,.06),0 4px 14px -6px rgba(20,44,80,.10)}
+[data-theme="oxford-royal"] body.t-obs .ob-mhead .oi{background:#E8EFFB;border:1px solid #DCE4EF;color:#2457A7}
+[data-theme="oxford-royal"] body.t-obs .ob-metric em{border-top-color:#E8EEF6;color:#64748B}
+[data-theme="oxford-royal"] body.t-obs .ob-metric.good .ob-mhead .oi{border-color:#15803D}
+[data-theme="oxford-royal"] body.t-obs .ob-metric.warn .ob-mhead .oi{border-color:#B45309}
+[data-theme="oxford-royal"] body.t-obs .ob-metric.bad .ob-mhead .oi{border-color:#B91C1C}
+[data-theme="oxford-royal"] body.t-obs .ob-cap{background:#E8EFFB;box-shadow:none}
+[data-theme="oxford-royal"] body.t-obs .ob-cap i{background:#2457A7}
+[data-theme="oxford-royal"] body.t-obs .ob-stoolbar,[data-theme="oxford-royal"] body.t-obs .snav{background:#FFFFFF;border-color:#DCE4EF}
+[data-theme="oxford-royal"] body.t-obs .tbl{background:#FFFFFF;border-color:#DCE4EF}
+[data-theme="oxford-royal"] body.t-obs .row-actions button{border-color:#DCE4EF;color:#64748B;background:#FFFFFF}
+[data-theme="oxford-royal"] body.t-obs .row-actions button:hover:not(:disabled){color:#2457A7;border-color:#2457A7;background:#E8EFFB}
+[data-theme="oxford-royal"] body.t-obs .row-actions button.danger{color:#B91C1C;border-color:#F3C4C4}
+[data-theme="oxford-royal"] body.t-obs .row-actions button.danger:hover:not(:disabled){color:#B91C1C;border-color:#B91C1C;background:#FDECEC}
+[data-theme="oxford-royal"] body.t-obs .ps{--pc:#FFFFFF;--pe:#F8FAFD;--pl:#DCE4EF;--pm:#64748B}
+[data-theme="oxford-royal"] body.t-obs .ps-nav{background:#FFFFFF;border-color:#DCE4EF;backdrop-filter:none}
+[data-theme="oxford-royal"] body.t-obs .ps-nav button:hover{background:#E8EFFB;color:#182C46}
+[data-theme="oxford-royal"] body.t-obs .ps-nav button[aria-current=true]{background:#E8EFFB;color:#1B468C;box-shadow:inset 0 0 0 1px #2457A7}
+[data-theme="oxford-royal"] body.t-obs .ps-h4{border-top-color:#E8EEF6}
+[data-theme="oxford-royal"] body.t-obs .ps-prev{background:#FFFFFF;border-color:#DCE4EF}
+[data-theme="oxford-royal"] body.t-obs .ps-stage{background:#E8EFFB;border-color:#DCE4EF}
+[data-theme="oxford-royal"] body.t-obs .ps-stage canvas{box-shadow:0 8px 24px -12px rgba(20,44,80,.35)}
+[data-theme="oxford-royal"] body.t-obs .ps-pager{border-top-color:#DCE4EF}
+
+[data-theme="oxford-royal"] body.t-obs .sc{background:#FFFFFF;border-color:#DCE4EF;box-shadow:0 1px 2px rgba(20,44,80,.06),0 4px 14px -6px rgba(20,44,80,.10)}
+[data-theme="oxford-royal"] body.t-obs .sc-bar{background:#E8EFFB}
+[data-theme="oxford-royal"] body.t-obs .sc-bar i{background:#2457A7}
+[data-theme="oxford-royal"] body.t-obs .sc-pct{color:#2457A7}
+
+[data-theme="oxford-royal"] body.t-obs th{background:#E8EFFB;color:#475569}
+[data-theme="oxford-royal"] body.t-obs td{border-bottom-color:#E8EEF6}
+[data-theme="oxford-royal"] body.t-obs tbody tr:hover td{background:#F8FAFD}
+
+[data-theme="oxford-royal"] body.t-obs .ps{--pg:#2457A7;--pg2:#2457A7}
+[data-theme="oxford-royal"] body.t-obs .ps-h4{color:#182C46}
+[data-theme="oxford-royal"] body.t-obs .ps label input,[data-theme="oxford-royal"] body.t-obs .ps label select,[data-theme="oxford-royal"] body.t-obs .ps label textarea{background:#FFFFFF;color:#182C46;border-color:#DCE4EF}
+[data-theme="oxford-royal"] body.t-obs .ps-colls button[aria-selected="true"]{color:#1B468C;border-color:#2457A7;background:#E8EFFB}
+
 /* ---------- 9. Phones ---------- */
 @media (max-width:760px){
   [data-theme="oxford-royal"] .layout{grid-template-columns:1fr}

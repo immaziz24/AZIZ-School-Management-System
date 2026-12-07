@@ -10,7 +10,7 @@ OR-008,1,1,Audit and baseline,Inventory tuition and coaching workflows and expor
 OR-009,1,1,Audit and baseline,"Capture public homepage, marketing and authentication screenshots",Partial,"Computed-style baseline of public pages saved in docs/oxford-baseline-public.json (colours, fonts, stylesheets). No image screenshots saved. /app sign-in not captured (browser session was signed in as Super Admin)."
 OR-010,1,1,Audit and baseline,Capture authenticated desktop and mobile baselines,Partial,"Tuition structure baseline recorded (text, not images). Image screenshots and other portals pending."
 OR-011,1,1,Audit and baseline,"Record Git remote, branch, working tree and concurrent changes",Verified,"7 Dec 2026, from the owner's terminal screenshot: remote https://github.com/immaziz24/AZIZ-School-Management-System.git; branch feature/oxford-royal-authenticated-theme; git status --short printed nothing (clean working tree, no uncommitted concurrent changes); HEAD 3555f15 pushed (6a49a16..3555f15); earlier commits a9f54b8 and 6a49a16 on the branch."
-OR-012,1,1,Audit and baseline,"Record existing build, test and deployment commands",Partial,tests\run-tests.cmd; GitHub Action hostinger.yml publishes public/ and .htaccess on push to main. No build step.
+OR-012,1,1,Audit and baseline,"Record existing build, test and deployment commands",Partial,"tests\run-tests.cmd; GitHub Action hostinger.yml publishes public/ and .htaccess on push to main. No build step. Phase 2 gate: 1477 pass, 0 fail."
 OR-013,1,1,Audit and baseline,Record Firebase interfaces and Android compatibility boundaries,Partial,"Rule: no backend, rules, Functions or Android changes. Enforced by tests/oxford.test.mjs."
 OR-014,1,1,Audit and baseline,Create route coverage matrix and dedicated tracker,Partial,Dedicated tracker created. Full route matrix not yet built.
 OR-015,1,1,Audit and baseline,Approve baseline and identify blockers,Not started,
@@ -145,7 +145,7 @@ OR-143,5,10,Regression and release,"Test keyboard, focus, labels, contrast and r
 OR-144,5,10,Regression and release,"Verify chart data, date filters and PNG/PDF/Excel exports where existing",Not started,
 OR-145,5,10,Regression and release,"Verify forms, tables, uploads and state transitions",Not started,
 OR-146,5,10,Regression and release,Compare performance and Firebase read behavior with baseline,Not started,
-OR-147,5,10,Regression and release,Run existing automated tests and build; fix regressions,Not started,
+OR-147,5,10,Regression and release,Run existing automated tests and build; fix regressions,Partial,"7 Dec 2026 phase-gate run: tests\run-tests.cmd = 1477 pass, 0 fail (first run had 1 fail, SA-278 version tag, fixed). Commit 2ecf1df pushed to feature/oxford-royal-authenticated-theme. Final run still needed at Phase 10."
 OR-148,5,10,Regression and release,"Review diff for secrets, unrelated changes and backend modifications",Not started,
 OR-149,5,10,Regression and release,Commit and push approved branch; merge via verified workflow,Not started,
 OR-150,5,10,Regression and release,Verify deployed public and authenticated routes; document rollback and final evidence,Not started,
