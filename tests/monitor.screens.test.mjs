@@ -18,5 +18,5 @@ test('the screen says only public pages are checked, that nothing identifies a p
   assert.match(screen, /Only the public pages are checked, not the apps behind sign-in/); assert.match(screen, /No names, accounts or browser details are kept/); assert.match(screen, /every 3 hours/);
 });
 test('SA-278: the tenant app sends only its account ID and screen width, once per page load, never shows a failure, and its version was bumped', () => {
-  assert.match(inst, /httpsCallable\(fns, 'recordClientInfo'\)\(\{ tenantId: inst\.tenantId, w: Math\.round\(window\.innerWidth \|\| 0\) \}\)\.catch\(\(\) => \{\}\)/); assert.match(inst, /if \(clientSent\) return; clientSent = true;/); assert.match(inst, /reportUse\(inst, current\);\n  reportClient\(inst\);/); assert.match(instHtml, /institution\.mjs\?v=tc-46/); assert.doesNotMatch(inst, /navigator\.userAgent/);
+  assert.match(inst, /httpsCallable\(fns, 'recordClientInfo'\)\(\{ tenantId: inst\.tenantId, w: Math\.round\(window\.innerWidth \|\| 0\) \}\)\.catch\(\(\) => \{\}\)/); assert.match(inst, /if \(clientSent\) return; clientSent = true;/); assert.match(inst, /reportUse\(inst, current\);\n  reportClient\(inst\);/); assert.match(instHtml, /institution\.mjs\?v=tc-47/); assert.doesNotMatch(inst, /navigator\.userAgent/);
 });
