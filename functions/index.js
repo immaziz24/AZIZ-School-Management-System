@@ -20,6 +20,9 @@ const REGION = 'asia-south1';
 setGlobalOptions({ region: REGION, maxInstances: 5 });
 initializeApp();
 const db = getFirestore();
+const { makeGate } = require('./gate');
+// Quiet hours for phone notifications (150) and per-school rate limits (108). See gate.js.
+const gate = makeGate({ db, logger });
 
 const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "budgets", "purchaseOrders", "hostelAttendance", "canteenWallet", "bookReservations", "workflowRules", "approvalRequests", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
 const KEEP_BACKUPS = 14;
@@ -116,22 +119,38 @@ async function sendToTokens(schoolId, tokenDocs, data) {
   return sent;
 }
 
+// Finds the phones for an audience and sends. The audience is { kind: 'all' } or { kind: 'class', classId } or { kind: 'student', studentId }.
+async function sendAudience(schoolId, audience, data) {
+  const tokens = db.collection('schools/' + schoolId + '/pushTokens');
+  const snap = audience.kind === 'class' ? await tokens.where('classId', '==', audience.classId).get()
+    : audience.kind === 'student' ? await tokens.where('studentId', '==', audience.studentId).get() : await tokens.get();
+  return sendToTokens(schoolId, snap.docs, data);
+}
+
 exports.pushOnNotice = onDocumentCreated('schools/{schoolId}/notices/{noticeId}', async (event) => {
   const notice = event.data?.data();
   if (!notice || !['all', 'families', 'class'].includes(notice.audience)) return;
-  const tokens = db.collection('schools/' + event.params.schoolId + '/pushTokens');
-  const snap = notice.audience === 'class' ? await tokens.where('classId', '==', notice.classId).get() : await tokens.get();
-  const sent = await sendToTokens(event.params.schoolId, snap.docs, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' });
-  logger.info('Notice push', { school: event.params.schoolId, tokens: snap.size, sent });
+  const audience = notice.audience === 'class' ? { kind: 'class', classId: String(notice.classId) } : { kind: 'all' };
+  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' }, sendAudience);
+  logger.info('Notice push', { school: event.params.schoolId, ...result });
 });
 
 exports.pushOnFeeReminder = onDocumentCreated('schools/{schoolId}/feeReminders/{reminderId}', async (event) => {
   const reminder = event.data?.data();
   if (!reminder) return;
-  const snap = await db.collection('schools/' + event.params.schoolId + '/pushTokens').where('studentId', '==', reminder.studentId).get();
   const body = (reminder.message ? reminder.message + ' - ' : '') + 'Rs ' + reminder.amount + ' is overdue for ' + reminder.studentName + '.';
-  const sent = await sendToTokens(event.params.schoolId, snap.docs, { title: 'Fee reminder', body: body.slice(0, 160), url: './' });
-  logger.info('Fee reminder push', { school: event.params.schoolId, tokens: snap.size, sent });
+  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './' }, sendAudience);
+  logger.info('Fee reminder push', { school: event.params.schoolId, ...result });
+});
+
+// Notifications held for quiet hours (feature 150) go out when the quiet hours end. Checked every 15 minutes.
+exports.releaseHeldPush = onSchedule({ schedule: '*/15 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const schools = await db.collection('schools').select().get();
+  let released = 0;
+  for (const school of schools.docs) {
+    try { released += (await gate.releaseQueue(school.id, sendAudience)).released; } catch (error) { logger.error('Held push release failed for ' + school.id, error); }
+  }
+  if (released) logger.info('Held push released', { released });
 });
 
 // ---- Backup restore (Batch 66) ----
@@ -141,7 +160,9 @@ const RESTORABLE = BACKUP_COLLECTIONS.filter((name) => !NEVER_RESTORE.has(name))
 const SCHOOL_ID_PATTERN = /^[A-Za-z0-9_-]{1,60}$/;
 const DATE_PATTERN = /^(\d{4}-\d{2}-\d{2}|pre-restore-\d{4}-\d{2}-\d{2}-\d{6})$/;
 
-async function requireOwner(request) {
+// Per-school rate limit (feature 108). A school over its allowance gets a plain 'try again in a few minutes'.
+const rateGate = (schoolId, bucket) => (typeof gate === 'undefined' ? Promise.resolve() : gate.enforceRate(schoolId, bucket, HttpsError));
+async function requireOwner(request, bucket = 'owner-actions') {
   const schoolId = request.data?.schoolId;
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (typeof schoolId !== 'string' || !SCHOOL_ID_PATTERN.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -149,6 +170,7 @@ async function requireOwner(request) {
   if (!member.exists || member.data().active !== true || member.data().role !== 'owner') throw new HttpsError('permission-denied', 'Only the school owner can do this.');
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
+  await rateGate(schoolId, bucket);
   return schoolId;
 }
 function checkedDate(value) {
@@ -186,7 +208,7 @@ exports.listBackups = onCall({ memory: '256MiB' }, async (request) => {
 
 // Compares one backup with the records now. Counts only: nothing is changed.
 exports.previewRestore = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'restore-preview');
   const backup = await readBackup(schoolId, checkedDate(request.data.date));
   const lists = [];
   for (const name of RESTORABLE) {
@@ -210,7 +232,7 @@ exports.previewRestore = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (
 // Restores chosen lists. mode 'missing' only adds records that are gone. mode 'overwrite' also puts back the saved version of records
 // that were changed. Records created after the backup are never removed. A safety copy of the lists is saved first.
 exports.restoreBackup = onCall({ memory: '1GiB', timeoutSeconds: 540 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'restore');
   const date = checkedDate(request.data.date);
   const mode = request.data.mode === 'overwrite' ? 'overwrite' : 'missing';
   const names = Array.isArray(request.data.lists) ? [...new Set(request.data.lists)].filter((name) => RESTORABLE.includes(name)) : [];
@@ -358,7 +380,7 @@ exports.autoFeeReminders = onSchedule({ schedule: '0 9 * * *', timeZone: 'Asia/K
 });
 
 exports.runFeeRemindersNow = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'fee-reminders');
   const setting = await db.doc('schools/' + schoolId + '/settings/autoReminders').get();
   if (!setting.exists || setting.data().on !== true) throw new HttpsError('failed-precondition', 'Switch automatic reminders on and save first.');
   return sendAutoReminders(schoolId);
@@ -860,6 +882,7 @@ exports.admissionOptions = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 // Admit a student: record, class placement, and (if asked) the student and parent logins.
 exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
   const { schoolId, uid, role } = await requireDesk(request);
+  await rateGate(schoolId, 'desk-actions');
   const d = request.data || {};
   const admissionNo = text(d.admissionNo, 20);
   if (!/^[A-Za-z0-9-]{1,20}$/.test(admissionNo)) throw new HttpsError('invalid-argument', 'Admission number may use letters, numbers and hyphens only (up to 20).');
@@ -965,6 +988,7 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
 // Give a student or parent login a new password (shown once, changed at first sign-in).
 exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { schoolId, uid, role } = await requireDesk(request);
+  await rateGate(schoolId, 'password-reset');
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
   const studentId = text(request.data?.studentId, 20).toLowerCase();
   const relation = request.data?.relation === 'student' ? 'student' : 'parent';
@@ -984,6 +1008,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 // Yearly promotion. Preview first (apply false), then apply. Owner only. Students in the last class are left alone.
 exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
   const { schoolId, uid } = await requireDesk(request, { ownerOnly: true });
+  await rateGate(schoolId, 'promote');
   const d = request.data || {};
   const fromYearId = text(d.fromYearId, 20);
   const toYearId = text(d.toYearId, 20);

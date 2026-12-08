@@ -1237,6 +1237,18 @@ service cloud.firestore {
           && intIn(request.resource.data.everyDays, 1, 60)
           && optText(request.resource.data, 'message', 200);
       }
+      // Quiet hours for phone notifications (feature 150). settings/pushQuiet: on, and the start and end of the quiet window as HH:MM India time.
+      // The window may cross midnight. The server holds notices and fee reminders sent inside it and delivers them when it ends.
+      match /settings/pushQuiet {
+        allow get: if viewerAuth(schoolId);
+        allow create, update: if ownerAuth(schoolId)
+          && keysOnly(['on', 'start', 'end'])
+          && keysAll(['on', 'start', 'end'])
+          && request.resource.data.on is bool
+          && request.resource.data.start is string && request.resource.data.start.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+          && request.resource.data.end is string && request.resource.data.end.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+          && request.resource.data.start != request.resource.data.end;
+      }
       match /settings/autoRemindersLog {
         allow get: if viewerAuth(schoolId);
       }
@@ -2124,7 +2136,7 @@ service cloud.firestore {
         && intIn(item.quantity, 1, 1000000)
         && intIn(item.rate, 0, 100000000)
         && dateText(item.date)
-        && item.status in ['draft', 'ordered', 'received', 'cancelled']
+        && item.status in ['draft', 'awaiting', 'ordered', 'received', 'cancelled']
         && optDate(item, 'receivedOn')
         && optText(item, 'note', 200);
     }
@@ -2175,10 +2187,13 @@ service cloud.firestore {
     }
 
     function validWorkflowRule(item) {
-      return item.keys().hasAll(['name', 'over', 'kind']) && item.size() == 3
+      return item.keys().hasOnly(['name', 'over', 'kind', 'active', 'note'])
+        && item.keys().hasAll(['name', 'over', 'kind'])
         && textLen(item.name, 1, 80)
-        && item.kind == 'expense'
-        && intIn(item.over, 1, 100000000);
+        && item.kind in ['expense', 'purchaseOrder']
+        && intIn(item.over, 1, 100000000)
+        && (!('active' in item) || item.active is bool)
+        && optText(item, 'note', 200);
     }
 
     function validApprovalRequest(item) {

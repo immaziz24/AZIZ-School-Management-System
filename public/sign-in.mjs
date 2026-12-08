@@ -5,8 +5,8 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
-import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, poTotal, poSummary, stockMatch,
-  HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-2';
+import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
+  HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
 const auth = getAuth(app);
 // The school comes from the page address (?school=green-valley); without it the original school is used.
@@ -6340,10 +6340,12 @@ lists.purchaseorders = ownerList({
   extra: (record, act) => {
     if (viewOnly) return [];
     const item = record.data();
-    return PO_NEXT[item.status].map((next) => actionButton(next === 'ordered' ? 'Mark ordered' : next === 'received' ? 'Mark received' : 'Cancel order', async () => {
-      if (next === 'cancelled' && !confirm('Cancel this order?')) return;
-      const updated = { ...item, status: next, ...(next === 'received' ? { receivedOn: localToday() } : {}) };
-      if (next !== 'received') { act(() => academic.save('purchaseOrders', record.id, updated), 'Order updated.'); return; }
+    return PO_NEXT[item.status].map((next) => actionButton(next === 'ordered' ? (item.status === 'awaiting' ? 'Approve and order' : needsApproval(approvalRules(), 'purchaseOrder', poTotal(item)) ? 'Send for approval' : 'Mark ordered') : next === 'received' ? 'Mark received' : item.status === 'awaiting' ? 'Reject order' : 'Cancel order', async () => {
+      if (next === 'cancelled' && !confirm(item.status === 'awaiting' ? 'Reject this order?' : 'Cancel this order?')) return;
+      // An approval rule (feature 156): a large order waits for the owner before it goes to the vendor.
+      const target = next === 'ordered' && item.status === 'draft' && needsApproval(approvalRules(), 'purchaseOrder', poTotal(item)) ? 'awaiting' : next;
+      const updated = { ...item, status: target, ...(next === 'received' ? { receivedOn: localToday() } : {}) };
+      if (next !== 'received') { act(() => academic.save('purchaseOrders', record.id, updated), target === 'awaiting' ? 'Sent for approval.' : 'Order updated.'); return; }
       const stock = stockMatch((lists.inventory?.items ?? []).map((r) => ({ id: r.id, data: r.data() })), item.item);
       const addStock = stock && confirm('Add ' + item.quantity + ' to the stock of "' + stock.data.name + '" in Inventory?');
       const addExpense = poTotal(item) >= 1 && confirm('Record ' + rupees(poTotal(item)) + ' to ' + item.vendor + ' as an expense?');
@@ -7199,11 +7201,13 @@ lists.workflowrules = ownerList({
   build: (fields) => {
     const over = wholeNumber(fields, 'over');
     if (!text(fields, 'name') || !(over >= 1 && over <= 100000000)) return { error: 'Name the rule and enter the amount in whole rupees.' };
-    return { id: newId('WR'), data: { name: text(fields, 'name'), over, kind: 'expense' } };
+    const kind = text(fields, 'kind') === 'purchaseOrder' ? 'purchaseOrder' : 'expense';
+    return { id: newId('WR'), data: { name: text(fields, 'name'), over, kind, active: fields.get('active') === 'on' || fields.get('active') === true, ...optional(fields, 'note') } };
   },
-  line: (item) => item.name + ' - an expense of ' + rupees(item.over) + ' or more waits for approval',
+  line: (item) => item.name + ' - ' + (item.kind === 'purchaseOrder' ? 'a purchase order' : 'an expense') + ' of ' + rupees(item.over) + ' or more waits for approval' + (item.active === false ? ' (RULE OFF)' : '') + (item.note ? ' (' + item.note + ')' : ''),
 });
-const approvalThreshold = () => Math.min(...(lists.workflowrules?.items ?? []).map((record) => record.data()).filter((rule) => rule.kind === 'expense').map((rule) => rule.over), Infinity);
+const approvalRules = () => (lists.workflowrules?.items ?? []).map((record) => record.data());
+const approvalThreshold = (kind = 'expense') => Math.min(...approvalRules().filter((rule) => rule.kind === kind && rule.active !== false).map((rule) => rule.over), Infinity);
 
 // Question bank and online tests (feature 139).
 lists.questionbank = ownerList({
@@ -8022,6 +8026,7 @@ function refreshAttention() {
     [count(lists.complaints, (item) => item.status === 'escalated'), 'escalated complaint(s)'],
     [count(lists.complaints, complaintOverdue), 'complaint(s) past the date to answer'],
     [count(lists.expenses, (item) => item.status === 'pending'), 'expense(s) waiting for approval'],
+    [count(lists.purchaseorders, (item) => item.status === 'awaiting'), 'purchase order(s) waiting for approval'],
     [count(lists.scholarshipapps, (item) => item.status === 'applied'), 'scholarship application(s) waiting for a decision'],
     [count(lists.lostfound, (item) => item.status === 'open'), 'lost and found item(s) still open'],
     [count(lists.syllabus, (item) => item.status !== 'Done'), 'syllabus chapter(s) not finished'],
@@ -12426,6 +12431,32 @@ document.querySelector('#autorem-save').addEventListener('click', async () => {
     await academic.save('settings', 'autoReminders', data);
     autoRemStatus.textContent = data.on ? 'Saved. Reminders will go out automatically every morning.' : 'Saved. Automatic reminders are off.';
   } catch (error) { autoRemStatus.textContent = 'Could not save (' + (error?.code ?? 'error') + ').'; }
+});
+// Quiet hours for phone notifications (feature 150). The server holds notices and fee reminders sent inside the window.
+const quietStatus = document.querySelector('#quiet-status');
+async function loadQuiet() {
+  if (!academic) return;
+  const request = schoolRequest;
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    const snap = await getDocFromServer(doc(academic.schoolRef, 'settings', 'pushQuiet'));
+    if (request !== schoolRequest) return;
+    const data = snap.exists() ? snap.data() : { on: false, start: '21:00', end: '07:00' };
+    document.querySelector('#quiet-on').checked = data.on === true;
+    document.querySelector('#quiet-start').value = data.start;
+    document.querySelector('#quiet-end').value = data.end;
+    quietStatus.textContent = data.on === true ? 'Quiet hours are ON: ' + data.start + ' to ' + data.end + ' India time.' : 'Quiet hours are off.';
+  } catch { if (request === schoolRequest) quietStatus.textContent = 'Could not load the quiet hours.'; }
+}
+document.querySelector('#feereminders').addEventListener('mod-open', loadQuiet);
+document.querySelector('#quiet-save').addEventListener('click', async () => {
+  if (viewOnly || !academic) { quietStatus.textContent = 'Only the owner can change this.'; return; }
+  const data = { on: document.querySelector('#quiet-on').checked, start: document.querySelector('#quiet-start').value, end: document.querySelector('#quiet-end').value };
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(data.start) || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(data.end) || data.start === data.end) { quietStatus.textContent = 'Choose a start and an end time that are different.'; return; }
+  try {
+    await academic.save('settings', 'pushQuiet', data);
+    quietStatus.textContent = data.on ? 'Saved. Phone notifications are held from ' + data.start + ' to ' + data.end + '.' : 'Saved. Quiet hours are off.';
+  } catch (error) { quietStatus.textContent = 'Could not save (' + (error?.code ?? 'error') + ').'; }
 });
 document.querySelector('#autorem-run').addEventListener('click', async () => {
   if (viewOnly || !academic) { autoRemStatus.textContent = 'Only the owner can do this.'; return; }

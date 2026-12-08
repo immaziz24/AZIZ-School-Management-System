@@ -89,10 +89,15 @@ export function matchBank(bankRows, expenses, window = 3) {
 }
 
 // ---- 120: purchase orders --------------------------------------------------------------------------------------
-export const PO_NEXT = { draft: ['ordered', 'cancelled'], ordered: ['received', 'cancelled'], received: [], cancelled: [] };
+export const PO_NEXT = { draft: ['ordered', 'cancelled'], awaiting: ['ordered', 'cancelled'], ordered: ['received', 'cancelled'], received: [], cancelled: [] };
+// A rule (feature 156) can make a large order wait for approval before it is sent. `rules` are the saved approval rules.
+export function needsApproval(rules, kind, amount) {
+  return rules.some((r) => r.kind === kind && r.active !== false && amount >= r.over);
+}
+export const approvalLimit = (rules, kind) => Math.min(Infinity, ...rules.filter((r) => r.kind === kind && r.active !== false).map((r) => r.over));
 export const poTotal = (po) => po.quantity * po.rate;
 export function poSummary(orders) {
-  const open = orders.filter((o) => o.status === 'draft' || o.status === 'ordered');
+  const open = orders.filter((o) => o.status === 'draft' || o.status === 'awaiting' || o.status === 'ordered');
   return { open: open.length, openValue: open.reduce((s, o) => s + poTotal(o), 0),
     received: orders.filter((o) => o.status === 'received').reduce((s, o) => s + poTotal(o), 0) };
 }

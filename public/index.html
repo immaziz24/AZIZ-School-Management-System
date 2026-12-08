@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-106"><link rel="modulepreload" href="./platform.mjs?v=batch-95"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-107"><link rel="modulepreload" href="./platform.mjs?v=batch-95"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -1332,11 +1332,14 @@
       </section>
       <section id="workflowrules" aria-labelledby="workflowrules-title" hidden>
         <h3 id="workflowrules-title">Approval Rules</h3>
-        <p>An expense at or above the amount here is saved as waiting for approval instead of counting at once. You approve it in Expenses.</p>
+        <p>An approval rule says: when this kind of item is at or above the amount, it waits for approval. An expense waits in Expenses. A purchase order waits in Purchase Orders and cannot be sent to the vendor until you approve it. Switch a rule off to stop it without deleting it. Waiting items also show on the Needs Attention list.</p>
         <p id="workflowrules-status" role="status"></p>
         <form id="workflowrules-form">
           <p><label>Rule name <input name="name" type="text" maxlength="80" required></label></p>
+          <p><label>For <select name="kind"><option value="expense">An expense</option><option value="purchaseOrder">A purchase order</option></select></label></p>
           <p><label>Approval needed from (Rs) <input name="over" type="number" min="1" max="100000000" step="1" required></label></p>
+          <p><label><input name="active" type="checkbox" checked> Rule is on</label></p>
+          <p><label>Note (optional) <input name="note" type="text" maxlength="200"></label></p>
 
           <button type="submit">Save rule</button>
         </form>
@@ -1472,6 +1475,13 @@
         <p><label>Message (optional) <input id="autorem-message" type="text" maxlength="200"></label></p>
         <p><button id="autorem-save" type="button">Save automatic reminders</button> <button id="autorem-run" type="button">Run it now</button></p>
         <p id="autorem-last" role="status"></p>
+        <h4>Quiet hours for phone notifications</h4>
+        <p>Notices and fee reminders are not sent to phones during quiet hours. They are held and sent when the quiet hours end. Times are India time. A window such as 21:00 to 07:00 may cross midnight.</p>
+        <p><label><input id="quiet-on" type="checkbox"> Hold phone notifications during quiet hours</label>
+          <label>From <input id="quiet-start" type="time" value="21:00"></label>
+          <label>Until <input id="quiet-end" type="time" value="07:00"></label>
+          <button id="quiet-save" type="button">Save quiet hours</button></p>
+        <p id="quiet-status" role="status"></p>
         <h4>Recently sent</h4>
         <ul id="feereminders-history"></ul>
       </section>
@@ -2298,7 +2308,7 @@
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-106');
+      await import('./sign-in.mjs?v=batch-107');
       await import('./platform.mjs?v=batch-95');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
