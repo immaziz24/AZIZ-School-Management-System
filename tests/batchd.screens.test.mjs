@@ -8,7 +8,7 @@ const screen = read('public/automation-admin.mjs'); const admin = read('public/a
 
 test('the support access and automation screens are routed, titled, linked, allowed through the web server whitelist and listed in the test runner', () => {
   assert.match(admin, /name === 'supportaccess'\) \{ const m = await import\('\.\/automation-admin\.mjs\?v=[^']+'\); await m\.viewSupportAccess\(/); assert.match(admin, /name === 'automation'\) \{ const m = await import\('\.\/automation-admin\.mjs\?v=[^']+'\); await m\.viewAutomation\(/);
-  assert.match(admin, /supportaccess: 'Support access', automation: 'Automation and review'/); assert.match(html, /data-r="supportaccess" href="#\/supportaccess"/); assert.match(html, /data-r="automation" href="#\/automation"/); assert.match(html, /admin\.mjs\?v=batch-13[8-9]/); assert.match(htaccess, /\|automation-admin\\\.mjs\|/);
+  assert.match(admin, /supportaccess: 'Support access', automation: 'Automation and review'/); assert.match(html, /data-r="supportaccess" href="#\/supportaccess"/); assert.match(html, /data-r="automation" href="#\/automation"/); assert.match(html, /admin\.mjs\?v=batch-1(3[8-9]|40)/); assert.match(htaccess, /\|automation-admin\\\.mjs\|/);
   for (const t of ['reports.test.mjs', 'supportaccess.test.mjs', 'automation.test.mjs', 'batchd.screens.test.mjs']) assert.match(cmd, new RegExp('tests/' + t.replace('.', '\\.'))); assert.match(cmd, /tests\/staffstatus\.rules\.test\.mjs/);
 });
 test('staff with the support permission can reach Support access, and only the super admin reaches Automation', () => {

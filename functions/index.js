@@ -8643,6 +8643,9 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
 
 // ---- AZIZ One: AZIZ ID (Mark 01 Phase 02, ECO019, ECO025, ECO027). See auid.js and auidapi.js ----
 // The names start with 'institution', so the institution pages reach them through institutionApi above.
+const termsApi = require('./terms').makeTermsApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now() });
+exports.adminCommercialTermsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.get(request));
+exports.adminCommercialTermsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.save(request));
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
 exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));

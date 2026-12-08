@@ -585,6 +585,9 @@ async function viewPlans() {
   setCrumbs('Plans and pricing');
   view().replaceChildren(loading('Loading plans.'));
   await loadPlans();
+  const terms = await import('./plan-terms-admin.mjs?v=terms-1');
+  const missing = terms.missingPlans(S.plans);
+  const termsBox = h('div', { class: 'card' });
   const rows = S.plans.map((p) => h('tr', {},
     h('td', {}, h('b', {}, p.name), h('div', { class: 'muted' }, p.id), p.active ? null : h('span', { class: 'pill bad' }, 'Inactive')),
     h('td', {}, money(p.monthlyPrice)), h('td', {}, money(p.yearlyPrice)), h('td', {}, money(p.setupFee)),
@@ -596,7 +599,24 @@ async function viewPlans() {
     h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, 'Plans and pricing'), h('button', { class: 'btn gold', onclick: () => guarded(async () => { if (await editPlan(null)) await viewPlans(); }) }, 'Create a plan')),
     h('p', { class: 'muted' }, 'Prices are in rupees. Every price change is kept in the price history. Features are stored with the plan; switching features on and off per plan comes in a later batch.'),
     rows.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Monthly', 'Yearly', 'Setup fee', 'Limits', 'Features', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
-      : h('div', { class: 'empty' }, 'No plans yet. Create your first plan.'));
+      : h('div', { class: 'empty' }, 'No plans yet. Create your first plan.'),
+    missing.length ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => guarded(async () => { await addProposedPlans(missing); await viewPlans(); }) }, 'Add the ' + missing.length + ' proposed plan(s), switched off')) : '',
+    termsBox);
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+  terms.mountPlanTerms({ h, root: termsBox, toast, call: (name, data) => httpsCallable(getFunctions(app, 'asia-south1'), name)(data).then((r) => r.data) });
+}
+
+// Creates only the plans that do not exist yet, so a price the owner changed is never overwritten.
+async function addProposedPlans(list) {
+  const batch = writeBatch(db);
+  for (const { id, ...p } of list) {
+    const historyId = newId('H-');
+    batch.set(doc(db, 'planHistory', historyId), { planId: id, by: S.user.uid, at: serverTimestamp(), monthlyPrice: p.monthlyPrice, yearlyPrice: p.yearlyPrice, setupFee: p.setupFee, note: 'Pricing proposal, December 2026' });
+    batch.set(doc(db, 'plans', id), { ...p, features: [], active: false, historyId });
+    audit(batch, 'create-plan', '', '', JSON.stringify({ plan: id, monthly: p.monthlyPrice, yearly: p.yearlyPrice, setup: p.setupFee }));
+  }
+  await batch.commit();
+  toast('Plans added. Open Edit and tick "available" when you are ready.');
 }
 
 async function editPlan(plan) {

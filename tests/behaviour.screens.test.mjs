@@ -8,7 +8,7 @@ const screen = read('public/behaviour-admin.mjs'); const admin = read('public/ad
 
 test('SA-196 to SA-200: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runner', () => {
   assert.match(admin, /name === 'behaviour'\) \{ const m = await import\('\.\/behaviour-admin\.mjs\?v=[^']+'\); await m\.viewBehaviour\(/); assert.match(admin, /behaviour: 'User behaviour'/);
-  assert.match(html, /data-r="behaviour" href="#\/behaviour"/); assert.match(html, /admin\.mjs\?v=batch-13[6-9]/); assert.match(htaccess, /\|behaviour-admin\\\.mjs/); assert.match(cmd, /tests\/behaviour\.test\.mjs tests\/behaviour\.screens\.test\.mjs/);
+  assert.match(html, /data-r="behaviour" href="#\/behaviour"/); assert.match(html, /admin\.mjs\?v=batch-1(3[6-9]|40)/); assert.match(htaccess, /\|behaviour-admin\\\.mjs/); assert.match(cmd, /tests\/behaviour\.test\.mjs tests\/behaviour\.screens\.test\.mjs/);
 });
 test('the screen calls only the one owner function, and never reads or writes the database from the browser', () => {
   assert.deepEqual([...new Set([...screen.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))], ['adminUserBehaviour']); assert.match(fns, /exports\.adminUserBehaviour = onCall/);
