@@ -210,6 +210,48 @@ function showPlan() {
     plan.details.append(dt, dd);
   }
 }
+// Automatic card renewal (feature 071). The owner starts it here; Razorpay checkout asks for the card, the server webhook does the rest.
+const AP_TEXT = {
+  active: (s) => 'Automatic renewal is on. Rs ' + s.amountInr + ' is charged to your card every ' + (s.cycleMonths === 12 ? 'year' : s.cycleMonths === 3 ? '3 months' : 'month') + (s.lastChargeOn ? '. Last charge: ' + s.lastChargeOn + '.' : '.'),
+  failed: (s) => 'The last card charge failed' + (s.lastFailureReason ? ' (' + s.lastFailureReason + ')' : '') + '. Pay the invoice by hand or switch auto-renewal on again with another card.',
+  created: () => 'Auto-renewal was started but the card step is not finished yet. You can start it again.',
+  cancelled: () => 'Automatic renewal is off.',
+};
+AP_TEXT.halted = AP_TEXT.failed;
+async function showAutopay() {
+  const line = $('#autopay-status'); if (!line) return;
+  let s = null;
+  try { const found = await getDoc(doc(schoolRef, 'billing', 'autopay')); s = found.exists() ? found.data() : null; } catch { s = null; }
+  line.textContent = s && AP_TEXT[s.status] ? AP_TEXT[s.status](s) : 'Automatic renewal is off. Invoices are paid by hand.';
+  line.style.color = s && ['failed', 'halted'].includes(s.status) ? '#b00020' : '';
+  $('#autopay-start').hidden = !!s && s.status === 'active';
+  $('#autopay-cancel').hidden = !(s && ['active', 'failed', 'halted', 'created'].includes(s.status));
+}
+function loadCheckout() {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => { const tag = document.createElement('script'); tag.src = 'https://checkout.razorpay.com/v1/checkout.js'; tag.onload = resolve; tag.onerror = () => reject(new Error('checkout')); document.head.append(tag); });
+}
+async function callPlan(name) {
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+  return (await httpsCallable(getFunctions(app, 'asia-south1'), name)({ schoolId: SCHOOL_ID })).data;
+}
+$('#autopay-start')?.addEventListener('click', async () => {
+  const line = $('#autopay-status'); line.style.color = ''; line.textContent = 'Getting ready.';
+  try {
+    const r = await callPlan('autoRenewStart'); await loadCheckout();
+    const box = new window.Razorpay({
+      key: r.keyId, subscription_id: r.subscriptionId, name: 'AZIZ School Management System', description: 'Plan renewal, Rs ' + r.amountInr + '. First charge: ' + r.firstChargeOn + '.',
+      handler: () => { line.textContent = 'Card saved. Checking with the bank.'; setTimeout(showAutopay, 6000); },
+      modal: { ondismiss: () => showAutopay() }, theme: { color: '#1a4fa0' },
+    });
+    box.open();
+  } catch (error) { line.style.color = '#b00020'; line.textContent = error?.code === 'functions/failed-precondition' || error?.code === 'functions/invalid-argument' ? error.message : 'Could not start auto-renewal. Try again in a minute.'; }
+});
+$('#autopay-cancel')?.addEventListener('click', async () => {
+  const line = $('#autopay-status'); line.style.color = ''; line.textContent = 'Switching off.';
+  try { await callPlan('autoRenewCancel'); } catch (error) { line.style.color = '#b00020'; line.textContent = error?.code === 'functions/failed-precondition' ? error.message : 'Could not switch it off. Try again in a minute.'; return; }
+  await showAutopay();
+});
 async function showUsage() {
   try {
     const usage = await getDoc(doc(schoolRef, 'usage', 'main'));
@@ -224,7 +266,7 @@ async function loadPlan() {
   plan.status.textContent = '';
   try { const b = await getDoc(doc(schoolRef, 'billing', 'main')); billing = b.exists() ? b.data() : null; } catch { billing = null; }
   document.dispatchEvent(new Event('plan-loaded'));
-  showBanner(); showPlan(); await showUsage();
+  showBanner(); showPlan(); await showUsage(); await showAutopay();
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
     fillList(plan.invoices, inv.docs.map((d) => d.data()).sort((a, b) => b.period.localeCompare(a.period))
@@ -361,7 +403,7 @@ async function showDomainSteps(domain) {
   status.textContent = 'Working it out.';
   try {
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-    const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'getDomainInstructions')({ domain })).data;
+    const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'getDomainInstructions')({ schoolId: SCHOOL_ID, domain })).data;
     for (const line of r.steps) { const item = document.createElement('li'); item.textContent = line; list.append(item); }
     status.textContent = 'For ' + r.domain + ' (' + (r.kind === 'apex' ? 'main address' : 'subdomain') + '):';
   } catch (error) { status.textContent = error?.code === 'functions/invalid-argument' ? error.message : 'Could not get the steps. Check the functions are deployed.'; }

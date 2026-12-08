@@ -1297,7 +1297,7 @@ service cloud.firestore {
       }
 
       match /billing/{docId} {
-        allow get: if docId == 'main' && (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
+        allow get: if (docId == 'main' || docId == 'autopay') && (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
         allow create, update: if isPlatformAdmin() && docId == 'main' && validBilling(nd()) && (request.method == 'create' || nd().plan == resource.data.plan);
         allow create: if docId == 'main'
           && !exists(/databases/$(database)/documents/schools/$(schoolId))
