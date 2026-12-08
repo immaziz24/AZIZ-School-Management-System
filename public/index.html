@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./sign-in.css?v=batch-87">
+  <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-95"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-105"><link rel="modulepreload" href="./platform.mjs?v=batch-95"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-106"><link rel="modulepreload" href="./platform.mjs?v=batch-95"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -592,6 +592,12 @@
           <p><label>Note (optional) <input name="note" type="text" maxlength="200"></label></p>
           <button type="submit">Save salary record</button>
         </form>
+        <h4>Pay runs</h4>
+        <p>A pay run is every salary record of one month. Lock a month once it is paid and checked: its records can then no longer be changed or removed. Unlocking is allowed, and is written in the audit log.</p>
+        <ul id="payroll-runs"></ul>
+        <p><label>Month <input id="payroll-lock-month" type="month"></label>
+          <button type="button" id="payroll-lock">Lock this month's pay run</button>
+          <button type="button" id="payroll-unlock">Unlock this month</button></p>
         <ul id="payroll-list"></ul>
       </section>
       <section id="inbox" aria-labelledby="inbox-title" hidden>
@@ -939,6 +945,42 @@
         <button id="expenses-csv" type="button">Download expenses (CSV)</button>
         <ul id="expenses-list"></ul>
       </section>
+      <section id="budgets" aria-labelledby="budgets-title" hidden>
+        <h3 id="budgets-title">Budgets and Bank Matching</h3>
+        <p>Set a monthly budget for an expense category. Each budget shows what has been spent so far, from the Expenses list, and warns at 80% and when it is over. Below, paste your bank statement to see which bank lines match a recorded expense.</p>
+        <p id="budgets-status" role="status"></p>
+        <form id="budgets-form">
+          <p><label>Category, same name as in Expenses <input name="category" type="text" maxlength="40" required></label></p>
+          <p><label>Month <input name="month" type="month" required></label></p>
+          <p><label>Budget (Rs) <input name="amount" type="number" min="1" max="1000000000" step="1" required></label></p>
+          <p><label>Note (optional) <input name="note" type="text" maxlength="200"></label></p>
+          <button type="submit">Save budget</button>
+        </form>
+        <ul id="budgets-list"></ul>
+        <h4>Match a bank statement</h4>
+        <p>Paste one line per payment out of the bank: date, description, amount. For example: 2026-12-05, Electricity board, 8400. Dates may be 2026-12-05, 05/12/2026 or 05 Dec 2026. Cash expenses are not expected in the bank. A bank line matches an expense of the same amount within 3 days.</p>
+        <p><textarea id="budgets-bank" rows="6" maxlength="20000" aria-label="Bank statement lines"></textarea></p>
+        <p><button type="button" id="budgets-match">Match with expenses</button></p>
+        <p id="budgets-match-status" role="status"></p>
+        <ul id="budgets-match-list"></ul>
+      </section>
+      <section id="purchaseorders" aria-labelledby="purchaseorders-title" hidden>
+        <h3 id="purchaseorders-title">Purchase Orders</h3>
+        <p>Order from a vendor, then mark the order sent and later received. Marking it received can add the quantity to the stock in Inventory and record the cost as an expense.</p>
+        <p id="purchaseorders-status" role="status"></p>
+        <form id="purchaseorders-form">
+          <p><label>Vendor <input name="vendor" type="text" maxlength="80" list="purchaseorders-vendors" required></label>
+            <datalist id="purchaseorders-vendors"></datalist></p>
+          <p><label>Item <input name="item" type="text" maxlength="120" required></label></p>
+          <p><label>Quantity <input name="quantity" type="number" min="1" max="1000000" step="1" required></label></p>
+          <p><label>Price each (Rs) <input name="rate" type="number" min="0" max="100000000" step="1" required></label></p>
+          <p><label>Order date <input name="date" type="date" required></label></p>
+          <p><label>Note (optional) <input name="note" type="text" maxlength="200"></label></p>
+          <button type="submit">Save order</button>
+        </form>
+        <p id="purchaseorders-total" role="status"></p>
+        <ul id="purchaseorders-list"></ul>
+      </section>
       <section id="storage" aria-labelledby="storage-title" hidden>
         <h3 id="storage-title">Storage Records</h3>
         <p>Shows how much of your storage plan is used. Files you upload in the Staff Document Vault are counted automatically. For other files your school keeps (reports, photos, backups) you can add a record by hand.</p>
@@ -1211,6 +1253,21 @@
         </form>
         <ul id="hostelstays-list"></ul>
       </section>
+      <section id="hostelattendance" aria-labelledby="hostelattendance-title" hidden>
+        <h3 id="hostelattendance-title">Hostel Roll Call and Meals</h3>
+        <p>Mark the night roll and each meal for the boarders. Press "Mark all present", then change only the students who are absent or on leave.</p>
+        <p id="hostelattendance-status" role="status"></p>
+        <form id="hostelattendance-form">
+          <p><label>Date <input name="date" type="date" required></label></p>
+          <p><label>Roll or meal <select name="kind"><option>Night</option><option>Breakfast</option><option>Lunch</option><option>Snacks</option><option>Dinner</option></select></label></p>
+          <p><label>Student <select name="studentId"></select></label></p>
+          <p><label>Status <select name="status"><option value="present">Present</option><option value="absent">Absent</option><option value="leave">On leave</option></select></label></p>
+          <button type="submit">Save mark</button>
+          <button type="button" id="hostelattendance-all">Mark all present for this date and roll or meal</button>
+        </form>
+        <p id="hostelattendance-summary" role="status"></p>
+        <ul id="hostelattendance-list"></ul>
+      </section>
       <section id="canteenmenu" aria-labelledby="canteenmenu-title" hidden>
         <h3 id="canteenmenu-title">Canteen Menu</h3>
         <p>The weekly menu by day and meal.</p>
@@ -1220,6 +1277,9 @@
           <p><label>Meal <select name="meal"><option>Breakfast</option><option>Lunch</option><option>Snacks</option><option>Dinner</option></select></label></p>
           <p><label>Items <input name="items" type="text" maxlength="300" required></label></p>
           <p><label>Price (Rs, optional) <input name="price" type="number" min="0" max="100000" step="1"></label></p>
+          <p><label>Diet <select name="diet"><option value="">Not stated</option><option value="veg">Vegetarian</option><option value="egg">Contains egg</option><option value="non-veg">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></select></label></p>
+          <p><label>Allergens in it, e.g. peanut, milk (optional) <input name="allergens" type="text" maxlength="100"></label></p>
+          <p><label>Stock, portions in hand (optional) <input name="stock" type="number" min="0" max="100000" step="1"></label></p>
 
           <button type="submit">Save menu item</button>
         </form>
@@ -1234,10 +1294,29 @@
           <p><label>Plan <input name="plan" type="text" maxlength="40" required></label></p>
           <p><label>Monthly fee (Rs) <input name="monthlyFee" type="number" min="0" max="1000000" step="1" required></label></p>
           <p><label>From <input name="from" type="date" required></label></p>
+          <p><label>Diet <select name="diet"><option value="">Not stated</option><option value="veg">Vegetarian</option><option value="egg">Eats egg, no meat</option><option value="non-veg">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></select></label></p>
+          <p><label>Allergies, e.g. peanut, milk (optional) <input name="allergy" type="text" maxlength="100"></label></p>
 
           <button type="submit">Add meal plan</button>
         </form>
         <ul id="canteenplans-list"></ul>
+      </section>
+      <section id="canteenwallet" aria-labelledby="canteenwallet-title" hidden>
+        <h3 id="canteenwallet-title">Canteen Prepaid Balance</h3>
+        <p>A student's prepaid canteen money. Add money when a family tops up, and record each purchase. A purchase larger than the balance is refused. Entries are never edited; fix a mistake with a new entry.</p>
+        <p id="canteenwallet-status" role="status"></p>
+        <form id="canteenwallet-form">
+          <p><label>Student <select name="studentId"></select></label></p>
+          <p><label>Entry <select name="kind"><option value="topup">Money added</option><option value="spend">Purchase</option></select></label></p>
+          <p><label>Amount (Rs) <input name="amount" type="number" min="1" max="1000000" step="1" required></label></p>
+          <p><label>Date <input name="date" type="date" required></label></p>
+          <p><label>Note (optional) <input name="note" type="text" maxlength="100"></label></p>
+          <button type="submit">Save entry</button>
+        </form>
+        <h4>Balances, lowest first</h4>
+        <ul id="canteenwallet-balances"></ul>
+        <h4>Entries</h4>
+        <ul id="canteenwallet-list"></ul>
       </section>
       <section id="bookreservations" aria-labelledby="bookreservations-title" hidden>
         <h3 id="bookreservations-title">Book Reservations</h3>
@@ -2213,13 +2292,13 @@
       box.focus();
     });
     try {
-      await import('./ui.mjs?v=batch-95');
+      await import('./ui.mjs?v=batch-96');
       await import('./i18n.mjs?v=batch-64');
     } catch (error) {
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-105');
+      await import('./sign-in.mjs?v=batch-106');
       await import('./platform.mjs?v=batch-95');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();

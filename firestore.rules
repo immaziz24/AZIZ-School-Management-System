@@ -408,10 +408,10 @@ service cloud.firestore {
       // Shared read rules (Batch 79). One block carries the checks that used to be repeated in every collection below, which keeps the
       // compiled rules under Firebase's size limit. Each list names the collections that already allowed exactly this read.
       match /{coll}/{docId} {
-        allow get, list: if coll in ['staff', 'auditLog', 'books', 'loans', 'bookReservations', 'inventory', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vehicles', 'vendors', 'minutes', 'lostFound', 'achievements', 'scholarships', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'workflowRules', 'securityAlerts', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'studentHistory', 'subjects', 'classSubjects', 'rollKeys'] && isSchoolViewer(schoolId);
+        allow get, list: if coll in ['staff', 'auditLog', 'books', 'loans', 'bookReservations', 'inventory', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vehicles', 'vendors', 'minutes', 'lostFound', 'achievements', 'scholarships', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'workflowRules', 'securityAlerts', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'studentHistory', 'subjects', 'classSubjects', 'rollKeys'] && isSchoolViewer(schoolId);
         allow get, list: if coll in ['members', 'classTeachers', 'attendance', 'staffAttendance', 'notices', 'timetable', 'homework', 'materials', 'calendar', 'substitutions', 'routes', 'transportRiders', 'activities', 'activityMembers', 'concessions', 'consentForms', 'approvalRequests', 'onlineTests', 'onlineAttempts', 'onlineProgress', 'feeReminders', 'domainRequests', 'dataRequests', 'consents', 'lessonPlans', 'ptmSlots', 'eventRegistrations', 'submissions', 'assessments', 'assessmentScores', 'storageRecords', 'eBooks', 'noticeAcks', 'academicYears', 'classes', 'sections', 'exams', 'marks', 'students', 'enrollments'] && hasAccess(schoolId);
         allow get: if coll in ['teacherAssignments'] && hasAccess(schoolId);
-        allow delete: if coll in ['notices', 'behaviour', 'substitutions', 'activityMembers', 'certificates', 'onlineTests', 'feeReminders', 'securityAlerts', 'messages', 'enquiries', 'submissions', 'eBooks', 'staffDocuments', 'calendar', 'books', 'bookReservations', 'routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vehicles', 'appraisals', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'scholarships', 'scholarshipApps', 'consentForms', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'workflowRules', 'questionBank', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'studentPhotos'] && ownerAuth(schoolId);
+        allow delete: if coll in ['notices', 'behaviour', 'substitutions', 'activityMembers', 'certificates', 'onlineTests', 'feeReminders', 'securityAlerts', 'messages', 'enquiries', 'submissions', 'eBooks', 'staffDocuments', 'calendar', 'books', 'bookReservations', 'routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vehicles', 'appraisals', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'scholarships', 'scholarshipApps', 'consentForms', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'workflowRules', 'questionBank', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'studentPhotos'] && ownerAuth(schoolId);
         allow create, update: if coll in ['calendar', 'books', 'bookReservations', 'routes', 'activities', 'inventory', 'expenses'] && ownerAuth(schoolId) && (
           (coll == 'calendar' && id30(docId) && validCalendarEvent(nd())) ||
           (coll == 'books' && docId.matches('[a-z0-9-]{1,20}') && validBook(nd())) ||
@@ -436,6 +436,12 @@ service cloud.firestore {
           (coll == 'scholarshipApps' && docId.matches('SA-[A-Za-z0-9-]{1,30}') && validScholarshipApp(nd()) && studentExists(schoolId, request.resource.data.studentId) && exists(/databases/$(database)/documents/schools/$(schoolId)/scholarships/$(request.resource.data.schemeId))) ||
           (coll == 'consentForms' && docId.matches('CF-[A-Za-z0-9-]{1,30}') && validConsentForm(nd())) ||
           (coll == 'hostelRooms' && id30(docId) && validHostelRoom(nd())));
+        allow create, update: if coll in ['budgets', 'purchaseOrders', 'hostelAttendance'] && ownerAuth(schoolId) && (
+          (coll == 'budgets' && id30(docId) && validBudget(nd())) ||
+          (coll == 'purchaseOrders' && id30(docId) && validPurchaseOrder(nd())) ||
+          (coll == 'hostelAttendance' && id30(docId) && validHostelAttendance(nd()) && studentExists(schoolId, request.resource.data.studentId)));
+        // The prepaid canteen balance is a ledger (feature 145): entries are added, never edited or removed. A correction is a new entry.
+        allow create: if coll == 'canteenWallet' && ownerAuth(schoolId) && id30(docId) && validWalletEntry(nd()) && studentExists(schoolId, request.resource.data.studentId);
         allow create, update: if coll in ['hostelStays', 'canteenMenu', 'canteenPlans', 'workflowRules', 'questionBank', 'assets', 'sales'] && ownerAuth(schoolId) && (
           (coll == 'hostelStays' && id30(docId) && validHostelStay(nd()) && exists(/databases/$(database)/documents/schools/$(schoolId)/hostelRooms/$(request.resource.data.roomId)) && studentExists(schoolId, request.resource.data.studentId)) ||
           (coll == 'canteenMenu' && id30(docId) && validCanteenMenu(nd())) ||
@@ -1386,7 +1392,10 @@ service cloud.firestore {
       match /payroll/{payrollId} {
         allow get, list: if (isOwnerRole(schoolId) || hasGrant(schoolId, 'sensitive') || principalAllows(schoolId, 'payroll', false)
           || (isActiveTeacher() && resource.data.staffUid == request.auth.uid));
+        // A locked record (feature 134) cannot be changed or removed. The only change allowed to it is unlocking: the lock fields come off and nothing else moves.
         allow create, update, delete: if ownerAuth(schoolId)
+          && (request.method == 'create' || resource.data.get('locked', false) != true
+            || (request.method == 'update' && request.resource.data.get('locked', false) == false && onlyChanges(['locked', 'lockedOn'])))
           && (request.method == 'delete' || (validPayroll(nd())
           && payrollId == request.resource.data.staffUid + '_' + request.resource.data.month
           && exists(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.resource.data.staffUid))));
@@ -2098,17 +2107,66 @@ service cloud.firestore {
         && optDate(item, 'leftOn');
     }
 
+    function validBudget(item) {
+      return item.keys().hasOnly(['category', 'month', 'amount', 'note'])
+        && item.keys().hasAll(['category', 'month', 'amount'])
+        && namedText(item.category, 40)
+        && item.month is string && item.month.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
+        && intIn(item.amount, 1, 1000000000)
+        && optText(item, 'note', 200);
+    }
+
+    function validPurchaseOrder(item) {
+      return item.keys().hasOnly(['vendor', 'item', 'quantity', 'rate', 'date', 'status', 'receivedOn', 'note'])
+        && item.keys().hasAll(['vendor', 'item', 'quantity', 'rate', 'date', 'status'])
+        && namedText(item.vendor, 80)
+        && namedText(item.item, 120)
+        && intIn(item.quantity, 1, 1000000)
+        && intIn(item.rate, 0, 100000000)
+        && dateText(item.date)
+        && item.status in ['draft', 'ordered', 'received', 'cancelled']
+        && optDate(item, 'receivedOn')
+        && optText(item, 'note', 200);
+    }
+
+    function validHostelAttendance(item) {
+      return item.keys().hasOnly(['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'])
+        && item.keys().hasAll(['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'])
+        && idText(item.studentId)
+        && textLen(item.studentName, 1, 80)
+        && item.roomId is string && id30(item.roomId)
+        && dateText(item.date)
+        && item.kind in ['Night', 'Breakfast', 'Lunch', 'Snacks', 'Dinner']
+        && item.status in ['present', 'absent', 'leave'];
+    }
+
+    function validWalletEntry(item) {
+      return item.keys().hasOnly(['studentId', 'studentName', 'kind', 'amount', 'date', 'note'])
+        && item.keys().hasAll(['studentId', 'studentName', 'kind', 'amount', 'date'])
+        && idText(item.studentId)
+        && textLen(item.studentName, 1, 80)
+        && item.kind in ['topup', 'spend']
+        && intIn(item.amount, 1, 1000000)
+        && dateText(item.date)
+        && optText(item, 'note', 100);
+    }
+
     function validCanteenMenu(item) {
-      return item.keys().hasOnly(['day', 'meal', 'items', 'price'])
+      return item.keys().hasOnly(['day', 'meal', 'items', 'price', 'stock', 'diet', 'allergens'])
         && item.keys().hasAll(['day', 'meal', 'items'])
         && item.day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
         && item.meal in ['Breakfast', 'Lunch', 'Snacks', 'Dinner']
         && textLen(item.items, 1, 300)
-        && optInt(item, 'price', 0, 100000);
+        && optInt(item, 'price', 0, 100000)
+        && optInt(item, 'stock', 0, 100000)
+        && optIn(item, 'diet', ['veg', 'egg', 'non-veg', 'vegan', 'jain'])
+        && optText(item, 'allergens', 100);
     }
 
     function validCanteenPlan(item) {
-      return item.keys().hasAll(['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active']) && item.size() == 6
+      return item.keys().hasAll(['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active'])
+        && item.keys().hasOnly(['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active', 'diet', 'allergy'])
+        && optIn(item, 'diet', ['veg', 'egg', 'non-veg', 'vegan', 'jain']) && optText(item, 'allergy', 100)
         && idText(item.studentId)
         && textLen(item.studentName, 1, 80)
         && textLen(item.plan, 1, 40)
@@ -3203,8 +3261,9 @@ service cloud.firestore {
     }
 
     function validPayroll(item) {
-      return item.keys().hasOnly(['staffUid', 'month', 'basic', 'allowances', 'deductions', 'paidOn', 'note'])
+      return item.keys().hasOnly(['staffUid', 'month', 'basic', 'allowances', 'deductions', 'paidOn', 'note', 'locked', 'lockedOn'])
         && item.keys().hasAll(['staffUid', 'month', 'basic', 'allowances', 'deductions'])
+        && (!('locked' in item) || item.locked == true) && optDate(item, 'lockedOn')
         && textLen(item.staffUid, 1, 40)
         && item.month is string && item.month.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
         && intIn(item.basic, 0, 10000000)

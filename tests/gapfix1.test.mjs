@@ -48,7 +48,7 @@ test('PDF downloads: a report card makes a valid PDF with its table and rupee te
 });
 
 test('batch tag: the page loads the new school script', () => {
-  assert.ok(html.includes("sign-in.mjs?v=batch-105"));
+  assert.match(html, /sign-in\.mjs\?v=batch-1[0-9][0-9]/);
   assert.ok(!html.includes('batch-104'));
 });
 

@@ -5,6 +5,8 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
+import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, poTotal, poSummary, stockMatch,
+  HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-2';
 
 const auth = getAuth(app);
 // The school comes from the page address (?school=green-valley); without it the original school is used.
@@ -5861,7 +5863,7 @@ const NO_EDIT = new Set(['messages', 'enquiries', 'eventRegistrations', 'activit
   'hostelStays', 'canteenPlans', 'bookReservations', 'questionBank', 'onlineTests', 'pickupPeople']);
 const KEEP_ID = new Set(['routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound',
   'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'scholarships',
-  'hostelRooms', 'canteenMenu', 'workflowRules']);
+  'hostelRooms', 'canteenMenu', 'workflowRules', 'budgets', 'purchaseOrders']);
 function ownerList(cfg) {
   const section = document.querySelector('#' + cfg.id);
   const status = document.querySelector('#' + cfg.id + '-status');
@@ -5930,7 +5932,7 @@ function ownerList(cfg) {
       const item = document.createElement('li');
       item.textContent = cfg.line(record.data(), record) + ' ';
       for (const extra of cfg.extra?.(record, act) ?? []) item.append(extra, ' ');
-      if (form && !NO_EDIT.has(cfg.collection) && !cfg.noEdit) {
+      if (form && !NO_EDIT.has(cfg.collection) && !cfg.noEdit && !cfg.isLocked?.(record.data())) {
         const editButton = document.createElement('button');
         editButton.type = 'button';
         editButton.textContent = 'Edit';
@@ -6275,6 +6277,90 @@ document.querySelector('#expenses-csv').addEventListener('click', () => {
       .map((record) => [record.data().date, record.data().category, record.data().amount, record.data().note ?? '', record.data().vendor ?? '',
         PAY_MODE[record.data().payMode] ?? '', record.data().status ?? 'approved'])]);
 });
+
+// Budgets (feature 149): a monthly budget per expense category, shown against what the Expenses list says was spent.
+lists.budgets = ownerList({
+  id: 'budgets', collection: 'budgets', empty: 'No budgets yet.', saved: 'Budget saved.', lazy: true,
+  sort: (a, b) => b.data().month.localeCompare(a.data().month) || a.data().category.localeCompare(b.data().category),
+  prepare: (form) => { if (!form.elements.namedItem('month').value) form.elements.namedItem('month').value = localToday().slice(0, 7); },
+  build: (fields, items) => {
+    const amount = wholeNumber(fields, 'amount');
+    const month = text(fields, 'month');
+    if (!text(fields, 'category') || !/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month) || !(amount >= 1)) return { error: 'Enter the category, the month and the budget in whole rupees.' };
+    if (items.some((record) => record.data().month === month && record.data().category.trim().toLowerCase() === text(fields, 'category').toLowerCase())) {
+      return { error: 'There is already a budget for that category and month. Edit it instead.' };
+    }
+    return { id: newId('BG'), data: { category: text(fields, 'category'), month, amount, ...optional(fields, 'note') } };
+  },
+  line: (item) => {
+    const now = budgetStatus(item, (lists.expenses?.items ?? []).map((record) => record.data()));
+    return item.month + ' - ' + item.category + ' - budget ' + rupees(item.amount) + ', spent ' + rupees(now.spent) + ' (' + now.percent + '%)'
+      + (now.state === 'over' ? ' - OVER BUDGET by ' + rupees(-now.left) : now.state === 'near' ? ' - NEARLY USED, ' + rupees(now.left) + ' left' : ' - ' + rupees(now.left) + ' left')
+      + (item.note ? ' (' + item.note + ')' : '');
+  },
+});
+document.querySelector('#budgets').addEventListener('mod-open', async () => { await lists.budgets.ensure(); lists.budgets.render(); });
+document.querySelector('#budgets-match').addEventListener('click', () => {
+  const status = document.querySelector('#budgets-match-status');
+  const out = document.querySelector('#budgets-match-list');
+  out.replaceChildren();
+  const { rows, bad } = parseBankLines(document.querySelector('#budgets-bank').value);
+  if (!rows.length) { status.textContent = 'No usable bank lines. Each line needs a date and an amount, for example: 2026-12-05, Electricity board, 8400.'; return; }
+  const result = matchBank(rows, lists.expenses.items.map((record) => record.data()));
+  status.textContent = result.matched.length + ' matched, ' + result.unmatchedBank.length + ' bank line(s) with no expense, ' + result.unmatchedExpenses.length
+    + ' expense(s) in that period not seen in the bank' + (bad.length ? ', ' + bad.length + ' line(s) could not be read' : '') + '.';
+  for (const m of result.matched) listItem(out, 'MATCHED - ' + m.bank.date + ' ' + m.bank.description + ' ' + rupees(m.bank.amount) + ' = expense ' + m.expense.date + ' ' + m.expense.category + (m.gap ? ' (' + m.gap + ' day apart)' : ''));
+  for (const b of result.unmatchedBank) listItem(out, 'NOT IN EXPENSES - ' + b.date + ' ' + b.description + ' ' + rupees(b.amount) + '. Add it in Expenses.');
+  for (const e of result.unmatchedExpenses) listItem(out, 'NOT IN BANK - ' + e.date + ' ' + e.category + ' ' + rupees(e.amount) + (e.vendor ? ' to ' + e.vendor : '') + ' (' + (PAY_MODE[e.payMode] ?? 'how paid not stated') + ')');
+  for (const line of bad) listItem(out, 'COULD NOT READ - ' + line);
+});
+
+// Purchase orders (feature 120): draft, ordered, received. Receiving can add to inventory stock and record the cost as an expense.
+lists.purchaseorders = ownerList({
+  id: 'purchaseorders', collection: 'purchaseOrders', empty: 'No purchase orders yet.', saved: 'Order saved.', lazy: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.id.localeCompare(a.id),
+  isLocked: (item) => item.status !== 'draft',
+  canRemove: (record) => ['draft', 'cancelled'].includes(record.data().status),
+  prepare: (form, items) => {
+    const list = document.querySelector('#purchaseorders-vendors');
+    list.replaceChildren();
+    for (const record of lists.vendors?.items ?? []) { const option = document.createElement('option'); option.value = record.data().name; list.append(option); }
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    const sum = poSummary(items.map((record) => record.data()));
+    document.querySelector('#purchaseorders-total').textContent = sum.open + ' open order(s) worth ' + rupees(sum.openValue) + '. Received so far: ' + rupees(sum.received) + '.';
+  },
+  build: (fields) => {
+    const quantity = wholeNumber(fields, 'quantity');
+    const rate = wholeNumber(fields, 'rate');
+    if (!text(fields, 'vendor') || !text(fields, 'item') || !(quantity >= 1) || !(rate >= 0) || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Enter the vendor, the item, a whole quantity, the price each in whole rupees and the date.' };
+    return { id: newId('PO'), data: { vendor: text(fields, 'vendor'), item: text(fields, 'item'), quantity, rate, date: text(fields, 'date'), status: 'draft', ...optional(fields, 'note') } };
+  },
+  line: (item, record) => record.id + ' - ' + item.date + ' - ' + item.vendor + ' - ' + item.item + ' x ' + item.quantity + ' at ' + rupees(item.rate) + ' = ' + rupees(poTotal(item))
+    + ' - ' + item.status.toUpperCase() + (item.receivedOn ? ' ' + item.receivedOn : '') + (item.note ? ' (' + item.note + ')' : ''),
+  extra: (record, act) => {
+    if (viewOnly) return [];
+    const item = record.data();
+    return PO_NEXT[item.status].map((next) => actionButton(next === 'ordered' ? 'Mark ordered' : next === 'received' ? 'Mark received' : 'Cancel order', async () => {
+      if (next === 'cancelled' && !confirm('Cancel this order?')) return;
+      const updated = { ...item, status: next, ...(next === 'received' ? { receivedOn: localToday() } : {}) };
+      if (next !== 'received') { act(() => academic.save('purchaseOrders', record.id, updated), 'Order updated.'); return; }
+      const stock = stockMatch((lists.inventory?.items ?? []).map((r) => ({ id: r.id, data: r.data() })), item.item);
+      const addStock = stock && confirm('Add ' + item.quantity + ' to the stock of "' + stock.data.name + '" in Inventory?');
+      const addExpense = poTotal(item) >= 1 && confirm('Record ' + rupees(poTotal(item)) + ' to ' + item.vendor + ' as an expense?');
+      act(async () => {
+        await academic.save('purchaseOrders', record.id, updated);
+        if (addStock) await academic.save('inventory', stock.id, { ...stock.data, quantity: Math.min(1000000, stock.data.quantity + item.quantity) });
+        if (addExpense) {
+          await academic.save('expenses', newId('EX'), { date: localToday(), category: 'Purchases', amount: poTotal(item), vendor: item.vendor, note: 'Purchase order ' + record.id,
+            ...(poTotal(item) >= approvalThreshold() ? { status: 'pending' } : {}) });
+        }
+        if (addStock) lists.inventory.load(schoolRequest);
+        if (addExpense) lists.expenses.load(schoolRequest);
+      }, 'Order received' + (addStock ? ', stock updated' : '') + (addExpense ? ', expense recorded' : '') + '.');
+    }));
+  },
+});
+document.querySelector('#purchaseorders').addEventListener('mod-open', async () => { await lists.vendors.ensure(); lists.purchaseorders.render(); });
 
 let storagePlanMb = null;
 lists.storage = ownerList({
@@ -6950,10 +7036,32 @@ lists.canteenmenu = ownerList({
     if (!DAY_ORDER.includes(text(fields, 'day')) || !MEAL_ORDER.includes(text(fields, 'meal')) || !text(fields, 'items') || (price !== undefined && !(price >= 0))) {
       return { error: 'Choose the day and the meal, enter the items, and a whole-rupee price if any.' };
     }
-    return { id: newId('CM'), data: { day: text(fields, 'day'), meal: text(fields, 'meal'), items: text(fields, 'items'), ...(price === undefined ? {} : { price }) } };
+    const stock = text(fields, 'stock') ? wholeNumber(fields, 'stock') : undefined;
+    if (stock !== undefined && !(stock >= 0 && stock <= 100000)) return { error: 'Stock must be a whole number of portions.' };
+    const diet = ['veg', 'egg', 'non-veg', 'vegan', 'jain'].includes(text(fields, 'diet')) ? { diet: text(fields, 'diet') } : {};
+    return { id: newId('CM'), data: { day: text(fields, 'day'), meal: text(fields, 'meal'), items: text(fields, 'items'), ...(price === undefined ? {} : { price }),
+      ...diet, ...optional(fields, 'allergens'), ...(stock === undefined ? {} : { stock }) } };
   },
-  line: (item) => item.day + ' ' + item.meal + ': ' + item.items + (item.price !== undefined ? ' - ' + rupees(item.price) : ''),
+  prepare: () => {},
+  line: (item) => {
+    const clash = lists.canteenplans?.loaded ? dietIssues(lists.canteenplans.items.map((record) => record.data()), item) : [];
+    return item.day + ' ' + item.meal + ': ' + item.items + (item.price !== undefined ? ' - ' + rupees(item.price) : '')
+      + (item.diet ? ' - ' + item.diet : '') + (item.allergens ? ' - contains ' + item.allergens : '')
+      + (item.stock !== undefined ? ' - ' + item.stock + ' in stock' + (stockState(item) === 'out' ? ' - OUT OF STOCK' : stockState(item) === 'low' ? ' - LOW STOCK' : '') : '')
+      + (clash.length ? ' - DO NOT SERVE: ' + clash.join(', ') : '');
+  },
+  extra: (record, act) => {
+    if (viewOnly || record.data().stock === undefined) return [];
+    return [['Add stock', 1], ['Served', -1]].map(([label, sign]) => actionButton(label, () => {
+      const amount = Number(prompt(label + ': how many portions?') ?? '');
+      if (!Number.isInteger(amount) || amount < 1) return;
+      const stock = record.data().stock + sign * amount;
+      if (stock < 0 || stock > 100000) { document.querySelector('#canteenmenu-status').textContent = 'That would take the stock below zero or too high.'; return; }
+      act(() => academic.save('canteenMenu', record.id, { ...record.data(), stock }), 'Stock updated.');
+    }));
+  },
 });
+document.querySelector('#canteenmenu').addEventListener('mod-open', async () => { await lists.canteenplans.ensure(); lists.canteenmenu.render(); });
 lists.canteenplans = ownerList({
   id: 'canteenplans', collection: 'canteenPlans', empty: 'No meal plans yet.', saved: 'Meal plan added.', noEdit: true,
   sort: (a, b) => (b.data().active === true) - (a.data().active === true) || a.data().studentName.localeCompare(b.data().studentName),
@@ -6965,11 +7073,88 @@ lists.canteenplans = ownerList({
     const student = pickedStudent(fields);
     const fee = wholeNumber(fields, 'monthlyFee');
     if (!student || !text(fields, 'plan') || !(fee >= 0) || !DATE_TEXT.test(text(fields, 'from'))) return { error: 'Choose the student, name the plan, and enter the fee in whole rupees.' };
-    return { id: newId('CP'), data: { studentId: student.id, studentName: student.data().name, plan: text(fields, 'plan'), monthlyFee: fee, from: text(fields, 'from'), active: true } };
+    return { id: newId('CP'), data: { studentId: student.id, studentName: student.data().name, plan: text(fields, 'plan'), monthlyFee: fee, from: text(fields, 'from'), active: true,
+      ...(['veg', 'egg', 'non-veg', 'vegan', 'jain'].includes(text(fields, 'diet')) ? { diet: text(fields, 'diet') } : {}), ...optional(fields, 'allergy') } };
   },
-  line: (item) => item.studentName + ' - ' + item.plan + ' - ' + rupees(item.monthlyFee) + ' a month - from ' + item.from + (item.active ? '' : ' - STOPPED'),
+  line: (item) => item.studentName + ' - ' + item.plan + ' - ' + rupees(item.monthlyFee) + ' a month - from ' + item.from + (item.diet ? ' - ' + item.diet : '')
+    + (item.allergy ? ' - allergy: ' + item.allergy : '') + (item.active ? '' : ' - STOPPED'),
   extra: (record, act) => viewOnly ? [] : [actionButton(record.data().active ? 'Stop plan' : 'Restart plan',
     () => act(() => academic.save('canteenPlans', record.id, { ...record.data(), active: !record.data().active }), 'Updated.'))],
+});
+
+// Prepaid canteen balance (feature 145): a ledger of money added and purchases. A balance is worked out from the entries, never typed in.
+lists.canteenwallet = ownerList({
+  id: 'canteenwallet', collection: 'canteenWallet', empty: 'No entries yet.', saved: 'Entry saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.id.localeCompare(a.id),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), activeStudents(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    const box = document.querySelector('#canteenwallet-balances');
+    box.replaceChildren();
+    for (const row of walletBalances(items.map((record) => record.data()))) listItem(box, row.studentName + ' - ' + rupees(row.balance) + (row.balance < 50 ? ' - LOW BALANCE' : ''));
+  },
+  build: (fields, items) => {
+    const student = pickedStudent(fields);
+    const amount = wholeNumber(fields, 'amount');
+    const kind = text(fields, 'kind');
+    if (!student || !['topup', 'spend'].includes(kind) || !(amount >= 1 && amount <= 1000000) || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Choose the student, the entry, a whole-rupee amount and the date.' };
+    const have = balanceOf(items.map((record) => record.data()), student.id);
+    if (kind === 'spend' && amount > have) return { error: student.data().name + ' has only ' + rupees(have) + ' on the card. Add money first.' };
+    return { id: newId('CW'), data: { studentId: student.id, studentName: student.data().name, kind, amount, date: text(fields, 'date'), ...optional(fields, 'note') } };
+  },
+  line: (item) => item.date + ' - ' + item.studentName + ' - ' + (item.kind === 'topup' ? 'added ' : 'purchase ') + rupees(item.amount) + (item.note ? ' (' + item.note + ')' : ''),
+});
+
+// Hostel roll call and meals (feature 144): one mark per boarder, per date, per roll or meal.
+lists.hostelattendance = ownerList({
+  id: 'hostelattendance', collection: 'hostelAttendance', empty: 'No roll call marked yet.', saved: 'Marked.', noEdit: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || HOSTEL_SESSIONS.indexOf(a.data().kind) - HOSTEL_SESSIONS.indexOf(b.data().kind) || a.data().studentName.localeCompare(b.data().studentName),
+  prepare: (form, items) => {
+    const staying = new Set((lists.hostelstays?.items ?? []).filter((record) => record.data().status === 'staying').map((record) => record.data().studentId));
+    fillSelect(form.elements.namedItem('studentId'), activeStudents().filter((record) => staying.has(record.id)), studentOption);
+    const date = form.elements.namedItem('date');
+    if (!date.value) date.value = localToday();
+    const sums = rollSummary(items.map((record) => record.data()), date.value);
+    document.querySelector('#hostelattendance-summary').textContent = date.value + ': ' + HOSTEL_SESSIONS.map((name) => name + ' '
+      + sums[name].present + ' present' + (sums[name].absent ? ', ' + sums[name].absent + ' absent' : '') + (sums[name].leave ? ', ' + sums[name].leave + ' on leave' : '')).join('; ') + '.';
+  },
+  build: (fields, items) => {
+    const student = pickedStudent(fields);
+    const stay = (lists.hostelstays?.items ?? []).find((record) => record.data().studentId === text(fields, 'studentId') && record.data().status === 'staying');
+    const kind = text(fields, 'kind');
+    const status = text(fields, 'status');
+    if (!student || !stay || !HOSTEL_SESSIONS.includes(kind) || !['present', 'absent', 'leave'].includes(status) || !DATE_TEXT.test(text(fields, 'date'))) {
+      return { error: 'Choose the date, the roll or meal, a boarder and the status.' };
+    }
+    const same = items.find((record) => record.data().studentId === student.id && record.data().date === text(fields, 'date') && record.data().kind === kind);
+    return { id: same ? same.id : newId('HA'), data: { studentId: student.id, studentName: student.data().name, roomId: stay.data().roomId, date: text(fields, 'date'), kind, status } };
+  },
+  line: (item) => item.date + ' - ' + item.kind + ' - ' + item.studentName + ' - ' + item.status.toUpperCase(),
+  extra: (record, act) => viewOnly ? [] : ['present', 'absent', 'leave'].filter((status) => status !== record.data().status)
+    .map((status) => actionButton(status === 'leave' ? 'On leave' : status[0].toUpperCase() + status.slice(1), () => act(() => academic.save('hostelAttendance', record.id, { ...record.data(), status }), 'Updated.'))),
+});
+document.querySelector('#hostelattendance').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelattendance.render(); });
+document.querySelector('#hostelattendance-form').elements.namedItem('date').addEventListener('change', () => lists.hostelattendance.render());
+document.querySelector('#hostelattendance-all').addEventListener('click', async () => {
+  const tools = academic;
+  const form = document.querySelector('#hostelattendance-form');
+  const status = document.querySelector('#hostelattendance-status');
+  const date = form.elements.namedItem('date').value;
+  const kind = form.elements.namedItem('kind').value;
+  if (!tools || tools.busy || viewOnly) return;
+  if (!DATE_TEXT.test(date) || !HOSTEL_SESSIONS.includes(kind)) { status.textContent = 'Choose the date and the roll or meal first.'; return; }
+  const todo = unmarkedBoarders((lists.hostelstays?.items ?? []).map((record) => record.data()), lists.hostelattendance.items.map((record) => record.data()), date, kind);
+  if (!todo.length) { status.textContent = 'Every boarder already has a mark for ' + kind + ' on ' + date + '.'; return; }
+  const request = schoolRequest;
+  tools.busy = true;
+  try {
+    for (const stay of todo) await tools.save('hostelAttendance', newId('HA'), { studentId: stay.studentId, studentName: stay.studentName, roomId: stay.roomId, date, kind, status: 'present' });
+    tools.busy = false;
+    await lists.hostelattendance.load(request);
+    if (request === schoolRequest) status.textContent = 'Marked ' + todo.length + ' boarder(s) present for ' + kind + ' on ' + date + '. Change the ones who are absent or on leave.';
+  } catch {
+    if (request === schoolRequest) status.textContent = 'That did not work. Some marks may be saved; check the list and try again.';
+  } finally { tools.busy = false; }
 });
 
 // Book reservations (feature 137): a waiting list per book, first come first served.
@@ -8064,7 +8249,20 @@ lists.payroll = ownerList({
   },
   line: (item) => item.month + ' - ' + staffLabel(item.staffUid) + ' - net ' + rupees(item.basic + item.allowances - item.deductions)
     + ' (basic ' + rupees(item.basic) + ', allowances ' + rupees(item.allowances) + ', deductions ' + rupees(item.deductions) + ')'
-    + (item.paidOn ? ' - paid ' + item.paidOn : ' - NOT PAID') + (item.note ? ' (' + item.note + ')' : ''),
+    + (item.paidOn ? ' - paid ' + item.paidOn : ' - NOT PAID') + (item.locked ? ' - LOCKED' : '') + (item.note ? ' (' + item.note + ')' : ''),
+  isLocked: (item) => item.locked === true,
+  canRemove: (record) => record.data().locked !== true,
+  summary: (items) => {
+    const runs = document.querySelector('#payroll-runs');
+    runs.replaceChildren();
+    for (const run of payRunSummary(items.map((record) => record.data()))) {
+      listItem(runs, run.month + ': ' + run.count + ' record(s), net ' + rupees(run.net) + ' - '
+        + (run.state === 'locked' ? 'LOCKED' : run.state === 'part-locked' ? 'PART LOCKED (' + run.locked + ' of ' + run.count + ')' : 'open')
+        + (run.unpaid ? ' - ' + run.unpaid + ' not marked paid' : ''));
+    }
+    const month = document.querySelector('#payroll-lock-month');
+    if (!month.value) month.value = localToday().slice(0, 7);
+  },
   extra: (record) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -8073,6 +8271,34 @@ lists.payroll = ownerList({
     return [button];
   },
 });
+
+// Lock or unlock a whole month's pay run (feature 134). The rules refuse any change to a locked record, so this is not only a screen.
+async function setPayRun(lock) {
+  const tools = academic;
+  const status = document.querySelector('#payroll-status');
+  const month = document.querySelector('#payroll-lock-month').value;
+  if (!tools || tools.busy || viewOnly) return;
+  if (!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month)) { status.textContent = 'Choose the month first.'; return; }
+  const data = lists.payroll.items.map((record) => record.data());
+  const changed = lock ? lockPayRun(data, month, localToday()) : unlockPayRun(data, month);
+  if (!changed.length) { status.textContent = lock ? 'Nothing to lock: no open salary records for ' + month + '.' : 'Nothing to unlock for ' + month + '.'; return; }
+  const unpaid = changed.filter((item) => !item.paidOn).length;
+  if (lock && unpaid && !confirm(unpaid + ' of ' + changed.length + ' record(s) are not marked paid. Lock them anyway?')) return;
+  if (!confirm(lock ? 'Lock the ' + month + ' pay run (' + changed.length + ' records)? They cannot be changed or removed until you unlock the month.'
+    : 'Unlock the ' + month + ' pay run (' + changed.length + ' records)? This is written in the audit log.')) return;
+  const request = schoolRequest;
+  tools.busy = true;
+  try {
+    for (const item of changed) await tools.save('payroll', item.staffUid + '_' + item.month, item);
+    tools.busy = false;
+    await lists.payroll.load(request);
+    if (request === schoolRequest) status.textContent = (lock ? 'Locked ' : 'Unlocked ') + changed.length + ' record(s) for ' + month + '.';
+  } catch {
+    if (request === schoolRequest) status.textContent = 'That did not work. Check what is locked and try again.';
+  } finally { tools.busy = false; }
+}
+document.querySelector('#payroll-lock').addEventListener('click', () => setPayRun(true));
+document.querySelector('#payroll-unlock').addEventListener('click', () => setPayRun(false));
 
 // Income tax estimate (new regime, 4% cess). Taxable yearly pay = (basic + allowances) x 12 minus the Rs 75,000 standard deduction.
 // Slabs: up to 4 lakh nil, then 5%, 10%, 15%, 20%, 25% each 4 lakh, and 30% above 24 lakh. Tax is nil up to 12 lakh taxable,
@@ -8323,7 +8549,7 @@ websiteForm.addEventListener('submit', async (event) => {
 
 // Feature switches set by the platform administrator hide the matching modules for every school.
 // This hides them in the app; it does not block the underlying records.
-const FLAG_MODULES = { website: ['website', 'siteextras', 'enquiries'], finance: ['fees', 'payroll', 'expenses', 'finance', 'concessions', 'sales', 'vendors', 'defaulters'],
+const FLAG_MODULES = { website: ['website', 'siteextras', 'enquiries'], finance: ['fees', 'payroll', 'expenses', 'budgets', 'purchaseorders', 'finance', 'concessions', 'sales', 'vendors', 'defaulters'],
   library: ['library'], transport: ['routes', 'riders'] };
 // The platform's switches (platformConfig/flags) plus this school's computed entitlements (schools/<id>/entitlements/main): features that are off for
 // the school's plan, rollout or beta group, or that its override switched off, and which roles may use a feature.
@@ -9855,7 +10081,7 @@ const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments'
   'timetable', 'homework', 'calendar', 'books', 'loans', 'behaviour', 'visitors', 'substitutions', 'routes', 'transportRiders',
   'activities', 'activityMembers', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'healthRecords', 'lessonPlans', 'ptmSlots', 'payroll', 'messages',
   'enquiries', 'eventRegistrations', 'familyAccess', 'classTeachers', 'auditLog', 'scholarships', 'scholarshipApps', 'consentForms', 'consentResponses', 'staffProfiles',
-  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'bookReservations', 'workflowRules', 'approvalRequests', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
+  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
 
 // School data pack: every list as a CSV file inside one ZIP (stored, not compressed) built here in the browser.
 const CRC_TABLE = (() => {
@@ -9918,7 +10144,7 @@ const RESTORE_NAMES = { students: 'Students', payments: 'Fee payments', feeStruc
   classes: 'Classes', sections: 'Sections', subjects: 'Subjects', enrollments: 'Class placements', staffProfiles: 'Staff profiles', staffDirectory: 'Staff contact directory',
   staffDocuments: 'Staff vault records', books: 'Library books', loans: 'Library loans', notices: 'Notices', homework: 'Homework', timetable: 'Timetable', payroll: 'Payroll',
   expenses: 'Expenses', onlineTests: 'Online tests', questionBank: 'Question bank', storageRecords: 'Storage records', inventory: 'Inventory', routes: 'Routes',
-  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', bookReservations: 'Book reservations',
+  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', budgets: 'Budgets', purchaseOrders: 'Purchase orders', hostelAttendance: 'Hostel roll call', canteenWallet: 'Canteen prepaid balance', bookReservations: 'Book reservations',
   workflowRules: 'Approval rules', onlineTestKeys: 'Online test answer keys', onlineAttempts: 'Online test attempts', pickupPeople: 'Pickup people', pickupLogs: 'Pickup log',
   studentHistory: 'Student history', rollKeys: 'Roll numbers', staffAttendance: 'Staff attendance', leaveRequests: 'Leave requests', calendar: 'School calendar',
   behaviour: 'Behaviour notes', visitors: 'Visitors', substitutions: 'Substitutions', transportRiders: 'Transport riders', activities: 'Activities', activityMembers: 'Activity members',
@@ -10088,12 +10314,13 @@ const resetInsights = () => {
 
 async function loadOwnerLists(request) {
   const names = ['routes', 'riders', 'activities', 'members', 'substitutions', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffdir', 'vendors', 'minutes', 'lostfound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'health', 'lessons', 'ptm', 'payroll', 'inbox', 'enquiries', 'eventregs', 'storage', 'vehicles', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
-    'hostelrooms', 'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'workflowrules', 'questionbank', 'onlinetests', 'pickuppeople'];
+    'hostelrooms', 'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'workflowrules', 'questionbank', 'onlinetests', 'pickuppeople',
+    'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet'];
   // These lists feed no other screen, so they are read only when the owner opens them. The rest are needed at once by the
   // Needs Attention list, fee balances, finance summaries and the staff and activity screens.
   const lazyNames = new Set(['substitutions', 'alumni', 'certificates', 'vendors', 'minutes', 'achievements', 'assets', 'sales', 'trainings',
     'diary', 'health', 'lessons', 'ptm', 'eventregs', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
-    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople']);
+    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople', 'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet']);
   vaultSection.hidden = false;
   ebooksSection.hidden = false;
   qrcardsSection.hidden = false;
