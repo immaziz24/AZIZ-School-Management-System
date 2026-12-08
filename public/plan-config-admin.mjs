@@ -1,0 +1,78 @@
+// Super Admin: the four plans under "Plans and pricing". Edit a draft, preview the changes, publish now or on a later date.
+// All text is shown as plain text.
+
+const FIELDS = [['name', 'Plan name'], ['description', 'Short description'], ['order', 'Display order (1 to 4)', true], ['monthlyPrice', 'Monthly price (Rs)', true], ['yearlyPrice', 'Yearly price (Rs)', true],
+  ['setupFee', 'Setup fee (Rs)', true], ['studentLimit', 'Student limit', true], ['staffLimit', 'Staff limit', true], ['storageMb', 'Storage (MB)', true]];
+const STATE = { live: 'Live', scheduled: 'Waiting for its date', replaced: 'Replaced', cancelled: 'Cancelled' };
+
+export function mountPlanConfig({ h, root, call, toast, onLive }) {
+  const status = h('div', { class: 'muted' }, 'Loading the plan draft...');
+  root.replaceChildren(h('h3', {}, 'The four plans'), status);
+
+  function draw(view) {
+    let revision = view.revision;
+    const plans = view.draft.plans.map((p) => {
+      const inputs = {};
+      const boxes = FIELDS.map(([key, label, number]) => {
+        const el = h('input', { 'aria-label': p.id + ' ' + label, style: 'width:100%', ...(number ? { type: 'number', min: '0' } : { maxlength: key === 'name' ? '60' : '200' }) });
+        el.value = p[key];
+        inputs[key] = el;
+        return h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, label), el);
+      });
+      const active = h('input', { type: 'checkbox' }); active.checked = p.active;
+      const pick = h('input', { type: 'radio', name: 'recommendedPlan' }); pick.checked = view.draft.recommended === p.id;
+      const card = h('details', {}, h('summary', {}, p.name + ' (' + view.counts[p.id] + ' features)'), boxes,
+        h('label', { style: 'display:block' }, active, ' Available to schools'), h('label', { style: 'display:block' }, pick, ' Recommended plan'));
+      return { id: p.id, inputs, active, pick, card };
+    });
+    const badge = h('input', { 'aria-label': 'Badge text', maxlength: '30', style: 'width:100%' }); badge.value = view.draft.badge;
+    const start = h('input', { type: 'date', 'aria-label': 'Start date', min: view.today }); start.value = view.today;
+    const note = h('input', { 'aria-label': 'Note for the history (optional)', maxlength: '150', style: 'width:100%' });
+    const preview = h('div', {});
+    const publish = h('button', { class: 'btn gold', type: 'button', disabled: true }, 'Publish');
+    publish.disabled = true;
+    const save = h('button', { class: 'btn', type: 'button' }, 'Save draft and preview');
+    const data = () => ({
+      plans: plans.map((p) => ({ id: p.id, active: p.active.checked, ...Object.fromEntries(Object.entries(p.inputs).map(([k, el]) => [k, el.value])) })),
+      recommended: (plans.find((p) => p.pick.checked) || {}).id || '', badge: badge.value,
+    });
+    const stale = () => { publish.disabled = true; preview.replaceChildren(); };
+
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const r = await call('adminPlanConfigSave', data());
+        revision = r.revision;
+        preview.replaceChildren(h('b', {}, r.changes.length ? 'Publishing will change:' : 'No changes from the live plans.'), h('ul', {}, r.changes.map((c) => h('li', {}, c))),
+          h('p', { class: 'muted' }, 'Schools that already have a plan keep their agreed price.'));
+        publish.disabled = !r.changes.length;
+        toast('Draft saved. Nothing is live yet.');
+      } catch (e) { toast('Not saved. ' + (e && e.message ? e.message : '')); } finally { save.disabled = false; }
+    });
+    publish.addEventListener('click', async () => {
+      if (!confirm(start.value > view.today ? 'Publish these plans from ' + start.value + '?' : 'Publish these plans now?')) return;
+      publish.disabled = true;
+      try {
+        const next = await call('adminPlanConfigPublish', { revision, effectiveFrom: start.value, note: note.value });
+        toast(start.value > view.today ? 'Scheduled for ' + start.value + '.' : 'Published.');
+        if (start.value <= view.today && onLive) await onLive(); else draw(next);
+      } catch (e) { toast('Not published. ' + (e && e.message ? e.message : '')); publish.disabled = false; }
+    });
+
+    const form = h('div', {}, plans.map((p) => p.card), h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Badge text'), badge));
+    form.addEventListener('input', stale);
+    form.addEventListener('change', stale);
+    root.replaceChildren(h('h3', {}, 'The four plans'),
+      h('p', { class: 'muted' }, 'Open a plan to edit it. Changes stay in the draft until you publish. Feature numbers are the proposed split and are not yet used to lock anything.'),
+      form, h('div', { class: 'row' }, save), preview,
+      h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Start date'), start),
+      h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Note for the history (optional)'), note),
+      h('div', { class: 'row' }, publish),
+      view.versions.length ? h('details', {}, h('summary', {}, 'Publish history'), h('ul', {}, view.versions.map((v) => h('li', {},
+        'Version ' + v.number + ', from ' + v.effectiveFrom + ': ' + (STATE[v.state] || v.state) + ' (' + v.publishedByEmail + ')' + (v.note ? ' - ' + v.note : ''))))) : '');
+  }
+
+  return (async () => {
+    try { draw(await call('adminPlanConfigGet', {})); } catch (e) { status.textContent = 'The plan draft is not available yet. The server functions need to be published.'; }
+  })();
+}

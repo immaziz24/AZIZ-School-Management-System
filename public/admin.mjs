@@ -586,38 +586,30 @@ async function viewPlans() {
   view().replaceChildren(loading('Loading plans.'));
   await loadPlans();
   const terms = await import('./plan-terms-admin.mjs?v=terms-1');
-  const missing = terms.missingPlans(S.plans);
+  const config = await import('./plan-config-admin.mjs?v=plans-1');
+  const configBox = h('div', { class: 'card' });
   const termsBox = h('div', { class: 'card' });
   const rows = S.plans.map((p) => h('tr', {},
     h('td', {}, h('b', {}, p.name), h('div', { class: 'muted' }, p.id), p.active ? null : h('span', { class: 'pill bad' }, 'Inactive')),
     h('td', {}, money(p.monthlyPrice)), h('td', {}, money(p.yearlyPrice)), h('td', {}, money(p.setupFee)),
     h('td', {}, num(p.studentLimit) + ' students, ' + num(p.staffLimit) + ' staff, ' + num(p.storageMb) + ' MB'),
     h('td', { class: 'muted' }, (p.features || []).join(', ') || '-'),
-    h('td', {}, h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await editPlan(p)) await viewPlans(); }) }, 'Edit'),
+    h('td', {}, h('div', { class: 'row' }, FIXED_PLANS.includes(p.id) ? null : h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await editPlan(p)) await viewPlans(); }) }, 'Edit'),
       h('button', { class: 'btn sm', onclick: () => guarded(() => showHistory(p)) }, 'Price history')))));
   view().replaceChildren(
     h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, 'Plans and pricing'), h('button', { class: 'btn gold', onclick: () => guarded(async () => { if (await editPlan(null)) await viewPlans(); }) }, 'Create a plan')),
     h('p', { class: 'muted' }, 'Prices are in rupees. Every price change is kept in the price history. Features are stored with the plan; switching features on and off per plan comes in a later batch.'),
     rows.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Monthly', 'Yearly', 'Setup fee', 'Limits', 'Features', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
-      : h('div', { class: 'empty' }, 'No plans yet. Create your first plan.'),
-    missing.length ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => guarded(async () => { await addProposedPlans(missing); await viewPlans(); }) }, 'Add the ' + missing.length + ' proposed plan(s), switched off')) : '',
+      : h('div', { class: 'empty' }, 'No plans yet. Publish the four plans below.'),
+    configBox,
     termsBox);
   const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-  terms.mountPlanTerms({ h, root: termsBox, toast, call: (name, data) => httpsCallable(getFunctions(app, 'asia-south1'), name)(data).then((r) => r.data) });
+  const call = (name, data) => httpsCallable(getFunctions(app, 'asia-south1'), name)(data).then((r) => r.data);
+  config.mountPlanConfig({ h, root: configBox, toast, call, onLive: viewPlans });
+  terms.mountPlanTerms({ h, root: termsBox, toast, call });
 }
 
-// Creates only the plans that do not exist yet, so a price the owner changed is never overwritten.
-async function addProposedPlans(list) {
-  const batch = writeBatch(db);
-  for (const { id, ...p } of list) {
-    const historyId = newId('H-');
-    batch.set(doc(db, 'planHistory', historyId), { planId: id, by: S.user.uid, at: serverTimestamp(), monthlyPrice: p.monthlyPrice, yearlyPrice: p.yearlyPrice, setupFee: p.setupFee, note: 'Pricing proposal, December 2026' });
-    batch.set(doc(db, 'plans', id), { ...p, features: [], active: false, historyId });
-    audit(batch, 'create-plan', '', '', JSON.stringify({ plan: id, monthly: p.monthlyPrice, yearly: p.yearlyPrice, setup: p.setupFee }));
-  }
-  await batch.commit();
-  toast('Plans added. Open Edit and tick "available" when you are ready.');
-}
+const FIXED_PLANS = ['light', 'starter', 'elite', 'growth'];
 
 async function editPlan(plan) {
   const v = await formDialog({
@@ -637,6 +629,7 @@ async function editPlan(plan) {
     ],
   });
   if (!v) return false;
+  if (!plan && FIXED_PLANS.includes(v.id)) { toast('Edit Light, Starter, Elite and Growth in "The four plans" box.'); return false; }
   const features = v.features ? v.features.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 40) : [];
   const historyId = newId('H-');
   const batch = writeBatch(db);

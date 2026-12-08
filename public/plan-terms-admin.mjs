@@ -1,14 +1,7 @@
-// Super Admin: the boxes for plan details under "Plans and pricing", and the button that adds the four proposed plans.
+// Super Admin: the boxes for plan details under "Plans and pricing".
 // All text is shown as plain text.
 
-// From the pricing proposal of December 2026. Added switched off, so no school can pick them until the owner turns each one on.
-export const PROPOSED = [
-  { id: 'light', name: 'AZIZ Light', monthlyPrice: 999, yearlyPrice: 9999, setupFee: 3999, studentLimit: 150, staffLimit: 15, storageMb: 1024 },
-  { id: 'starter', name: 'Starter', monthlyPrice: 1999, yearlyPrice: 19999, setupFee: 8999, studentLimit: 300, staffLimit: 30, storageMb: 3072 },
-  { id: 'elite', name: 'Elite', monthlyPrice: 2499, yearlyPrice: 24999, setupFee: 19999, studentLimit: 750, staffLimit: 75, storageMb: 10240 },
-  { id: 'growth', name: 'Growth', monthlyPrice: 3999, yearlyPrice: 39999, setupFee: 49999, studentLimit: 1500, staffLimit: 150, storageMb: 25600 },
-];
-export const missingPlans = (plans) => PROPOSED.filter((p) => !(plans || []).some((x) => x.id === p.id));
+export const PLANS = [['light', 'AZIZ Light'], ['starter', 'Starter'], ['elite', 'Elite'], ['growth', 'Growth']];
 
 const PLAN_BOXES = [['quarterlyPrice', 'Quarterly price (Rs)'], ['halfYearlyPrice', 'Half-yearly price (Rs)'], ['supportTier', 'Support tier'], ['responseTime', 'First reply time'], ['setupServices', 'What the setup fee includes', true]];
 const COMMON_BOXES = [['gst', 'GST treatment'], ['discounts', 'Discounts', true], ['limits', 'Limits policy', true], ['addons', 'Add-on services and prices', true], ['billing', 'Billing policy', true],
@@ -31,7 +24,7 @@ export function mountPlanTerms({ h, root, call, toast }) {
     save.disabled = true;
     try { await call('adminCommercialTermsSave', data); toast('Details saved.'); } catch (e) { toast('Not saved. ' + (e && e.message ? e.message : '')); } finally { save.disabled = false; }
   });
-  const forms = h('div', {}, PROPOSED.map((p) => h('details', {}, h('summary', {}, p.name), PLAN_BOXES.map((b) => box('plan', p.id, b)))),
+  const forms = h('div', {}, PLANS.map(([id, name]) => h('details', {}, h('summary', {}, name), PLAN_BOXES.map((b) => box('plan', id, b)))),
     h('details', {}, h('summary', {}, 'For all plans: GST, discounts, limits, add-ons, refunds'), COMMON_BOXES.map((b) => box('common', '', b))));
   root.replaceChildren(h('h3', {}, 'Plan details'), h('p', { class: 'muted' }, 'Type your own terms here. They are saved for your records; billing and invoices do not use them yet.'), forms, status, save);
   return (async () => {

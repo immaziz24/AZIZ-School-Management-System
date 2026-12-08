@@ -34,5 +34,4 @@ test('plan details: the screen, the server and the website are wired together', 
   for (const f of ['adminCommercialTermsGet', 'adminCommercialTermsSave']) { assert.match(index, new RegExp('exports\\.' + f + ' = onCall')); assert.match(screen, new RegExp(f)); }
   for (const k of [...T.PLAN_KEYS, ...T.COMMON_KEYS]) assert.match(screen, new RegExp("\\['" + k + "'"));
   assert.match(admin, /plan-terms-admin\.mjs/); assert.match(read('.htaccess'), /plan-terms-admin\\\.mjs/); assert.doesNotMatch(screen, /innerHTML|insertAdjacentHTML/);
-  assert.match(admin, /active: false, historyId/);
 });

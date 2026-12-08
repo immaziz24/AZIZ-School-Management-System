@@ -8646,6 +8646,13 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
 const termsApi = require('./terms').makeTermsApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now() });
 exports.adminCommercialTermsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.get(request));
 exports.adminCommercialTermsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.save(request));
+
+// Pricing roadmap, Phase 02: the four-plan configuration. See plancfg.js.
+const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });
+exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
+exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
+exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
 exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
