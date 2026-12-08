@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-115"><link rel="modulepreload" href="./platform.mjs?v=batch-110"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-117"><link rel="modulepreload" href="./platform.mjs?v=batch-111"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -631,6 +631,16 @@
         <p id="website-status" role="status"></p>
         <p><button id="website-generate" type="button">Generate starter text from my school records</button></p>
         <p id="website-ready" role="status"></p>
+        <details>
+          <summary>Write a draft with AI (optional)</summary>
+          <p>Type a few true facts about your school and pick the box to write. The draft uses only your facts and is only a suggestion: you read it, change it, put it in the box and press Save. Nothing is published until you save. Only the school name and your notes are sent to the writing service.</p>
+          <p><label>Which box <select id="ai-kind"></select></label></p>
+          <p><label>Your notes <textarea id="ai-points" rows="3" maxlength="600" placeholder="For example: started in 1998, classes 1 to 10, English and Bengali medium, 40 teachers, science lab and library"></textarea></label></p>
+          <p><button id="ai-draft-run" type="button">Write a draft</button></p>
+          <p id="ai-draft-status" role="status"></p>
+          <p><textarea id="ai-draft-text" rows="5" maxlength="2000" aria-label="Draft text" hidden></textarea></p>
+          <p><button id="ai-draft-use" type="button" hidden>Put this in the box</button></p>
+        </details>
         <p><a id="website-open" href="./school" target="_blank" rel="noopener" hidden>Open my public school page</a></p>
         <form id="website-form">
           <p><label>School name <input name="name" type="text" maxlength="80" required></label></p>
@@ -1279,6 +1289,35 @@
         </form>
         <ul id="hostelstays-list"></ul>
       </section>
+      <section id="hostelvisitors" aria-labelledby="hostelvisitors-title" hidden>
+        <h3 id="hostelvisitors-title">Hostel Visitors</h3>
+        <p>Write down who came to see a boarder and when. Press "Visitor left" when they go, so you can see who is still inside. Records are kept and cannot be removed.</p>
+        <p id="hostelvisitors-status" role="status"></p>
+        <form id="hostelvisitors-form">
+          <p><label>Boarder <select name="studentId"></select></label></p>
+          <p><label>Visitor name <input name="visitor" type="text" maxlength="80" required></label></p>
+          <p><label>Relation (optional) <input name="relation" type="text" maxlength="40"></label></p>
+          <p><label>Date <input name="date" type="date" required></label> <label>Time in <input name="timeIn" type="time" required></label></p>
+          <p><label>Note (optional) <input name="note" type="text" maxlength="160"></label></p>
+          <button type="submit">Save visit</button>
+        </form>
+        <p id="hostelvisitors-inside" role="status"></p>
+        <ul id="hostelvisitors-list"></ul>
+      </section>
+      <section id="hostelincidents" aria-labelledby="hostelincidents-title" hidden>
+        <h3 id="hostelincidents-title">Hostel Incidents</h3>
+        <p>Record a health, discipline, safety or property incident involving a boarder. Open incidents stay at the top until you press "Resolve". Records are kept and cannot be removed.</p>
+        <p id="hostelincidents-status" role="status"></p>
+        <form id="hostelincidents-form">
+          <p><label>Boarder <select name="studentId"></select></label></p>
+          <p><label>Kind <select name="kind"><option value="health">Health</option><option value="discipline">Discipline</option><option value="safety">Safety</option><option value="property">Property</option><option value="other">Other</option></select></label>
+            <label>Date <input name="date" type="date" required></label></p>
+          <p><label>What happened <input name="detail" type="text" maxlength="300" required></label></p>
+          <button type="submit">Save incident</button>
+        </form>
+        <p id="hostelincidents-summary" role="status"></p>
+        <ul id="hostelincidents-list"></ul>
+      </section>
       <section id="hostelattendance" aria-labelledby="hostelattendance-title" hidden>
         <h3 id="hostelattendance-title">Hostel Roll Call and Meals</h3>
         <p>Mark the night roll and each meal for the boarders. Press "Mark all present", then change only the students who are absent or on leave.</p>
@@ -1370,6 +1409,13 @@
           <button type="submit">Save rule</button>
         </form>
         <ul id="workflowrules-list"></ul>
+      </section>
+      <section id="pushlog" aria-labelledby="pushlog-title" hidden>
+        <h3 id="pushlog-title">Phone Notification Delivery</h3>
+        <p>Each notice and fee reminder sent to family phones, and what happened to it: sent, held for quiet hours, or not delivered. Notifications that a family has read can be seen in Notices.</p>
+        <p><button id="pushlog-refresh" type="button">Refresh</button></p>
+        <p id="pushlog-status" role="status"></p>
+        <ul id="pushlog-list"></ul>
       </section>
       <section id="approvals" aria-labelledby="approvals-title" hidden>
         <h3 id="approvals-title">Approval Requests</h3>
@@ -1478,6 +1524,12 @@
           <thead><tr><th>Student</th><th>Class</th><th>Attendance (30 days)</th><th>Exam average</th><th>Fees overdue</th><th>Signals</th><th>Suggested next steps</th><th>Review</th><th>Action</th></tr></thead>
           <tbody id="riskboard-body"></tbody>
         </table>
+        <h4>Compare with other schools (optional)</h4>
+        <p>Only schools that switch this on are compared. You see where your school stands (for example "top quarter") and the middle of the group, never another school's figures or name. Nothing shows until at least 5 schools have joined. You can switch it off at any time and your figures are removed.</p>
+        <p><label><input id="bench-optin" type="checkbox"> Include my school in anonymous comparisons</label></p>
+        <p><button id="bench-show" type="button">Show comparison</button></p>
+        <p id="bench-status" role="status"></p>
+        <ul id="bench-list"></ul>
         <h4>Class comparison</h4>
         <table>
           <thead><tr><th>Class</th><th>Students</th><th>Attendance</th><th>Exam average</th><th>Fees overdue</th></tr></thead>
@@ -2367,8 +2419,8 @@
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-115');
-      await import('./platform.mjs?v=batch-110');
+      await import('./sign-in.mjs?v=batch-117');
+      await import('./platform.mjs?v=batch-111');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
       console.error(error);

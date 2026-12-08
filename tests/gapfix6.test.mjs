@@ -140,7 +140,7 @@ test('the server wiring is in place and never logs secrets', () => {
 test('the Plan page has the buttons and the domain steps send the school id', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const id of ['autopay-status', 'autopay-start', 'autopay-cancel']) assert.ok(html.includes('id="' + id + '"'), id);
-  assert.equal((html.match(/platform\.mjs\?v=batch-110/g) || []).length, 2);
+  assert.equal((html.match(/platform\.mjs\?v=batch-111/g) || []).length, 2);
   const js = readFileSync(new URL('../public/platform.mjs', import.meta.url), 'utf8');
   assert.ok(js.includes("'getDomainInstructions')({ schoolId: SCHOOL_ID, domain })"), 'domain steps send the school id');
   assert.ok(js.includes("'autoRenewStart'") && js.includes("'autoRenewCancel'"));

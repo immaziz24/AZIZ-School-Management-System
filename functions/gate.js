@@ -35,6 +35,9 @@ const DEFAULT_LIMITS = {
   'password-reset': { max: 30, windowMs: HOUR },
   'promote': { max: 5, windowMs: HOUR },
   'push': { max: 60, windowMs: HOUR },
+  'ai-draft': { max: 20, windowMs: HOUR },
+  'benchmark': { max: 10, windowMs: HOUR },
+  'institution-actions': { max: 1500, windowMs: HOUR },
 };
 // The platform may raise or lower a limit for every school (defaults) or for one school (schools). Anything not a whole number of 1 or more is ignored.
 function limitFor(overrides, schoolId, bucket) {
@@ -68,7 +71,8 @@ function makeGate({ db, logger, now = () => Date.now() }) {
   async function takeRate(schoolId, bucket) {
     const limit = limitFor(await overrides(), schoolId, bucket);
     if (!limit) return { ok: true, retryAfterMs: 0 };
-    const ref = db.doc('schools/' + schoolId + '/rateLimits/' + bucket);
+    // An institution account (coaching or tuition) is counted as 'inst:<id>' and kept under its own record.
+    const ref = db.doc((schoolId.startsWith('inst:') ? 'institutions/' + schoolId.slice(5) : 'schools/' + schoolId) + '/rateLimits/' + bucket);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const out = decide(snap.exists ? snap.data() : null, now(), limit);
@@ -87,18 +91,24 @@ function makeGate({ db, logger, now = () => Date.now() }) {
     }
   }
   // A phone notification: dropped if the school is over its hourly allowance, held until quiet hours end if it is night, otherwise sent.
-  async function pushOrQueue(schoolId, audience, data, sendAudience) {
+  async function pushOrQueue(schoolId, audience, data, sendAudience, logId) {
     let allowed = true;
     try { allowed = (await takeRate(schoolId, 'push')).ok; } catch { allowed = true; }
-    if (!allowed) { logger.warn('Push rate limit reached', { schoolId }); return { sent: 0, queued: false, limited: true }; }
+    const note = (state, extra) => logId ? db.doc('schools/' + schoolId + '/pushLog/' + logId).set({ title: String(data.title || '').slice(0, 80), state, atMs: now(), day: new Date(now() + IST_OFFSET_MIN * 60000).toISOString().slice(0, 10), ...extra }).catch(() => {}) : Promise.resolve();
+    if (!allowed) { logger.warn('Push rate limit reached', { schoolId }); await note('limited', { sent: 0 }); return { sent: 0, queued: false, limited: true }; }
     let cfg = null;
     try { const s = await db.doc('schools/' + schoolId + '/settings/pushQuiet').get(); cfg = s.exists ? s.data() : null; } catch { cfg = null; }
     const t = now();
     if (inQuiet(t, cfg)) {
-      await db.collection('schools/' + schoolId + '/pushQueue').add({ audience, data, releaseAtMs: quietEndsAtMs(t, cfg), createdAtMs: t });
+      const releaseAtMs = quietEndsAtMs(t, cfg);
+      await db.collection('schools/' + schoolId + '/pushQueue').add({ audience, data, releaseAtMs, createdAtMs: t, ...(logId ? { logId } : {}) });
+      await note('held', { sent: 0, releaseOn: new Date(releaseAtMs + IST_OFFSET_MIN * 60000).toISOString().slice(0, 16).replace('T', ' ') });
       return { sent: 0, queued: true, limited: false };
     }
-    return { sent: await sendAudience(schoolId, audience, data), queued: false, limited: false };
+    let sent = 0;
+    try { sent = await sendAudience(schoolId, audience, data); } catch (error) { logger.error('Push send failed', { schoolId }); await note('failed', { sent: 0 }); throw error; }
+    await note(sent > 0 ? 'sent' : 'no-phones', { sent });
+    return { sent, queued: false, limited: false };
   }
   // Sends what was held, once quiet hours are over. If the owner moved the window, the message waits for the new end.
   async function releaseQueue(schoolId, sendAudience) {
@@ -110,7 +120,9 @@ function makeGate({ db, logger, now = () => Date.now() }) {
     for (const item of snap.docs) {
       const q = item.data();
       if (inQuiet(t, cfg)) { held += 1; if (q.releaseAtMs <= t) await item.ref.update({ releaseAtMs: quietEndsAtMs(t, cfg) }); continue; }
-      try { await sendAudience(schoolId, q.audience, q.data); } catch (error) { logger.error('Held push failed', { schoolId }); }
+      let sentNow = 0; let failed = false;
+      try { sentNow = await sendAudience(schoolId, q.audience, q.data); } catch (error) { failed = true; logger.error('Held push failed', { schoolId }); }
+      if (q.logId) await db.doc('schools/' + schoolId + '/pushLog/' + q.logId).set({ title: String((q.data && q.data.title) || '').slice(0, 80), state: failed ? 'failed' : sentNow > 0 ? 'sent' : 'no-phones', sent: sentNow, atMs: t, day: new Date(t + IST_OFFSET_MIN * 60000).toISOString().slice(0, 10) }).catch(() => {});
       await item.ref.delete(); released += 1;
     }
     return { released, held };

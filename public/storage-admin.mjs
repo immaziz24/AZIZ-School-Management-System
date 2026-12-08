@@ -98,7 +98,9 @@ function addons({ h, body, toast }) {
         h('div', { class: 'sm-card' }, h('b', {}, 'Add an add-on'), h('div', { class: 'sm-row' }, mb, price, note, h('button', { class: 'btn gold', type: 'button', onclick: () => grant(id, mb, price, note) }, 'Add'))),
         table(h, ['Started', 'Extra storage', 'Price', 'Status', 'Note', ''], r.items.map((a) => [a.startedOn, mbText(a.mb), rupee(a.priceInr) + ' a month',
           a.status === 'active' ? 'Active' : 'Ended ' + (a.endedOn || '') + (a.creditInr ? ' - credit ' + rupee(a.creditInr) : ''), a.note || '',
-          a.status === 'active' ? h('button', { class: 'btn sm red', type: 'button', onclick: () => end(id, a) }, 'End') : ''])));
+          a.status === 'active' ? h('button', { class: 'btn sm red', type: 'button', onclick: () => end(id, a) }, 'End') : ''])),
+        h('div', { class: 'sm-card' }, h('b', {}, 'Storage ledger'), h('div', { class: 'muted' }, 'Every time extra storage was added or ended, with the school\'s allowance before and after.')),
+        (r.ledger || []).length ? table(h, ['Date', 'Change', 'Extra storage', 'Allowance before', 'Allowance after', 'Money'], r.ledger.map((e) => [e.day, e.kind === 'grant' ? 'Added' : 'Ended', mbText(e.mb), mbText(e.before), mbText(e.after), e.kind === 'grant' ? (e.invoiced ? 'Invoiced ' + rupee(e.invoiced) : 'No charge') : (e.creditInr ? 'Credit ' + rupee(e.creditInr) : '')])) : h('div', { class: 'muted' }, 'No changes recorded yet.'));
     } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
   }
   async function grant(id, mb, price, note) {

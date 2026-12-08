@@ -1,6 +1,7 @@
 // Platform layer: self-service signup, plan and billing view, usage, support tickets, invitations,
 // domain and data requests, consent, and the platform administrator dashboard.
 // Everything read from the database is shown as plain text, never as HTML.
+import { hostingerAttachSteps } from './gapfix11.mjs?v=gf11-1';
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, sendEmailVerification,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -551,6 +552,7 @@ async function openSchool(id) {
     const [dm, dr] = await Promise.all([getDocs(collection(ref, 'domainRequests')), getDocs(collection(ref, 'dataRequests'))]);
     const rows = [];
     for (const d of dm.docs) rows.push(['Domain ' + d.data().domain + ' - ' + d.data().status,
+      button('Hostinger steps', () => alert(hostingerAttachSteps(d.data().domain).join('\n\n'))),
       button('Check domain', () => run(admin.status, async () => {
         const result = await checkDomain(d.data().domain);
         await setDoc(d.ref, { ...d.data(), checkedOn: today(), ssl: result.https ? 'active' : 'pending' });

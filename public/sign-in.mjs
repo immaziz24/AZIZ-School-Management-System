@@ -6,6 +6,8 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { visitorLine, stillInside, incidentLine, incidentSummary, incidentOrder, deliveryLine, deliverySummary } from './gapfix13.mjs?v=gf13-1';
+import { AI_KINDS, AI_NOT_CONFIGURED, aiErrorText, benchmarkLine, benchmarkErrorText } from './gapfix11.mjs?v=gf11-1';
 import { correctionReason, attendancePercent, admitEligibility, MESSAGE_DAILY_LIMIT, screenMessage, messagesToday, inboxFilterMatch, inboxCounts, RISK_MARKS_MIN, attendanceStats, marksStats, attendanceFigures, marksPercent, weakestSubject, riskSignals, newReview, reviewLabel, reviewDue, reviewFilterMatch, workloadByTeacher, workloadLine } from './gapfix10.mjs?v=gf10-1';
 import { compareFaces, faceVerdictText, cleanRefs } from './gapfix9.mjs?v=gf9-1';
 import { parsePunches, planImport, buildMap, invertMap, validClock, busState, busAgeText, busStateText, mapEmbedUrl, mapLink, driverLink } from './gapfix8.mjs?v=gf8-1';
@@ -5900,7 +5902,7 @@ document.addEventListener('mod-open', (event) => {
 // Owner can change any saved record in these lists. Records that keep their number (like a payment receipt)
 // are not here: the rules only allow a payment to be voided, never edited.
 const NO_EDIT = new Set(['messages', 'enquiries', 'eventRegistrations', 'activityMembers', 'scholarshipApps', 'consentForms',
-  'hostelStays', 'canteenPlans', 'bookReservations', 'questionBank', 'onlineTests', 'pickupPeople']);
+  'hostelStays', 'canteenPlans', 'bookReservations', 'questionBank', 'onlineTests', 'pickupPeople', 'hostelVisitors', 'hostelIncidents']);
 const KEEP_ID = new Set(['routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound',
   'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'scholarships',
   'hostelRooms', 'canteenMenu', 'workflowRules', 'budgets', 'purchaseOrders']);
@@ -7068,6 +7070,78 @@ lists.hostelstays = ownerList({
     return [actionButton('Moved out', () => act(() => academic.save('hostelStays', record.id, { ...record.data(), status: 'left', leftOn: localToday() }), 'Marked as moved out.'))];
   },
 });
+
+// Hostel visitors (feature 144): who came to see a boarder, and who is still inside.
+const boarders = () => {
+  const staying = new Set((lists.hostelstays?.items ?? []).filter((record) => record.data().status === 'staying').map((record) => record.data().studentId));
+  return activeStudents().filter((record) => staying.has(record.id));
+};
+lists.hostelvisitors = ownerList({
+  id: 'hostelvisitors', collection: 'hostelVisitors', empty: 'No visitors recorded yet.', saved: 'Visit saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.data().timeIn.localeCompare(a.data().timeIn),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), boarders(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    if (!form.elements.namedItem('timeIn').value) form.elements.namedItem('timeIn').value = nowTime();
+    const inside = stillInside(items.map((record) => record.data()));
+    document.querySelector('#hostelvisitors-inside').textContent = inside.length ? inside.length + ' visitor(s) still inside: ' + inside.map((v) => v.visitor + ' (' + v.studentName + ')').join(', ') + '.' : 'No visitor is inside now.';
+  },
+  build: (fields) => {
+    const student = pickedStudent(fields);
+    if (!student || !text(fields, 'visitor') || !DATE_TEXT.test(text(fields, 'date')) || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(text(fields, 'timeIn'))) return { error: 'Choose the boarder and write the visitor, the date and the time in.' };
+    return { id: newId('HV'), data: { studentId: student.id, studentName: student.data().name, visitor: text(fields, 'visitor'), ...optional(fields, 'relation'), date: text(fields, 'date'), timeIn: text(fields, 'timeIn'), ...optional(fields, 'note') } };
+  },
+  line: visitorLine,
+  extra: (record, act) => (record.data().timeOut || viewOnly) ? [] : [actionButton('Visitor left', () => act(() => academic.save('hostelVisitors', record.id, { ...record.data(), timeOut: nowTime() }), 'Marked as left.'))],
+});
+document.querySelector('#hostelvisitors').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelvisitors.render(); });
+
+// Hostel incidents (feature 144): health, discipline, safety and property, open until the owner resolves them.
+lists.hostelincidents = ownerList({
+  id: 'hostelincidents', collection: 'hostelIncidents', empty: 'No incidents recorded.', saved: 'Incident saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => incidentOrder(a.data(), b.data()),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), boarders(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    document.querySelector('#hostelincidents-summary').textContent = incidentSummary(items.map((record) => record.data()));
+  },
+  build: (fields) => {
+    const student = pickedStudent(fields);
+    if (!student || !text(fields, 'detail') || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Choose the boarder, the date, and write what happened.' };
+    return { id: newId('HI'), data: { studentId: student.id, studentName: student.data().name, date: text(fields, 'date'), kind: text(fields, 'kind') || 'other', detail: text(fields, 'detail'), status: 'open' } };
+  },
+  line: incidentLine,
+  extra: (record, act) => {
+    if (record.data().status === 'resolved' || viewOnly) return [];
+    return [actionButton('Resolve', () => {
+      const action = (prompt('What was done? (optional)') ?? '').trim().slice(0, 200);
+      return act(() => academic.save('hostelIncidents', record.id, { ...record.data(), status: 'resolved', resolvedOn: localToday(), ...(action ? { action } : {}) }), 'Marked as resolved.');
+    })];
+  },
+});
+document.querySelector('#hostelincidents').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelincidents.render(); });
+
+// Feature 150: what happened to each notice or fee reminder sent to family phones.
+async function loadPushLog(request) {
+  const status = document.querySelector('#pushlog-status'); const list = document.querySelector('#pushlog-list');
+  if (!academic || viewOnly) return;
+  status.textContent = 'Loading.';
+  try {
+    const { collection, query, orderBy, limit, getDocsFromServer } = firestoreTools;
+    const found = await getDocsFromServer(query(collection(academic.schoolRef, 'pushLog'), orderBy('atMs', 'desc'), limit(30)));
+    if (request !== schoolRequest) return;
+    list.replaceChildren();
+    const entries = found.docs.map((record) => record.data());
+    for (const entry of entries) listItem(list, deliveryLine(entry));
+    status.textContent = deliverySummary(entries);
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load the delivery list.'; }
+}
+function showPushLog(request) {
+  const section = document.querySelector('#pushlog'); if (!section || viewOnly) return;
+  section.hidden = false;
+  section.addEventListener('mod-open', () => loadPushLog(schoolRequest));
+  document.querySelector('#pushlog-refresh').onclick = () => loadPushLog(schoolRequest);
+}
 
 // Canteen (feature 145).
 lists.canteenmenu = ownerList({
@@ -8357,6 +8431,7 @@ async function setPayRun(lock) {
   try {
     for (const item of changed) await tools.save('payroll', item.staffUid + '_' + item.month, item);
     tools.busy = false;
+    await writeAudit(tools.schoolRef, schoolUid, lock ? 'payroll-lock' : 'payroll-unlock', 'payroll', month, changed.length + ' record(s)');
     await lists.payroll.load(request);
     if (request === schoolRequest) status.textContent = (lock ? 'Locked ' : 'Unlocked ') + changed.length + ' record(s) for ' + month + '.';
   } catch {
@@ -10141,7 +10216,7 @@ const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments'
   'timetable', 'homework', 'calendar', 'books', 'loans', 'behaviour', 'visitors', 'substitutions', 'routes', 'transportRiders',
   'activities', 'activityMembers', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'healthRecords', 'lessonPlans', 'ptmSlots', 'payroll', 'messages',
   'enquiries', 'eventRegistrations', 'familyAccess', 'classTeachers', 'auditLog', 'scholarships', 'scholarshipApps', 'consentForms', 'consentResponses', 'staffProfiles',
-  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'riskReviews', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
+  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'riskReviews', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
 
 // School data pack: every list as a CSV file inside one ZIP (stored, not compressed) built here in the browser.
 const CRC_TABLE = (() => {
@@ -10204,7 +10279,7 @@ const RESTORE_NAMES = { students: 'Students', payments: 'Fee payments', feeStruc
   classes: 'Classes', sections: 'Sections', subjects: 'Subjects', enrollments: 'Class placements', staffProfiles: 'Staff profiles', staffDirectory: 'Staff contact directory',
   staffDocuments: 'Staff vault records', books: 'Library books', loans: 'Library loans', notices: 'Notices', homework: 'Homework', timetable: 'Timetable', payroll: 'Payroll',
   expenses: 'Expenses', onlineTests: 'Online tests', questionBank: 'Question bank', storageRecords: 'Storage records', inventory: 'Inventory', routes: 'Routes',
-  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', budgets: 'Budgets', purchaseOrders: 'Purchase orders', hostelAttendance: 'Hostel roll call', canteenWallet: 'Canteen prepaid balance', bookReservations: 'Book reservations',
+  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', budgets: 'Budgets', purchaseOrders: 'Purchase orders', hostelAttendance: 'Hostel roll call', hostelVisitors: 'Hostel visitors', hostelIncidents: 'Hostel incidents', canteenWallet: 'Canteen prepaid balance', bookReservations: 'Book reservations',
   workflowRules: 'Approval rules', onlineTestKeys: 'Online test answer keys', onlineAttempts: 'Online test attempts', pickupPeople: 'Pickup people', pickupLogs: 'Pickup log',
   studentHistory: 'Student history', rollKeys: 'Roll numbers', staffAttendance: 'Staff attendance', leaveRequests: 'Leave requests', calendar: 'School calendar',
   behaviour: 'Behaviour notes', visitors: 'Visitors', substitutions: 'Substitutions', transportRiders: 'Transport riders', activities: 'Activities', activityMembers: 'Activity members',
@@ -10375,12 +10450,12 @@ const resetInsights = () => {
 async function loadOwnerLists(request) {
   const names = ['routes', 'riders', 'activities', 'members', 'substitutions', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffdir', 'vendors', 'minutes', 'lostfound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'health', 'lessons', 'ptm', 'payroll', 'inbox', 'enquiries', 'eventregs', 'storage', 'vehicles', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
     'hostelrooms', 'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'workflowrules', 'questionbank', 'onlinetests', 'pickuppeople',
-    'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet'];
+    'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet', 'hostelvisitors', 'hostelincidents'];
   // These lists feed no other screen, so they are read only when the owner opens them. The rest are needed at once by the
   // Needs Attention list, fee balances, finance summaries and the staff and activity screens.
   const lazyNames = new Set(['substitutions', 'alumni', 'certificates', 'vendors', 'minutes', 'achievements', 'assets', 'sales', 'trainings',
     'diary', 'health', 'lessons', 'ptm', 'eventregs', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
-    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople', 'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet']);
+    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople', 'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet', 'hostelvisitors', 'hostelincidents']);
   vaultSection.hidden = false;
   ebooksSection.hidden = false;
   qrcardsSection.hidden = false;
@@ -11484,11 +11559,11 @@ onAuthStateChanged(auth, async (user) => {
 
   schoolStatus.textContent = 'Checking school access.';
   try {
-    const { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
+    const { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
       'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'
     );
     if (request !== schoolRequest) return;
-    firestoreTools = { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, serverTimestamp, setDoc, updateDoc, where };
+    firestoreTools = { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where };
     const schoolRef = doc(getFirestore(app), 'schools', SCHOOL_ID);
     const membership = await getDocFromServer(doc(schoolRef, 'members', user.uid));
     viewerRole = membership.data()?.role ?? '';
@@ -11815,6 +11890,8 @@ onAuthStateChanged(auth, async (user) => {
       startDisputes();
       startHours();
       loadBusTracking(request);
+      loadBenchmarkSetting(request);
+      showPushLog(request);
       await Promise.allSettled([
         roster.then(() => (request === schoolRequest ? renderLeaveReview() : undefined)),
         roster.then(() => (request === schoolRequest ? loadOwnerLists(request) : undefined)),
@@ -12982,4 +13059,60 @@ document.querySelector('#card-eligibility-class')?.addEventListener('click', asy
     const blocked = rows.filter((row) => !row.eligible).length;
     cardsStatus.textContent = rows.length ? blocked + ' of ' + rows.length + ' students in ' + nameOfClass(classId) + ' are not eligible.' : 'No active students are placed in this class.';
   } catch { if (request === schoolRequest) cardsStatus.textContent = 'Could not check the class. Try again.'; }
+});
+
+// Feature 098: an optional AI draft for one website box. The owner reads it, edits it, puts it in the box and presses Save. Nothing is published here.
+const aiKind = document.querySelector('#ai-kind');
+if (aiKind) for (const [value, label] of AI_KINDS) { const option = document.createElement('option'); option.value = value; option.textContent = label; aiKind.append(option); }
+document.querySelector('#ai-draft-run')?.addEventListener('click', async () => {
+  const status = document.querySelector('#ai-draft-status'); const box = document.querySelector('#ai-draft-text'); const use = document.querySelector('#ai-draft-use'); const run = document.querySelector('#ai-draft-run');
+  box.hidden = true; use.hidden = true;
+  const points = document.querySelector('#ai-points').value.trim();
+  if (points.length < 10) { status.textContent = 'Type a few facts about your school first (at least 10 letters).'; return; }
+  run.disabled = true; status.textContent = 'Writing a draft.';
+  try {
+    const result = await restoreCall('draftSchoolText', { kind: aiKind.value, points });
+    if (!result.ok) { status.textContent = AI_NOT_CONFIGURED; }
+    else { box.value = result.text; box.hidden = false; use.hidden = false; status.textContent = 'Here is a draft. Read it and fix anything that is not true. Then put it in the box and press Save website content.'; }
+  } catch (error) { status.textContent = aiErrorText(error); }
+  run.disabled = false;
+});
+document.querySelector('#ai-draft-use')?.addEventListener('click', () => {
+  const target = websiteForm.elements.namedItem(aiKind.value); const box = document.querySelector('#ai-draft-text');
+  if (!target || !box.value.trim()) return;
+  if (target.value.trim() && !confirm('The box already has text. Replace it with this draft?')) return;
+  target.value = box.value.slice(0, Number(target.maxLength) > 0 ? Number(target.maxLength) : box.value.length);
+  document.querySelector('#ai-draft-status').textContent = 'Put in the box. Change it to your own words if you like, then press Save website content.';
+  showReadiness();
+});
+
+// Feature 155: opt-in comparison with other schools. The server works out the figures; only your band and the middle of the group come back.
+async function loadBenchmarkSetting(request) {
+  const box = document.querySelector('#bench-optin'); if (!box || !academic) return;
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    const found = await getDocFromServer(doc(academic.schoolRef, 'settings', 'benchmark'));
+    if (request !== schoolRequest) return;
+    box.checked = found.exists() && found.data().optIn === true;
+  } catch { /* not chosen yet */ }
+}
+document.querySelector('#bench-optin')?.addEventListener('change', async (event) => {
+  const box = event.target; const status = document.querySelector('#bench-status'); const wanted = box.checked;
+  if (wanted && !confirm('Include your school in anonymous comparisons? Your attendance and exam averages are worked out and compared only as a group. No other school sees your name or figures.')) { box.checked = false; return; }
+  try {
+    const { doc, setDoc } = firestoreTools;
+    await setDoc(doc(academic.schoolRef, 'settings', 'benchmark'), { optIn: wanted, optedOn: localToday() });
+    await writeAudit(academic.schoolRef, schoolUid, 'benchmark-opt', 'settings', 'benchmark', wanted ? 'joined' : 'left');
+    status.textContent = wanted ? 'Your school is included. Press Show comparison.' : 'Your school is no longer included. Your figures are removed the next time the comparison runs.';
+  } catch { box.checked = !wanted; status.textContent = 'Could not save. Try again.'; }
+});
+document.querySelector('#bench-show')?.addEventListener('click', async () => {
+  const status = document.querySelector('#bench-status'); const list = document.querySelector('#bench-list'); const button = document.querySelector('#bench-show');
+  list.replaceChildren(); button.disabled = true; status.textContent = 'Working out the comparison. This can take a minute.';
+  try {
+    const result = await restoreCall('getBenchmark', {});
+    for (const row of result.rows) listItem(list, benchmarkLine(row, result.minSchools));
+    status.textContent = 'Compared with the schools that have joined. Figures are for the last 30 days (attendance) and this year (exams).';
+  } catch (error) { status.textContent = benchmarkErrorText(error); }
+  button.disabled = false;
 });

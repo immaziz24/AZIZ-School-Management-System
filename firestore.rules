@@ -408,7 +408,7 @@ service cloud.firestore {
       // Shared read rules (Batch 79). One block carries the checks that used to be repeated in every collection below, which keeps the
       // compiled rules under Firebase's size limit. Each list names the collections that already allowed exactly this read.
       match /{coll}/{docId} {
-        allow get, list: if coll in ['staff', 'auditLog', 'books', 'loans', 'bookReservations', 'inventory', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vehicles', 'vendors', 'minutes', 'lostFound', 'achievements', 'scholarships', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'workflowRules', 'securityAlerts', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'studentHistory', 'subjects', 'classSubjects', 'rollKeys'] && isSchoolViewer(schoolId);
+        allow get, list: if coll in ['staff', 'auditLog', 'books', 'loans', 'bookReservations', 'inventory', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vehicles', 'vendors', 'minutes', 'lostFound', 'achievements', 'scholarships', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents', 'canteenWallet', 'workflowRules', 'securityAlerts', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'studentHistory', 'subjects', 'classSubjects', 'rollKeys'] && isSchoolViewer(schoolId);
         allow get, list: if coll in ['members', 'classTeachers', 'attendance', 'staffAttendance', 'notices', 'timetable', 'homework', 'materials', 'calendar', 'substitutions', 'routes', 'transportRiders', 'activities', 'activityMembers', 'concessions', 'consentForms', 'approvalRequests', 'onlineTests', 'onlineAttempts', 'onlineProgress', 'feeReminders', 'domainRequests', 'dataRequests', 'consents', 'lessonPlans', 'ptmSlots', 'eventRegistrations', 'submissions', 'assessments', 'assessmentScores', 'storageRecords', 'eBooks', 'noticeAcks', 'academicYears', 'classes', 'sections', 'exams', 'marks', 'students', 'enrollments'] && hasAccess(schoolId);
         allow get: if coll in ['teacherAssignments'] && hasAccess(schoolId);
         allow delete: if coll in ['notices', 'behaviour', 'substitutions', 'activityMembers', 'certificates', 'onlineTests', 'feeReminders', 'securityAlerts', 'messages', 'enquiries', 'submissions', 'eBooks', 'staffDocuments', 'calendar', 'books', 'bookReservations', 'routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vehicles', 'appraisals', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'scholarships', 'scholarshipApps', 'consentForms', 'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'workflowRules', 'questionBank', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'studentPhotos'] && ownerAuth(schoolId);
@@ -436,10 +436,12 @@ service cloud.firestore {
           (coll == 'scholarshipApps' && docId.matches('SA-[A-Za-z0-9-]{1,30}') && validScholarshipApp(nd()) && studentExists(schoolId, request.resource.data.studentId) && exists(/databases/$(database)/documents/schools/$(schoolId)/scholarships/$(request.resource.data.schemeId))) ||
           (coll == 'consentForms' && docId.matches('CF-[A-Za-z0-9-]{1,30}') && validConsentForm(nd())) ||
           (coll == 'hostelRooms' && id30(docId) && validHostelRoom(nd())));
-        allow create, update: if coll in ['budgets', 'purchaseOrders', 'hostelAttendance'] && ownerAuth(schoolId) && (
+        allow create, update: if coll in ['budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents'] && ownerAuth(schoolId) && (
           (coll == 'budgets' && id30(docId) && validBudget(nd())) ||
           (coll == 'purchaseOrders' && id30(docId) && validPurchaseOrder(nd())) ||
-          (coll == 'hostelAttendance' && id30(docId) && validHostelAttendance(nd()) && studentExists(schoolId, request.resource.data.studentId)));
+          (coll == 'hostelAttendance' && id30(docId) && validHostelAttendance(nd()) && studentExists(schoolId, request.resource.data.studentId)) ||
+          (coll == 'hostelVisitors' && id30(docId) && validHostelVisitor(nd()) && studentExists(schoolId, request.resource.data.studentId)) ||
+          (coll == 'hostelIncidents' && id30(docId) && validHostelIncident(nd()) && studentExists(schoolId, request.resource.data.studentId)));
         // The prepaid canteen balance is a ledger (feature 145): entries are added, never edited or removed. A correction is a new entry.
         allow create: if coll == 'canteenWallet' && ownerAuth(schoolId) && id30(docId) && validWalletEntry(nd()) && studentExists(schoolId, request.resource.data.studentId);
         allow create, update: if coll in ['hostelStays', 'canteenMenu', 'canteenPlans', 'workflowRules', 'questionBank', 'assets', 'sales'] && ownerAuth(schoolId) && (
@@ -1277,6 +1279,24 @@ service cloud.firestore {
           && keysAll(['map', 'lateAfter'])
           && request.resource.data.map is map && request.resource.data.map.size() <= 300
           && request.resource.data.lateAfter is string && request.resource.data.lateAfter.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+      }
+      // Phone notification delivery (feature 150) and the storage ledger (feature 157): written by the server only. The owner can read them.
+      match /pushLog/{logId} {
+        allow get, list: if ownerAuth(schoolId);
+      }
+      match /storageLedger/{entryId} {
+        allow get, list: if ownerAuth(schoolId);
+      }
+
+      // Comparison with other schools (feature 155). settings/benchmark: optIn (true or false) and the day it was last changed. Owner only.
+      // The comparison figures themselves are kept by the server and are never readable from the app.
+      match /settings/benchmark {
+        allow get: if ownerAuth(schoolId);
+        allow create, update: if ownerAuth(schoolId)
+          && keysOnly(['optIn', 'optedOn'])
+          && keysAll(['optIn', 'optedOn'])
+          && request.resource.data.optIn is bool
+          && dateText(request.resource.data.optedOn);
       }
       // Face check reference photos (feature 131). settings/faceRefs: { refs: { teacher uid: id of one of that teacher's selfies } }. Owner only.
       match /settings/faceRefs {
@@ -2214,6 +2234,33 @@ service cloud.firestore {
         && dateText(item.date)
         && item.kind in ['Night', 'Breakfast', 'Lunch', 'Snacks', 'Dinner']
         && item.status in ['present', 'absent', 'leave'];
+    }
+
+    // Hostel visitors and incidents (feature 144). They are records: added and updated (time out, resolved), never removed.
+    function validHostelVisitor(item) {
+      return item.keys().hasOnly(['studentId', 'studentName', 'visitor', 'relation', 'date', 'timeIn', 'timeOut', 'note'])
+        && item.keys().hasAll(['studentId', 'studentName', 'visitor', 'date', 'timeIn'])
+        && idText(item.studentId)
+        && textLen(item.studentName, 1, 80)
+        && namedText(item.visitor, 80)
+        && optText(item, 'relation', 40)
+        && dateText(item.date) && item.date >= '2020-01-01'
+        && item.timeIn is string && item.timeIn.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && optMatch(item, 'timeOut', '([01][0-9]|2[0-3]):[0-5][0-9]')
+        && optText(item, 'note', 160);
+    }
+
+    function validHostelIncident(item) {
+      return item.keys().hasOnly(['studentId', 'studentName', 'date', 'kind', 'detail', 'status', 'action', 'resolvedOn'])
+        && item.keys().hasAll(['studentId', 'studentName', 'date', 'kind', 'detail', 'status'])
+        && idText(item.studentId)
+        && textLen(item.studentName, 1, 80)
+        && dateText(item.date) && item.date >= '2020-01-01'
+        && item.kind in ['health', 'discipline', 'safety', 'property', 'other']
+        && namedText(item.detail, 300)
+        && item.status in ['open', 'resolved']
+        && optText(item, 'action', 200)
+        && optDate(item, 'resolvedOn');
     }
 
     function validWalletEntry(item) {

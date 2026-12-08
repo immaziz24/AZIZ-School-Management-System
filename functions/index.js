@@ -25,7 +25,7 @@ const { makeGate } = require('./gate');
 const gate = makeGate({ db, logger });
 const sb = require('./storagebill'); // Storage add-on billing and chargeback (feature 157). See storagebill.js.
 
-const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "budgets", "purchaseOrders", "hostelAttendance", "liveClasses", "canteenWallet", "bookReservations", "workflowRules", "approvalRequests", "riskReviews", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
+const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "budgets", "purchaseOrders", "hostelAttendance", "hostelVisitors", "hostelIncidents", "liveClasses", "canteenWallet", "bookReservations", "workflowRules", "approvalRequests", "riskReviews", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
 const KEEP_BACKUPS = 14;
 // Batch 83: the platform's backup policy (platformConfig/backupPolicy, set on the admin Backups page) decides how long copies are kept
 // (keepDays, 7 to 3650) and how often they run (daily or weekly). With no policy: daily, kept 30 days (the same default the admin page shows).
@@ -132,7 +132,7 @@ exports.pushOnNotice = onDocumentCreated('schools/{schoolId}/notices/{noticeId}'
   const notice = event.data?.data();
   if (!notice || !['all', 'families', 'class'].includes(notice.audience)) return;
   const audience = notice.audience === 'class' ? { kind: 'class', classId: String(notice.classId) } : { kind: 'all' };
-  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' }, sendAudience);
+  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' }, sendAudience, 'N-' + event.params.noticeId);
   logger.info('Notice push', { school: event.params.schoolId, ...result });
 });
 
@@ -140,7 +140,7 @@ exports.pushOnFeeReminder = onDocumentCreated('schools/{schoolId}/feeReminders/{
   const reminder = event.data?.data();
   if (!reminder) return;
   const body = (reminder.message ? reminder.message + ' - ' : '') + 'Rs ' + reminder.amount + ' is overdue for ' + reminder.studentName + '.';
-  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './' }, sendAudience);
+  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './' }, sendAudience, 'F-' + event.params.reminderId);
   logger.info('Fee reminder push', { school: event.params.schoolId, ...result });
 });
 
@@ -2853,6 +2853,7 @@ async function requireMember(request, data, roles, feature) {
   if (!TENANT_ID.test(tenantId)) throw new HttpsError('invalid-argument', 'Unknown institution.');
   const uid = request.auth.uid;
   const [m, i] = await Promise.all([db.doc('memberships/' + uid + '_' + tenantId).get(), db.doc('institutions/' + tenantId).get()]);
+  if (typeof rateGate === 'function') await rateGate('inst:' + tenantId, 'institution-actions'); // feature 108: one account cannot flood the service.
   if (!m.exists || m.data().uid !== uid || m.data().status !== 'active' || !i.exists) throw new HttpsError('permission-denied', 'You do not have access to this account.');
   if (!roles.includes(m.data().role)) throw new HttpsError('permission-denied', m.data().role === 'owner' ? 'You cannot do this.' : 'Only the owner can do this.');
   if (m.data().role === 'teacher' && i.data().type !== 'coaching') throw new HttpsError('permission-denied', 'You do not have access to this account.');
@@ -6089,12 +6090,16 @@ function dmInstructions(domain, ips) {
   return { domain, kind: apex ? 'apex' : 'subdomain', records, steps };
 }
 exports.getDomainInstructions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  await requireOwner(request);
+  const ownerSchoolId = await requireOwner(request);
   const domain = dmTrim((request.data || {}).domain);
   if (!/^[a-z0-9]([a-z0-9.-]{0,98}[a-z0-9])?[.][a-z]{2,20}$/.test(domain)) throw new HttpsError('invalid-argument', 'Type a domain such as school.example.com.');
   if (DM_BASES.some((b) => domain === b || domain.endsWith('.' + b))) throw new HttpsError('invalid-argument', 'That address belongs to the platform. Ask support for a subdomain instead.');
   let ips = []; try { ips = await require('dns').promises.resolve4(DM_BASES[0]); } catch { ips = []; }
-  return dmInstructions(domain, ips);
+  const instructions = dmInstructions(domain, ips);
+  // Batch 11: the school proves it owns the domain with a TXT record only it knows. When the proof and the records are found, the server verifies the request by itself.
+  const proof = { host: domainAuto.PROOF_HOST, value: domainAuto.proofValue(domainAuto.proofFor(await domainSalt(), ownerSchoolId, domain)) };
+  const steps = [...instructions.steps]; steps.splice(steps.length - 2, 0, 'Also add one TXT record: name "' + proof.host + '", value "' + proof.value + '". This proves the domain is yours, and lets us finish the setup automatically once our page opens on your address.');
+  return { ...instructions, steps, proof };
 });
 
 // Looks up DNS and the certificate for one address. It only ever connects to a PUBLIC address it has just looked up, on port 443, so a stored name can never be used to reach a private network.
@@ -6502,10 +6507,11 @@ exports.adminStorageAddonBillNow = onCall({ memory: '512MiB', timeoutSeconds: 30
 exports.adminStorageAddonList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   await requirePlatformAdmin(request);
   const schoolId = text((request.data || {}).schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
-  const [school, snap] = await Promise.all([db.doc('schools/' + schoolId).get(), db.collection('schools/' + schoolId + '/storageAddons').limit(200).get()]);
+  const [school, snap, ledgerSnap] = await Promise.all([db.doc('schools/' + schoolId).get(), db.collection('schools/' + schoolId + '/storageAddons').limit(200).get(), db.collection('schools/' + schoolId + '/storageLedger').limit(400).get()]);
   if (!school.exists) throw new HttpsError('not-found', 'Unknown school.');
   const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.startedOn).localeCompare(String(a.startedOn)));
-  return { schoolId, name: String(school.data().name || ''), items, summary: sb.addonSummary(items) };
+  const ledger = ledgerSnap.docs.map((d) => d.data()).sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  return { schoolId, name: String(school.data().name || ''), items, ledger, summary: sb.addonSummary(items) };
 });
 exports.adminStorageAddonGrant = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReasonOptional(data.reason);
@@ -6522,6 +6528,7 @@ exports.adminStorageAddonGrant = onCall({ memory: '256MiB', timeoutSeconds: 60 }
     const inv = sb.addonInvoice(addon, id, today.slice(0, 7), today);
     tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next.allowance });
     tx.set(db.doc('schools/' + schoolId + '/storageAddons/' + id), { mb, priceInr, startedOn: today, status: 'active', createdBy: uid, ...(note ? { note } : {}) });
+    tx.set(db.doc('schools/' + schoolId + '/storageLedger/' + id + '-grant'), { kind: 'grant', addonId: id, mb, priceInr, before: current, after: next.allowance, invoiced: inv ? inv.data.amount : 0, day: today, atMs: nowMs, by: uid });
     if (inv) tx.set(db.doc('schools/' + schoolId + '/invoices/' + inv.id), inv.data);
     accessAudit(tx, uid, email, 'storage-addon-grant', schoolId, why.reason, { addon: id, mb, priceInr, before: current, after: next.allowance, invoiced: inv ? inv.data.amount : 0 });
     return { schoolId, addonId: id, mb, priceInr, newLimitMb: next.allowance, invoiced: inv ? inv.data.amount : 0 };
@@ -6544,6 +6551,7 @@ exports.adminStorageAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
     const ended = { ...addon, endedOn: today }; const adj = sb.endAdjustment(ended, invSnap.exists ? invSnap.data() : null, ym);
     if (next !== current) tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next });
     tx.update(addonRef, { status: 'ended', endedOn: today, ...(adj.creditInr > 0 ? { creditInr: adj.creditInr } : {}) });
+    tx.set(db.doc('schools/' + schoolId + '/storageLedger/' + id + '-end'), { kind: 'end', addonId: id, mb: addon.mb, priceInr: addon.priceInr, before: current, after: next, creditInr: adj.creditInr || 0, day: today, atMs: nowMs, by: uid });
     if (adj.action === 'reduce') tx.update(invRef, { amount: adj.newAmount, note: ('Extra storage ' + (addon.mb >= 1024 && addon.mb % 1024 === 0 ? addon.mb / 1024 + ' GB' : addon.mb + ' MB') + ' for ' + ym + ' (ended ' + today + ')').slice(0, 200) });
     accessAudit(tx, uid, email, 'storage-addon-end', schoolId, why.reason, { addon: id, mb: addon.mb, before: current, after: next, invoiceAction: adj.action, newAmount: adj.newAmount, creditInr: adj.creditInr });
     return { schoolId, addonId: id, newLimitMb: next, invoiceAction: adj.action, newInvoiceAmount: adj.newAmount, creditInr: adj.creditInr };
@@ -8762,6 +8770,113 @@ exports.busStop = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
 });
 
 // ===================================================================================================================================
+// ---- Batch 11: AI drafting (098), opt-in school comparison (155) and automatic domain verification (067) ----
+const aiDraft = require('./ai');
+const benchmark = require('./benchmark');
+const domainAuto = require('./domainauto');
+
+// 098. The owner types a few notes; a model writes a draft for one website box. The draft is returned to the owner, who edits and saves it. Nothing is published here.
+exports.draftSchoolText = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const schoolId = await requireOwner(request, 'ai-draft');
+  const d = request.data || {}; const kind = String(d.kind || '');
+  if (!Object.prototype.hasOwnProperty.call(aiDraft.KINDS, kind)) throw new HttpsError('invalid-argument', 'Choose which box to write.');
+  const points = aiDraft.cleanPoints(d.points);
+  if (!points) throw new HttpsError('invalid-argument', 'Type a few facts about your school first (at least 10 letters).');
+  const key = await getSecret('ANTHROPIC_API_KEY');
+  if (!key) return { ok: false, reason: 'not-configured' };
+  const [site, school] = await Promise.all([db.doc('schools/' + schoolId + '/site/main').get(), db.doc('schools/' + schoolId).get()]);
+  const name = (site.exists && site.data().name) || (school.exists && school.data().name) || '';
+  let out;
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 700, messages: [{ role: 'user', content: aiDraft.buildPrompt(kind, name, points) }] }),
+    });
+    if (!res.ok) { logger.error('Draft AI answered ' + res.status); throw new Error('status ' + res.status); }
+    out = await res.json();
+  } catch (error) { logger.error('Draft AI failed', error); throw new HttpsError('unavailable', 'The writing service did not answer. Try again in a few minutes.'); }
+  const text = aiDraft.cleanDraft(kind, out && out.content && out.content[0] && out.content[0].text);
+  if (!text) throw new HttpsError('unavailable', 'The writing service gave no text. Try again with a few more facts.');
+  return { ok: true, kind, text };
+});
+
+// 155. A school that has opted in (settings/benchmark.optIn) has its own figures worked out here and stored where only the server can read them.
+const benchDate = () => new Date(Date.now() - 30 * 86400000 + 330 * 60000).toISOString().slice(0, 10);
+async function benchmarkMetricsFor(schoolId) {
+  const base = 'schools/' + schoolId;
+  const [att, active] = await Promise.all([
+    db.collection(base + '/attendance').where('date', '>=', benchDate()).select('status').limit(60000).get(),
+    db.doc(base + '/settings/academic').get(),
+  ]);
+  const yearId = active.exists ? active.data().activeYearId : null;
+  const marks = yearId ? await db.collection(base + '/marks').where('yearId', '==', yearId).select('score', 'maxMarks', 'draft').limit(60000).get() : { docs: [] };
+  return { attendance: benchmark.attendanceRate(att.docs.map((x) => x.data())), exams: benchmark.examAverage(marks.docs.map((x) => x.data())) };
+}
+async function benchmarkStore(schoolId) {
+  const m = await benchmarkMetricsFor(schoolId);
+  await db.doc('benchmarkMetrics/' + schoolId).set({ ...m, atMs: Date.now() });
+  return m;
+}
+exports.getBenchmark = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const schoolId = await requireOwner(request, 'benchmark');
+  const setting = await db.doc('schools/' + schoolId + '/settings/benchmark').get();
+  if (!setting.exists || setting.data().optIn !== true) {
+    await db.doc('benchmarkMetrics/' + schoolId).delete().catch(() => {});
+    throw new HttpsError('failed-precondition', 'Switch on "Include my school in anonymous comparisons" first.');
+  }
+  const own = await benchmarkStore(schoolId);
+  const all = await db.collection('benchmarkMetrics').limit(2001).get();
+  const others = all.docs.filter((x) => x.id !== schoolId).map((x) => x.data());
+  return { rows: benchmark.benchmarkView(own, others), minSchools: benchmark.MIN_COHORT };
+});
+exports.benchmarkNightly = onSchedule({ schedule: '40 3 * * *', timeZone: 'Asia/Kolkata', memory: '1GiB', timeoutSeconds: 540 }, async () => {
+  const schools = await db.collection('schools').limit(1000).get(); let done = 0;
+  for (const s of schools.docs) {
+    try {
+      const setting = await db.doc('schools/' + s.id + '/settings/benchmark').get();
+      if (setting.exists && setting.data().optIn === true) { await benchmarkStore(s.id); done += 1; } else await db.doc('benchmarkMetrics/' + s.id).delete().catch(() => {});
+    } catch (error) { logger.error('Benchmark failed for ' + s.id, error); }
+  }
+  logger.info('Benchmark refreshed for ' + done + ' school(s).');
+});
+
+// 067. A random salt, made once and kept where only the server can read it, so a domain proof cannot be guessed.
+async function domainSalt() {
+  const ref = db.doc('serverState/domainSalt'); const found = await ref.get();
+  if (found.exists && found.data().salt) return found.data().salt;
+  await ref.create({ salt: require('crypto').randomBytes(24).toString('hex'), createdMs: Date.now() }).catch(() => {});
+  return (await ref.get()).data().salt;
+}
+// Every 30 minutes: for requests still waiting, look for the school's TXT proof and check the address opens our page over a valid certificate. If both are true the request is verified.
+exports.domainAutoVerify = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
+  const salt = await domainSalt(); const dns = require('dns').promises; const schools = await db.collection('schools').limit(500).get();
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); let checked = 0; let verified = 0;
+  for (const s of schools.docs) {
+    if (checked >= 20) break;
+    let waiting; try { waiting = await db.collection('schools/' + s.id + '/domainRequests').where('status', 'in', ['requested', 'dns-pending']).get(); } catch { continue; }
+    for (const d of waiting.docs) {
+      if (checked >= 20) break;
+      const x = d.data(); const host = dmTrim(x.domain);
+      if (!DOMAIN_NAME.test(host) || DM_BASES.some((b) => host === b || host.endsWith('.' + b))) continue;
+      checked += 1;
+      try {
+        let txt = []; try { txt = await dns.resolveTxt(domainAuto.PROOF_HOST + '.' + host); } catch { txt = []; }
+        const proofOk = domainAuto.txtMatches(txt, domainAuto.proofFor(salt, s.id, host));
+        const r = await probeDomain(host, Date.now()); await dmSave(r, s.id, d.id);
+        const held = await db.doc('domainMap/' + host).get();
+        const decision = domainAuto.autoDecision({ proofOk, health: r.status, mapOwner: held.exists ? held.data().schoolId : null, schoolId: s.id });
+        if (decision === 'verify') {
+          const batch = db.batch();
+          batch.set(d.ref, { ...x, status: 'verified', checkedOn: today, ssl: 'active' });
+          batch.set(db.doc('domainMap/' + host), { schoolId: s.id, verifiedOn: today });
+          await batch.commit(); verified += 1; logger.info('Domain verified automatically: ' + host);
+        } else if (decision === 'conflict') logger.warn('Domain ' + host + ' is already linked to another school.');
+      } catch (error) { logger.error('Auto verify failed for ' + host, error); }
+    }
+  }
+  logger.info('Domain check: ' + checked + ' checked, ' + verified + ' verified.');
+});
+
 // Mark 1, batch B9 (SA-161 to SA-168, SA-159, SA-153, SA-030, SA-027): the Global Explorer. It has four parts: an overview built from nightly totals (so a
 // page view costs one read, not a scan of every school), an exact-value search across all accounts (masked rows only), a single-record reveal that needs a
 // reason, a recent second factor and, for a school, a sensitive access pass, and a drill-down for one account. Nothing here can export records in bulk.
