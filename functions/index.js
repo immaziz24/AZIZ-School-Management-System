@@ -8633,6 +8633,94 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
   return target.run({ ...request, data: d.args && typeof d.args === 'object' ? d.args : {} });
 });
 
+// ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
+// The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
+// webhook below. A charge marks the school's renewal invoice paid, so the nightly billing job moves the renewal date on. A failed
+// charge is shown to the owner. Manual payment always keeps working. State is in schools/<id>/billing/autopay (written here only).
+const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const ap = require('./autopay');
+const RZP_KEY_ID = defineSecret('RAZORPAY_KEY_ID');
+const RZP_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET');
+const RZP_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET');
+
+async function rzpCall(method, path, body) {
+  const auth = 'Basic ' + Buffer.from(RZP_KEY_ID.value() + ':' + RZP_KEY_SECRET.value()).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1' + path, { method, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text(); let json = {}; try { json = JSON.parse(text); } catch { json = {}; }
+  if (!res.ok) {
+    logger.error('razorpay call failed', { path, status: res.status, code: json.error && json.error.code });
+    throw new HttpsError('failed-precondition', 'The card service refused this: ' + String((json.error && json.error.description) || 'try again later').slice(0, 160));
+  }
+  return json;
+}
+
+exports.autoRenewStart = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const [school, billing, state] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/autopay').get()]);
+  if (state.exists && state.data().status === 'active') throw new HttpsError('failed-precondition', 'Automatic renewal is already on.');
+  const b = billing.exists ? billing.data() : null;
+  const p = ap.planBody(b, school.exists ? school.data().name : '');
+  if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+  const plan = await rzpCall('POST', '/plans', p.body);
+  const sub = { plan_id: plan.id, total_count: ap.totalCount(p.cycle), customer_notify: 1, notes: { schoolId } };
+  const start = ap.startAt(b.renewsOn, Math.floor(Date.now() / 1000));
+  if (start) sub.start_at = start;
+  const made = await rzpCall('POST', '/subscriptions', sub);
+  await db.doc('schools/' + schoolId + '/billing/autopay').set({ subscriptionId: made.id, planId: plan.id, status: 'created', amountInr: p.amountInr, cycleMonths: p.cycle, createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid, failures: 0 });
+  return { ok: true, subscriptionId: made.id, keyId: RZP_KEY_ID.value(), amountInr: p.amountInr, schoolName: school.exists ? String(school.data().name || '') : '', firstChargeOn: start ? b.renewsOn : 'today' };
+});
+
+exports.autoRenewCancel = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const ref = db.doc('schools/' + schoolId + '/billing/autopay');
+  const found = await ref.get();
+  if (!found.exists || !['active', 'created', 'failed', 'halted'].includes(found.data().status)) throw new HttpsError('failed-precondition', 'Automatic renewal is not on.');
+  try { await rzpCall('POST', '/subscriptions/' + found.data().subscriptionId + '/cancel', { cancel_at_cycle_end: 0 }); }
+  catch (error) { if (found.data().status !== 'created') throw error; }
+  await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() });
+  return { ok: true };
+});
+
+// Applies one webhook event. Safe to run twice: a repeated charge finds its payment entry already made.
+async function applyAutopayEvent(a) {
+  if (a.type === 'ignore') return;
+  const ref = db.doc('schools/' + a.schoolId + '/billing/autopay');
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().subscriptionId !== a.subscriptionId) { logger.warn('razorpay event for an unknown subscription', { schoolId: a.schoolId, type: a.type }); return; }
+  const state = snap.data();
+  if (a.type === 'activated') { if (state.status !== 'cancelled') await ref.update({ status: 'active', activatedAt: FieldValue.serverTimestamp() }); return; }
+  if (a.type === 'failed') { await ref.update({ status: 'failed', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason, failures: FieldValue.increment(1) }); return; }
+  if (a.type === 'halted') { await ref.update({ status: 'halted', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason }); return; }
+  if (a.type === 'ended') { await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() }); return; }
+  // A charge. Anything smaller than the plan amount (for example a small card check) is kept aside, not counted as rent.
+  const day = todayIST();
+  const owing = await db.collection('schools/' + a.schoolId + '/invoices').where('status', 'in', ['due', 'overdue']).get();
+  const pick = a.amountInr >= Number(state.amountInr || 0) ? ap.chooseInvoice(owing.docs.map((d) => ({ id: d.id, ...d.data() }))) : null;
+  if (!pick) { await ref.update({ status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
+  const invRef = db.doc('schools/' + a.schoolId + '/invoices/' + pick.id);
+  const entryRef = invRef.collection('payments').doc(ap.paymentEntryId(a.paymentId));
+  await db.runTransaction(async (tx) => {
+    const [entry, inv] = await Promise.all([tx.get(entryRef), tx.get(invRef)]);
+    if (entry.exists) return;
+    const cur = inv.exists ? inv.data() : null;
+    if (!cur || !['due', 'overdue'].includes(cur.status)) { tx.update(ref, { lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
+    const s = ap.settle({ id: pick.id, amount: Number(cur.amount) || 0, amountPaid: Number(cur.amountPaid) || 0 }, a.amountInr, day);
+    tx.update(invRef, s.fields);
+    tx.create(entryRef, { kind: 'payment', amount: Math.max(1, Math.round(a.amountInr)), method: 'gateway', status: 'verified', reference: a.paymentId, note: 'Automatic card renewal', by: 'razorpay', at: FieldValue.serverTimestamp(), auditId: 'auto' });
+    tx.update(ref, { status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, lastExcessInr: s.excess, failures: 0, lastFailureReason: FieldValue.delete() });
+  });
+}
+
+// Razorpay posts here. Every call is checked against the webhook secret before anything is read or written.
+exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_WEBHOOK_SECRET] }, async (req, res) => {
+  if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
+  if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); res.status(400).send('bad signature'); return; }
+  let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
+  try { await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
+  catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
+});
+
 // ===================================================================================================================================
 // Mark 1, batch B9 (SA-161 to SA-168, SA-159, SA-153, SA-030, SA-027): the Global Explorer. It has four parts: an overview built from nightly totals (so a
 // page view costs one read, not a scan of every school), an exact-value search across all accounts (masked rows only), a single-record reveal that needs a
@@ -10053,90 +10141,3 @@ exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', bytes: buf.length, base64: buf.toString('base64') };
 });
 
-// ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
-// The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
-// webhook below. A charge marks the school's renewal invoice paid, so the nightly billing job moves the renewal date on. A failed
-// charge is shown to the owner. Manual payment always keeps working. State is in schools/<id>/billing/autopay (written here only).
-const { onRequest } = require('firebase-functions/v2/https');
-const { defineSecret } = require('firebase-functions/params');
-const ap = require('./autopay');
-const RZP_KEY_ID = defineSecret('RAZORPAY_KEY_ID');
-const RZP_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET');
-const RZP_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET');
-
-async function rzpCall(method, path, body) {
-  const auth = 'Basic ' + Buffer.from(RZP_KEY_ID.value() + ':' + RZP_KEY_SECRET.value()).toString('base64');
-  const res = await fetch('https://api.razorpay.com/v1' + path, { method, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const text = await res.text(); let json = {}; try { json = JSON.parse(text); } catch { json = {}; }
-  if (!res.ok) {
-    logger.error('razorpay call failed', { path, status: res.status, code: json.error && json.error.code });
-    throw new HttpsError('failed-precondition', 'The card service refused this: ' + String((json.error && json.error.description) || 'try again later').slice(0, 160));
-  }
-  return json;
-}
-
-exports.autoRenewStart = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
-  const schoolId = await requireOwner(request);
-  const [school, billing, state] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/autopay').get()]);
-  if (state.exists && state.data().status === 'active') throw new HttpsError('failed-precondition', 'Automatic renewal is already on.');
-  const b = billing.exists ? billing.data() : null;
-  const p = ap.planBody(b, school.exists ? school.data().name : '');
-  if (!p.ok) throw new HttpsError('failed-precondition', p.error);
-  const plan = await rzpCall('POST', '/plans', p.body);
-  const sub = { plan_id: plan.id, total_count: ap.totalCount(p.cycle), customer_notify: 1, notes: { schoolId } };
-  const start = ap.startAt(b.renewsOn, Math.floor(Date.now() / 1000));
-  if (start) sub.start_at = start;
-  const made = await rzpCall('POST', '/subscriptions', sub);
-  await db.doc('schools/' + schoolId + '/billing/autopay').set({ subscriptionId: made.id, planId: plan.id, status: 'created', amountInr: p.amountInr, cycleMonths: p.cycle, createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid, failures: 0 });
-  return { ok: true, subscriptionId: made.id, keyId: RZP_KEY_ID.value(), amountInr: p.amountInr, schoolName: school.exists ? String(school.data().name || '') : '', firstChargeOn: start ? b.renewsOn : 'today' };
-});
-
-exports.autoRenewCancel = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
-  const schoolId = await requireOwner(request);
-  const ref = db.doc('schools/' + schoolId + '/billing/autopay');
-  const found = await ref.get();
-  if (!found.exists || !['active', 'created', 'failed', 'halted'].includes(found.data().status)) throw new HttpsError('failed-precondition', 'Automatic renewal is not on.');
-  try { await rzpCall('POST', '/subscriptions/' + found.data().subscriptionId + '/cancel', { cancel_at_cycle_end: 0 }); }
-  catch (error) { if (found.data().status !== 'created') throw error; }
-  await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() });
-  return { ok: true };
-});
-
-// Applies one webhook event. Safe to run twice: a repeated charge finds its payment entry already made.
-async function applyAutopayEvent(a) {
-  if (a.type === 'ignore') return;
-  const ref = db.doc('schools/' + a.schoolId + '/billing/autopay');
-  const snap = await ref.get();
-  if (!snap.exists || snap.data().subscriptionId !== a.subscriptionId) { logger.warn('razorpay event for an unknown subscription', { schoolId: a.schoolId, type: a.type }); return; }
-  const state = snap.data();
-  if (a.type === 'activated') { if (state.status !== 'cancelled') await ref.update({ status: 'active', activatedAt: FieldValue.serverTimestamp() }); return; }
-  if (a.type === 'failed') { await ref.update({ status: 'failed', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason, failures: FieldValue.increment(1) }); return; }
-  if (a.type === 'halted') { await ref.update({ status: 'halted', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason }); return; }
-  if (a.type === 'ended') { await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() }); return; }
-  // A charge. Anything smaller than the plan amount (for example a small card check) is kept aside, not counted as rent.
-  const day = todayIST();
-  const owing = await db.collection('schools/' + a.schoolId + '/invoices').where('status', 'in', ['due', 'overdue']).get();
-  const pick = a.amountInr >= Number(state.amountInr || 0) ? ap.chooseInvoice(owing.docs.map((d) => ({ id: d.id, ...d.data() }))) : null;
-  if (!pick) { await ref.update({ status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
-  const invRef = db.doc('schools/' + a.schoolId + '/invoices/' + pick.id);
-  const entryRef = invRef.collection('payments').doc(ap.paymentEntryId(a.paymentId));
-  await db.runTransaction(async (tx) => {
-    const [entry, inv] = await Promise.all([tx.get(entryRef), tx.get(invRef)]);
-    if (entry.exists) return;
-    const cur = inv.exists ? inv.data() : null;
-    if (!cur || !['due', 'overdue'].includes(cur.status)) { tx.update(ref, { lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
-    const s = ap.settle({ id: pick.id, amount: Number(cur.amount) || 0, amountPaid: Number(cur.amountPaid) || 0 }, a.amountInr, day);
-    tx.update(invRef, s.fields);
-    tx.create(entryRef, { kind: 'payment', amount: Math.max(1, Math.round(a.amountInr)), method: 'gateway', status: 'verified', reference: a.paymentId, note: 'Automatic card renewal', by: 'razorpay', at: FieldValue.serverTimestamp(), auditId: 'auto' });
-    tx.update(ref, { status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, lastExcessInr: s.excess, failures: 0, lastFailureReason: FieldValue.delete() });
-  });
-}
-
-// Razorpay posts here. Every call is checked against the webhook secret before anything is read or written.
-exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_WEBHOOK_SECRET] }, async (req, res) => {
-  if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
-  if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); res.status(400).send('bad signature'); return; }
-  let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
-  try { await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
-  catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
-});

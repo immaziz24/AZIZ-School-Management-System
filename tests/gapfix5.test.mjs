@@ -74,7 +74,7 @@ test('067 and 131: wiring - the owner function, the button, the selfie code and 
   assert.ok(idx.includes("That address belongs to the platform"), 'the platform\'s own addresses are refused');
   const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const id of ['domain-help', 'domain-help-status', 'domain-help-list']) assert.ok(page.includes('id="' + id + '"'), id);
-  assert.ok(page.includes('platform.mjs?v=batch-108'));
+  assert.ok(page.includes('platform.mjs?v=batch-110'));
   assert.ok(!page.includes('platform.mjs?v=batch-95'), 'no old tag left');
   const plat = readFileSync(new URL('../public/platform.mjs', import.meta.url), 'utf8');
   assert.ok(plat.includes("'getDomainInstructions'"));
