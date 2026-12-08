@@ -8721,6 +8721,46 @@ exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secr
   catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
 });
 
+// ---- Batch 8: bus location (feature 082) ----
+// A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
+// The driver has no login: the link holds a private key, and only a hash of it is stored (schools/<id>/busKeys/<route>, server only).
+const bus = require('./bus');
+exports.busKeyCreate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const routeId = request.data && request.data.routeId;
+  if (!bus.idOk(routeId)) throw new HttpsError('invalid-argument', 'Choose a route.');
+  const route = await db.doc('schools/' + schoolId + '/routes/' + routeId).get();
+  if (!route.exists) throw new HttpsError('not-found', 'That route does not exist.');
+  const key = bus.newKey();
+  await db.doc('schools/' + schoolId + '/busKeys/' + routeId).set({ hash: bus.hashKey(key), createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid });
+  return { ok: true, key };
+});
+async function busAuth(data) {
+  const d = data || {};
+  if (!bus.idOk(d.schoolId) || !bus.idOk(d.routeId)) throw new HttpsError('invalid-argument', 'This link is not valid.');
+  const found = await db.doc('schools/' + d.schoolId + '/busKeys/' + d.routeId).get();
+  if (!found.exists || !bus.keyMatches(d.key, found.data().hash)) throw new HttpsError('permission-denied', 'This link is no longer valid. Ask the school for a new one.');
+  return d;
+}
+exports.busPing = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const d = await busAuth(request.data);
+  const p = bus.validPing(d);
+  if (!p.ok) throw new HttpsError('invalid-argument', p.error);
+  const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
+  const last = await ref.get();
+  const now = Date.now();
+  if (last.exists && last.data().sharing === true && bus.tooSoon(last.data().atMs, now)) return { ok: true, skipped: true };
+  await ref.set({ routeId: d.routeId, ...p.clean, sharing: true, atMs: now, at: Timestamp.fromMillis(now) });
+  return { ok: true };
+});
+exports.busStop = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const d = await busAuth(request.data);
+  const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
+  const last = await ref.get();
+  if (last.exists) await ref.update({ sharing: false, atMs: Date.now(), at: Timestamp.fromMillis(Date.now()) });
+  return { ok: true };
+});
+
 // ===================================================================================================================================
 // Mark 1, batch B9 (SA-161 to SA-168, SA-159, SA-153, SA-030, SA-027): the Global Explorer. It has four parts: an overview built from nightly totals (so a
 // page view costs one read, not a scan of every school), an exact-value search across all accounts (masked rows only), a single-record reveal that needs a

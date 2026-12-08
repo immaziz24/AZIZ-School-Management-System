@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { parsePunches, planImport, buildMap, invertMap, validClock, busState, busAgeText, busStateText, mapEmbedUrl, mapLink, driverLink } from './gapfix8.mjs?v=gf8-1';
 import { interventionFor, interventionText, similarPairs, pairLine, liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from './gapfix7.mjs?v=gf7-2';
 import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
   HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
@@ -1467,6 +1468,7 @@ async function loadPortal(tools, request) {
     loadPortalEvents(tools, request, studentId);
     loadPortalCoursework(tools, request, studentId);
     loadPortalLive(tools, request, studentId);
+    loadPortalBus(tools, request, studentId);
     loadPortalLeave(tools, request, studentId);
     portalHome = { att: null, pending: null, avg: null, subjects: null, due: null, today: [], homework: [], upcoming: [], name: '', classId: '', section: '', roll: '', admissionNo: '', photo: '' };
     renderPortalHome();
@@ -2364,6 +2366,7 @@ async function loadStaffAttendance(request) {
     staffReportMonth.value = localToday().slice(0, 7);
     renderStaffSheet();
     renderStaffReport();
+    await loadBiometricSetup(request);
   } catch {
     if (request === schoolRequest) {
       staffAttSection.hidden = false;
@@ -11771,6 +11774,7 @@ onAuthStateChanged(auth, async (user) => {
       if (!superView) startQrScreen();
       startDisputes();
       startHours();
+      loadBusTracking(request);
       await Promise.allSettled([
         roster.then(() => (request === schoolRequest ? renderLeaveReview() : undefined)),
         roster.then(() => (request === schoolRequest ? loadOwnerLists(request) : undefined)),
@@ -12745,4 +12749,134 @@ async function loadPortalLive(tools, request, studentId) {
     }
     status.textContent = list.children.length ? '' : 'No live classes are scheduled for your class.';
   } catch { if (request === schoolRequest) status.textContent = 'Could not load live classes. Try again.'; }
+}
+
+// Feature 126: staff attendance from a fingerprint machine's exported file. AZIZ cannot connect to the machine; the owner uploads the file it exports.
+let biometricPlan = null;
+async function loadBiometricSetup(request) {
+  const section = document.querySelector('#biometric-import'); if (!section) return;
+  const tools = academic; const { getDocFromServer, doc } = firestoreTools;
+  section.hidden = false;
+  let cfg = { map: {}, lateAfter: '09:15' };
+  try { const found = await getDocFromServer(doc(tools.schoolRef, 'settings', 'biometric')); if (found.exists()) cfg = { map: found.data().map ?? {}, lateAfter: found.data().lateAfter ?? '09:15' }; } catch { /* no numbers saved yet */ }
+  if (request !== schoolRequest) return;
+  const numbers = invertMap(cfg.map); const body = document.querySelector('#biometric-map-body'); body.replaceChildren();
+  for (const uid of staffRoster) {
+    const row = document.createElement('tr'); const a = document.createElement('td'); const b = document.createElement('td'); const input = document.createElement('input');
+    a.textContent = teacherName(uid); input.type = 'text'; input.maxLength = 20; input.dataset.uid = uid; input.value = numbers[uid] ?? ''; input.setAttribute('aria-label', 'Machine number for ' + teacherName(uid));
+    b.append(input); row.append(a, b); body.append(row);
+  }
+  document.querySelector('#biometric-late').value = cfg.lateAfter;
+  biometricPlan = null; document.querySelector('#biometric-apply').disabled = true;
+}
+document.querySelector('#biometric-map-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.querySelector('#biometric-status');
+  const built = buildMap([...document.querySelectorAll('#biometric-map-body input')].map((i) => ({ uid: i.dataset.uid, number: i.value })));
+  const late = document.querySelector('#biometric-late').value;
+  if (built.error) { status.textContent = built.error; return; }
+  if (!validClock(late)) { status.textContent = 'Choose the late time.'; return; }
+  try { const { doc, setDoc } = firestoreTools; await setDoc(doc(academic.schoolRef, 'settings', 'biometric'), { map: built.map, lateAfter: late }); status.textContent = 'Saved ' + Object.keys(built.map).length + ' machine number(s).'; }
+  catch { status.textContent = 'Could not save. Try again.'; }
+});
+document.querySelector('#biometric-preview')?.addEventListener('click', async () => {
+  const status = document.querySelector('#biometric-status'); const list = document.querySelector('#biometric-preview-list');
+  const file = document.querySelector('#biometric-file').files?.[0]; list.replaceChildren(); biometricPlan = null; document.querySelector('#biometric-apply').disabled = true;
+  if (!file) { status.textContent = 'Choose the file from the machine first.'; return; }
+  if (file.size > 3 * 1024 * 1024) { status.textContent = 'That file is too large (over 3 MB). Export a shorter date range.'; return; }
+  const built = buildMap([...document.querySelectorAll('#biometric-map-body input')].map((i) => ({ uid: i.dataset.uid, number: i.value })));
+  if (built.error) { status.textContent = built.error; return; }
+  const parsed = parsePunches(await file.text());
+  if (!parsed.rows.length) { status.textContent = 'No punches could be read. Each line needs the machine number, a date and a time.'; return; }
+  const dates = parsed.rows.map((r) => r.date).sort(); const { collection, query, where, getDocsFromServer } = firestoreTools;
+  let existing = new Set();
+  try { const found = await getDocsFromServer(query(collection(academic.schoolRef, 'staffAttendance'), where('date', '>=', dates[0]), where('date', '<=', dates[dates.length - 1]))); existing = new Set(found.docs.map((r) => r.id)); }
+  catch { status.textContent = 'Could not check existing attendance. Try again.'; return; }
+  const plan = planImport({ punches: parsed.rows, map: built.map, lateAfter: document.querySelector('#biometric-late').value, existing, today: localToday() });
+  biometricPlan = plan;
+  const add = (text) => { const li = document.createElement('li'); li.textContent = text; list.append(li); };
+  add(plan.records.filter((r) => r.status === 'present').length + ' day(s) to mark Present, ' + plan.records.filter((r) => r.status === 'late').length + ' to mark Late (first punch after ' + plan.late + ').');
+  if (plan.skipped) add(plan.skipped + ' day(s) already have a record and will not be changed.');
+  if (plan.unknown.length) add('Machine numbers not linked to a teacher (ignored): ' + plan.unknown.join(', ') + '.');
+  if (plan.future) add(plan.future + ' punch(es) dated in the future were ignored.');
+  if (parsed.skipped) add(parsed.skipped + ' line(s) could not be read (header or damaged lines) and were skipped.');
+  add('Nobody is marked absent by this import. Mark absences and leave yourself on the Staff Attendance sheet.');
+  status.textContent = plan.records.length ? 'Check the summary, then press Apply.' : 'Nothing new to apply.';
+  document.querySelector('#biometric-apply').disabled = plan.records.length === 0;
+});
+document.querySelector('#biometric-apply')?.addEventListener('click', async () => {
+  const status = document.querySelector('#biometric-status'); const plan = biometricPlan; const tools = academic;
+  if (!plan || !plan.records.length || !tools || tools.busy) return;
+  tools.busy = true; document.querySelector('#biometric-apply').disabled = true; let done = 0;
+  try {
+    for (let start = 0; start < plan.records.length; start += ATTENDANCE_PER_GROUP) {
+      status.textContent = 'Saving ' + (start + 1) + ' of ' + plan.records.length + '.';
+      const results = await Promise.allSettled(plan.records.slice(start, start + ATTENDANCE_PER_GROUP).map((r) => tools.saveStaffAttendance(r.date, r.uid, r.status)));
+      done += results.filter((r) => r.status === 'fulfilled').length;
+      if (results.some((r) => r.status === 'rejected')) throw new Error('some failed');
+    }
+    status.textContent = 'Done. ' + done + ' day(s) saved to staff attendance.'; biometricPlan = null;
+  } catch { status.textContent = 'Saved ' + done + ' of ' + plan.records.length + '. Some could not be saved (check each teacher is still active). Preview and apply again to finish; saved days are skipped.'; }
+  finally { tools.busy = false; }
+  await renderStaffSheet(); await renderStaffReport();
+});
+
+// Feature 082: bus location. The owner makes a private driver link for each route and sees where each bus is; parents see their own child's bus.
+async function loadBusTracking(request) {
+  const section = document.querySelector('#bus-tracking'); const list = document.querySelector('#bus-list'); const status = document.querySelector('#bus-status');
+  if (!section || !academic) return;
+  const { collection, getDocsFromServer } = firestoreTools;
+  section.hidden = false; status.textContent = 'Loading routes.';
+  try {
+    const [routes, spots] = await Promise.all([academic.list('routes'), getDocsFromServer(collection(academic.schoolRef, 'busLocations')).catch(() => ({ docs: [] }))]);
+    if (request !== schoolRequest) return;
+    const where = new Map(spots.docs.map((r) => [r.id, r.data()])); const nowMs = Date.now(); list.replaceChildren();
+    for (const route of routes.docs) {
+      const r = route.data(); const loc = where.get(route.id); const state = busState(loc, nowMs);
+      const li = document.createElement('li');
+      li.append(r.name + (r.vehicle ? ' (' + r.vehicle + ')' : '') + (r.driver ? ', driver ' + r.driver : '') + ' - ' + busStateText(state) + '. ' + (loc ? busAgeText(loc, nowMs) + ' ' : ''));
+      if (loc && state !== 'off') { const a = document.createElement('a'); a.href = mapLink(loc.lat, loc.lng); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'See on the map'; li.append(a, ' '); }
+      const make = document.createElement('button'); make.type = 'button'; make.textContent = 'Make driver link';
+      const box = document.createElement('div');
+      make.addEventListener('click', async () => {
+        if (!confirm('Make a new driver link for ' + r.name + '? An older link for this route stops working.')) return;
+        make.disabled = true;
+        try {
+          const made = await restoreCall('busKeyCreate', { routeId: route.id });
+          const url = driverLink(location.origin, SCHOOL_ID, route.id, made.key);
+          const input = document.createElement('input'); input.type = 'text'; input.readOnly = true; input.value = url; input.size = 60; input.setAttribute('aria-label', 'Driver link for ' + r.name);
+          const note = document.createElement('p'); note.textContent = 'Send this link to the driver (for example on WhatsApp). It is shown only now. Anyone with it can share the bus position, so do not post it publicly.';
+          box.replaceChildren(input, note); input.select();
+        } catch { status.textContent = 'Could not make the link. Check the functions are deployed and try again.'; }
+        make.disabled = false;
+      });
+      li.append(make, box); list.append(li);
+    }
+    status.textContent = routes.docs.length ? '' : 'Add a transport route first (Transport Routes above).';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load bus tracking. Try again.'; }
+}
+let busTimer = 0;
+async function loadPortalBus(tools, request, studentId) {
+  const section = document.querySelector('#portal-bus'); const status = document.querySelector('#portal-bus-status'); const view = document.querySelector('#portal-bus-view');
+  if (!section) return;
+  const { schoolRef, getDocFromServer, doc } = tools;
+  clearInterval(busTimer);
+  const refresh = async () => {
+    try {
+      const rider = await getDocFromServer(doc(schoolRef, 'transportRiders', studentId)).catch(() => null);
+      if (!rider || !rider.exists()) { section.hidden = true; clearInterval(busTimer); return; }
+      section.hidden = false;
+      const route = await getDocFromServer(doc(schoolRef, 'routes', rider.data().routeId)).catch(() => null);
+      const found = await getDocFromServer(doc(schoolRef, 'busLocations', rider.data().routeId)).catch(() => null);
+      if (request !== schoolRequest) { clearInterval(busTimer); return; }
+      const loc = found && found.exists() ? found.data() : null; const state = busState(loc, Date.now()); view.replaceChildren();
+      status.textContent = (route && route.exists() ? route.data().name + ': ' : '') + busStateText(state) + '. ' + (loc ? busAgeText(loc, Date.now()) : 'The driver has not shared a position yet.');
+      if (loc && state !== 'off') {
+        const frame = document.createElement('iframe'); frame.src = mapEmbedUrl(loc.lat, loc.lng); frame.title = 'Bus position on the map'; frame.loading = 'lazy'; frame.style.cssText = 'width:100%;height:300px;border:0'; frame.referrerPolicy = 'no-referrer';
+        const a = document.createElement('a'); a.href = mapLink(loc.lat, loc.lng); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open the bigger map';
+        view.append(frame, a);
+      }
+    } catch { if (request === schoolRequest) status.textContent = 'Could not load the bus position. Try again.'; }
+  };
+  await refresh(); busTimer = setInterval(refresh, 30000);
 }

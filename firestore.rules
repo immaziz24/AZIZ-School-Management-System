@@ -1011,6 +1011,16 @@ service cloud.firestore {
         allow get, list: if (isStaffViewer(schoolId) || isFeeStaff(schoolId) || familyActive());
       }
 
+      // Bus location (feature 082). busLocations/{routeId}: the latest position of the bus, written only by the server when the driver's private link
+      // sends it. School staff read all; a linked family reads only the route its own student rides. busKeys (the link keys) have no rule: nobody reads them.
+      match /busLocations/{routeId} {
+        allow get: if (isStaffViewer(schoolId) || isFeeStaff(schoolId)
+          || (familyActive()
+            && exists(/databases/$(database)/documents/schools/$(schoolId)/transportRiders/$(get(/databases/$(database)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid)).data.studentId))
+            && get(/databases/$(database)/documents/schools/$(schoolId)/transportRiders/$(get(/databases/$(database)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid)).data.studentId)).data.routeId == routeId));
+        allow list: if (isStaffViewer(schoolId) || isFeeStaff(schoolId));
+      }
+
       match /transportRiders/{riderId} {
         allow get, list: if (isStaffViewer(schoolId) || isFeeStaff(schoolId) || familyOwns(resource.data.studentId));
         allow create, update, delete: if ownerAuth(schoolId)
@@ -1256,6 +1266,15 @@ service cloud.firestore {
           && intIn(request.resource.data.min, 1, 100000000)
           && intIn(request.resource.data.everyDays, 1, 60)
           && optText(request.resource.data, 'message', 200);
+      }
+      // Fingerprint machine import (feature 126). settings/biometric: map { machine number: teacher uid } and the late time (HH:MM). Owner only.
+      match /settings/biometric {
+        allow get: if ownerAuth(schoolId);
+        allow create, update: if ownerAuth(schoolId)
+          && keysOnly(['map', 'lateAfter'])
+          && keysAll(['map', 'lateAfter'])
+          && request.resource.data.map is map && request.resource.data.map.size() <= 300
+          && request.resource.data.lateAfter is string && request.resource.data.lateAfter.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
       }
       // Quiet hours for phone notifications (feature 150). settings/pushQuiet: on, and the start and end of the quiet window as HH:MM India time.
       // The window may cross midnight. The server holds notices and fee reminders sent inside it and delivers them when it ends.

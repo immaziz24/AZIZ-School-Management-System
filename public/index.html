@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-112"><link rel="modulepreload" href="./platform.mjs?v=batch-110"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-113"><link rel="modulepreload" href="./platform.mjs?v=batch-110"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -311,6 +311,22 @@
           <thead><tr><th>Teacher</th><th>Days at school</th><th>Days marked by principal</th><th>Late days</th><th>Hours worked</th><th>Overtime</th><th>Salary record</th><th>Check</th></tr></thead>
           <tbody id="hours-body"></tbody>
         </table>
+      </section>
+      <section id="biometric-import" aria-labelledby="biometric-import-title" hidden>
+        <h3 id="biometric-import-title">Fingerprint Machine Import</h3>
+        <p>Most fingerprint machines can export their punches (CSV, TXT or DAT) to a USB stick. Type each teacher's number from the machine, then upload the file. AZIZ marks a teacher Present for each day with a punch, or Late if the first punch is after the late time. Days that already have a record are never changed, and nobody is marked absent. AZIZ cannot connect to the machine directly. Each line of the file needs the machine number first, then a date and time.</p>
+        <p id="biometric-status" role="status"></p>
+        <form id="biometric-map-form">
+          <table>
+            <thead><tr><th>Teacher</th><th>Number on the machine</th></tr></thead>
+            <tbody id="biometric-map-body"></tbody>
+          </table>
+          <p><label>Late after <input id="biometric-late" type="time" value="09:15"></label></p>
+          <button type="submit">Save numbers</button>
+        </form>
+        <p><label>Punch file <input id="biometric-file" type="file" accept=".csv,.txt,.dat,.log"></label></p>
+        <p><button id="biometric-preview" type="button">Preview</button> <button id="biometric-apply" type="button" disabled>Apply to staff attendance</button></p>
+        <ul id="biometric-preview-list"></ul>
       </section>
       <section id="staff-attendance" aria-labelledby="staff-attendance-title" hidden>
         <h3 id="staff-attendance-title">Staff Attendance</h3>
@@ -847,6 +863,12 @@
           <button type="submit">Add route</button>
         </form>
         <ul id="routes-list"></ul>
+      </section>
+      <section id="bus-tracking" aria-labelledby="bus-tracking-title" hidden>
+        <h3 id="bus-tracking-title">Bus Tracking</h3>
+        <p>Give each driver a private link. The driver opens it on a phone and presses Start sharing; parents of children on that route then see where the bus is. It works only while the driver keeps the page open with the screen on.</p>
+        <p id="bus-status" role="status"></p>
+        <ul id="bus-list"></ul>
       </section>
       <section id="riders" aria-labelledby="riders-title" hidden>
         <h3 id="riders-title">Transport Riders</h3>
@@ -1965,6 +1987,11 @@
         <p id="portal-live-status" role="status"></p>
         <ul id="portal-live-list"></ul>
       </section>
+      <section id="portal-bus" aria-labelledby="portal-bus-title" hidden>
+        <h3 id="portal-bus-title">Where is the bus?</h3>
+        <p id="portal-bus-status" role="status"></p>
+        <div id="portal-bus-view"></div>
+      </section>
       <section id="portal-timetable" aria-labelledby="portal-timetable-title" hidden>
         <h3 id="portal-timetable-title">Timetable</h3>
         <p id="portal-timetable-status" role="status"></p>
@@ -2335,7 +2362,7 @@
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-112');
+      await import('./sign-in.mjs?v=batch-113');
       await import('./platform.mjs?v=batch-110');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
