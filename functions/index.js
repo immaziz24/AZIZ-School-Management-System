@@ -6072,6 +6072,31 @@ function dmOverview({ requests, map, checks, nowMs }) {
 }
 // --- domain health rules end ---
 
+// Custom domain steps (feature 067). Tells a school owner exactly which DNS records to add at their domain provider. Nothing is changed anywhere;
+// the platform's own public address is looked up at the moment of asking, so the steps never go stale.
+const DM_SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'nic', 'res']);
+function dmInstructions(domain, ips) {
+  const base = DM_BASES[0]; const labels = String(domain).split('.');
+  const apex = labels.length === 2 || (labels.length === 3 && DM_SECOND_LEVEL.has(labels[1]) && labels[2].length === 2);
+  const addresses = [...new Set((ips || []).map(String).filter(dmIsPublicIp))].sort();
+  const records = apex ? addresses.map((value) => ({ type: 'A', host: '@', value })) : [{ type: 'CNAME', host: labels[0], value: base }];
+  const where = apex ? 'the main address of your domain (the "@" or "root" record)' : 'the name "' + labels[0] + '"';
+  const steps = ['Sign in to the company where you bought ' + domain + ' and open its DNS settings.',
+    records.length ? 'Remove any old ' + (apex ? 'A' : 'CNAME') + ' record that already exists for ' + where + ', then add ' + (records.length > 1 ? 'these ' + records.length + ' records' : 'this record') + ': ' + records.map((r) => r.type + ' ' + r.host + ' -> ' + r.value).join('; ') + '.'
+      : 'We could not find our address just now. Ask support for the records to add, then try again in a few minutes.',
+    'Save. DNS can take from a few minutes to a day to spread. Do not delete the records afterwards.',
+    'Tell support (or wait): the secure certificate is switched on and the page opens at https://' + domain + ' once the records are found.'];
+  return { domain, kind: apex ? 'apex' : 'subdomain', records, steps };
+}
+exports.getDomainInstructions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await requireOwner(request);
+  const domain = dmTrim((request.data || {}).domain);
+  if (!/^[a-z0-9]([a-z0-9.-]{0,98}[a-z0-9])?[.][a-z]{2,20}$/.test(domain)) throw new HttpsError('invalid-argument', 'Type a domain such as school.example.com.');
+  if (DM_BASES.some((b) => domain === b || domain.endsWith('.' + b))) throw new HttpsError('invalid-argument', 'That address belongs to the platform. Ask support for a subdomain instead.');
+  let ips = []; try { ips = await require('dns').promises.resolve4(DM_BASES[0]); } catch { ips = []; }
+  return dmInstructions(domain, ips);
+});
+
 // Looks up DNS and the certificate for one address. It only ever connects to a PUBLIC address it has just looked up, on port 443, so a stored name can never be used to reach a private network.
 async function probeDomain(host, nowMs) {
   const dns = require('dns').promises; const tlsMod = require('tls'); const attempt = async (fn) => { try { return await fn(); } catch { return []; } };

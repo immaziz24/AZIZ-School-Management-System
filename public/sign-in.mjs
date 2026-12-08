@@ -5,6 +5,7 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
+import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
 import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
   HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
@@ -2654,9 +2655,19 @@ async function takeSelfie(ctx) {
     checkinSelfieVideo.srcObject = stream;
     checkinSelfieVideo.hidden = false;
     await checkinSelfieVideo.play();
-    for (let count = 3; count >= 1; count--) {
-      checkinStatus.textContent = 'Look at the camera. Taking the photo in ' + count + '.';
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Basic movement check (feature 131): a few small frames are compared while the countdown runs. It only adds a note for the reviewer.
+    const sampler = document.createElement('canvas');
+    sampler.width = 32;
+    sampler.height = 32;
+    const samplerContext = sampler.getContext('2d', { willReadFrequently: true });
+    const frames = [];
+    for (let step = 0; step < MOTION_FRAMES; step++) {
+      checkinStatus.textContent = 'Look at the camera and move your head a little. Taking the photo in ' + Math.ceil((MOTION_FRAMES - step) / 2) + '.';
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (checkinSelfieVideo.videoWidth > 0) {
+        samplerContext.drawImage(checkinSelfieVideo, 0, 0, 32, 32);
+        frames.push(greyFrame(samplerContext.getImageData(0, 0, 32, 32).data));
+      }
     }
     const side = Math.min(checkinSelfieVideo.videoWidth, checkinSelfieVideo.videoHeight);
     if (!(side > 0)) throw new Error('camera not ready');
@@ -2672,7 +2683,7 @@ async function takeSelfie(ctx) {
     context.fillText(schoolDay(ctx.loc) + ' ' + schoolTime(ctx.loc).slice(0, 5), 4, 195);
     for (const quality of [0.6, 0.45, 0.3]) {
       const photo = canvas.toDataURL('image/jpeg', quality);
-      if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= 38000) return photo;
+      if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= 38000) { const motion = motionScore(frames); return { photo, motion, liveness: livenessVerdict(motion) }; }
     }
     throw new Error('photo too large');
   } finally {
@@ -2725,15 +2736,15 @@ async function attemptCheckin(kind) {
     const day = schoolDay(ctx.loc);
     const id = day + '_' + ctx.uid + '_' + kind;
     if (ctx.loc.selfieRequired) {
-      let photo;
+      let taken;
       try {
-        photo = await takeSelfie(ctx);
+        taken = await takeSelfie(ctx);
       } catch {
         if (request === schoolRequest) checkinStatus.textContent = 'Could not take the selfie. Allow camera access for this site and try again. If the camera does not work, use Missed Check-in to tell the principal.';
         return;
       }
       checkinStatus.textContent = 'Saving your selfie.';
-      await setDoc(doc(ctx.schoolRef, 'staffSelfies', id), { staffUid: ctx.uid, date: day, kind, photo, at: serverTimestamp() });
+      await setDoc(doc(ctx.schoolRef, 'staffSelfies', id), { staffUid: ctx.uid, date: day, kind, photo: taken.photo, motion: taken.motion, liveness: taken.liveness, at: serverTimestamp() });
     }
     await setDoc(doc(ctx.schoolRef, 'staffCheckins', id),
       { staffUid: ctx.uid, date: day, kind, at: serverTimestamp(), lat: latitude, lng: longitude, accuracy: Math.round(accuracy * 10) / 10, status: 'verified',
@@ -2873,7 +2884,10 @@ async function renderCheckins() {
               image.alt = 'Selfie at ' + kind;
               image.width = 100;
               image.height = 100;
-              button.replaceWith(image);
+              const note = document.createElement('small');
+              note.textContent = ' ' + livenessNote(photo.data().liveness);
+              if (photo.data().liveness === 'still') note.style.color = '#b3261e';
+              button.replaceWith(image, note);
             } else button.replaceWith(document.createTextNode('No ' + kind + ' selfie'));
           } catch {
             button.disabled = false;

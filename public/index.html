@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-107"><link rel="modulepreload" href="./platform.mjs?v=batch-95"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-109"><link rel="modulepreload" href="./platform.mjs?v=batch-108"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -2160,7 +2160,10 @@
       <form id="domain-form" class="owner-only">
         <p><label>Domain <input name="domain" required maxlength="100" placeholder="school.example.com"></label></p>
         <button type="submit">Request domain</button>
+        <button id="domain-help" type="button">Show the DNS records to add</button>
       </form>
+      <p id="domain-help-status" role="status"></p>
+      <ol id="domain-help-list"></ol>
       <ul id="domain-list"></ul>
       <h3>Ask for more storage</h3>
       <p>Running out of space? Ask for extra storage. AZIZ support approves the request and raises your limit.</p>
@@ -2308,8 +2311,8 @@
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-107');
-      await import('./platform.mjs?v=batch-95');
+      await import('./sign-in.mjs?v=batch-109');
+      await import('./platform.mjs?v=batch-108');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
       console.error(error);

@@ -353,6 +353,20 @@ $('#domain-form').addEventListener('submit', (event) => {
     await loadDomains();
   }, 'Requested. Support will tell you which DNS records to add.');
 });
+// Custom domain steps (feature 067): the exact DNS records to add, worked out on the server from the platform's own address.
+async function showDomainSteps(domain) {
+  const status = $('#domain-help-status'); const list = $('#domain-help-list');
+  list.replaceChildren();
+  if (!domain) { status.textContent = 'Type the domain first.'; return; }
+  status.textContent = 'Working it out.';
+  try {
+    const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+    const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'getDomainInstructions')({ domain })).data;
+    for (const line of r.steps) { const item = document.createElement('li'); item.textContent = line; list.append(item); }
+    status.textContent = 'For ' + r.domain + ' (' + (r.kind === 'apex' ? 'main address' : 'subdomain') + '):';
+  } catch (error) { status.textContent = error?.code === 'functions/invalid-argument' ? error.message : 'Could not get the steps. Check the functions are deployed.'; }
+}
+$('#domain-help').addEventListener('click', () => showDomainSteps(String(new FormData($('#domain-form')).get('domain') ?? '').trim().toLowerCase()));
 async function loadData() {
   try {
     const found = await getDocs(collection(schoolRef, 'dataRequests'));

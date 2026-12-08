@@ -1641,7 +1641,8 @@ service cloud.firestore {
       match /staffSelfies/{docId} {
         allow get: if sensitiveAuth(schoolId);
         allow create, update: if isActiveTeacher()
-          && keysAll(['staffUid', 'date', 'kind', 'photo', 'at']) && request.resource.data.size() == 5
+          && keysAll(['staffUid', 'date', 'kind', 'photo', 'at']) && keysOnly(['staffUid', 'date', 'kind', 'photo', 'at', 'motion', 'liveness'])
+          && optInt(nd(), 'motion', 0, 100) && optIn(nd(), 'liveness', ['moved', 'still'])
           && request.resource.data.staffUid == request.auth.uid
           && request.resource.data.kind in ['in', 'out']
           && request.resource.data.date == checkinDay(get(/databases/$(database)/documents/schools/$(schoolId)/settings/location).data)
