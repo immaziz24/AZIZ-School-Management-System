@@ -38,6 +38,7 @@ const DEFAULT_LIMITS = {
   'ai-draft': { max: 20, windowMs: HOUR },
   'benchmark': { max: 10, windowMs: HOUR },
   'institution-actions': { max: 1500, windowMs: HOUR },
+  'auid-check': { max: 20, windowMs: HOUR }, // AZIZ One ECO027: exact-ID checks, counted per account
 };
 // The platform may raise or lower a limit for every school (defaults) or for one school (schools). Anything not a whole number of 1 or more is ignored.
 function limitFor(overrides, schoolId, bucket) {
@@ -71,8 +72,9 @@ function makeGate({ db, logger, now = () => Date.now() }) {
   async function takeRate(schoolId, bucket) {
     const limit = limitFor(await overrides(), schoolId, bucket);
     if (!limit) return { ok: true, retryAfterMs: 0 };
-    // An institution account (coaching or tuition) is counted as 'inst:<id>' and kept under its own record.
-    const ref = db.doc((schoolId.startsWith('inst:') ? 'institutions/' + schoolId.slice(5) : 'schools/' + schoolId) + '/rateLimits/' + bucket);
+    // An institution account (coaching or tuition) is counted as 'inst:<id>' and kept under its own record; one person is 'user:<uid>'.
+    const home = schoolId.startsWith('inst:') ? 'institutions/' + schoolId.slice(5) : schoolId.startsWith('user:') ? 'userRates/' + schoolId.slice(5) : 'schools/' + schoolId;
+    const ref = db.doc(home + '/rateLimits/' + bucket);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const out = decide(snap.exists ? snap.data() : null, now(), limit);

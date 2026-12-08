@@ -8641,6 +8641,12 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
   return target.run({ ...request, data: d.args && typeof d.args === 'object' ? d.args : {} });
 });
 
+// ---- AZIZ One: AZIZ ID (Mark 01 Phase 02, ECO019, ECO025, ECO027). See auid.js and auidapi.js ----
+// The names start with 'institution', so the institution pages reach them through institutionApi above.
+const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
+exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
+exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
+
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
 // webhook below. A charge marks the school's renewal invoice paid, so the nightly billing job moves the renewal date on. A failed
