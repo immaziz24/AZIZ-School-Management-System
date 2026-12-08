@@ -669,6 +669,26 @@ service cloud.firestore {
       // teacher writes, and may correct a mark at any time while the year is open. The owner
       // reads and reviews every mark. A linked student or parent reads only that student's marks
       // (query by studentId). Records are never deleted.
+      // Live classes (138). liveClasses/{id}: the teacher of the class (or the owner) schedules one; the class's families and staff read them;
+      // only the recording link can be added later, by the person who made it or the owner.
+      match /liveClasses/{liveId} {
+        allow get, list: if (isStaffViewer(schoolId)
+          || teachesClass(resource.data.classId) || classTeacherOf(resource.data.classId)
+          || familyInClass(resource.data.classId));
+        allow create: if request.auth != null
+          && id30(liveId)
+          && validLive(nd())
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.at == request.time
+          && classExists(schoolId, request.resource.data.classId)
+          && (isSchoolOwner(schoolId)
+            || teachesClass(request.resource.data.classId) || classTeacherOf(request.resource.data.classId));
+        allow update: if validLive(nd())
+          && onlyChanges(['recording'])
+          && (isSchoolOwner(schoolId) || resource.data.createdBy == request.auth.uid);
+        allow delete: if (isSchoolOwner(schoolId)
+          || (isActiveTeacher() && resource.data.createdBy == request.auth.uid));
+      }
       match /attendance/{attendanceId} {
         allow get, list: if (isStaffViewer(schoolId) || classTeacherOf(resource.data.classId)
           || familyOwns(resource.data.studentId));
@@ -3427,6 +3447,21 @@ service cloud.firestore {
         && item.createdBy is string
         && optionalText(item, 'feedback', 500)
         && optDate(item, 'feedbackAt');
+    }
+
+    // Live classes (feature 138). A scheduled online class for one class: a title, a time, a join link and, later, a recording link.
+    function validLive(item) {
+      return item.keys().hasOnly(['title', 'classId', 'date', 'start', 'minutes', 'link', 'recording', 'createdBy', 'at'])
+        && item.keys().hasAll(['title', 'classId', 'date', 'start', 'minutes', 'link', 'createdBy', 'at'])
+        && textLen(item.title, 1, 100)
+        && idText(item.classId)
+        && item.date is string && item.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && item.start is string && item.start.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && intIn(item.minutes, 10, 240)
+        && item.link is string && item.link.size() <= 300
+        && item.link.matches('https://(meet\\.jit\\.si|meet\\.google\\.com|([a-z0-9-]+\\.)?zoom\\.us|teams\\.microsoft\\.com|teams\\.live\\.com)/[^ ]{1,250}')
+        && (!item.keys().hasAny(['recording']) || (item.recording is string && item.recording.size() <= 300 && item.recording.matches('https://[^ ]{4,280}')))
+        && item.createdBy is string;
     }
 
     function validAssessment(item) {

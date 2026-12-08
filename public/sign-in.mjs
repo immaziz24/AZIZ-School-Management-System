@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
-import { interventionFor, interventionText, similarPairs, pairLine } from './gapfix7.mjs?v=gf7-1';
+import { interventionFor, interventionText, similarPairs, pairLine, liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from './gapfix7.mjs?v=gf7-2';
 import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
   HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
@@ -1466,6 +1466,7 @@ async function loadPortal(tools, request) {
     loadPortalAlerts(tools, request, studentId);
     loadPortalEvents(tools, request, studentId);
     loadPortalCoursework(tools, request, studentId);
+    loadPortalLive(tools, request, studentId);
     loadPortalLeave(tools, request, studentId);
     portalHome = { att: null, pending: null, avg: null, subjects: null, due: null, today: [], homework: [], upcoming: [], name: '', classId: '', section: '', roll: '', admissionNo: '', photo: '' };
     renderPortalHome();
@@ -11512,7 +11513,7 @@ onAuthStateChanged(auth, async (user) => {
         .then((found) => found.docs.map((record) => record.id)).catch(() => []);
       const isClassTeacher = myClassIds.length > 0;
       if (request !== schoolRequest) return;
-      for (const id of ['my-attendance', 'leave-request', 'teacher-homework', 'teacher-timetable', 'teacher-calendar', 'teacher-cover',
+      for (const id of ['my-attendance', 'leave-request', 'teacher-homework', 'teacher-live', 'teacher-timetable', 'teacher-calendar', 'teacher-cover',
         'teacher-lessons', 'teacher-notices', 'teacher-submissions', 'teacher-assessments', 'teacher-requests']) document.querySelector('#' + id).hidden = false;
       attMarkSection.hidden = !isClassTeacher;
       teacherStudentLeaveSection.hidden = !isClassTeacher;
@@ -11528,6 +11529,7 @@ onAuthStateChanged(auth, async (user) => {
         loadMyDispute(request, schoolRef, user.uid),
         loadMyLeave(request, schoolRef, user.uid),
         loadTeacherNotices(request, schoolRef, user.uid),
+        loadTeacherLive(request),
         loadTeacherHomework(request),
         loadTeacherMaterials(request),
         loadTeacherTimetable(request, schoolRef, user.uid),
@@ -12657,3 +12659,90 @@ document.querySelector('#teacher-similar')?.addEventListener('click', () => {
   for (const pair of pairs) { const item = document.createElement('li'); item.textContent = pairLine(pair); list.append(item); }
   status.textContent = pairs.length ? pairs.length + ' pair(s) look alike. Talk to the students before you decide anything: friends often study together.' : 'No two answers look alike. Very short answers (under 8 words) are not compared.';
 });
+
+// Feature 138: live classes. The teacher schedules one for the class; the class's students and parents see it and join with one click.
+const liveRow = (record) => ({ id: record.id, ...record.data() });
+function liveLine(item, nowMs) {
+  const state = liveState(item, nowMs);
+  return liveStateLabel(state) + ' - ' + item.title + ' - ' + item.date + ' at ' + item.start + ' for ' + item.minutes + ' min';
+}
+function liveAnchor(url, text) {
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = text; return a;
+}
+async function loadTeacherLive(request) {
+  const context = teacherHomework;
+  const list = document.querySelector('#teacher-live-list'); const status = document.querySelector('#teacher-live-status');
+  if (!context || !list) return;
+  const { collection, query, where, getDocsFromServer, doc, updateDoc, deleteDoc } = firestoreTools;
+  status.textContent = 'Loading live classes.';
+  try {
+    const found = await getDocsFromServer(query(collection(context.schoolRef, 'liveClasses'), where('classId', '==', context.classId)));
+    if (request !== schoolRequest || context !== teacherHomework) return;
+    const nowMs = Date.now(); list.replaceChildren();
+    for (const item of sortLive(found.docs.map(liveRow), nowMs)) {
+      const li = document.createElement('li'); li.append(liveLine(item, nowMs) + ' ');
+      if (liveState(item, nowMs) !== 'ended') li.append(liveAnchor(item.link, 'Open the class'));
+      if (item.recording) li.append(' ', liveAnchor(item.recording, 'Watch the recording'));
+      if (item.createdBy === context.uid) {
+        const rec = document.createElement('button'); rec.type = 'button'; rec.textContent = item.recording ? 'Change recording link' : 'Add recording link';
+        rec.addEventListener('click', async () => {
+          const link = (prompt('Paste the recording link (https://...):', item.recording ?? '') ?? '').trim();
+          if (!link) return;
+          const check = validLive({ ...item, recording: link });
+          if (!check.ok) { status.textContent = check.errors.recording || 'That link cannot be saved.'; return; }
+          try { await updateDoc(doc(context.schoolRef, 'liveClasses', item.id), { recording: link }); } catch { status.textContent = 'Could not save the link. Try again.'; return; }
+          await loadTeacherLive(request);
+        });
+        const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
+        del.addEventListener('click', async () => {
+          if (!confirm('Delete this live class?')) return;
+          try { await deleteDoc(doc(context.schoolRef, 'liveClasses', item.id)); } catch { status.textContent = 'Could not delete. Try again.'; return; }
+          await loadTeacherLive(request);
+        });
+        li.append(' ', rec, ' ', del);
+      }
+      list.append(li);
+    }
+    status.textContent = found.docs.length ? '' : 'No live classes yet. Schedule one below.';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load live classes. Try again.'; }
+}
+document.querySelector('#live-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const context = teacherHomework; const status = document.querySelector('#teacher-live-status');
+  if (!context || context.busy) { status.textContent = 'You need a class and subject assigned first.'; return; }
+  const f = new FormData(event.currentTarget);
+  const own = String(f.get('link') ?? '').trim();
+  const token = liveToken(crypto.getRandomValues(new Uint8Array(12)));
+  const link = own || liveLink(liveRoom(context.schoolRef.id, token));
+  const check = validLive({ title: f.get('title'), classId: context.classId, date: f.get('date'), start: f.get('start'), minutes: f.get('minutes'), link });
+  if (!check.ok) { status.textContent = Object.values(check.errors)[0]; return; }
+  context.busy = true;
+  try {
+    const { doc, setDoc, serverTimestamp } = firestoreTools;
+    const id = 'L' + Date.now().toString(36) + token.slice(0, 5);
+    await setDoc(doc(context.schoolRef, 'liveClasses', id), { ...check.clean, createdBy: context.uid, at: serverTimestamp() });
+    event.currentTarget.reset(); status.textContent = 'Scheduled. Students and parents of the class can now see it.';
+  } catch { status.textContent = 'Could not schedule the class. Try again.'; } finally { context.busy = false; }
+  await loadTeacherLive(schoolRequest);
+});
+async function loadPortalLive(tools, request, studentId) {
+  const section = document.querySelector('#portal-live'); const list = document.querySelector('#portal-live-list'); const status = document.querySelector('#portal-live-status');
+  if (!section) return;
+  const { schoolRef, collection, getDocsFromServer, query, where } = tools;
+  section.hidden = false; status.textContent = 'Loading live classes.';
+  try {
+    const placements = await getDocsFromServer(query(collection(schoolRef, 'enrollments'), where('studentId', '==', studentId)));
+    const latest = placements.docs.map((record) => record.data()).sort((a, b) => b.yearId.localeCompare(a.yearId))[0];
+    const found = latest ? await getDocsFromServer(query(collection(schoolRef, 'liveClasses'), where('classId', '==', latest.classId))) : { docs: [] };
+    if (request !== schoolRequest) return;
+    const nowMs = Date.now(); list.replaceChildren();
+    for (const item of sortLive(found.docs.map(liveRow), nowMs).slice(0, 20)) {
+      const li = document.createElement('li'); li.append(liveLine(item, nowMs) + ' ');
+      const state = liveState(item, nowMs);
+      if (state !== 'ended') li.append(liveAnchor(item.link, state === 'live' ? 'Join now' : 'Join link (opens when the class starts)'));
+      if (item.recording) li.append(' ', liveAnchor(item.recording, 'Watch the recording'));
+      list.append(li);
+    }
+    status.textContent = list.children.length ? '' : 'No live classes are scheduled for your class.';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load live classes. Try again.'; }
+}

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { interventionFor, interventionText, wordsOf, runsOf, similarity, similarPairs, pairLine, SIM_MIN_WORDS, SIM_FLAG } from '../public/gapfix7.mjs';
+import { interventionFor, interventionText, wordsOf, runsOf, similarity, similarPairs, pairLine, SIM_MIN_WORDS, SIM_FLAG,
+  liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from '../public/gapfix7.mjs';
 
 test('154: low attendance alone gives a call to the family', () => {
   const s = interventionFor({ attPct: 70, marksPct: 80, overdue: 0, trend: null });
@@ -77,10 +78,67 @@ test('140: pairs are only for different students on the same homework, highest f
 test('wiring: the risk board, the copied-answers button and the version tags are in place', () => {
   const js = readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(js.includes("from './gapfix7.mjs?v=gf7-1'"));
+  assert.ok(js.includes("from './gapfix7.mjs?v=gf7-2'"));
   assert.ok(js.includes('advice: interventionText('));
   assert.ok(js.includes("document.querySelector('#teacher-similar')"));
   for (const id of ['teacher-similar', 'teacher-similar-status', 'teacher-similar-list']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(html.includes('<th>Suggested next steps</th>'));
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-111/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-112/g) || []).length, 2);
+});
+
+test('138: a room name has a long random part and a safe shape', () => {
+  const token = liveToken(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
+  assert.equal(token.length, 12); assert.match(token, /^[a-z0-9]{12}$/);
+  assert.equal(liveRoom('ABCD School!', token), 'aziz-abcdschool-' + token);
+  assert.equal(liveRoom('', token), 'aziz-school-' + token);
+  assert.equal(liveLink('aziz-x-1'), 'https://meet.jit.si/aziz-x-1');
+  assert.notEqual(liveToken(new Uint8Array(12).fill(7)), liveToken(new Uint8Array(12).fill(8)));
+});
+
+const good = { title: 'Maths revision', classId: 'c1', date: '2027-01-12', start: '10:00', minutes: 40, link: 'https://meet.jit.si/aziz-x-abc' };
+test('138: a live class is checked before it is saved', () => {
+  assert.equal(validLive(good).ok, true);
+  assert.equal(validLive({ ...good, minutes: '45' }).clean.minutes, 45, 'minutes typed in a form are numbers');
+  for (const link of ['https://us02web.zoom.us/j/123456789', 'https://zoom.us/j/1', 'https://meet.google.com/abc-defg-hij', 'https://teams.microsoft.com/l/meetup-join/x']) assert.equal(validLive({ ...good, link }).ok, true, link);
+  for (const link of ['', 'http://meet.jit.si/x', 'https://evil.example.com/x', 'https://meet.jit.si.evil.example.com/x', 'https://notzoom.us/x', 'javascript:alert(1)']) assert.equal(validLive({ ...good, link }).ok, false, link);
+  assert.equal(validLive({ ...good, title: '  ' }).ok, false); assert.equal(validLive({ ...good, title: 'x'.repeat(101) }).ok, false);
+  assert.equal(validLive({ ...good, date: '12/01/2027' }).ok, false); assert.equal(validLive({ ...good, start: '24:00' }).ok, false);
+  assert.equal(validLive({ ...good, minutes: 9 }).ok, false); assert.equal(validLive({ ...good, minutes: 241 }).ok, false); assert.equal(validLive({ ...good, minutes: 40.5 }).ok, false);
+  assert.equal(validLive({ ...good, classId: 'Bad Id' }).ok, false);
+  assert.equal(validLive({ ...good, recording: 'https://youtu.be/abc' }).clean.recording, 'https://youtu.be/abc');
+  assert.equal(validLive({ ...good, recording: 'http://x.example.com/rec' }).ok, false);
+  assert.equal('recording' in validLive(good).clean, false);
+  assert.equal(validLive(null).ok, false);
+});
+
+test('138: upcoming, live and ended use India time', () => {
+  const at = (iso) => Date.parse(iso);
+  const cls = { date: '2027-01-12', start: '10:00', minutes: 40 }; // 10:00 IST = 04:30 UTC
+  assert.equal(liveState(cls, at('2027-01-12T04:00:00Z')), 'upcoming');
+  assert.equal(liveState(cls, at('2027-01-12T04:19:00Z')), 'upcoming', 'more than 10 minutes before');
+  assert.equal(liveState(cls, at('2027-01-12T04:21:00Z')), 'live', 'the join link opens 10 minutes early');
+  assert.equal(liveState(cls, at('2027-01-12T05:10:00Z')), 'live', 'exactly at the end');
+  assert.equal(liveState(cls, at('2027-01-12T05:11:00Z')), 'ended');
+  assert.equal(liveState({ date: 'x', start: 'y', minutes: 1 }, 0), 'ended'); assert.equal(liveState(null, 0), 'ended');
+  assert.equal(liveStateLabel('live'), 'Live now'); assert.equal(liveStateLabel('upcoming'), 'Upcoming'); assert.equal(liveStateLabel('ended'), 'Ended');
+});
+
+test('138: the list shows live first, then coming ones soonest first, then finished ones newest first', () => {
+  const now = Date.parse('2027-01-12T04:40:00Z');
+  const mk = (id, date, start) => ({ id, date, start, minutes: 40 });
+  const order = sortLive([mk('old1', '2027-01-05', '10:00'), mk('later', '2027-01-20', '10:00'), mk('now', '2027-01-12', '10:00'), mk('old2', '2027-01-08', '10:00'), mk('soon', '2027-01-13', '10:00')], now).map((x) => x.id);
+  assert.deepEqual(order, ['now', 'soon', 'later', 'old2', 'old1']);
+});
+
+test('138: wiring - the screens, the rules and the backup list are in place', () => {
+  const js = readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  const fn = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  for (const id of ['teacher-live', 'live-form', 'teacher-live-list', 'teacher-live-status', 'portal-live', 'portal-live-list', 'portal-live-status']) assert.ok(html.includes('id="' + id + '"'), id);
+  assert.ok(js.includes('loadTeacherLive(request),') && js.includes('loadPortalLive(tools, request, studentId);'));
+  assert.ok(js.includes("'teacher-homework', 'teacher-live',"));
+  assert.ok(rules.includes('match /liveClasses/{liveId}') && rules.includes('function validLive(item)'));
+  assert.ok(/BACKUP_COLLECTIONS = \[[^\]]*"liveClasses"/.test(fn), 'live classes are in the nightly backup');
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-112/g) || []).length, 2);
 });

@@ -65,3 +65,50 @@ export function similarPairs(subs, limit = SIM_FLAG) {
   return out.sort((x, y) => y.pct - x.pct || x.title.localeCompare(y.title) || x.a.localeCompare(y.a));
 }
 export const pairLine = (p) => p.a + ' and ' + p.b + ' on "' + p.title + '": ' + p.pct + '% of the shorter answer appears in the other' + (p.pct >= 95 ? ' (almost all of it matches)' : '') + '.';
+
+// ---------- 138: online live classes ----------
+// A free video room link is made for the class (no account needed), or the teacher pastes a Google Meet, Zoom or Teams link.
+// AZIZ does not host video or store recordings: the teacher adds the recording link afterwards.
+const LIVE_LINK = /^https:\/\/(meet\.jit\.si|meet\.google\.com|([a-z0-9-]+\.)?zoom\.us|teams\.microsoft\.com|teams\.live\.com)\/\S{1,250}$/;
+const RECORDING_LINK = /^https:\/\/[^\s]{4,280}$/;
+export const LIVE_EARLY_MIN = 10;
+
+export const liveToken = (bytes) => Array.from(bytes).slice(0, 12).map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+// The room name has a long random part, so only people given the link can guess it.
+export function liveRoom(schoolId, token) {
+  const school = String(schoolId ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'school';
+  return 'aziz-' + school + '-' + String(token ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+}
+export const liveLink = (room) => 'https://meet.jit.si/' + room;
+
+export function validLive(f) {
+  const x = f || {}; const errors = {};
+  const title = String(x.title ?? '').trim();
+  if (title.length < 1 || title.length > 100) errors.title = 'Give the class a title (up to 100 characters).';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date ?? '')) || Number.isNaN(Date.parse(x.date))) errors.date = 'Choose the date.';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x.start ?? ''))) errors.start = 'Choose the start time.';
+  const minutes = Number(x.minutes);
+  if (!Number.isInteger(minutes) || minutes < 10 || minutes > 240) errors.minutes = 'Length must be 10 to 240 minutes.';
+  if (!/^[a-z0-9-]{1,20}$/.test(String(x.classId ?? ''))) errors.classId = 'Choose a class.';
+  if (!LIVE_LINK.test(String(x.link ?? ''))) errors.link = 'Use a meet.jit.si, Google Meet, Zoom or Teams link (https).';
+  if (x.recording !== undefined && x.recording !== '' && !RECORDING_LINK.test(String(x.recording))) errors.recording = 'The recording link must start with https://.';
+  const clean = { title, classId: x.classId, date: x.date, start: x.start, minutes, link: String(x.link ?? '').trim() };
+  if (x.recording) clean.recording = String(x.recording).trim();
+  return { ok: Object.keys(errors).length === 0, errors, clean };
+}
+
+// upcoming (more than 10 minutes away), live (from 10 minutes before the start to the end), or ended. Times are India time.
+export function liveState(live, nowMs) {
+  const start = Date.parse(String(live && live.date) + 'T' + String(live && live.start) + ':00+05:30');
+  const minutes = Number(live && live.minutes);
+  if (!Number.isFinite(start) || !(minutes > 0)) return 'ended';
+  if (nowMs < start - LIVE_EARLY_MIN * 60000) return 'upcoming';
+  return nowMs <= start + minutes * 60000 ? 'live' : 'ended';
+}
+export const liveStateLabel = (state) => (state === 'live' ? 'Live now' : state === 'upcoming' ? 'Upcoming' : 'Ended');
+// Newest first for finished classes, soonest first for the rest; live ones lead.
+export function sortLive(list, nowMs) {
+  const rank = { live: 0, upcoming: 1, ended: 2 };
+  const key = (l) => l.date + 'T' + l.start;
+  return [...list].sort((a, b) => { const sa = liveState(a, nowMs); const sb = liveState(b, nowMs); if (sa !== sb) return rank[sa] - rank[sb]; return sa === 'ended' ? (key(a) < key(b) ? 1 : -1) : (key(a) < key(b) ? -1 : 1); });
+}
