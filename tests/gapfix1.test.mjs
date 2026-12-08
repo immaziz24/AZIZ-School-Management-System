@@ -51,3 +51,9 @@ test('batch tag: the page loads the new school script', () => {
   assert.ok(html.includes("sign-in.mjs?v=batch-105"));
   assert.ok(!html.includes('batch-104'));
 });
+
+test('forgot password: the tuition and coaching sign-in (/app) has the link too', () => {
+  const inst = readFileSync(new URL('../public/institution.mjs', import.meta.url), 'utf8');
+  assert.match(inst, /sendPasswordResetEmail\(auth, typed\)/);
+  assert.match(inst, /id: 'forgot-password'/);
+});
