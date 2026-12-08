@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { interventionFor, interventionText, similarPairs, pairLine } from './gapfix7.mjs?v=gf7-1';
 import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
   HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
@@ -7641,8 +7642,9 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
     for (const record of marks.docs) {
       const item = record.data();
       if (item.draft === true) continue;
-      const entry = score.get(item.studentId) ?? { got: 0, max: 0 };
+      const entry = score.get(item.studentId) ?? { got: 0, max: 0, subjects: new Map() };
       entry.got += item.score; entry.max += item.maxMarks;
+      const sub = entry.subjects.get(item.subjectId) ?? { got: 0, max: 0 }; sub.got += item.score; sub.max += item.maxMarks; entry.subjects.set(item.subjectId, sub);
       score.set(item.studentId, entry);
     }
     const haveFees = feeData.structures.length > 0;
@@ -7662,7 +7664,9 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
       if (trend !== null && trend <= -20 && !(attPct !== null && attPct < 75)) signals.push('attendance falling');
       if (marksPct !== null && marksPct < 40) signals.push('exam average below 40%');
       if (overdue > 0) signals.push('fees overdue ' + rupees(overdue));
-      riskRows.push({ id: record.id, name: record.data().name, classId, attPct, marksPct, overdue, signals });
+      let weakSubject = '';
+      if (s && marksPct !== null && marksPct < 40) { let worst = 101; for (const [subjectId, sub] of s.subjects) { if (sub.max > 0 && sub.got / sub.max * 100 < worst) { worst = sub.got / sub.max * 100; weakSubject = rbSubjectName(subjectId); } } }
+      riskRows.push({ id: record.id, name: record.data().name, classId, attPct, marksPct, overdue, signals, advice: interventionText({ attPct, trend, marksPct, overdue, weakSubject }) });
       const group = byClass.get(classId) ?? { n: 0, att: [], marks: [], overdueCount: 0 };
       group.n += 1;
       if (attPct !== null) group.att.push(attPct);
@@ -7674,7 +7678,7 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
     const flagged = riskRows.filter((row) => row.signals.length).sort((a, b) => b.signals.length - a.signals.length || (a.attPct ?? 101) - (b.attPct ?? 101));
     for (const row of flagged) {
       addRow(riskBody, [row.name, row.classId ? nameOfClass(row.classId) : '-', percentText(row.attPct), percentText(row.marksPct), row.overdue ? rupees(row.overdue) : '-',
-        (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; ')]);
+        (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; '), row.advice || '-']);
     }
     riskClasses.replaceChildren();
     const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
@@ -7690,9 +7694,9 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
 });
 document.querySelector('#riskboard-csv').addEventListener('click', () => {
   if (!riskRows.length) { riskStatus.textContent = 'Press Analyse first.'; return; }
-  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals'],
+  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals', 'Suggested next steps'],
     ...riskRows.filter((row) => row.signals.length).map((row) => [row.name, row.classId ? nameOfClass(row.classId) : '', row.attPct === null ? '' : Math.round(row.attPct),
-      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; ')])]);
+      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; '), row.advice || ''])]);
 });
 
 // ---------- Batch 64 ----------
@@ -10753,6 +10757,7 @@ const assessmentSelect = document.querySelector('#assessment-select');
 const assessmentRemove = document.querySelector('#assessment-remove');
 const assessmentScoresForm = document.querySelector('#assessment-scores');
 const assessmentBody = document.querySelector('#assessment-body');
+let teacherSubmissionRows = []; // the submissions on screen, for the similarity review (feature 140)
 let teacherAssessments = []; // records of this teacher's class and subject
 let assessmentRoster = []; // { studentId, sectionName, rollNo, yearId }
 
@@ -10766,6 +10771,7 @@ async function loadTeacherSubmissions(request) {
     const saved = await getDocsFromServer(query(collection(context.schoolRef, 'submissions'), where('classId', '==', context.classId)));
     if (request !== schoolRequest || context !== teacherHomework) return;
     teacherSubmissionsList.replaceChildren();
+    teacherSubmissionRows = saved.docs.map((record) => ({ id: record.id, ...record.data() }));
     for (const record of saved.docs.sort((a, b) => b.data().submittedOn.localeCompare(a.data().submittedOn) || a.id.localeCompare(b.id))) {
       const item = record.data();
       const button = document.createElement('button');
@@ -12641,3 +12647,13 @@ async function drawBiggest() {
   } catch { if (request === schoolRequest) { biggestList.replaceChildren(); listItem(biggestList, 'Could not load the file list.'); } }
 }
 document.querySelector('#storage').addEventListener('mod-open', drawBiggest);
+
+// Feature 140: answers on the same homework that look copied from each other. A pointer for the teacher, never a verdict.
+document.querySelector('#teacher-similar')?.addEventListener('click', () => {
+  const list = document.querySelector('#teacher-similar-list'); const status = document.querySelector('#teacher-similar-status');
+  list.replaceChildren();
+  if (!teacherSubmissionRows.length) { status.textContent = 'There are no submissions to compare yet.'; return; }
+  const pairs = similarPairs(teacherSubmissionRows);
+  for (const pair of pairs) { const item = document.createElement('li'); item.textContent = pairLine(pair); list.append(item); }
+  status.textContent = pairs.length ? pairs.length + ' pair(s) look alike. Talk to the students before you decide anything: friends often study together.' : 'No two answers look alike. Very short answers (under 8 words) are not compared.';
+});
