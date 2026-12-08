@@ -4,25 +4,25 @@
 const crypto = require('crypto');
 
 const SCHOOL_ID = /^[A-Za-z0-9_-]{1,60}$/;
-const CYCLES = [1, 3, 12];
+const CYCLES = [1, 3, 6, 12];
 const MAX_INR = 10000000;
 
 const cycleOf = (billing) => (CYCLES.includes(Number(billing && billing.cycleMonths)) ? Number(billing.cycleMonths) : 1);
 
 // Razorpay allows a repeat count; these keep the subscription running for about ten years.
-const totalCount = (cycle) => (cycle === 12 ? 10 : cycle === 3 ? 40 : 120);
+const totalCount = (cycle) => (cycle === 12 ? 10 : cycle === 6 ? 20 : cycle === 3 ? 40 : 120);
 
 // The plan the school pays for: the monthly price times the months one invoice covers. Amounts are whole rupees, Razorpay wants paise.
-function planBody(billing, schoolName) {
+function planBody(billing, schoolName, agreedInr) {
   const b = billing || {};
   const price = Math.round(Number(b.monthlyPrice));
   if (b.status !== 'active') return { ok: false, error: 'Only an active plan can be renewed automatically.' };
   if (b.autoBilling !== true) return { ok: false, error: 'Automatic billing is not switched on for your school yet. Ask AZIZ support to switch it on first.' };
   if (!(price > 0)) return { ok: false, error: 'Your plan has no price yet. Ask AZIZ support.' };
   const cycle = cycleOf(b);
-  const amountInr = price * cycle;
+  const amountInr = agreedInr > 0 ? Math.round(agreedInr) : price * cycle;
   if (amountInr > MAX_INR) return { ok: false, error: 'That amount is too large for automatic renewal.' };
-  const label = cycle === 12 ? 'yearly' : cycle === 3 ? 'quarterly' : 'monthly';
+  const label = cycle === 12 ? 'yearly' : cycle === 6 ? 'half-yearly' : cycle === 3 ? 'quarterly' : 'monthly';
   return {
     ok: true, amountInr, cycle,
     body: {
@@ -98,7 +98,7 @@ const paymentEntryId = (paymentId) => 'PAY-' + String(paymentId).replace(/_/g, '
 // What the owner sees on the Plan page. state: the autopay record or null.
 function statusLine(state) {
   const s = state || {};
-  if (s.status === 'active') return { tone: 'ok', text: 'Automatic renewal is on. Rs ' + s.amountInr + ' is charged to your card every ' + (s.cycleMonths === 12 ? 'year' : s.cycleMonths === 3 ? '3 months' : 'month') + (s.lastChargeOn ? '. Last charge: ' + s.lastChargeOn + '.' : '.') };
+  if (s.status === 'active') return { tone: 'ok', text: 'Automatic renewal is on. Rs ' + s.amountInr + ' is charged to your card every ' + (s.cycleMonths === 12 ? 'year' : s.cycleMonths === 6 ? '6 months' : s.cycleMonths === 3 ? '3 months' : 'month') + (s.lastChargeOn ? '. Last charge: ' + s.lastChargeOn + '.' : '.') };
   if (s.status === 'failed' || s.status === 'halted') return { tone: 'bad', text: 'The last card charge failed' + (s.lastFailureReason ? ' (' + s.lastFailureReason + ')' : '') + '. Pay the invoice by hand or switch auto-renewal on again with another card.' };
   if (s.status === 'created') return { tone: 'wait', text: 'Auto-renewal was started but the card step is not finished yet. You can start it again.' };
   if (s.status === 'cancelled') return { tone: 'off', text: 'Automatic renewal is off.' };

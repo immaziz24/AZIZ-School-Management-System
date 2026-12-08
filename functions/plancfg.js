@@ -6,17 +6,18 @@
 const { PLAN_IDS } = require('./terms');
 const features = require('./plan-features.json');
 
-const NUMBERS = { monthlyPrice: 10000000, yearlyPrice: 100000000, setupFee: 10000000, studentLimit: 1000000, staffLimit: 1000000, storageMb: 10000000 };
-const LABELS = { name: 'name', description: 'description', order: 'display order', monthlyPrice: 'monthly price', yearlyPrice: 'yearly price', setupFee: 'setup fee', studentLimit: 'student limit', staffLimit: 'staff limit', storageMb: 'storage (MB)', active: 'available to schools' };
+const NUMBERS = { monthlyPrice: 10000000, quarterlyPrice: 30000000, halfYearlyPrice: 60000000, yearlyPrice: 100000000, setupFee: 10000000, studentLimit: 1000000, staffLimit: 1000000, storageMb: 10000000 };
+const LABELS = { name: 'name', description: 'description', order: 'display order', monthlyPrice: 'monthly price', quarterlyPrice: 'quarterly price', halfYearlyPrice: 'half-yearly price', yearlyPrice: 'yearly price', setupFee: 'setup fee', studentLimit: 'student limit', staffLimit: 'staff limit', storageMb: 'storage (MB)', active: 'available to schools' };
 const TOTAL_FEATURES = 158;
 const KEEP_VERSIONS = 20;
-const plan = (id, order, name, monthlyPrice, yearlyPrice, setupFee, studentLimit, staffLimit, storageMb) => ({ id, name, description: '', order, monthlyPrice, yearlyPrice, setupFee, studentLimit, staffLimit, storageMb, active: false });
+const CYCLES = [[1, 'Monthly', 'monthlyPrice'], [3, 'Quarterly', 'quarterlyPrice'], [6, 'Half-yearly', 'halfYearlyPrice'], [12, 'Yearly', 'yearlyPrice']];
+const plan = (id, order, name, monthlyPrice, quarterlyPrice, halfYearlyPrice, yearlyPrice, setupFee, studentLimit, staffLimit, storageMb) => ({ id, name, description: '', order, monthlyPrice, quarterlyPrice, halfYearlyPrice, yearlyPrice, setupFee, studentLimit, staffLimit, storageMb, active: false });
 const DEFAULTS = {
   plans: [
-    plan('light', 1, 'AZIZ Light', 999, 9999, 3999, 150, 15, 1024),
-    plan('starter', 2, 'Starter', 1999, 19999, 8999, 300, 30, 3072),
-    plan('elite', 3, 'Elite', 2499, 24999, 19999, 750, 75, 10240),
-    plan('growth', 4, 'Growth', 3999, 39999, 49999, 1500, 150, 25600),
+    plan('light', 1, 'AZIZ Light', 999, 2899, 5399, 9999, 3999, 150, 15, 1024),
+    plan('starter', 2, 'Starter', 1999, 5799, 10799, 19999, 8999, 300, 30, 3072),
+    plan('elite', 3, 'Elite', 2499, 7249, 13499, 24999, 19999, 750, 75, 10240),
+    plan('growth', 4, 'Growth', 3999, 11599, 21599, 39999, 49999, 1500, 150, 25600),
   ],
   recommended: 'elite',
   badge: 'Recommended',
@@ -55,12 +56,18 @@ function problems(draft) {
     if (p.name.length < 2) out.push(p.id + ': type a plan name.');
     for (const [k, max] of Object.entries(NUMBERS)) if (!Number.isInteger(p[k]) || p[k] < 0 || p[k] > max) out.push(who + ': ' + LABELS[k] + ' must be a whole number from 0 to ' + max + '.');
     if (p.active && !(p.monthlyPrice > 0)) out.push(who + ': set a monthly price before making it available.');
-    if (p.yearlyPrice > p.monthlyPrice * 12) out.push(who + ': yearly price is more than 12 months.');
+    for (const [months, label, key] of CYCLES.slice(1)) {
+      if (p[key] > p.monthlyPrice * months) out.push(who + ': ' + label.toLowerCase() + ' price is more than ' + months + ' months.');
+      if (p.active && !(p[key] > 0)) out.push(who + ': set a ' + label.toLowerCase() + ' price before making it available.');
+    }
   }
   if (draft.plans.map((p) => p.order).sort().join() !== '1,2,3,4') out.push('Display order must be 1, 2, 3 and 4, each used once.');
   if (draft.recommended && !draft.badge) out.push('Type the badge text, or choose no recommended plan.');
   return out;
 }
+
+// For each cycle: the price, what it saves against paying monthly, the first year with setup once, and each renewal (no setup).
+const totals = (p) => CYCLES.map(([months, name, key]) => ({ cycle: name, price: p[key], savings: p.monthlyPrice * months - p[key], firstYear: p[key] * (12 / months) + p.setupFee, renewal: p[key] }));
 
 // What publishing would change, compared with the plans schools can see now.
 function changes(draft, live) {
@@ -97,9 +104,9 @@ function makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, now, today, n
     PLAN_IDS.forEach((id, i) => {
       const p = version.plans.find((x) => x.id === id);
       const old = snaps[i].exists ? snaps[i].data() : null;
-      const priceChanged = !old || ['monthlyPrice', 'yearlyPrice', 'setupFee'].some((k) => old[k] !== p[k]);
+      const priceChanged = !old || ['monthlyPrice', 'quarterlyPrice', 'halfYearlyPrice', 'yearlyPrice', 'setupFee'].some((k) => old[k] !== p[k]);
       const historyId = priceChanged || !old.historyId ? newId('H') : old.historyId;
-      if (historyId !== (old && old.historyId)) tx.set(db.doc('planHistory/' + historyId), { planId: id, by: version.publishedBy, at: now(), monthlyPrice: p.monthlyPrice, yearlyPrice: p.yearlyPrice, setupFee: p.setupFee, note: ('Version ' + version.number + (version.note ? ': ' + version.note : '')).slice(0, 200) });
+      if (historyId !== (old && old.historyId)) tx.set(db.doc('planHistory/' + historyId), { planId: id, by: version.publishedBy, at: now(), monthlyPrice: p.monthlyPrice, quarterlyPrice: p.quarterlyPrice, halfYearlyPrice: p.halfYearlyPrice, yearlyPrice: p.yearlyPrice, setupFee: p.setupFee, note: ('Version ' + version.number + (version.note ? ': ' + version.note : '')).slice(0, 200) });
       const doc = { name: p.name, features: (old && old.features) || [], active: p.active, historyId };
       for (const k of Object.keys(NUMBERS)) doc[k] = p[k];
       tx.set(planRef(id), doc);
@@ -117,7 +124,7 @@ function makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, now, today, n
     if (!draft) draft = { ...DEFAULTS, plans: DEFAULTS.plans.map((d) => { const old = live.plans[d.id]; if (!old) return d; const out = { ...d }; for (const k of Object.keys(d)) if (k !== 'id' && old[k] !== undefined) out[k] = old[k]; return out; }) };
     return {
       draft: { plans: draft.plans, recommended: draft.recommended, badge: draft.badge }, revision: (config.draft && config.draft.revision) || 0,
-      problems: problems(draft), changes: changes(draft, live), counts: featureCounts(), today: today(),
+      problems: problems(draft), changes: changes(draft, live), counts: featureCounts(), today: today(), totals: draft.plans.map((p) => ({ name: p.name, rows: totals(p) })),
       versions: (config.versions || []).map((v) => ({ number: v.number, effectiveFrom: v.effectiveFrom, state: v.state, publishedAt: v.publishedAt, publishedByEmail: v.publishedByEmail, note: v.note })),
     };
   }
@@ -191,4 +198,4 @@ function makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, now, today, n
   };
 }
 
-module.exports = { DEFAULTS, featureCounts, cleanDraft, problems, changes, makePlanConfigApi };
+module.exports = { DEFAULTS, totals, featureCounts, cleanDraft, problems, changes, makePlanConfigApi };

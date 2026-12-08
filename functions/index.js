@@ -485,9 +485,11 @@ const addMonths = (text, count) => {
   return target.toISOString().slice(0, 10);
 };
 const addMonth = (text) => addMonths(text, 1);
-// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly) or 12 (yearly).
-const billCycleMonths = (plan) => ([3, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
+// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly), 6 (half-yearly) or 12 (yearly).
+const billCycleMonths = (plan) => ([3, 6, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
 const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
+// The agreed amount for one cycle (billing/price). It counts only while the school's plan, cycle and monthly price are still the ones it was agreed for.
+const billAgreed = (price, plan, months) => (price && price.planId === plan.plan && price.cycleMonths === months && price.monthlyPrice === Math.round(Number(plan.monthlyPrice)) && price.amount > 0 ? price.amount : null);
 
 async function billSchool(schoolId, day) {
   const out = { invoices: 0, overdue: 0, renewed: 0, suspended: 0 };
@@ -511,7 +513,10 @@ async function billSchool(schoolId, day) {
   const nextPeriod = renewsOn.slice(0, 7);
   const nextId = 'INV-AUTO-' + nextPeriod;
   if (renewsOn <= addDaysText(day, 7) && Number(plan.monthlyPrice) > 0) {
-    await invoices.doc(nextId).create({ period: nextPeriod, amount: Math.round(Number(plan.monthlyPrice)) * billCycleMonths(plan), dueOn: renewsOn, status: 'due', note: 'Made automatically' })
+    const months = billCycleMonths(plan);
+    const price = months > 1 ? await db.doc('schools/' + schoolId + '/billing/price').get() : null;
+    const amount = billAgreed(price && price.exists ? price.data() : null, plan, months) ?? Math.round(Number(plan.monthlyPrice)) * months;
+    await invoices.doc(nextId).create({ period: nextPeriod, amount, dueOn: renewsOn, status: 'due', note: 'Made automatically' })
       .then(() => { out.invoices += 1; }).catch(() => {});
   }
   // 2 and 4. Overdue invoices, and suspension after the grace days.
@@ -1182,7 +1187,7 @@ function normalizeSubdomain(value) {
   return /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/.test(x) && !x.includes('--') ? x : null;
 }
 const socialHost = (url, hosts) => { try { const u = new URL(url); return u.protocol === 'https:' && hosts.includes(u.hostname.replace(/^www\./, '')) && !u.username && !u.password; } catch { return false; } };
-const BILLING_CYCLES = ['Monthly', 'Yearly'];
+const BILLING_CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
 const YES_NO = ['Yes', 'No'];
 const TRIAL_CHOICES = ['30', '60', '90'];
 const INVITATION_METHODS = ['Owner signs in at the app with the invited email', 'Email invitation (when email sending is set up)'];
@@ -1196,20 +1201,25 @@ const toMinor = (rupees) => Math.round((Number(rupees) || 0) * 100);
 // The one place prices are worked out. The browser only displays this; it is never trusted for totals. All money is in paise.
 // A discount (percent) is taken off the recurring price only; the setup fee is shown as in the catalog. A trial means nothing is due now.
 function buildQuote(plan, planId, v) {
-  const cycle = v.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+  // Months in each cycle and the plan field that holds its offer price. A plan with no offer price charges the monthly price for each month.
+  const offers = { Monthly: [1, 'monthlyPrice'], Quarterly: [3, 'quarterlyPrice'], 'Half-yearly': [6, 'halfYearlyPrice'], Yearly: [12, 'yearlyPrice'] };
+  const cycle = Object.keys(offers).includes(v.billingCycle) ? v.billingCycle : 'Monthly';
+  const [cycleMonths, priceKey] = offers[cycle];
   const pct = /^[0-9]{1,3}$/.test(String(v.discountPercent ?? '0')) ? Number(v.discountPercent ?? 0) : 0;
   const monthlyMinor = toMinor(plan.monthlyPrice);
   const yearlyMinor = toMinor(plan.yearlyPrice);
-  const listMinor = cycle === 'Yearly' ? yearlyMinor : monthlyMinor;
-  const discountMinor = Math.round(listMinor * Math.min(Math.max(pct, 0), 100) / 100);
-  const recurringMinor = listMinor - discountMinor;
+  const listMinor = toMinor(plan[priceKey]) || monthlyMinor * cycleMonths;
+  // The amount charged is a whole number of rupees.
+  const recurringMinor = Math.round(listMinor * (100 - Math.min(Math.max(pct, 0), 100)) / 10000) * 100;
+  const discountMinor = listMinor - recurringMinor;
   const setupMinor = toMinor(plan.setupFee);
   const trial = v.trialEnabled !== 'No';
   const trialDays = trial ? Number(TRIAL_CHOICES.includes(v.trialDays) ? v.trialDays : '30') : 0;
   return {
     planId, planName: String(plan.name || planId), planVersion: String(plan.historyId || ''), cycle, discountPercent: pct,
     monthlyMinor, yearlyMinor, setupMinor, listMinor, discountMinor, recurringMinor,
-    monthlyEquivalentMinor: cycle === 'Yearly' ? Math.round(recurringMinor / 12) : recurringMinor,
+    monthlyEquivalentMinor: Math.round(recurringMinor / cycleMonths), cycleMonths, currency: 'INR',
+    savingsMinor: Math.max(0, monthlyMinor * cycleMonths - recurringMinor), renewalMinor: recurringMinor, firstYearMinor: recurringMinor * (12 / cycleMonths) + setupMinor,
     firstInvoiceMinor: recurringMinor + setupMinor, dueNowMinor: trial ? 0 : recurringMinor + setupMinor,
     trial, trialDays, studentLimit: Number(plan.studentLimit) || 0, staffLimit: Number(plan.staffLimit) || 0, storageMb: Number(plan.storageMb) || 0,
     features: Array.isArray(plan.features) ? plan.features.slice(0, 40).map((f) => String(f).slice(0, 80)) : [],
@@ -2672,7 +2682,7 @@ exports.quoteSubscription = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
   if (!planId) return { plans, quote: null };
   const plan = catalog.docs.find((x) => x.id === planId);
   if (!plan || plan.data().active !== true) throw new HttpsError('invalid-argument', 'That plan is not available.');
-  const values = { billingCycle: text(d.billingCycle, 10), discountPercent: text(d.discountPercent, 4), trialEnabled: text(d.trialEnabled, 3), trialDays: text(d.trialDays, 3) };
+  const values = { billingCycle: text(d.billingCycle, 12), discountPercent: text(d.discountPercent, 4), trialEnabled: text(d.trialEnabled, 3), trialDays: text(d.trialDays, 3) };
   if (values.discountPercent && (!/^[0-9]{1,3}$/.test(values.discountPercent) || Number(values.discountPercent) > 100)) throw new HttpsError('invalid-argument', 'The discount must be 0 to 100 percent.');
   return { plans, quote: buildQuote(plan.data(), plan.id, values) };
 });
@@ -5290,9 +5300,16 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); if (!plan.exists) throw new HttpsError('not-found', 'Unknown plan.');
     const p = planChangePlan({ billing: bill.exists ? bill.data() : null, plan: { id: plan.id, ...plan.data() }, today, contractMonths: d.contractMonths, confirmEarly: d.confirmEarly === true, usage: usage.exists ? usage.data() : null });
     if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+    // A school leaving its trial keeps the price it was quoted. Otherwise a longer cycle takes the new plan's offer price.
+    const quotedSnap = await tx.get(db.doc('schools/' + schoolId + '/billing/price'));
+    const quoted = quotedSnap.exists && quotedSnap.data().planId === plan.id && (!bill.exists || bill.data().plan === 'trial') ? quotedSnap.data() : null;
+    if (quoted) Object.assign(p.fields, { monthlyPrice: quoted.monthlyPrice, cycleMonths: quoted.cycleMonths });
+    const months = schCycle(bill.exists ? bill.data().cycleMonths : 1);
+    const record = !quoted && months > 1 ? schListPrice(plan.id, plan.data(), months) : null;
     const prorated = bill.exists && bill.data().plan !== 'trial' && p.oldMonthly > 0 ? prorate({ oldMonthly: p.oldMonthly, newMonthly: p.newMonthly, changeOn: today }) : null;
     const auditId = accessAudit(tx, uid, email, 'change-plan', schoolId, reason, { before: bill.exists ? bill.data().plan || null : null, after: plan.id, early: p.early, overLimit: p.overLimit, net: prorated && prorated.ok ? prorated.net : null });
     if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
+    if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
     return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId };
   });
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
@@ -5454,7 +5471,12 @@ const schAddDays = (text, days) => new Date(Date.parse(text) + days * 86400000).
 // The same month step the nightly job uses: the same day next month, or the last day when that month is shorter.
 const schAddMonths = (text, n) => { const [y, m, d] = text.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
 const schAddMonth = (text) => schAddMonths(text, 1);
-const schCycle = (v) => ([3, 12].includes(Number(v)) ? Number(v) : 1);
+const schCycle = (v) => ([3, 6, 12].includes(Number(v)) ? Number(v) : 1);
+// The record of what a school agreed to pay for one cycle, for a school on the plan's list price.
+const schListPrice = (planId, plan, months) => {
+  const key = { 1: 'monthlyPrice', 3: 'quarterlyPrice', 6: 'halfYearlyPrice', 12: 'yearlyPrice' }[months]; const monthly = Math.round(schN(plan.monthlyPrice));
+  return { planId, cycleMonths: months, monthlyPrice: monthly, amount: Math.round(schN(plan[key])) || monthly * months, discountPercent: 0, planVersion: String(plan.historyId || '') };
+};
 // The next renewals and the day each invoice is made (7 days ahead), as the nightly job will do them.
 function scheduleDates(renewsOn, count, cycleMonths) { const out = []; if (!schDate(renewsOn)) return out; const c = schCycle(cycleMonths); for (let i = 0; i < count; i++) { const d = schAddMonths(renewsOn, i * c); out.push({ renewsOn: d, invoiceOn: schAddDays(d, -7), period: d.slice(0, 7) }); } return out; }
 // Where a school stands in the automatic billing cycle. autoInvoice: { exists, status } for INV-AUTO-<renewal month>; unpaid: [{ dueOn, status }].
@@ -5478,7 +5500,7 @@ function cleanSchedule(d, billing, today) {
   if (typeof d.autoBilling !== 'boolean') return { ok: false, error: 'Say whether automatic billing is on or off.' }; out.autoBilling = d.autoBilling;
   const renews = d.renewsOn === undefined || d.renewsOn === '' ? b.renewsOn : d.renewsOn;
   if (d.renewsOn !== undefined && d.renewsOn !== '') { if (!schDate(d.renewsOn)) return { ok: false, error: 'The renewal date must be YYYY-MM-DD.' }; if (d.renewsOn < today || d.renewsOn > schAddDays(today, 400)) return { ok: false, error: 'The renewal date must be from today to 400 days ahead.' }; out.renewsOn = d.renewsOn; }
-  if (d.cycleMonths !== undefined && d.cycleMonths !== '') { if (![1, 3, 12].includes(d.cycleMonths)) return { ok: false, error: 'The billing cycle is 1, 3 or 12 months.' }; out.cycleMonths = d.cycleMonths; }
+  if (d.cycleMonths !== undefined && d.cycleMonths !== '') { if (![1, 3, 6, 12].includes(d.cycleMonths)) return { ok: false, error: 'The billing cycle is 1, 3, 6 or 12 months.' }; out.cycleMonths = d.cycleMonths; }
   if (d.graceDays !== undefined && d.graceDays !== '') { if (!Number.isInteger(d.graceDays) || d.graceDays < 0 || d.graceDays > 60) return { ok: false, error: 'Grace days are 0 to 60.' }; out.graceDays = d.graceDays; }
   if (d.autoBilling) { if (b.status !== 'active') return { ok: false, error: 'Only an active school can be billed automatically.' }; if (!(schN(b.monthlyPrice) > 0)) return { ok: false, error: 'Set a monthly price above 0 first.' }; if (!schDate(renews)) return { ok: false, error: 'Give the renewal date.' }; }
   return { ok: true, fields: out };
@@ -5555,8 +5577,22 @@ exports.adminBillingScheduleSet = onCall({ memory: '256MiB', timeoutSeconds: 60 
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'The school has no billing record.');
     const c = cleanSchedule(d, snap.data(), today); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    // A school on the list price moves to the offer price of the cycle chosen. An agreed price for the same cycle is kept; a special price is never changed.
+    let record = null;
+    if (c.fields.cycleMonths !== undefined) {
+      const b = snap.data(); const monthly = Math.round(schN(b.monthlyPrice));
+      const [plan, price] = await Promise.all([tx.get(db.doc('plans/' + (b.plan || 'none'))), tx.get(db.doc('schools/' + schoolId + '/billing/price'))]);
+      const old = price.exists ? price.data() : null; const mine = !!old && old.planId === b.plan && old.monthlyPrice === monthly;
+      const onList = plan.exists && (Math.round(schN(plan.data().monthlyPrice)) === monthly || (mine && !old.discountPercent));
+      if (onList && !(mine && old.cycleMonths === c.fields.cycleMonths)) {
+        record = schListPrice(b.plan, plan.data(), c.fields.cycleMonths);
+        if (record.monthlyPrice !== monthly) c.fields.monthlyPrice = record.monthlyPrice;
+      }
+    }
     const auditId = accessAudit(tx, uid, email, 'billing-schedule', schoolId, reason, { before: { autoBilling: snap.data().autoBilling === true, renewsOn: snap.data().renewsOn || '', graceDays: snap.data().graceDays || 0, cycleMonths: schCycle(snap.data().cycleMonths) }, after: c.fields });
-    tx.update(ref, c.fields); return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3, c.fields.cycleMonths || snap.data().cycleMonths) : [] };
+    tx.update(ref, c.fields);
+    if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
+    return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3, c.fields.cycleMonths || snap.data().cycleMonths) : [] };
   });
 });
 
@@ -8601,11 +8637,14 @@ exports.registerSchool = onCall({ memory: '256MiB', timeoutSeconds: 180 }, async
       activationStatus: 'Pending activation', ownerLoginEmail: v.ownerEmail, ownerInviteId: inviteId,
     });
     if (subId) tx.update(db.doc('subdomainReservations/' + subId), { status: 'used', usedAt: now, schoolId });
-    // A trial is a billing state, not a plan. The record keeps the existing 'trial' plan id (the dashboards rely on it) and remembers the chosen plan as intendedPlan.
+    // A trial is a billing state, not a plan. The record keeps the existing 'trial' plan id (the dashboards rely on it). The chosen plan and price are kept in billing/price.
     const billing = quote.trial
-      ? { plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(Date.now() + quote.trialDays * 86400000), studentLimit: 50, staffLimit: 10, intendedPlan: planId, billingCycle: quote.cycle }
-      : { plan: planId, status: 'active', startedOn: now.toDate().toISOString().slice(0, 10), studentLimit: quote.studentLimit, staffLimit: quote.staffLimit, storageMb: quote.storageMb, monthlyPrice: quote.monthlyEquivalentMinor / 100, billingCycle: quote.cycle, discountPercent: quote.discountPercent };
+      ? { plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(Date.now() + quote.trialDays * 86400000), studentLimit: 50, staffLimit: 10 }
+      : { plan: planId, status: 'active', startedOn: now.toDate().toISOString().slice(0, 10), studentLimit: quote.studentLimit, staffLimit: quote.staffLimit, storageMb: quote.storageMb, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), cycleMonths: quote.cycleMonths };
     tx.set(db.doc('schools/' + schoolId + '/billing/main'), billing);
+    // The itemised quote and the price version, kept as they were on the day of purchase.
+    const agreed = { planId, cycleMonths: quote.cycleMonths, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), amount: quote.recurringMinor / 100, discountPercent: quote.discountPercent, planVersion: quote.planVersion, quote, setAt: now };
+    for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), agreed);
     // The invitation expires. A scheduled job marks it expired, and an expired invitation can no longer be accepted (the rules need status "pending").
     tx.set(db.doc('invites/' + inviteId), { schoolId, email: v.ownerEmail, role: 'owner', status: 'pending', createdBy: uid, createdAt: now, expiresAt: Timestamp.fromMillis(Date.now() + INVITE_DAYS * 86400000) });
     tx.set(db.doc('platformAudit/' + auditId), { actor: uid, actorEmail: email, action: 'register-school', schoolId, reason,
@@ -8686,7 +8725,9 @@ exports.autoRenewStart = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets:
   const [school, billing, state] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/autopay').get()]);
   if (state.exists && state.data().status === 'active') throw new HttpsError('failed-precondition', 'Automatic renewal is already on.');
   const b = billing.exists ? billing.data() : null;
-  const p = ap.planBody(b, school.exists ? school.data().name : '');
+  const price = await db.doc('schools/' + schoolId + '/billing/price').get();
+  const agreed = b && price.exists ? billAgreed(price.data(), b, ap.cycleOf(b)) : null;
+  const p = ap.planBody(b, school.exists ? school.data().name : '', agreed);
   if (!p.ok) throw new HttpsError('failed-precondition', p.error);
   const plan = await rzpCall('POST', '/plans', p.body);
   const sub = { plan_id: plan.id, total_count: ap.totalCount(p.cycle), customer_notify: 1, notes: { schoolId } };

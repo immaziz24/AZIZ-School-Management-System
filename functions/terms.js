@@ -1,10 +1,10 @@
 'use strict';
-// Plan details the owner types in: longer billing prices, support, setup services, add-on prices and policies.
+// Plan details the owner types in: support, setup services, add-on prices and policies.
 // Stored in platformConfig/commercialTerms. Written and read only through these functions (no browser rule).
 // These are saved as notes of the offer. Billing, invoices and quotes do not use them yet.
 
 const PLAN_IDS = ['light', 'starter', 'elite', 'growth'];
-const PLAN_KEYS = ['quarterlyPrice', 'halfYearlyPrice', 'supportTier', 'responseTime', 'setupServices'];
+const PLAN_KEYS = ['supportTier', 'responseTime', 'setupServices'];
 const COMMON_KEYS = ['gst', 'discounts', 'limits', 'addons', 'billing', 'renewalReminders', 'gracePeriod', 'upgradeDowngrade', 'refunds', 'dataExport'];
 const MAX = 1000;
 

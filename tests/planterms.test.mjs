@@ -22,9 +22,9 @@ test('plan details: only the platform administrator can read or save', async () 
 
 test('plan details: saved text comes back, unknown fields are dropped, long text is cut', async () => {
   const { api, store, audit } = make();
-  await api.save({ data: { common: { gst: ' 18% extra ', refunds: 'a'.repeat(5000), hack: 'x' }, plans: { elite: { quarterlyPrice: 7249 }, other: { quarterlyPrice: 1 } } } });
+  await api.save({ data: { common: { gst: ' 18% extra ', refunds: 'a'.repeat(5000), hack: 'x' }, plans: { elite: { supportTier: 'Priority' }, other: { supportTier: 'x' } } } });
   const got = await api.get({});
-  assert.equal(got.common.gst, '18% extra'); assert.equal(got.common.refunds.length, 1000); assert.equal(got.plans.elite.quarterlyPrice, '7249');
+  assert.equal(got.common.gst, '18% extra'); assert.equal(got.common.refunds.length, 1000); assert.equal(got.plans.elite.supportTier, 'Priority');
   assert.equal(got.common.hack, undefined); assert.equal(got.plans.other, undefined); assert.equal(audit.length, 1);
   assert.deepEqual(Object.keys(store), ['platformConfig/commercialTerms']);
 });

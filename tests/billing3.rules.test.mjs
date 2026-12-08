@@ -69,8 +69,8 @@ beforeEach(async () => {
 });
 
 test('SA-222: the platform administrator may save a billing cycle of 1, 3 or 12 months and nothing else', async () => {
-  for (const n of [1, 3, 12]) await allowed(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: n }), 'cycle ' + n);
-  for (const n of [0, 2, 6, 24, -3]) await denied(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: n }), 'cycle ' + n);
+  for (const n of [1, 3, 6, 12]) await allowed(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: n }), 'cycle ' + n);
+  for (const n of [0, 2, 5, 24, -3]) await denied(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: n }), 'cycle ' + n);
   await denied(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: '3' }), 'cycle as text');
   await denied(set('padmin', `${A}/billing/main`, { ...base0, cycleMonths: 3.5 }), 'cycle as a fraction');
 });

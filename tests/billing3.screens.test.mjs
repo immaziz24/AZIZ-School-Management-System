@@ -6,9 +6,9 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const rules = read('firestore.rules'); const admin = read('public/admin.mjs'); const platform = read('public/platform.mjs'); const fns = read('functions/index.js');
 
-test('SA-222: the billing rule lists the cycle field and checks it is 1, 3 or 12', () => {
+test('SA-222: the billing rule lists the cycle field and checks it is 1, 3, 6 or 12', () => {
   const v = rules.slice(rules.indexOf('function validBilling('), rules.indexOf('function validInvoice('));
-  assert.match(v, /'cycleMonths'\]\)/); assert.match(v, /item\.cycleMonths is int && item\.cycleMonths in \[1, 3, 12\]/);
+  assert.match(v, /'cycleMonths'\]\)/); assert.match(v, /item\.cycleMonths is int && item\.cycleMonths in \[1, 3, 6, 12\]/);
 });
 test('every field the server writes to the billing record is allowed by the billing rule, so no browser button can be refused by it', () => {
   const v = rules.slice(rules.indexOf('function validBilling('), rules.indexOf('function validInvoice('));

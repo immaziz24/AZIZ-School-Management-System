@@ -202,7 +202,7 @@ test('SA-222: the date step handles several months and clamps to the last day', 
 test('SA-222: the cycle can be set to 1, 3 or 12 months and nothing else', () => {
   const b = { status: 'active', monthlyPrice: 500, renewsOn: '2026-12-20' }; const c = (d) => S.cleanSchedule({ autoBilling: true, ...d }, b, '2026-12-02');
   assert.equal(c({ cycleMonths: 3 }).fields.cycleMonths, 3); assert.equal(c({ cycleMonths: 12 }).fields.cycleMonths, 12); assert.equal(c({ cycleMonths: 1 }).fields.cycleMonths, 1);
-  for (const bad of [2, 6, '3', 0, -1, 1.5]) assert.equal(c({ cycleMonths: bad }).ok, false, String(bad)); assert.equal('cycleMonths' in c({}).fields, false);
+  for (const bad of [2, 5, '3', 0, -1, 1.5]) assert.equal(c({ cycleMonths: bad }).ok, false, String(bad)); assert.equal('cycleMonths' in c({}).fields, false);
 });
 test('SA-222: the real nightly job invoices a quarter or a year at once, and monthly stays exactly as before', async () => {
   const day = '2026-12-14';

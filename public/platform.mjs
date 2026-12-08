@@ -213,7 +213,7 @@ function showPlan() {
 }
 // Automatic card renewal (feature 071). The owner starts it here; Razorpay checkout asks for the card, the server webhook does the rest.
 const AP_TEXT = {
-  active: (s) => 'Automatic renewal is on. Rs ' + s.amountInr + ' is charged to your card every ' + (s.cycleMonths === 12 ? 'year' : s.cycleMonths === 3 ? '3 months' : 'month') + (s.lastChargeOn ? '. Last charge: ' + s.lastChargeOn + '.' : '.'),
+  active: (s) => 'Automatic renewal is on. Rs ' + s.amountInr + ' is charged to your card every ' + (s.cycleMonths === 12 ? 'year' : s.cycleMonths === 6 ? '6 months' : s.cycleMonths === 3 ? '3 months' : 'month') + (s.lastChargeOn ? '. Last charge: ' + s.lastChargeOn + '.' : '.'),
   failed: (s) => 'The last card charge failed' + (s.lastFailureReason ? ' (' + s.lastFailureReason + ')' : '') + '. Pay the invoice by hand or switch auto-renewal on again with another card.',
   created: () => 'Auto-renewal was started but the card step is not finished yet. You can start it again.',
   cancelled: () => 'Automatic renewal is off.',

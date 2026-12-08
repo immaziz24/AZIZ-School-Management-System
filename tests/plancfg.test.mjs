@@ -61,7 +61,7 @@ test('plan setup: saving a draft changes no plan; publishing does, and no school
   const out = await api.publish({ data: { revision: saved.revision } });
   assert.equal(store['plans/elite'].monthlyPrice, 2499); assert.deepEqual(store['plans/elite'].features, ['kept']);
   assert.equal(store['plans/light'].active, false); assert.equal(store['planHistory/' + store['plans/light'].historyId].monthlyPrice, 999);
-  assert.deepEqual(Object.keys(store['plans/light']).sort(), ['active', 'features', 'historyId', 'monthlyPrice', 'name', 'setupFee', 'staffLimit', 'storageMb', 'studentLimit', 'yearlyPrice']);
+  assert.deepEqual(Object.keys(store['plans/light']).sort(), ['active', 'features', 'halfYearlyPrice', 'historyId', 'monthlyPrice', 'name', 'quarterlyPrice', 'setupFee', 'staffLimit', 'storageMb', 'studentLimit', 'yearlyPrice']);
   assert.deepEqual(store['schools/s1/billing/main'], school);
   assert.equal(out.versions[0].state, 'live'); assert.deepEqual(out.changes, []); assert.equal(audit.length, 2);
 });

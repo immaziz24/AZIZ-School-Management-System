@@ -1,7 +1,7 @@
 // Super Admin: the four plans under "Plans and pricing". Edit a draft, preview the changes, publish now or on a later date.
 // All text is shown as plain text.
 
-const FIELDS = [['name', 'Plan name'], ['description', 'Short description'], ['order', 'Display order (1 to 4)', true], ['monthlyPrice', 'Monthly price (Rs)', true], ['yearlyPrice', 'Yearly price (Rs)', true],
+const FIELDS = [['name', 'Plan name'], ['description', 'Short description'], ['order', 'Display order (1 to 4)', true], ['monthlyPrice', 'Monthly price (Rs)', true], ['quarterlyPrice', 'Quarterly price (Rs)', true], ['halfYearlyPrice', 'Half-yearly price (Rs)', true], ['yearlyPrice', 'Yearly price (Rs)', true],
   ['setupFee', 'Setup fee (Rs)', true], ['studentLimit', 'Student limit', true], ['staffLimit', 'Staff limit', true], ['storageMb', 'Storage (MB)', true]];
 const STATE = { live: 'Live', scheduled: 'Waiting for its date', replaced: 'Replaced', cancelled: 'Cancelled' };
 
@@ -44,7 +44,9 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
         const r = await call('adminPlanConfigSave', data());
         revision = r.revision;
         preview.replaceChildren(h('b', {}, r.changes.length ? 'Publishing will change:' : 'No changes from the live plans.'), h('ul', {}, r.changes.map((c) => h('li', {}, c))),
-          h('p', { class: 'muted' }, 'Schools that already have a plan keep their agreed price.'));
+          h('p', { class: 'muted' }, 'Schools that already have a plan keep their agreed price.'),
+          h('details', {}, h('summary', {}, 'Savings and totals'), r.totals.map((p) => h('div', {}, h('b', {}, p.name), h('ul', {}, p.rows.map((t) => h('li', {},
+            t.cycle + ': Rs ' + t.price + ', saves Rs ' + t.savings + ', first year with setup Rs ' + t.firstYear + ', renewal Rs ' + t.renewal)))))));
         publish.disabled = !r.changes.length;
         toast('Draft saved. Nothing is live yet.');
       } catch (e) { toast('Not saved. ' + (e && e.message ? e.message : '')); } finally { save.disabled = false; }
@@ -63,7 +65,7 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
     form.addEventListener('input', stale);
     form.addEventListener('change', stale);
     root.replaceChildren(h('h3', {}, 'The four plans'),
-      h('p', { class: 'muted' }, 'Open a plan to edit it. Changes stay in the draft until you publish. Feature numbers are the proposed split and are not yet used to lock anything.'),
+      h('p', { class: 'muted' }, 'Open a plan to edit it. Prices do not include GST. Changes stay in the draft until you publish. Feature numbers are the proposed split and are not yet used to lock anything.'),
       form, h('div', { class: 'row' }, save), preview,
       h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Start date'), start),
       h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Note for the history (optional)'), note),

@@ -3,7 +3,7 @@
 
 export const PLANS = [['light', 'AZIZ Light'], ['starter', 'Starter'], ['elite', 'Elite'], ['growth', 'Growth']];
 
-const PLAN_BOXES = [['quarterlyPrice', 'Quarterly price (Rs)'], ['halfYearlyPrice', 'Half-yearly price (Rs)'], ['supportTier', 'Support tier'], ['responseTime', 'First reply time'], ['setupServices', 'What the setup fee includes', true]];
+const PLAN_BOXES = [['supportTier', 'Support tier'], ['responseTime', 'First reply time'], ['setupServices', 'What the setup fee includes', true]];
 const COMMON_BOXES = [['gst', 'GST treatment'], ['discounts', 'Discounts', true], ['limits', 'Limits policy', true], ['addons', 'Add-on services and prices', true], ['billing', 'Billing policy', true],
   ['renewalReminders', 'Renewal reminders'], ['gracePeriod', 'Grace period'], ['upgradeDowngrade', 'Upgrade and downgrade rules', true], ['refunds', 'Refund terms', true], ['dataExport', 'Data export terms', true]];
 
