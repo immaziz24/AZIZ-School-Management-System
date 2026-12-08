@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { compareFaces, faceVerdictText, cleanRefs } from './gapfix9.mjs?v=gf9-1';
 import { parsePunches, planImport, buildMap, invertMap, validClock, busState, busAgeText, busStateText, mapEmbedUrl, mapLink, driverLink } from './gapfix8.mjs?v=gf8-1';
 import { interventionFor, interventionText, similarPairs, pairLine, liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from './gapfix7.mjs?v=gf7-2';
 import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
@@ -2893,6 +2894,7 @@ async function renderCheckins() {
               note.textContent = ' ' + livenessNote(photo.data().liveness);
               if (photo.data().liveness === 'still') note.style.color = '#b3261e';
               button.replaceWith(image, note);
+              if (!viewOnly) showFaceCheck(tools, found.id, uid, url, note.parentNode ?? selfieCell);
             } else button.replaceWith(document.createTextNode('No ' + kind + ' selfie'));
           } catch {
             button.disabled = false;
@@ -12879,4 +12881,35 @@ async function loadPortalBus(tools, request, studentId) {
     } catch { if (request === schoolRequest) status.textContent = 'Could not load the bus position. Try again.'; }
   };
   await refresh(); busTimer = setInterval(refresh, 30000);
+}
+
+// Feature 131: the owner can pick a teacher's reference photo and see a face check note beside each selfie. Nothing is blocked or saved except the choice of reference photo.
+async function showFaceCheck(tools, selfieId, uid, url, holder) {
+  const { doc, getDocFromServer, setDoc } = firestoreTools;
+  const line = document.createElement('div'); const text = document.createElement('small'); const set = document.createElement('button');
+  set.type = 'button'; set.textContent = 'Use as reference photo'; line.append(text);
+  holder.append(line);
+  let refs = {};
+  try { const found = await getDocFromServer(doc(tools.schoolRef, 'settings', 'faceRefs')); if (found.exists()) refs = cleanRefs(found.data().refs); } catch { /* no reference chosen yet */ }
+  const referenceId = refs[uid];
+  const load = (src) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; });
+  if (!referenceId || referenceId === selfieId) text.textContent = referenceId === selfieId ? 'This is the reference photo for this teacher.' : faceVerdictText('noreference');
+  else {
+    text.textContent = 'Face check running...';
+    try {
+      const reference = await getDocFromServer(doc(tools.schoolRef, 'staffSelfies', referenceId));
+      const refUrl = reference.exists() ? reference.data().photo : '';
+      if (typeof refUrl !== 'string' || !refUrl.startsWith('data:image/jpeg;base64,')) text.textContent = 'The reference photo is no longer saved. Choose a new one.';
+      else { const result = await compareFaces(await load(url), await load(refUrl)); text.textContent = faceVerdictText(result.verdict); if (result.verdict === 'different' || result.verdict === 'noface') text.style.color = '#b3261e'; }
+    } catch { text.textContent = faceVerdictText('unavailable'); }
+  }
+  if (referenceId !== selfieId) {
+    set.addEventListener('click', async () => {
+      if (!confirm('Use this photo as the reference for ' + staffLabel(uid) + '? Make sure it really is them.')) return;
+      set.disabled = true;
+      try { await setDoc(doc(tools.schoolRef, 'settings', 'faceRefs'), { refs: { ...refs, [uid]: selfieId } }); set.replaceWith(document.createTextNode(' Saved as the reference photo.')); }
+      catch { set.disabled = false; text.textContent = 'Could not save. Try again.'; }
+    });
+    line.append(' ', set);
+  }
 }

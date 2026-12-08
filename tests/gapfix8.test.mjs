@@ -98,7 +98,7 @@ test('wiring: screens, driver page, rules, server and version tags are in place'
   const js = read('../public/sign-in.mjs'); const html = read('../public/index.html'); const rules = read('../firestore.rules'); const fn = read('../functions/index.js'); const track = read('../public/track.mjs'); const trackHtml = read('../public/track.html');
   for (const id of ['biometric-import', 'biometric-map-form', 'biometric-map-body', 'biometric-late', 'biometric-file', 'biometric-preview', 'biometric-apply', 'biometric-status', 'bus-tracking', 'bus-list', 'bus-status', 'portal-bus', 'portal-bus-status', 'portal-bus-view']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(js.includes("from './gapfix8.mjs?v=gf8-1'") && js.includes('await loadBiometricSetup(request);') && js.includes('loadBusTracking(request);') && js.includes('loadPortalBus(tools, request, studentId);'));
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-113/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-114/g) || []).length, 2);
   assert.ok(rules.includes('match /busLocations/{routeId}') && rules.includes('match /settings/biometric'));
   assert.equal(/match \/busKeys/.test(rules), false, 'the key hashes have no rule, so nobody can read them');
   for (const name of ['busKeyCreate', 'busPing', 'busStop']) assert.match(fn, new RegExp('exports\\.' + name + ' = '), name);
