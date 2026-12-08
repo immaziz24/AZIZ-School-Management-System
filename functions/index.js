@@ -23,6 +23,7 @@ const db = getFirestore();
 const { makeGate } = require('./gate');
 // Quiet hours for phone notifications (150) and per-school rate limits (108). See gate.js.
 const gate = makeGate({ db, logger });
+const sb = require('./storagebill'); // Storage add-on billing and chargeback (feature 157). See storagebill.js.
 
 const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "budgets", "purchaseOrders", "hostelAttendance", "canteenWallet", "bookReservations", "workflowRules", "approvalRequests", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
 const KEEP_BACKUPS = 14;
@@ -6448,6 +6449,82 @@ exports.adminStorageRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 6
   });
 });
 
+// ---- Storage add-ons (feature 157) ----
+// An add-on is extra storage a school pays for every month. Granting one raises the school's allowance and bills the first month (part month if it starts mid-month).
+// A job on the 1st of each month bills every active add-on. Ending one lowers the allowance and settles the month it ends in (see storagebill.js).
+const ADDON_ID = /^ADD-[A-Za-z0-9-]{1,40}$/;
+async function billStorageAddons(nowMs) {
+  const today = smDay(nowMs); const ym = today.slice(0, 7); let created = 0; let skipped = 0;
+  const schools = await db.collection('schools').select().get();
+  for (const school of schools.docs) {
+    const snap = await db.collection('schools/' + school.id + '/storageAddons').where('status', '==', 'active').get();
+    for (const doc of snap.docs) {
+      const inv = sb.addonInvoice(doc.data(), doc.id, ym, today);
+      if (!inv) { skipped += 1; continue; }
+      try { await db.doc('schools/' + school.id + '/invoices/' + inv.id).create(inv.data); created += 1; } catch (e) { if (e && (e.code === 6 || /already exists/i.test(String(e.message)))) skipped += 1; else throw e; }
+    }
+  }
+  return { month: ym, created, skipped };
+}
+exports.storageAddonBilling = onSchedule({ schedule: '10 3 1 * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('storage add-on billing', await billStorageAddons(Date.now()));
+});
+// Runs the same billing for the current month now. Safe to press twice: a month already billed is skipped.
+exports.adminStorageAddonBillNow = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  await requirePlatformAdmin(request, { sensitive: true });
+  return billStorageAddons(Date.now());
+});
+exports.adminStorageAddonList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const schoolId = text((request.data || {}).schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const [school, snap] = await Promise.all([db.doc('schools/' + schoolId).get(), db.collection('schools/' + schoolId + '/storageAddons').limit(200).get()]);
+  if (!school.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.startedOn).localeCompare(String(a.startedOn)));
+  return { schoolId, name: String(school.data().name || ''), items, summary: sb.addonSummary(items) };
+});
+exports.adminStorageAddonGrant = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReasonOptional(data.reason);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const mb = data.mb; const priceInr = data.priceInr === undefined ? 0 : data.priceInr; const note = text(data.note, 120); const nowMs = Date.now(); const today = smDay(nowMs);
+  const addon = { mb, priceInr, startedOn: today };
+  if (!sb.validAddon(addon)) throw new HttpsError('invalid-argument', 'Enter whole numbers: the extra storage in MB (1 or more) and the monthly price in rupees (0 or more).');
+  const id = 'ADD-' + newEventId('S').slice(0, 24).replace(/[^A-Za-z0-9-]/g, '');
+  return db.runTransaction(async (tx) => {
+    const bill = await tx.get(db.doc('schools/' + schoolId + '/billing/main'));
+    if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.');
+    const current = Number(bill.data().storageMb) || 0; const next = sb.allowanceAfter(current, mb, 'add');
+    if (!next.ok) throw new HttpsError('failed-precondition', 'This school has no storage limit, so an add-on has nothing to add to. Set an allowance first.');
+    const inv = sb.addonInvoice(addon, id, today.slice(0, 7), today);
+    tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next.allowance });
+    tx.set(db.doc('schools/' + schoolId + '/storageAddons/' + id), { mb, priceInr, startedOn: today, status: 'active', createdBy: uid, ...(note ? { note } : {}) });
+    if (inv) tx.set(db.doc('schools/' + schoolId + '/invoices/' + inv.id), inv.data);
+    accessAudit(tx, uid, email, 'storage-addon-grant', schoolId, why.reason, { addon: id, mb, priceInr, before: current, after: next.allowance, invoiced: inv ? inv.data.amount : 0 });
+    return { schoolId, addonId: id, mb, priceInr, newLimitMb: next.allowance, invoiced: inv ? inv.data.amount : 0 };
+  });
+});
+exports.adminStorageAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReasonOptional(data.reason);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const id = text(data.addonId, 60); if (!ADDON_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown add-on.');
+  const nowMs = Date.now(); const today = smDay(nowMs); const ym = today.slice(0, 7);
+  return db.runTransaction(async (tx) => {
+    const addonRef = db.doc('schools/' + schoolId + '/storageAddons/' + id); const invRef = db.doc('schools/' + schoolId + '/invoices/' + sb.invoiceId(id, ym));
+    const [addonSnap, bill, use, meas, invSnap] = await Promise.all([tx.get(addonRef), tx.get(db.doc('schools/' + schoolId + '/billing/main')), tx.get(db.doc('schools/' + schoolId + '/usage/main')), tx.get(db.doc('platformStorage/' + schoolId)), tx.get(invRef)]);
+    if (!addonSnap.exists) throw new HttpsError('not-found', 'Unknown add-on.'); const addon = addonSnap.data();
+    if (addon.status !== 'active') throw new HttpsError('failed-precondition', 'This add-on has already ended.');
+    if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.');
+    const current = Number(bill.data().storageMb) || 0; const next = current > 0 ? sb.allowanceAfter(current, addon.mb, 'remove').allowance : current;
+    const usedMb = Math.max(use.exists ? Number(use.data().storageMb) || 0 : 0, meas.exists ? smMb(meas.data().bytes) : 0);
+    if (next > 0 && usedMb > next && data.confirmBelowUse !== true) throw new HttpsError('failed-precondition', 'The school already uses ' + usedMb + ' MB, which is more than the ' + next + ' MB it would have after this add-on ends. Confirm to end it anyway.');
+    const ended = { ...addon, endedOn: today }; const adj = sb.endAdjustment(ended, invSnap.exists ? invSnap.data() : null, ym);
+    if (next !== current) tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next });
+    tx.update(addonRef, { status: 'ended', endedOn: today, ...(adj.creditInr > 0 ? { creditInr: adj.creditInr } : {}) });
+    if (adj.action === 'reduce') tx.update(invRef, { amount: adj.newAmount, note: ('Extra storage ' + (addon.mb >= 1024 && addon.mb % 1024 === 0 ? addon.mb / 1024 + ' GB' : addon.mb + ' MB') + ' for ' + ym + ' (ended ' + today + ')').slice(0, 200) });
+    accessAudit(tx, uid, email, 'storage-addon-end', schoolId, why.reason, { addon: id, mb: addon.mb, before: current, after: next, invoiceAction: adj.action, newAmount: adj.newAmount, creditInr: adj.creditInr });
+    return { schoolId, addonId: id, newLimitMb: next, invoiceAction: adj.action, newInvoiceAmount: adj.newAmount, creditInr: adj.creditInr };
+  });
+});
+
 // A dry run of the retention policy: which archived schools are old enough to be reviewed for deletion, and (for one school) how many visitor logs, staff selfies and messages are older than the policy. Nothing is deleted.
 exports.adminRetentionReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 40); if (only && !NEW_SCHOOL_ID.test(only)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -9926,7 +10003,7 @@ function pdfInvoiceItems(school, inv, pay, nowMs) {
   T('ISSUED BY', 330, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 636, { size: 11, font: 'sansBold', color: PDF_INK });
   T('azizschoolmanagementsystem.com', 330, 621, { size: 10, font: 'sans', color: PDF_GREY }); if (pay.gstNumber) T('Tax number: ' + pdfClean(pay.gstNumber, 40), 330, 607, { size: 10, font: 'sans', color: PDF_GREY });
   const top = 560; it.push({ rect: [50, top - 26, 495, 26], fill: PDF_NAVY }); T('DESCRIPTION', 62, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 }); R('AMOUNT', 533, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 });
-  let y = top - 52; T(inv.kind === 'setup' ? 'Setup fee' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
+  let y = top - 52; T(inv.kind === 'setup' ? 'Setup fee' : inv.kind === 'storage' ? 'Extra storage' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
   T('Billing period ' + pdfClean(inv.period, 40) + (inv.note ? ' - ' + pdfClean(inv.note, 80) : ''), 62, y - 15, { size: 9, font: 'sans', color: PDF_GREY }); y -= 34; it.push({ line: [50, y + 10, 545, y + 10], color: PDF_RULE }); y -= 14;
   const sum = (name, value, strong) => { T(name, 330, y, { size: 10.5, font: strong ? 'sansBold' : 'sans', color: strong ? PDF_INK : PDF_GREY }); R(value, 533, y, { size: 10.5, font: 'sansBold', color: PDF_INK }); y -= 20; };
   sum('Subtotal', pdfMoney(inv.amount)); sum('Received', pdfMoney(pdfReceived(inv))); if (Number(inv.refunded) > 0) sum('Refunded', pdfMoney(inv.refunded)); y -= 22;

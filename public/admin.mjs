@@ -2352,7 +2352,7 @@ async function route() {
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
     else if (name === 'governance') { const m = await import('./governance-admin.mjs?v=m4b9-1'); await m.viewGovernanceTools({ h, show, toast, parts }); }
     else if (name === 'backuptools') { const m = await import('./backup-admin.mjs?v=m4b9-1'); await m.viewBackupTools({ h, show, toast, parts }); }
-    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=m4b9-2'); await m.viewStorageTools({ h, show, toast, parts }); }
+    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=gf4-1'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
     else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=m4b9-2'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
