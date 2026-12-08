@@ -8646,6 +8646,8 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
 exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
+// School owners and teachers (not reachable through the institution gateway).
+exports.schoolAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.schoolGet(request));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the

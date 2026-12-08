@@ -91,3 +91,37 @@ test('the functions are exported through the institution gateway and the page sh
   const portal = read('public/institution.mjs'); assert.match(portal, /auid-card\.mjs/); assert.match(portal, /mountAuidCard\(/);
   const card = read('public/auid-card.mjs'); assert.match(card, /institutionAuidGet/); assert.match(card, /clipboard/);
 });
+
+const school = (db, uid, member) => db.data.set('schools/green-valley/members/' + uid, member);
+const sreq = (uid, schoolId = 'green-valley') => ({ auth: { uid, token: {} }, data: { schoolId, type: 'coaching' } });
+
+test('a school owner gets the school ID and a teacher keeps one personal ID everywhere (ECO019)', async () => {
+  const { db, api, req } = setup({ role: 'teacher' });
+  school(db, 'o1', { active: true, role: 'owner' }); school(db, 'o2', { active: true, role: 'owner' }); school(db, 't1', { active: true, role: 'teacher' });
+  const a = await api.schoolGet(sreq('o1')); const b = await api.schoolGet(sreq('o2'));
+  assert.ok(a.auid.startsWith('SCH')); assert.equal(b.auid, a.auid, 'the ID stays with the school');
+  assert.equal(db.data.get('auidRegistry/' + a.auid).tenantId, 'green-valley');
+  const t = await api.schoolGet(sreq('t1')); const same = await api.get(req('t1'));
+  assert.ok(t.auid.startsWith('TCH')); assert.equal(same.auid, t.auid, 'same teacher ID in school and coaching');
+  assert.equal([...db.data.keys()].filter((k) => k.startsWith('schools/green-valley/auditLog/')).length, 2);
+});
+
+test('other school roles, inactive logins and strangers get no ID (ECO019)', async () => {
+  const { db, api } = setup();
+  for (const [uid, member] of [['p', { active: true, role: 'principal' }], ['s', { active: true, role: 'student' }], ['x', { active: false, role: 'owner' }]]) {
+    school(db, uid, member); await assert.rejects(api.schoolGet(sreq(uid)), { code: 'permission-denied' });
+  }
+  school(db, 'new', { active: true, role: 'teacher', mustChange: true });
+  await assert.rejects(api.schoolGet(sreq('new')), { code: 'failed-precondition' });
+  await assert.rejects(api.schoolGet(sreq('stranger')), { code: 'permission-denied' });
+  await assert.rejects(api.schoolGet(sreq('p', '../x')), { code: 'invalid-argument' });
+  await assert.rejects(api.schoolGet({ data: {} }), { code: 'unauthenticated' });
+  assert.ok(![...db.data.keys()].some((k) => k.startsWith('auid')));
+});
+
+test('the school app shows the card to owners and teachers (ECO025)', () => {
+  assert.match(read('functions/index.js'), /exports\.schoolAuidGet = onCall/);
+  assert.match(read('public/index.html'), /id="school-auid-owner"[\s\S]*id="school-auid-teacher"/);
+  assert.match(read('public/sign-in.mjs'), /mountSchoolAuidCard/);
+  assert.match(read('public/auid-card.mjs'), /schoolAuidGet/);
+});

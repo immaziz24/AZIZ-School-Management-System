@@ -11573,6 +11573,12 @@ onAuthStateChanged(auth, async (user) => {
       const changed = await forcePasswordChange(user, doc(schoolRef, 'members', user.uid), updateDoc);
       if (!changed) { status.hidden = true; schoolStatus.textContent = 'You must choose a new password to continue. Sign in again.'; return; }
     }
+    // AZIZ One: the school's ID for the owner, a teacher's own ID for a teacher (ECO019, ECO025).
+    for (const slot of document.querySelectorAll('.school-auid')) { slot.dataset.token = ''; slot.replaceChildren(); }
+    if (membership.data()?.active === true && ['owner', 'teacher'].includes(viewerRole)) {
+      const root = document.querySelector('#school-auid-' + viewerRole);
+      import('./auid-card.mjs?v=auid-2').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
+    }
     // Admission / office staff: the Admission desk only.
     if (membership.data()?.active === true && membership.data().role === 'office') {
       status.hidden = true;
