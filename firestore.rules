@@ -698,6 +698,7 @@ service cloud.firestore {
             + '_' + request.resource.data.studentId
           && attendanceAllowed(nd());
         allow update: if validAttendance(nd())
+          && (request.resource.data.status == resource.data.status || ('reason' in request.resource.data && request.resource.data.reason.size() >= 3))
           && request.resource.data.markedBy == request.auth.uid
           && request.resource.data.yearId == resource.data.yearId
           && attendanceId == request.resource.data.date + '_' + request.resource.data.classId
@@ -720,6 +721,7 @@ service cloud.firestore {
           && activeTeacherMember(request.resource.data.staffUid);
         allow update: if ownerAuth(schoolId)
           && validStaffAttendance(nd())
+          && (request.resource.data.status == resource.data.status || ('reason' in request.resource.data && request.resource.data.reason.size() >= 3))
           && request.resource.data.markedBy == request.auth.uid
           && recordId == request.resource.data.date + '_' + request.resource.data.staffUid
           && request.resource.data.date <= latestAttendanceDate()
@@ -1473,7 +1475,9 @@ service cloud.firestore {
           || (resource.data.createdBy == request.auth.uid && familyActive()));
         allow create: if id30(messageId)
           && validMessage(nd())
-          && !request.resource.data.keys().hasAny(['reply', 'repliedAt', 'mod', 'modNote'])
+          && !request.resource.data.keys().hasAny(['reply', 'repliedAt'])
+          && (!request.resource.data.keys().hasAny(['mod', 'modNote'])
+            || (request.resource.data.get('mod', '') == 'flagged' && request.resource.data.get('modNote', '').matches('Auto: .*')))
           && request.resource.data.createdBy == request.auth.uid
           && familyOwns(request.resource.data.studentId);
         allow update: if ownerAuth(schoolId)
@@ -1482,6 +1486,13 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasAny(['reply', 'repliedAt', 'mod', 'modNote'])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reply', 'repliedAt'])
             || keysAll(['reply', 'repliedAt']));
+      }
+
+      // Risk board reviews (feature 153). riskReviews/{studentId}: the owner's follow-up on a student who shows a risk signal.
+      // status (following or resolved), a note, the day it was reviewed, the follow-up day (only while following) and who did it.
+      match /riskReviews/{studentId} {
+        allow get, list: if isSensitiveViewer(schoolId);
+        allow create, update: if ownerAuth(schoolId) && idText(studentId) && validRiskReview(nd());
       }
 
       // Public website. site/main holds the text of the public school page (school.html). Anyone can read
@@ -2543,7 +2554,8 @@ service cloud.firestore {
     }
 
     function validStaffAttendance(item) {
-      return item.keys().hasAll(['staffUid', 'date', 'status', 'markedBy']) && item.size() == 4
+      return item.keys().hasAll(['staffUid', 'date', 'status', 'markedBy']) && item.keys().hasOnly(['staffUid', 'date', 'status', 'markedBy', 'reason'])
+        && optionalText(item, 'reason', 120)
         && textLen(item.staffUid, 1, 128)
         && dateText(item.date) && item.date >= '2020-01-01'
         && item.status in ['present', 'absent', 'late', 'leave']
@@ -3342,6 +3354,16 @@ service cloud.firestore {
         && optText(item, 'note', 200);
     }
 
+    function validRiskReview(item) {
+      return item.keys().hasOnly(['status', 'note', 'reviewedOn', 'followUp', 'by'])
+        && item.keys().hasAll(['status', 'note', 'reviewedOn', 'by'])
+        && item.status in ['following', 'resolved']
+        && namedText(item.note, 300)
+        && dateText(item.reviewedOn) && item.reviewedOn >= '2020-01-01'
+        && optDate(item, 'followUp')
+        && item.by is string
+        && (item.status == 'resolved' ? !('followUp' in item) : 'followUp' in item);
+    }
     function validMessage(item) {
       return item.keys().hasOnly(['studentId', 'subject', 'body', 'createdAt', 'createdBy', 'reply', 'repliedAt', 'mod', 'modNote'])
         && item.keys().hasAll(['studentId', 'subject', 'body', 'createdAt', 'createdBy'])

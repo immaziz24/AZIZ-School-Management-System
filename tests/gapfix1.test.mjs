@@ -31,7 +31,7 @@ test('PDF downloads: the admit card still checks attendance before the PDF is ma
   const at = app.indexOf("async function printStudentCard(kind, mode = 'print')");
   assert.ok(at > 0);
   const body = app.slice(at, app.indexOf("document.querySelector('#card-id-print')", at));
-  assert.ok(body.indexOf('below the minimum') > 0 && body.indexOf('below the minimum') < body.indexOf("mode === 'pdf'"));
+  assert.ok(body.indexOf('admitEligibility(') > 0 && body.indexOf('admitEligibility(') < body.indexOf("mode === 'pdf'"));
 });
 
 test('PDF downloads: a report card makes a valid PDF with its table and rupee text', () => {

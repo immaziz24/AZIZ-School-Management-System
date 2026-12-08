@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-114"><link rel="modulepreload" href="./platform.mjs?v=batch-110"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-115"><link rel="modulepreload" href="./platform.mjs?v=batch-110"><link rel="modulepreload" href="./firebase-client.mjs">
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -445,7 +445,10 @@
         <p id="cards-status" role="status"></p>
         <p><label>Student <select id="cards-student"></select></label></p>
         <p><label>Minimum attendance for admit cards (%) <input id="cards-minpercent" type="number" min="0" max="100" step="1" value="75"></label>
-          <label><input id="cards-override" type="checkbox"> Print anyway if below the minimum</label></p>
+          <label><input id="cards-override" type="checkbox"> Print anyway if not eligible</label></p>
+        <p><label>Most fees a student may owe for an admit card (Rs, leave empty for no fee check) <input id="cards-maxdues" type="number" min="0" step="1" placeholder="no fee check"></label></p>
+        <p><button id="card-eligibility-class" type="button">Check eligibility of the whole class</button></p>
+        <ul id="cards-eligibility-list"></ul>
         <button id="card-id-print" class="no-print" type="button">Print ID card</button>
         <button id="card-admit-print" class="no-print" type="button">Print admit card</button>
         <button id="card-admit-pdf" class="no-print" type="button">Download admit card PDF</button>
@@ -619,6 +622,7 @@
       <section id="inbox" aria-labelledby="inbox-title" hidden>
         <h3 id="inbox-title">Messages from Parents</h3>
         <p id="inbox-status" role="status"></p>
+        <p><label>Show <select id="inbox-filter"><option value="all">All messages</option><option value="needs">Waiting for a reply</option><option value="flagged">Flagged</option><option value="hidden">Hidden from parents</option></select></label> Messages with rude words, links, shouting or spam are flagged automatically, but still delivered. Families can send 5 messages a day.</p>
         <ul id="inbox-list"></ul>
       </section>
       <section id="website" aria-labelledby="website-title" hidden>
@@ -1468,9 +1472,10 @@
         <h3 id="riskboard-title">Risk and Benchmarks</h3>
         <p>Students who may need help, worked out from the last 30 days of attendance, exam marks and overdue fees, with suggested next steps made by simple rules (not an AI model). This is a pointer for a conversation, not a judgement. Class comparisons are hidden for any class with fewer than 5 students.</p>
         <p id="riskboard-status" role="status"></p>
+        <p><label>Show <select id="riskboard-filter"><option value="all">All students with a signal</option><option value="none">Not reviewed yet</option><option value="following">Being followed up</option><option value="due">Follow-up due</option><option value="resolved">Resolved</option></select></label></p>
         <p><button id="riskboard-run" type="button">Analyse</button> <button id="riskboard-csv" type="button">Download risk list (CSV)</button></p>
         <table>
-          <thead><tr><th>Student</th><th>Class</th><th>Attendance (30 days)</th><th>Exam average</th><th>Fees overdue</th><th>Signals</th><th>Suggested next steps</th></tr></thead>
+          <thead><tr><th>Student</th><th>Class</th><th>Attendance (30 days)</th><th>Exam average</th><th>Fees overdue</th><th>Signals</th><th>Suggested next steps</th><th>Review</th><th>Action</th></tr></thead>
           <tbody id="riskboard-body"></tbody>
         </table>
         <h4>Class comparison</h4>
@@ -2362,7 +2367,7 @@
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-114');
+      await import('./sign-in.mjs?v=batch-115');
       await import('./platform.mjs?v=batch-110');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();

@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { correctionReason, attendancePercent, admitEligibility, MESSAGE_DAILY_LIMIT, screenMessage, messagesToday, inboxFilterMatch, inboxCounts, RISK_MARKS_MIN, attendanceStats, marksStats, attendanceFigures, marksPercent, weakestSubject, riskSignals, newReview, reviewLabel, reviewDue, reviewFilterMatch, workloadByTeacher, workloadLine } from './gapfix10.mjs?v=gf10-1';
 import { compareFaces, faceVerdictText, cleanRefs } from './gapfix9.mjs?v=gf9-1';
 import { parsePunches, planImport, buildMap, invertMap, validClock, busState, busAgeText, busStateText, mapEmbedUrl, mapLink, driverLink } from './gapfix8.mjs?v=gf8-1';
 import { interventionFor, interventionText, similarPairs, pairLine, liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from './gapfix7.mjs?v=gf7-2';
@@ -1893,6 +1894,7 @@ function addRow(body, cells) {
     tr.append(td);
   }
   body.append(tr);
+  return tr;
 }
 
 function renderAttendanceDetail() {
@@ -2142,8 +2144,9 @@ attForm.addEventListener('submit', async (event) => {
   const correctionCount = writes.filter((write) => write.corrected).length;
   let reason = '';
   if (correctionCount) {
-    reason = (prompt('You are correcting ' + correctionCount + ' saved mark' + (correctionCount === 1 ? '' : 's') + '. Why? (a few words, required)') ?? '').trim().slice(0, 120);
-    if (reason.length < 3) {
+    const asked = correctionReason(prompt('You are correcting ' + correctionCount + ' saved mark' + (correctionCount === 1 ? '' : 's') + '. Why? (a few words, required)'));
+    reason = asked.reason;
+    if (!asked.ok) {
       attMarkStatus.textContent = 'Nothing was saved. A correction needs a reason of at least 3 characters.';
       return;
     }
@@ -2389,10 +2392,21 @@ staffAttForm.addEventListener('submit', async (event) => {
   if (!tools || tools.busy) return;
   const date = staffAttDate.value;
   const writes = staffSelects().filter((select) => select.value !== '' && select.value !== select.dataset.original)
-    .map((select) => ({ uid: select.dataset.uid, status: select.value }));
+    .map((select) => ({ uid: select.dataset.uid, status: select.value, corrected: select.dataset.original !== '' }));
   if (!writes.length) {
     staffAttStatus.textContent = 'No new or changed attendance to save.';
     return;
+  }
+  // Changing a staff mark that was already saved needs a short reason, kept with the record and in the activity log.
+  const staffCorrections = writes.filter((write) => write.corrected).length;
+  let staffReason = '';
+  if (staffCorrections) {
+    const asked = correctionReason(prompt('You are correcting ' + staffCorrections + ' saved staff mark' + (staffCorrections === 1 ? '' : 's') + '. Why? (a few words, required)'));
+    staffReason = asked.reason;
+    if (!asked.ok) {
+      staffAttStatus.textContent = 'Nothing was saved. A correction needs a reason of at least 3 characters.';
+      return;
+    }
   }
   const request = schoolRequest;
   tools.busy = true;
@@ -2402,11 +2416,12 @@ staffAttForm.addEventListener('submit', async (event) => {
     for (let start = 0; start < writes.length; start += ATTENDANCE_PER_GROUP) {
       staffAttStatus.textContent = 'Saving staff attendance ' + (start + 1) + ' of ' + writes.length + '.';
       const results = await Promise.allSettled(writes.slice(start, start + ATTENDANCE_PER_GROUP)
-        .map(({ uid, status }) => tools.saveStaffAttendance(date, uid, status)));
+        .map(({ uid, status, corrected }) => tools.saveStaffAttendance(date, uid, status, corrected ? staffReason : '')));
       done += results.filter((result) => result.status === 'fulfilled').length;
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
+    if (staffCorrections) await writeAudit(tools.schoolRef, schoolUid, 'staff-attendance-correction', 'staffAttendance', date, staffCorrections + ' corrected: ' + staffReason);
     if (request !== schoolRequest) return;
     tools.busy = false;
     staffAttSave.disabled = false;
@@ -4941,19 +4956,23 @@ async function printStudentCard(kind, mode = 'print') {
     const minimum = Number(document.querySelector('#cards-minpercent').value);
     const override = document.querySelector('#cards-override').checked;
     const activeYear = examData.years.find((item) => item.data().status === 'active');
+    const maxDues = document.querySelector('#cards-maxdues').value;
     try {
-      const marks = (await tools.attendanceOfStudent(cardsStudent.value)).docs.map((item) => item.data())
-        .filter((mark) => mark.yearId === activeYear.id && mark.status !== 'leave');
+      const marks = (await tools.attendanceOfStudent(cardsStudent.value)).docs.map((item) => item.data()).filter((mark) => mark.yearId === activeYear.id);
       if (request !== schoolRequest) return;
-      const percent = marks.length ? Math.round(marks.filter((mark) => mark.status !== 'absent').length / marks.length * 1000) / 10 : null;
-      if (percent !== null && Number.isFinite(minimum) && percent < minimum && !override) {
-        cardsStatus.textContent = 'Attendance is ' + percent + '%, below the minimum of ' + minimum
-          + '%. Tick "Print anyway" if the student is allowed to sit the exams.';
+      const percent = attendancePercent(marks);
+      const placed = placementData.enrollments.map((item) => item.data()).find((item) => item.studentId === cardsStudent.value && item.yearId === activeYear.id);
+      const balance = placed ? feeSummaryFor(cardsStudent.value, activeYear.id, placed.classId).balance : 0;
+      const verdict = admitEligibility({ percent, minPercent: minimum, balance, maxDues });
+      if (!verdict.eligible && !override) {
+        cardsStatus.textContent = verdict.reasons.join('. ') + '. Tick "Print anyway" if the student is allowed to sit the exams.';
         return;
       }
-      cardsStatus.textContent = percent === null ? 'No attendance is marked for this student yet.' : 'Attendance this year: ' + percent + '%.';
+      if (!verdict.eligible) await writeAudit(tools.schoolRef, schoolUid, 'admit-card-override', 'students', cardsStudent.value, verdict.reasons.join('; '));
+      cardsStatus.textContent = (percent === null ? 'No attendance is marked for this student yet.' : 'Attendance this year: ' + percent + '%.')
+        + (verdict.eligible ? '' : ' Printed anyway (recorded in the activity log).');
     } catch {
-      cardsStatus.textContent = 'Could not check attendance. Try again.';
+      cardsStatus.textContent = 'Could not check attendance or fees. Try again.';
       return;
     }
   }
@@ -5949,7 +5968,7 @@ function ownerList(cfg) {
     if (form && cfg.prepare) cfg.prepare(form, api.items);
     cfg.summary?.(api.items);
     list.replaceChildren();
-    for (const record of [...api.items].sort(cfg.sort ?? ((a, b) => a.id.localeCompare(b.id)))) {
+    for (const record of [...api.items].filter((entry) => !cfg.filter || cfg.filter(entry.data())).sort(cfg.sort ?? ((a, b) => a.id.localeCompare(b.id)))) {
       const item = document.createElement('li');
       item.textContent = cfg.line(record.data(), record) + ' ';
       for (const extra of cfg.extra?.(record, act) ?? []) item.append(extra, ' ');
@@ -7619,6 +7638,47 @@ const riskBody = document.querySelector('#riskboard-body');
 const riskClasses = document.querySelector('#riskboard-classes');
 const riskStatus = document.querySelector('#riskboard-status');
 let riskRows = [];
+let riskReviewMap = new Map();
+// The risk table: students with a signal, each with a review state and buttons to start a follow-up or close it with a note.
+function drawRiskBoard() {
+  riskBody.replaceChildren();
+  const filter = document.querySelector('#riskboard-filter')?.value ?? 'all';
+  const today = localToday();
+  const flagged = riskRows.filter((row) => row.signals.length).sort((a, b) => b.signals.length - a.signals.length || (a.attPct ?? 101) - (b.attPct ?? 101));
+  for (const row of flagged) {
+    const review = riskReviewMap.get(row.id);
+    if (!reviewFilterMatch(review, filter, today)) continue;
+    const tr = addRow(riskBody, [row.name, row.classId ? nameOfClass(row.classId) : '-', percentText(row.attPct), percentText(row.marksPct), row.overdue ? rupees(row.overdue) : '-',
+      (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; '), row.advice || '-',
+      reviewLabel(review, today, row.signals) + (review ? ' - ' + review.note : '')]);
+    const actions = document.createElement('td');
+    if (!viewOnly) {
+      for (const [status, label] of [['following', review?.status === 'following' ? 'Update follow-up' : 'Start follow-up'], ['resolved', 'Mark resolved']]) {
+        if (review?.status === status && status === 'resolved') continue;
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = label;
+        button.addEventListener('click', () => saveRiskReview(row, status));
+        actions.append(button, ' ');
+      }
+    }
+    tr.append(actions);
+  }
+}
+async function saveRiskReview(row, status) {
+  const note = prompt(status === 'following' ? 'What will you do, and with whom? (a few words, required)' : 'How was it resolved? (a few words, required)');
+  if (note === null) return;
+  const review = newReview({ status, note, today: localToday(), by: schoolUid });
+  if (!review) { riskStatus.textContent = 'Nothing was saved. Add a note of at least 3 characters.'; return; }
+  try {
+    const { doc, setDoc } = firestoreTools;
+    await setDoc(doc(academic.schoolRef, 'riskReviews', row.id), review);
+    riskReviewMap.set(row.id, review);
+    await writeAudit(academic.schoolRef, schoolUid, 'risk-review', 'students', row.id, status + ': ' + review.note);
+    drawRiskBoard();
+    riskStatus.textContent = status === 'following' ? 'Follow-up saved. It is due again on ' + review.followUp + '.' : 'Marked resolved.';
+  } catch { riskStatus.textContent = 'Could not save the review. Try again.'; }
+}
+document.querySelector('#riskboard-filter')?.addEventListener('change', () => { if (riskRows.length) drawRiskBoard(); });
 const percentText = (value) => value === null ? 'not enough data' : Math.round(value) + '%';
 document.querySelector('#riskboard-run').addEventListener('click', async () => {
   const request = schoolRequest;
@@ -7629,49 +7689,28 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
     const { collection, getDocsFromServer, query, where } = firestoreTools;
     const since = addDays(localToday(), -30);
     const middle = addDays(localToday(), -15);
-    const [attendance, marks] = await Promise.all([
+    const [attendance, marks, reviewDocs] = await Promise.all([
       getDocsFromServer(query(collection(academic.schoolRef, 'attendance'), where('date', '>=', since))),
       getDocsFromServer(query(collection(academic.schoolRef, 'marks'), where('yearId', '==', year.id))),
+      getDocsFromServer(collection(academic.schoolRef, 'riskReviews')).catch(() => ({ docs: [] })),
     ]);
     if (request !== schoolRequest) return;
     const classOf = new Map(placementData.enrollments.filter((record) => record.data().yearId === year.id).map((record) => [record.data().studentId, record.data().classId]));
-    const att = new Map();
-    for (const record of attendance.docs) {
-      const item = record.data();
-      const entry = att.get(item.studentId) ?? { all: 0, here: 0, early: 0, earlyHere: 0, late: 0, lateHere: 0 };
-      const here = item.status === 'absent' ? 0 : 1;
-      entry.all += 1; entry.here += here;
-      if (item.date < middle) { entry.early += 1; entry.earlyHere += here; } else { entry.late += 1; entry.lateHere += here; }
-      att.set(item.studentId, entry);
-    }
-    const score = new Map();
-    for (const record of marks.docs) {
-      const item = record.data();
-      if (item.draft === true) continue;
-      const entry = score.get(item.studentId) ?? { got: 0, max: 0, subjects: new Map() };
-      entry.got += item.score; entry.max += item.maxMarks;
-      const sub = entry.subjects.get(item.subjectId) ?? { got: 0, max: 0 }; sub.got += item.score; sub.max += item.maxMarks; entry.subjects.set(item.subjectId, sub);
-      score.set(item.studentId, entry);
-    }
+    riskReviewMap = new Map(reviewDocs.docs.map((record) => [record.id, record.data()]));
+    const att = attendanceStats(attendance.docs.map((record) => record.data()), middle);
+    const score = marksStats(marks.docs.map((record) => record.data()));
     const haveFees = feeData.structures.length > 0;
     const students = studentRecords.filter((record) => record.data().status === 'active');
     riskRows = [];
     const byClass = new Map();
     for (const record of students) {
       const classId = classOf.get(record.id) ?? '';
-      const a = att.get(record.id);
-      const attPct = a && a.all >= 5 ? a.here / a.all * 100 : null;
-      const trend = a && a.early >= 3 && a.late >= 3 ? a.lateHere / a.late * 100 - a.earlyHere / a.early * 100 : null;
+      const { attPct, trend } = attendanceFigures(att.get(record.id));
       const s = score.get(record.id);
-      const marksPct = s && s.max > 0 ? s.got / s.max * 100 : null;
+      const marksPct = marksPercent(s);
       const overdue = haveFees && classId ? feeSummaryFor(record.id, year.id, classId).overdue : 0;
-      const signals = [];
-      if (attPct !== null && attPct < 75) signals.push('attendance below 75%');
-      if (trend !== null && trend <= -20 && !(attPct !== null && attPct < 75)) signals.push('attendance falling');
-      if (marksPct !== null && marksPct < 40) signals.push('exam average below 40%');
-      if (overdue > 0) signals.push('fees overdue ' + rupees(overdue));
-      let weakSubject = '';
-      if (s && marksPct !== null && marksPct < 40) { let worst = 101; for (const [subjectId, sub] of s.subjects) { if (sub.max > 0 && sub.got / sub.max * 100 < worst) { worst = sub.got / sub.max * 100; weakSubject = rbSubjectName(subjectId); } } }
+      const signals = riskSignals({ attPct, trend, marksPct, overdue }, rupees);
+      const weakSubject = marksPct !== null && marksPct < RISK_MARKS_MIN && weakestSubject(s) ? rbSubjectName(weakestSubject(s)) : '';
       riskRows.push({ id: record.id, name: record.data().name, classId, attPct, marksPct, overdue, signals, advice: interventionText({ attPct, trend, marksPct, overdue, weakSubject }) });
       const group = byClass.get(classId) ?? { n: 0, att: [], marks: [], overdueCount: 0 };
       group.n += 1;
@@ -7680,19 +7719,16 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
       if (overdue > 0) group.overdueCount += 1;
       byClass.set(classId, group);
     }
-    riskBody.replaceChildren();
-    const flagged = riskRows.filter((row) => row.signals.length).sort((a, b) => b.signals.length - a.signals.length || (a.attPct ?? 101) - (b.attPct ?? 101));
-    for (const row of flagged) {
-      addRow(riskBody, [row.name, row.classId ? nameOfClass(row.classId) : '-', percentText(row.attPct), percentText(row.marksPct), row.overdue ? rupees(row.overdue) : '-',
-        (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; '), row.advice || '-']);
-    }
+    const flagged = riskRows.filter((row) => row.signals.length);
+    drawRiskBoard();
     riskClasses.replaceChildren();
     const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     for (const [classId, group] of [...byClass].sort((a, b) => nameOfClass(a[0]).localeCompare(nameOfClass(b[0])))) {
       if (group.n < 5) { addRow(riskClasses, [classId ? nameOfClass(classId) : 'Not placed', group.n, 'hidden', 'hidden', 'hidden']); continue; }
       addRow(riskClasses, [classId ? nameOfClass(classId) : 'Not placed', group.n, percentText(average(group.att)), percentText(average(group.marks)), Math.round(group.overdueCount / group.n * 100) + '% of students']);
     }
-    riskStatus.textContent = flagged.length ? flagged.length + ' of ' + students.length + ' active students show a signal.' : 'No student shows a signal in the last 30 days.'
+    const dueCount = flagged.filter((row) => reviewDue(riskReviewMap.get(row.id), localToday())).length;
+    riskStatus.textContent = (flagged.length ? flagged.length + ' of ' + students.length + ' active students show a signal.' + (dueCount ? ' ' + dueCount + ' follow-up' + (dueCount === 1 ? ' is' : 's are') + ' due.' : '') : 'No student shows a signal in the last 30 days.')
       + (haveFees ? '' : ' Fee data was not loaded, so fees are not part of this check.');
   } catch {
     if (request === schoolRequest) riskStatus.textContent = 'Could not analyse. Try again.';
@@ -7700,9 +7736,10 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
 });
 document.querySelector('#riskboard-csv').addEventListener('click', () => {
   if (!riskRows.length) { riskStatus.textContent = 'Press Analyse first.'; return; }
-  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals', 'Suggested next steps'],
+  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals', 'Suggested next steps', 'Review'],
     ...riskRows.filter((row) => row.signals.length).map((row) => [row.name, row.classId ? nameOfClass(row.classId) : '', row.attPct === null ? '' : Math.round(row.attPct),
-      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; '), row.advice || ''])]);
+      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; '), row.advice || '',
+      reviewLabel(riskReviewMap.get(row.id), localToday(), row.signals) + (riskReviewMap.get(row.id) ? ' - ' + riskReviewMap.get(row.id).note : '')])]);
 });
 
 // ---------- Batch 64 ----------
@@ -8364,6 +8401,8 @@ document.querySelector('#payroll-calc').addEventListener('click', () => {
 
 lists.inbox = ownerList({
   id: 'inbox', collection: 'messages', empty: 'No messages yet.',
+  filter: (item) => inboxFilterMatch(item, document.querySelector('#inbox-filter')?.value ?? 'all'),
+  summary: (items) => { const c = inboxCounts(items.map((record) => record.data())); document.querySelector('#inbox-status').textContent = c.needs + ' waiting for a reply, ' + c.flagged + ' flagged, ' + c.hidden + ' hidden.'; },
   sort: (a, b) => b.data().createdAt.localeCompare(a.data().createdAt) || b.id.localeCompare(a.id),
   line: (item) => (item.mod === 'hidden' ? '[HIDDEN from parent] ' : item.mod === 'flagged' ? '[FLAGGED] ' : '')
     + item.createdAt + ' - ' + nameOfStudent(item.studentId) + ' - ' + item.subject + ': ' + item.body
@@ -8391,7 +8430,10 @@ lists.inbox = ownerList({
           next.mod = mod;
           if (note) next.modNote = note;
         }
-        act(() => academic.save('messages', record.id, next), done);
+        act(async () => {
+          await academic.save('messages', record.id, next);
+          await writeAudit(academic.schoolRef, schoolUid, 'moderate-message', 'messages', record.id, (mod || 'restored') + (next.modNote ? ': ' + next.modNote : ''));
+        }, done);
       });
       return control;
     };
@@ -10087,22 +10129,11 @@ document.querySelector('#defaulters-csv').addEventListener('click', () => {
 });
 
 function renderWorkload() {
-  const byTeacher = new Map();
-  for (const { data } of timetableData) {
-    const name = (data.teacher ?? '').trim() || '(no teacher named)';
-    const entry = byTeacher.get(name) ?? { periods: 0, days: new Map(), classes: new Set() };
-    entry.periods += 1;
-    entry.days.set(data.day, (entry.days.get(data.day) ?? 0) + 1);
-    entry.classes.add(data.className);
-    byTeacher.set(name, entry);
-  }
+  const rows = workloadByTeacher(timetableData);
   workloadList.replaceChildren();
-  for (const [name, entry] of [...byTeacher].sort((a, b) => b[1].periods - a[1].periods || a[0].localeCompare(b[0]))) {
-    listItem(workloadList, name + ' - ' + entry.periods + ' periods a week, busiest day ' + Math.max(...entry.days.values())
-      + ' periods, ' + entry.classes.size + ' classes');
-  }
+  for (const [name, entry] of rows) listItem(workloadList, workloadLine(name, entry));
   workloadSection.hidden = false;
-  workloadStatus.textContent = byTeacher.size ? 'Counted from the timetable.' : 'The timetable is empty, so there is nothing to count yet.';
+  workloadStatus.textContent = rows.length ? 'Counted from the timetable.' : 'The timetable is empty, so there is nothing to count yet.';
 }
 
 const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments', 'eBooks', 'noticeAcks', 'members', 'students', 'academicYears', 'classes', 'sections', 'subjects', 'classSubjects', 'enrollments',
@@ -10110,7 +10141,7 @@ const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments'
   'timetable', 'homework', 'calendar', 'books', 'loans', 'behaviour', 'visitors', 'substitutions', 'routes', 'transportRiders',
   'activities', 'activityMembers', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'healthRecords', 'lessonPlans', 'ptmSlots', 'payroll', 'messages',
   'enquiries', 'eventRegistrations', 'familyAccess', 'classTeachers', 'auditLog', 'scholarships', 'scholarshipApps', 'consentForms', 'consentResponses', 'staffProfiles',
-  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
+  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'riskReviews', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
 
 // School data pack: every list as a CSV file inside one ZIP (stored, not compressed) built here in the browser.
 const CRC_TABLE = (() => {
@@ -10710,6 +10741,7 @@ async function loadPortalMessages(request) {
     const saved = await getDocsFromServer(query(collection(schoolRef, 'messages'), where('createdBy', '==', context.uid)));
     if (request !== schoolRequest || context !== portalMessaging) return;
     portalMessagesList.replaceChildren();
+    context.todayCount = messagesToday(saved.docs.map((record) => record.data()), localToday());
     for (const record of saved.docs.sort((a, b) => b.data().createdAt.localeCompare(a.data().createdAt) || b.id.localeCompare(a.id))) {
       const item = record.data();
       if (item.mod === 'hidden') continue;
@@ -10733,13 +10765,19 @@ messageForm.addEventListener('submit', async (event) => {
     portalMessagesStatus.textContent = 'Enter a subject and a message.';
     return;
   }
+  if ((context.todayCount ?? 0) >= MESSAGE_DAILY_LIMIT) {
+    portalMessagesStatus.textContent = 'You can send up to ' + MESSAGE_DAILY_LIMIT + ' messages a day. Please try again tomorrow.';
+    return;
+  }
   const { doc, setDoc } = firestoreTools;
   const request = schoolRequest;
   context.busy = true;
   portalMessagesStatus.textContent = 'Sending.';
   try {
+    const screened = screenMessage(subject, body);
     await setDoc(doc(context.tools.schoolRef, 'messages', newId('MS')), {
       studentId: context.studentId, subject, body, createdAt: localToday(), createdBy: context.uid,
+      ...(screened.flagged ? { mod: 'flagged', modNote: ('Auto: ' + screened.why).slice(0, 200) } : {}),
     });
     context.busy = false;
     messageForm.reset();
@@ -11725,8 +11763,8 @@ onAuthStateChanged(auth, async (user) => {
       staffAttendanceOn: (date) => getDocsFromServer(query(collection(schoolRef, 'staffAttendance'), where('date', '==', date))),
       staffAttendanceBetween: (from, to) => getDocsFromServer(query(collection(schoolRef, 'staffAttendance'),
         where('date', '>=', from), where('date', '<=', to))),
-      saveStaffAttendance: (date, uid, status) => setDoc(doc(schoolRef, 'staffAttendance', date + '_' + uid),
-        { staffUid: uid, date, status, markedBy: user.uid }),
+      saveStaffAttendance: (date, uid, status, reason = '') => setDoc(doc(schoolRef, 'staffAttendance', date + '_' + uid),
+        { staffUid: uid, date, status, markedBy: user.uid, ...(reason ? { reason } : {}) }),
       attendanceOn: (date) => getDocsFromServer(query(collection(schoolRef, 'attendance'), where('date', '==', date))),
       attendanceOfStudent: (studentId) => getDocsFromServer(query(collection(schoolRef, 'attendance'), where('studentId', '==', studentId))),
       marksFor: (examId) => getDocsFromServer(query(collection(schoolRef, 'marks'), where('examId', '==', examId))),
@@ -12913,3 +12951,35 @@ async function showFaceCheck(tools, selfieId, uid, url, holder) {
     line.append(' ', set);
   }
 }
+
+// Feature 049: check every student of one class for the admit card at once (attendance and fees), so problems show before printing.
+document.querySelector('#card-eligibility-class')?.addEventListener('click', async () => {
+  const list = document.querySelector('#cards-eligibility-list');
+  const year = activeYearRecord(); const tools = academic; const request = schoolRequest;
+  list.replaceChildren();
+  if (!tools || !year) { cardsStatus.textContent = 'Set an active academic year first.'; return; }
+  const own = placementData.enrollments.find((item) => item.data().studentId === cardsStudent.value && item.data().yearId === year.id);
+  if (!own) { cardsStatus.textContent = 'Choose a student who is placed in a class this year.'; return; }
+  const classId = own.data().classId;
+  cardsStatus.textContent = 'Checking the whole class.';
+  try {
+    const { collection, getDocsFromServer, query, where } = firestoreTools;
+    const saved = await getDocsFromServer(query(collection(tools.schoolRef, 'attendance'), where('yearId', '==', year.id), where('classId', '==', classId)));
+    if (request !== schoolRequest) return;
+    const byStudent = new Map();
+    for (const record of saved.docs) { const mark = record.data(); byStudent.set(mark.studentId, [...(byStudent.get(mark.studentId) ?? []), mark]); }
+    const minimum = document.querySelector('#cards-minpercent').value; const maxDues = document.querySelector('#cards-maxdues').value;
+    const rows = [];
+    for (const enrol of placementData.enrollments.filter((item) => item.data().yearId === year.id && item.data().classId === classId)) {
+      const student = studentRecords.find((item) => item.id === enrol.data().studentId)?.data();
+      if (!student || student.status !== 'active') continue;
+      const percent = attendancePercent(byStudent.get(enrol.data().studentId));
+      const balance = feeSummaryFor(enrol.data().studentId, year.id, classId).balance;
+      rows.push({ name: student.name, percent, balance, ...admitEligibility({ percent, minPercent: minimum, balance, maxDues }) });
+    }
+    rows.sort((a, b) => Number(a.eligible) - Number(b.eligible) || a.name.localeCompare(b.name));
+    for (const row of rows) listItem(list, row.name + ' - attendance ' + (row.percent === null ? 'not marked' : row.percent + '%') + ', fees due ' + rupees(row.balance) + ' - ' + (row.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE: ' + row.reasons.join('; ')));
+    const blocked = rows.filter((row) => !row.eligible).length;
+    cardsStatus.textContent = rows.length ? blocked + ' of ' + rows.length + ' students in ' + nameOfClass(classId) + ' are not eligible.' : 'No active students are placed in this class.';
+  } catch { if (request === schoolRequest) cardsStatus.textContent = 'Could not check the class. Try again.'; }
+});
