@@ -1,7 +1,7 @@
 // Tuition and coaching dashboard shell (Phase 1). It finds which institution this account may open, shows the right portal and
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-31';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
@@ -59,6 +59,13 @@ function signInPanel(note = '') {
       h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
       h('label', {}, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
       h('p', { class: 'err', role: 'alert' }, note), h('button', { class: 'gold', type: 'submit' }, 'Sign in')),
+    h('p', { style: 'color:var(--mut)' }, h('a', { href: '#', id: 'forgot-password', onclick: async (e) => {
+      e.preventDefault(); const form = e.target.closest('.panel').querySelector('form'); const msg = form.querySelector('.err');
+      const typed = String(new FormData(form).get('email') || '').trim();
+      if (!typed) { msg.textContent = 'Type your email above first, then press Forgot password.'; return; }
+      msg.textContent = 'Sending.';
+      try { await sendPasswordResetEmail(auth, typed); } catch (error) { if (error && error.code === 'auth/too-many-requests') { msg.textContent = 'Too many tries. Wait a few minutes and try again.'; return; } }
+      msg.textContent = 'If ' + typed + ' has an account, a reset link is on its way. Check your inbox and spam folder.'; } }, 'Forgot password?')),
     h('p', { style: 'color:var(--mut)' }, 'New here? ', h('a', { href: '/register' }, 'Register free'), '. School staff sign in on their own school website.'),
     h('p', { style: 'color:var(--mut)' }, 'Teacher of a coaching centre? ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); joinPanel(); } }, 'Create your login'), ' (use the email your centre added).'),
     h('p', {}, h('a', { href: '/' }, '← Back to home'))));

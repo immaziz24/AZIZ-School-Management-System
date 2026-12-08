@@ -1201,6 +1201,28 @@ async function renderReportCard() {
 
 reportStudent.addEventListener('change', renderReportCard);
 
+// Direct PDF download (feature 050). The same words and tables as the printed pages, written as a real PDF file in the browser.
+async function savePdf(fileName, { title, period, filters, sections }) {
+  const { buildPdf } = await import('./intelligence-export.mjs?v=iq-2');
+  const school = document.querySelector('#school-name').textContent.trim() || 'School';
+  const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const bytes = buildPdf({ centre: school, title, period, filters, generatedAt: stamp, kpis: [], sections });
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = fileName;
+  document.body.append(link); link.click();
+  setTimeout(() => { URL.revokeObjectURL(url); link.remove(); }, 2000);
+}
+document.querySelector('#report-pdf').addEventListener('click', async () => {
+  const rows = [...reportBody.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => td.textContent));
+  if (!rows.length) { reportStatus.textContent = 'Choose a student who has published results first.'; return; }
+  const name = reportStudent.selectedOptions[0]?.textContent ?? 'student';
+  try {
+    await savePdf('report-card-' + (slug(name, 40) || 'student') + '.pdf', { title: 'Report Card', period: name, filters: '', sections: [
+      { title: name, note: reportTotal.textContent, head: ['Year', 'Subject', 'Exam', 'Marks', 'Percent', 'Grade'], rows }] });
+  } catch { reportStatus.textContent = 'Could not make the PDF. Try again.'; }
+});
+
 // Family access (feature 048): the owner links a student or parent account to one student.
 const linkSection = document.querySelector('#family-access');
 const linkForm = document.querySelector('#family-form');
@@ -4887,7 +4909,7 @@ function buildCard(kind) {
   return true;
 }
 
-async function printStudentCard(kind) {
+async function printStudentCard(kind, mode = 'print') {
   if (!buildCard(kind)) return;
   if (kind === 'admit') {
     // Eligibility: present and late days out of school days marked this year (approved leave is not counted).
@@ -4912,11 +4934,21 @@ async function printStudentCard(kind) {
       return;
     }
   }
-  printCard('#card-print-head', cardTitle.textContent + ' - ' + (cardsStudent.selectedOptions[0]?.textContent ?? ''));
+  const cardName = cardsStudent.selectedOptions[0]?.textContent ?? '';
+  if (mode === 'pdf') {
+    try {
+      await savePdf((kind === 'admit' ? 'admit-card-' : 'id-card-') + (slug(cardName, 40) || 'student') + '.pdf', { title: cardTitle.textContent, period: cardName, filters: '', sections: [
+        { title: cardName, note: [...cardLines.children].map((item) => item.textContent).join('  |  '),
+          ...(kind === 'admit' ? { head: ['Exam', 'Subject', 'Maximum marks'], rows: [...cardBody.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => td.textContent)) } : {}) }] });
+    } catch { cardsStatus.textContent = 'Could not make the PDF. Try again.'; }
+    return;
+  }
+  printCard('#card-print-head', cardTitle.textContent + ' - ' + cardName);
 }
 
 document.querySelector('#card-id-print').addEventListener('click', () => printStudentCard('id'));
 document.querySelector('#card-admit-print').addEventListener('click', () => printStudentCard('admit'));
+document.querySelector('#card-admit-pdf').addEventListener('click', () => printStudentCard('admit', 'pdf'));
 
 // Class attendance report. One query per day of the month, filtered to the class on the screen.
 const attrepSection = document.querySelector('#attendance-report');
@@ -9018,7 +9050,7 @@ document.querySelector('#rb-csv').addEventListener('click', () => {
 });
 
 // Report cards for a whole class: one page per student, published exams only.
-document.querySelector('#bulk-run').addEventListener('click', async () => {
+async function runBulkReportCards(mode) {
   const tools = academic;
   if (!tools) return;
   const request = schoolRequest;
@@ -9035,6 +9067,7 @@ document.querySelector('#bulk-run').addEventListener('click', async () => {
     const body = document.querySelector('#bulk-body');
     body.replaceChildren();
     const subjectName = (id) => examData.subjects.find((r) => r.id === id)?.data().name ?? id;
+    const pdfSections = [];
     for (const studentId of [...ids].sort((a, b) => nameOfStudent(a).localeCompare(nameOfStudent(b)))) {
       const page = document.createElement('div');
       page.className = 'page-break';
@@ -9047,6 +9080,7 @@ document.querySelector('#bulk-run').addEventListener('click', async () => {
       let got = 0;
       let max = 0;
       let failed = 0;
+      const pdfRows = [];
       exams.forEach((record, index) => {
         const exam = record.data();
         const mark = results[index].docs.map((d) => d.data()).find((m) => m.studentId === studentId && m.draft !== true);
@@ -9060,11 +9094,19 @@ document.querySelector('#bulk-run').addEventListener('click', async () => {
           const td = document.createElement('td'); td.textContent = value; tr.append(td);
         }
         table.append(tr);
+        pdfRows.push([...tr.children].map((td) => td.textContent));
       });
       const total = document.createElement('p');
       total.textContent = max ? 'Total ' + got + ' / ' + max + ' - ' + Math.round(got / max * 1000) / 10 + '% - ' + resultText(failed) : 'No published results.';
       page.append(title, table, total);
       body.append(page);
+      pdfSections.push({ title: nameOfStudent(studentId), note: total.textContent, head: ['Subject', 'Exam', 'Marks', 'Percent', 'Grade'], rows: pdfRows });
+    }
+    if (mode === 'pdf') {
+      body.replaceChildren();
+      await savePdf('report-cards-' + (slug(nameOfClass(classId), 40) || 'class') + '.pdf', { title: 'Report Cards', period: nameOfClass(classId) + ' - ' + year.data().label, filters: '', sections: pdfSections });
+      reportsStatus.textContent = 'PDF downloaded.';
+      return;
     }
     reportsStatus.textContent = '';
     const section = document.querySelector('#bulk-cards');
@@ -9073,7 +9115,9 @@ document.querySelector('#bulk-run').addEventListener('click', async () => {
   } catch {
     if (request === schoolRequest) reportsStatus.textContent = 'Could not prepare the report cards. Try again.';
   }
-});
+}
+document.querySelector('#bulk-run').addEventListener('click', () => runBulkReportCards('print'));
+document.querySelector('#bulk-pdf').addEventListener('click', () => runBulkReportCards('pdf'));
 
 // Accounts ledger (feature 149): fees received, approved expenses and salaries paid, in date order with a running balance.
 const ledgerBody = document.querySelector('#ledger-body');
@@ -11600,6 +11644,22 @@ form.addEventListener('submit', async (event) => {
   } finally {
     signInButton.disabled = false;
   }
+});
+
+// Forgot password (feature 014). A staff or owner account has a real email address, so Firebase mails a reset link. A student or parent login
+// ID has no email: the school office resets that one. The same answer is shown whether or not the address has an account.
+document.querySelector('#forgot-password').addEventListener('click', async () => {
+  const typed = String(new FormData(form).get('email') || '').trim();
+  if (!typed) { status.textContent = 'Type your email above first, then press Forgot password.'; return; }
+  if (!typed.includes('@')) { status.textContent = 'A login ID has no email address. Ask your school office to reset your password.'; return; }
+  status.textContent = 'Sending.';
+  try {
+    const au = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js');
+    await au.sendPasswordResetEmail(auth, typed);
+  } catch (error) {
+    if (error && error.code === 'auth/too-many-requests') { status.textContent = 'Too many tries. Wait a few minutes and try again.'; return; }
+  }
+  status.textContent = 'If ' + typed + ' has an account, a reset link is on its way. Check your inbox and spam folder.';
 });
 
 signOutButton.addEventListener('click', async () => {
