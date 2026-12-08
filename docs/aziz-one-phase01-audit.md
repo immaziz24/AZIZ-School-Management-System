@@ -18,11 +18,11 @@ files, the owner's PC folders and the Firebase project; nothing was changed to p
 | 010 | Canonical 158 school IDs | VERIFIED. File `AZIZ-158-feature-status-corrected.csv` (158 rows) |
 | 011 | Four-plan grants and role routes | VERIFIED (mapped, see `aziz-one-phase01-roles.md`). No plan grants exist yet |
 | 012 | Existing ecosystem capabilities and Android F-IDs | VERIFIED (inventory in `aziz-one-phase01-roles.md`). The full Android F catalogue is not in the Android project |
-| 013 | Baseline login and workflow tests | PARTIAL. 1649 automated tests pass, 0 fail (owner PC, 8 Dec); live login check of the school owner done once |
+| 013 | Baseline login and workflow tests | VERIFIED. 1649 tests pass; school owner sign-in seen live; owner reported the other sign-ins OK (8 Dec, roles not listed) |
 | 014 | Recoverable backup and staging plan | VERIFIED. Plan written; delete protection and daily Firebase backup switched on (8 Dec). Practice restore due before Phase 04 |
 | 015 | Approve schema mapping and rollback plan | VERIFIED. Owner approved on 8 Dec 2026 |
 
-**Gate: "Baseline and migration plan approved" is NOT passed yet.** Item 013 is open.
+**Gate: "Baseline and migration plan approved" PASSED on 8 Dec 2026** (15 of 15; migration plan approved by the owner).
 
 ## ECO001 Repositories
 * Web: `E:\AZIZ School Management System`, GitHub `immaziz24/AZIZ-School-Management-System`. Current branch `fix/gap-batch-13`. Batches 2 to 13 are on
@@ -126,3 +126,6 @@ HEAD is `refs/heads/fix/gap-batch-13`. Owner action: run `git status` and `git l
 * `firestore.rules` on the PC is identical, byte for byte, to the live rules (checked 8 Dec).
 * Found 8 Dec: `.htaccess` did not serve the files added by the gap batches and the ID card. Merging then would have broken the school and
   tuition or coaching sign-in pages. Fixed on the branch and guarded by `tests/served.test.mjs`.
+* Live browser check, 8 Dec (existing sign-in, nothing clicked): `/app` opened the owner dashboard with no console errors; `/tuition` and `/coaching`
+  correctly said this e-mail has no account; `/admin` did not give access and showed a pending Support staff invitation for that e-mail.
+  Live `/tuition` and `/coaching` get 404 for `error-report.mjs`, so their error reporting is off until the `.htaccess` fix is merged.
