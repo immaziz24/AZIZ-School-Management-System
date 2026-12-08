@@ -1,3 +1,0 @@
-0000000000000000000000000000000000000000 18fae7cb587f0c17c609f99062bc280a70236ed2 Munna Aziz <khanaziz0706@gmail.com> 1796707436 +0530	branch: Created from HEAD
-18fae7cb587f0c17c609f99062bc280a70236ed2 30feba24c80a739ae449d5bccbe1a24444a220a1 Munna Aziz <khanaziz0706@gmail.com> 1796707613 +0530	commit: Batch 6: automatic card renewal with Razorpay (feature 071), domain steps school id fix
-30feba24c80a739ae449d5bccbe1a24444a220a1 dd155becadfc9ec77468892fc9bee822bbcbbeaa Munna Aziz <khanaziz0706@gmail.com> 1796708251 +0530	commit: Batch 6 fix: move renewal code above the global explorer block, update version pin

@@ -8,7 +8,7 @@ files, the owner's PC folders and the Firebase project; nothing was changed to p
 |---|---|---|
 | 001 | Web and Android repositories and branches | VERIFIED (read). Android found at `D:\Files\AZIZ-ONE-ANDROID` (see addendum) |
 | 002 | Deployed routes and build pipeline | VERIFIED (read) |
-| 003 | Current commits and clean working tree | PARTIAL. Branch known; clean-tree check needs the owner's `git status` |
+| 003 | Current commits and clean working tree | PARTIAL. Commit b3d899e pushed on `feat/aziz-one-mark1` (8 Dec). Tree not clean yet: Google Drive temp files and `firestore.rules` |
 | 004 | Sign-in providers and UID mappings | VERIFIED. Console shows Email/Password only; SMS multi-factor is enabled; UID mappings read from code |
 | 005 | Account types | VERIFIED (read) |
 | 006 | Recovery and verification flows | VERIFIED (read), gaps listed |
@@ -18,7 +18,7 @@ files, the owner's PC folders and the Firebase project; nothing was changed to p
 | 010 | Canonical 158 school IDs | VERIFIED. File `AZIZ-158-feature-status-corrected.csv` (158 rows) |
 | 011 | Four-plan grants and role routes | PARTIAL. The live `plans` collection is EMPTY (checked 8 Dec), so there are no plan grants to map yet |
 | 012 | Existing ecosystem capabilities and Android F-IDs | PARTIAL. Web side mapped below; Android F-IDs need the Android project |
-| 013 | Baseline login and workflow tests | PARTIAL. 1631 automated tests pass; live login check of the school owner done once |
+| 013 | Baseline login and workflow tests | PARTIAL. 1649 automated tests pass, 0 fail (owner PC, 8 Dec); live login check of the school owner done once |
 | 014 | Recoverable backup and staging plan | VERIFIED. Plan written; delete protection and daily Firebase backup switched on (8 Dec). Practice restore due before Phase 04 |
 | 015 | Approve schema mapping and rollback plan | VERIFIED. Owner approved on 8 Dec 2026 |
 
@@ -122,3 +122,5 @@ HEAD is `refs/heads/fix/gap-batch-13`. Owner action: run `git status` and `git l
 
 ## Update 8 Dec 2026 (after approval)
 * The owner approved the schema map, the rollback plan and the COA prefix, so decisions 2 and 4 in the list above are answered.
+
+* `firestore.rules` on the PC is identical, byte for byte, to the live rules (checked 8 Dec).

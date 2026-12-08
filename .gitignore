@@ -5,3 +5,6 @@ tests/test-output.txt
 tests/marks-test-output.txt
 demo-seed/
 Claude outputs/
+.tmp.driveupload/
+.tmp.drivedownload/
+deploy-*.txt
