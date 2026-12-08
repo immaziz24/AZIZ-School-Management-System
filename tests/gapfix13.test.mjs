@@ -93,8 +93,8 @@ test('wiring: rules, screens, server and audit are in place', () => {
   // 144
   for (const id of ['hostelvisitors', 'hostelincidents']) { assert.ok(html.includes('id="' + id + '"') && html.includes('id="' + id + '-form"') && html.includes('id="' + id + '-list"'), id); assert.ok(ui.includes("'" + id + "'"), id + ' in the menu'); }
   assert.ok(rules.includes('function validHostelVisitor') && rules.includes('function validHostelIncident'));
-  assert.match(rules, /coll in \['budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents'\] && ownerAuth/);
-  const deleteLine = rules.split('\n').find((line) => line.includes('allow delete: if coll in [')); assert.equal(/hostelVisitors|hostelIncidents/.test(deleteLine), false, 'visitor and incident records cannot be removed');
+  assert.match(rules, /mt\(\) in \['create', 'update'\] && coll in \['budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents'\]/);
+  const deleteLine = rules.split('\n').find((line) => line.includes("mt() == 'delete' && coll in [")); assert.ok(deleteLine); assert.equal(/hostelVisitors|hostelIncidents/.test(deleteLine), false, 'visitor and incident records cannot be removed');
   assert.ok(js.includes('lists.hostelvisitors = ownerList') && js.includes('lists.hostelincidents = ownerList') && /'hostelvisitors', 'hostelincidents'\];/.test(js));
   assert.ok(fn.includes('"hostelVisitors", "hostelIncidents"') && js.includes("'hostelVisitors', 'hostelIncidents', 'canteenWallet'"), 'both are in the backup');
   // 150

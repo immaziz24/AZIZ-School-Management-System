@@ -9,20 +9,20 @@ files, the owner's PC folders and the Firebase project; nothing was changed to p
 | 001 | Web and Android repositories and branches | VERIFIED (read). Android found at `D:\Files\AZIZ-ONE-ANDROID` (see addendum) |
 | 002 | Deployed routes and build pipeline | VERIFIED (read) |
 | 003 | Current commits and clean working tree | PARTIAL. Branch known; clean-tree check needs the owner's `git status` |
-| 004 | Sign-in providers and UID mappings | PARTIAL. Code reads done; Firebase console provider list not checked |
+| 004 | Sign-in providers and UID mappings | VERIFIED. Console shows Email/Password only; SMS multi-factor is enabled; UID mappings read from code |
 | 005 | Account types | VERIFIED (read) |
 | 006 | Recovery and verification flows | VERIFIED (read), gaps listed |
 | 007 | Collections, indexes, storage paths | VERIFIED (read) |
 | 008 | Rules and privileged Cloud Functions | VERIFIED (read) |
 | 009 | Tenant ownership and cross-tenant risks | VERIFIED (read), risks listed |
 | 010 | Canonical 158 school IDs | VERIFIED. File `AZIZ-158-feature-status-corrected.csv` (158 rows) |
-| 011 | Four-plan grants and role routes | PARTIAL. Plans are dynamic (`plans` collection); "Light 45" not found in code |
+| 011 | Four-plan grants and role routes | PARTIAL. The live `plans` collection is EMPTY (checked 8 Dec), so there are no plan grants to map yet |
 | 012 | Existing ecosystem capabilities and Android F-IDs | PARTIAL. Web side mapped below; Android F-IDs need the Android project |
 | 013 | Baseline login and workflow tests | PARTIAL. 1631 automated tests pass; live login check of the school owner done once |
-| 014 | Recoverable backup and staging plan | PARTIAL. Android notes say a Firebase project "AZIZ One Staging" exists (not verified by me); no backup plan yet |
-| 015 | Approve schema mapping and rollback plan | WAITING for the owner's approval |
+| 014 | Recoverable backup and staging plan | VERIFIED. Plan written; delete protection and daily Firebase backup switched on (8 Dec). Practice restore due before Phase 04 |
+| 015 | Approve schema mapping and rollback plan | VERIFIED. Owner approved on 8 Dec 2026 |
 
-**Gate: "Baseline and migration plan approved" is NOT passed yet.** Items 001, 003, 004, 011, 012, 014 and 015 are open.
+**Gate: "Baseline and migration plan approved" is NOT passed yet.** Items 003, 011, 012 and 013 are open.
 
 ## ECO001 Repositories
 * Web: `E:\AZIZ School Management System`, GitHub `immaziz24/AZIZ-School-Management-System`. Current branch `fix/gap-batch-13`. Batches 2 to 13 are on
@@ -80,8 +80,9 @@ HEAD is `refs/heads/fix/gap-batch-13`. Owner action: run `git status` and `git l
 
 ## ECO010 to ECO012 Features and capabilities
 * 158 school feature groups: all imported in the CSV; 152 Completed, 6 Partial (see that file).
-* Plans: stored in `plans/{planId}` and `featureCatalogue`, changed from Super Admin. Starter, Elite and Growth are present; "Light (45)" was not
-  found in code. Per V2 the four-plan roadmap is the authority, so the plan table must be confirmed with the owner.
+* Plans: stored in `plans/{planId}`, created from Super Admin. CORRECTION (8 Dec, live read): the collection has no documents, so no Light,
+  Starter, Elite or Growth plan exists in production. The five `featureCatalogue` entries read have an empty plan list, which means every plan.
+  Tuition and coaching limits are separate, in `platformConfig/institutionPlans` (version 4). The four school plans belong to the school roadmap.
 * Ecosystem coverage today (web side, by blueprint group):
   * A Identity (AZ-001 to 010): not started. A per-institution teacher ID `TC-XXXXXX` exists, but it is not universal and not a registry.
   * B Profile (AZ-011 to 020): partial. Free tuition and coaching registration, teacher cards and PDFs exist; no 30-field universal profile.
@@ -110,3 +111,14 @@ HEAD is `refs/heads/fix/gap-batch-13`. Owner action: run `git status` and `git l
    the emulator only until then? V2 forbids testing migration on production.
 3. The plan table: confirm Light, Starter, Elite and Growth with their feature counts.
 4. Approve this audit and the schema map so Phase 02 (the ID engine) may start.
+
+## Addendum: live checks (8 Dec 2026, read only)
+* Firebase projects: `aziz-school-management-system` (live) and "AZIZ One Staging" (ID `tipsplitter-rs2sl`), which has NO Firestore database yet.
+* Live database: asia-south1. No Firebase backup schedule, no backups, point-in-time recovery OFF, delete protection OFF.
+* The app's own `nightlyBackup` runs: 4 to 8 Dec each backed up 2 of 2 schools with no failures. It covers school records only. It does NOT cover
+  `institutions`, `memberships`, `teacherInvites`, the `platform*` collections, sign-in accounts or uploaded files.
+* The project folder holds `.tmp.drivedownload` and `.tmp.driveupload`, so Google Drive appears to sync it. This is a likely (not proven) cause of
+  the Git "Deletion of directory failed" prompts.
+
+## Update 8 Dec 2026 (after approval)
+* The owner approved the schema map, the rollback plan and the COA prefix, so decisions 2 and 4 in the list above are answered.

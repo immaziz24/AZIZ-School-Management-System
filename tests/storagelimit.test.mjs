@@ -17,5 +17,5 @@ test('SA-037: both upload areas (staff documents and e-books) use the check on c
 });
 test('SA-039: the billing rule keeps the plan name out of browser updates (the limits and price stay open; see the tracker)', () => {
   const fr = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(fr, /validBilling\(nd\(\)\) && \(request\.method == 'create' \|\| nd\(\)\.plan == resource\.data\.plan\)/);
+  assert.match(fr, /validBilling\(nd\(\)\) && \(mt\(\) == 'create' \|\| nd\(\)\.plan == od\(\)\.plan\)/);
 });

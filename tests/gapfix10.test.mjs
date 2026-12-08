@@ -113,6 +113,6 @@ test('wiring: screens, rules, backup list and version tags are in place', () => 
   assert.ok(js.includes('correctionReason(prompt(') && js.includes("'staff-attendance-correction'") && js.includes("'admit-card-override'") && js.includes("'moderate-message'") && js.includes("'risk-review'"));
   assert.ok(js.includes('screenMessage(subject, body)') && js.includes('MESSAGE_DAILY_LIMIT') && js.includes('workloadByTeacher(timetableData)') && js.includes('drawRiskBoard();'));
   assert.ok(rules.includes('match /riskReviews/{studentId}') && rules.includes('function validRiskReview'));
-  assert.ok(/'reason' in request\.resource\.data && request\.resource\.data\.reason\.size\(\) >= 3/.test(rules));
+  assert.ok(/'reason' in nd\(\) && nd\(\)\.reason\.size\(\) >= 3/.test(rules));
   assert.ok(/BACKUP_COLLECTIONS = \[[^\]]*"riskReviews"/.test(fn) && js.includes("'riskReviews', 'questionBank'"));
 });

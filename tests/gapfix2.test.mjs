@@ -119,7 +119,7 @@ test('every new screen is on the page, loaded by the script, listed in the menu,
 });
 
 test('134: the rules refuse a change to a locked salary record and the page hides Edit and Remove on it', () => {
-  assert.match(rules, /resource\.data\.get\('locked', false\) != true/); assert.match(rules, /onlyChanges\(\['locked', 'lockedOn'\]\)/);
+  assert.match(rules, /od\(\)\.get\('locked', false\) != true/); assert.match(rules, /onlyChanges\(\['locked', 'lockedOn'\]\)/);
   assert.match(app, /isLocked: \(item\) => item\.locked === true,\n  canRemove: \(record\) => record\.data\(\)\.locked !== true/);
   assert.match(app, /!cfg\.noEdit && !cfg\.isLocked\?\.\(record\.data\(\)\)/);
 });
