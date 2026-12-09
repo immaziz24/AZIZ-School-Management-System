@@ -1550,6 +1550,15 @@ function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
       if (n !== null && (!Number.isInteger(n) || n < 0 || n > max)) errors[key] = label + ' must be a whole number from 0 to ' + max + '.';
       clean[key] = n !== null && Number.isInteger(n) ? n : null;
     }
+    // Phase 03: location, contact person, branches, courses and working hours. All optional, so older centres still save.
+    opt('state', 60); opt('district', 60); opt('contactPerson', 80); opt('landmark', 120);
+    const sub = (x, max) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+    clean.branches = (Array.isArray(v.branches) ? v.branches.slice(0, 10) : []).map((b) => ({ name: sub(b && b.name, 80), address: sub(b && b.address, 200) })).filter((b) => b.name);
+    clean.courses = (Array.isArray(v.courses) ? v.courses.slice(0, 30) : []).map((c) => ({ name: sub(c && c.name, 80), durationMonths: Number.isInteger(Number(c && c.durationMonths)) && Number(c.durationMonths) >= 1 && Number(c.durationMonths) <= 60 ? Number(c.durationMonths) : null })).filter((c) => c.name);
+    const hrs = v.workingHours && typeof v.workingHours === 'object' ? v.workingHours : {};
+    const hh = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    if ((hrs.from && !hh.test(hrs.from)) || (hrs.to && !hh.test(hrs.to)) || (hrs.from && hrs.to && hrs.from >= hrs.to)) errors.workingHours = 'Opening time must be before closing time.';
+    clean.workingHours = { from: hh.test(hrs.from) ? hrs.from : '', to: hh.test(hrs.to) ? hrs.to : '', days: listOf(hrs.days, 7, 3).filter((d) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].includes(d)) };
     clean.displayName = clean.centreName;
   } else {
     errors.type = 'Choose Tuition or Coaching.';
@@ -8764,6 +8773,19 @@ exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (r
 exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
 // School owners and teachers (not reachable through the institution gateway).
 exports.schoolAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.schoolGet(request));
+
+// ---- AZIZ One Mark 01 Phase 03: free teacher registration and the 30-field profile (ECO031 to ECO045). See teacherreg.js ----
+const teacherRegApi = require('./teacherreg').makeTeacherRegApi({ db, gate, bucket: () => getStorage().bucket(), reserveAuid: require('./auid').reserveAuid, HttpsError, logger, newEventId, now: () => Timestamp.now(), requireAdmin: (request) => requirePlatformAdmin(request) });
+exports.teacherRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.register(request));
+exports.teacherProfileGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.get(request));
+exports.teacherProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.save(request));
+exports.teacherLinkCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.linkCheck(request));
+exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
+exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
+exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
+exports.teacherCertificateRemove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.certRemove(request));
+exports.teacherPreview = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.preview(request));
+exports.adminTeacherVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.verify(request));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the

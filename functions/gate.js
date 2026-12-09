@@ -39,6 +39,8 @@ const DEFAULT_LIMITS = {
   'benchmark': { max: 10, windowMs: HOUR },
   'institution-actions': { max: 1500, windowMs: HOUR },
   'auid-check': { max: 20, windowMs: HOUR },
+  'teacher-reg': { max: 60, windowMs: HOUR }, // AZIZ One ECO031: registration, profile and recovery checks, per account
+  'teacher-cert': { max: 40, windowMs: HOUR },
   'auid-get': { max: 60, windowMs: HOUR }, // AZIZ One ECO027: exact-ID checks, counted per account
 };
 // The platform may raise or lower a limit for every school (defaults) or for one school (schools). Anything not a whole number of 1 or more is ignored.

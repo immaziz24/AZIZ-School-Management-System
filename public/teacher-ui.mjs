@@ -1,0 +1,110 @@
+// AZIZ One: free independent teacher registration and professional profile (ECO031 to ECO045). All saving goes through the server; this file only shows forms.
+import { app } from './firebase-client.mjs';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+
+const auth = getAuth(app); const fns = getFunctions(app, 'asia-south1');
+const call = async (n, d) => (await httpsCallable(fns, n)(d || {})).data;
+const root = document.querySelector('#root');
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (v === undefined || v === null || v === false) continue; if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
+  for (const kid of kids.flat()) if (kid !== undefined && kid !== null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+};
+const say = (box, text, good) => { box.textContent = text; box.className = good ? 'ok' : 'err'; };
+const oops = (e) => String((e && e.message) || 'Something went wrong. Try again.').replace(/^.*?:\s*/, '');
+const field = (label, input, hint) => h('label', {}, label, input, hint ? h('small', { class: 'hint' }, hint) : null);
+
+function entry() {
+  const msg = h('p', { class: 'err', role: 'status' });
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const mode = e.submitter && e.submitter.value; say(msg, 'Please wait.', true);
+    const email = String(f.get('email')).trim(); const pw = String(f.get('password'));
+    try { if (mode === 'new') await createUserWithEmailAndPassword(auth, email, pw); else await signInWithEmailAndPassword(auth, email, pw); }
+    catch (error) { say(msg, mode === 'new' ? 'Could not create the account. If this email is already registered, sign in instead.' : 'That email or password is not right.'); }
+  } },
+    field('Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
+    field('Password', h('input', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'current-password' }), 'At least 8 characters.'),
+    h('button', { class: 'gold', type: 'submit', value: 'new' }, 'Create free account'), h('button', { type: 'submit', value: 'in' }, 'Sign in'),
+    h('button', { type: 'button', onclick: async () => { const em = form.querySelector('[name=email]').value.trim(); if (!em) return say(msg, 'Type your email first.'); try { await sendPasswordResetEmail(auth, em); say(msg, 'If that email has an account, a reset link is on its way.', true); } catch { say(msg, 'Could not send the link.'); } } }, 'Forgot password'),
+    msg);
+  root.replaceChildren(h('h1', {}, 'AZIZ One for teachers'), h('p', { class: 'hint' }, 'Free. One professional profile and one AZIZ ID that stays yours when you change centres.'), h('div', { class: 'panel' }, form));
+}
+
+function verifyEmail() {
+  const msg = h('p', { class: 'err', role: 'status' });
+  const send = async () => { try { const r = await call('sendInstitutionVerification'); if (r.status === 'verified') return start(); say(msg, r.status === 'sent' ? 'A 6-digit code was sent to your email.' : r.status === 'wait' ? 'Wait ' + r.seconds + ' seconds before asking again.' : 'Could not send the code now.', r.status === 'sent'); } catch (e) { say(msg, oops(e)); } };
+  root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Verify your email'), h('p', { class: 'hint' }, 'We send a 6-digit code to ' + auth.currentUser.email + '. This proves the email is yours.'),
+    h('button', { class: 'gold', onclick: send }, 'Send code'),
+    h('form', { onsubmit: async (e) => { e.preventDefault(); try { await call('verifyInstitutionOtp', { code: new FormData(e.target).get('code') }); await auth.currentUser.getIdToken(true); start(); } catch (er) { say(msg, oops(er)); } } },
+      field('Code from the email', h('input', { name: 'code', inputmode: 'numeric', maxlength: 6, pattern: '[0-9]{6}', required: true })), h('button', { type: 'submit' }, 'Verify')), msg,
+    h('button', { onclick: () => signOut(auth) }, 'Sign out')));
+}
+
+async function register() {
+  const msg = h('p', { class: 'err', role: 'status' }); const link = h('p', { class: 'hint' });
+  const mobile = h('input', { name: 'mobile', required: true, inputmode: 'tel', autocomplete: 'tel' });
+  mobile.addEventListener('blur', async () => { // ECO044: tell the person early if this mobile already belongs to an AZIZ teacher account
+    if (!mobile.value.trim()) return; try { const r = await call('teacherLinkCheck', { mobile: mobile.value }); link.textContent = r.existing ? 'An AZIZ teacher account already uses this contact. Sign in to that account instead of creating a new one.' : ''; } catch { link.textContent = ''; } });
+  root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Register as a teacher'),
+    h('form', { onsubmit: async (e) => { e.preventDefault(); const f = new FormData(e.target); say(msg, 'Creating your profile.', true);
+      try { await call('teacherRegister', { values: { fullName: f.get('fullName'), mobile: f.get('mobile') } }); start(); } catch (er) { say(msg, oops(er)); } } },
+      field('Full name', h('input', { name: 'fullName', required: true, autocomplete: 'name' })), field('Mobile number', mobile, 'With or without +91. Your mobile stays "self-declared" until AZIZ confirms it.'), link,
+      h('button', { class: 'gold', type: 'submit' }, 'Create my teacher profile'), msg), h('button', { onclick: () => signOut(auth) }, 'Sign out')));
+}
+
+const TEXT = [['highestQualification', 'Highest qualification'], ['university', 'University or institution'], ['teachingQualifications', 'Teaching qualifications (B.Ed, D.El.Ed, TET)'], ['specialization', 'Teaching specialization'],
+  ['biography', 'Professional biography'], ['previousEmployment', 'Previous employment'], ['affiliations', 'Current affiliations'], ['achievements', 'Achievements'], ['training', 'Training and certifications'], ['address', 'Address']];
+const SHARE = [['subjects', 'Subjects'], ['classes', 'Classes'], ['highestQualification', 'Highest qualification'], ['experienceYears', 'Experience'], ['languages', 'Languages'], ['biography', 'Biography'], ['location', 'Location'], ['availability', 'Availability'], ['photo', 'Photo']];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const pill = (s) => h('span', { class: 'tagv ' + (s === 'verified' ? 'verified' : '') }, s === 'verified' ? 'verified' : 'self-declared');
+
+async function profile() {
+  const r = await call('teacherProfileGet'); if (!r.registered) return register();
+  const p = r.profile; const st = r.status; const msg = h('p', { class: 'err', role: 'status' });
+  const v = p.visibility || {}; const loc = p.location || {};
+  const val = (k) => p[k] == null ? '' : Array.isArray(p[k]) ? p[k].join(', ') : p[k];
+  const slots = (p.availability || []).map((s) => s.day + ' ' + s.from + '-' + s.to).join('; ');
+  const form = h('form', { onsubmit: async (e) => { e.preventDefault(); const f = new FormData(e.target); say(msg, 'Saving.', true);
+    const values = { fullName: f.get('fullName'), mobile: f.get('mobile'), dateOfBirth: f.get('dateOfBirth'), gender: f.get('gender'), subjects: f.get('subjects'), classes: f.get('classes'), languages: f.get('languages'),
+      experienceYears: f.get('experienceYears'), modePreference: f.get('modePreference'), privateTuition: f.get('privateTuition') === 'on', location: { state: f.get('state'), district: f.get('district'), locality: f.get('locality') },
+      emergencyContact: { name: f.get('emName'), mobile: f.get('emMobile') }, visibility: Object.fromEntries(SHARE.map(([k]) => [k, f.get('vis_' + k) === 'on'])) };
+    for (const [k] of TEXT) values[k] = f.get(k);
+    values.availability = String(f.get('availability') || '').split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([0-9]{2}:[0-9]{2})\s*-\s*([0-9]{2}:[0-9]{2})$/.exec(x); return m ? { day: m[1], from: m[2], to: m[3] } : { day: '?' }; });
+    try { await call('teacherProfileSave', { values }); say(msg, 'Saved.', true); profile(); } catch (er) { say(msg, oops(er)); } } },
+    h('div', { class: 'row' }, field(['Full name', pill(st.fullName)], h('input', { name: 'fullName', value: val('fullName'), required: true })), field(['Mobile', pill(st.mobile)], h('input', { name: 'mobile', value: val('mobile'), required: true }))),
+    h('div', { class: 'row' }, field('Date of birth (private)', h('input', { name: 'dateOfBirth', type: 'date', value: val('dateOfBirth') })), field('Gender (optional)', h('select', { name: 'gender' }, ['', 'female', 'male', 'other'].map((g) => h('option', { value: g, selected: p.gender === g }, g || 'Not shown'))))),
+    h('div', { class: 'row' }, field('State', h('input', { name: 'state', value: loc.state || '' })), field('District', h('input', { name: 'district', value: loc.district || '' }))), field('Locality', h('input', { name: 'locality', value: loc.locality || '' })),
+    TEXT.map(([k, l]) => field([l, pill(st[k] || 'self-declared')], k === 'biography' || k === 'previousEmployment' || k === 'achievements' ? h('textarea', { name: k, rows: 3 }, val(k)) : h('input', { name: k, value: val(k) }))),
+    h('div', { class: 'row' }, field(['Subjects taught', pill(st.subjects)], h('input', { name: 'subjects', value: val('subjects'), required: true }), 'Separate with commas.'), field(['Classes taught', pill(st.classes)], h('input', { name: 'classes', value: val('classes'), required: true }))),
+    h('div', { class: 'row' }, field('Languages', h('input', { name: 'languages', value: val('languages') })), field('Years of experience', h('input', { name: 'experienceYears', type: 'number', min: 0, max: 60, value: val('experienceYears') }))),
+    field('Availability', h('input', { name: 'availability', value: slots, placeholder: 'Mon 16:00-19:00; Sat 10:00-13:00' }), 'Day, then start and end time (24 hour). Separate slots with ;'),
+    h('div', { class: 'row' }, field('Online or offline', h('select', { name: 'modePreference' }, ['', 'offline', 'online', 'both'].map((m) => h('option', { value: m, selected: p.modePreference === m }, m || 'Not set')))),
+      h('label', {}, 'Private tuition', h('input', { name: 'privateTuition', type: 'checkbox', checked: p.privateTuition === true }), ' available for private tuition')),
+    h('h2', {}, 'Emergency contact (always private)'), h('div', { class: 'row' }, field('Name', h('input', { name: 'emName', value: (p.emergencyContact || {}).name || '' })), field('Mobile', h('input', { name: 'emMobile', value: (p.emergencyContact || {}).mobile || '' }))),
+    h('h2', {}, 'What a centre can see'), h('p', { class: 'hint' }, 'A centre that looks up your AZIZ ID always sees your name, ID and verification status. Tick anything else you want it to see. Nothing is shown unless you tick it. Date of birth, address, mobile, email and emergency contact are never shown.'),
+    SHARE.map(([k, l]) => h('label', {}, h('input', { name: 'vis_' + k, type: 'checkbox', checked: v[k] === true }), ' ' + l)),
+    h('button', { class: 'gold', type: 'submit' }, 'Save profile'), msg);
+  const certMsg = h('p', { class: 'err', role: 'status' });
+  const kind = h('select', {}, ['qualification', 'experience', 'training'].map((k) => h('option', { value: k }, k)));
+  const title = h('input', { placeholder: 'Title, for example B.Ed certificate' }); const file = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png' });
+  const read = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(f); });
+  const certs = h('div', { class: 'panel' }, h('h2', {}, 'Certificates (private)'), h('p', { class: 'hint' }, 'PDF, JPG or PNG up to 2 MB. Only you can open them. AZIZ marks one "verified" after checking it.'),
+    r.certificates.map((c) => h('p', {}, c.title + ' · ' + c.kind + ' ', pill(c.status === 'verified' ? 'verified' : 'self-declared'), h('button', { onclick: async () => { try { await call('teacherCertificateRemove', { id: c.id }); profile(); } catch (e) { say(certMsg, oops(e)); } } }, 'Remove'))),
+    kind, title, file, h('button', { onclick: async () => { if (!file.files[0]) return say(certMsg, 'Choose a file first.'); try { say(certMsg, 'Uploading.', true); await call('teacherCertificateAdd', { kind: kind.value, title: title.value, file: await read(file.files[0]) }); profile(); } catch (e) { say(certMsg, oops(e)); } } }, 'Upload certificate'), certMsg);
+  const photoMsg = h('p', { class: 'err', role: 'status' }); const photo = h('input', { type: 'file', accept: 'image/png,image/jpeg' });
+  root.replaceChildren(h('h1', {}, p.fullName), h('div', { class: 'panel' }, h('small', { class: 'hint' }, 'Your AZIZ teacher ID'), h('div', { class: 'id' }, p.auid || 'Reserving.'), h('p', { class: 'hint' }, 'You can share this ID. It is not a password and gives nobody access to your account. Status: ' + (p.verificationStatus || 'unverified') + '.'),
+    h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': r.completion.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: 'width:' + r.completion.percent + '%' })),
+    h('p', { class: 'hint' }, 'Profile ' + r.completion.percent + '% complete. ' + (r.completion.ready ? 'You can now accept invitations from centres.' : 'Add: ' + r.completion.missingRequired.join(', ') + ' to be ready for invitations.'))),
+    h('div', { class: 'panel' }, h('h2', {}, 'Profile photo'), photo, h('button', { onclick: async () => { if (!photo.files[0]) return say(photoMsg, 'Choose a picture first.'); try { await call('teacherPhotoSet', { file: await read(photo.files[0]) }); say(photoMsg, 'Photo saved.', true); } catch (e) { say(photoMsg, oops(e)); } } }, 'Upload photo'), photoMsg),
+    h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
+}
+
+async function start() {
+  const u = auth.currentUser; if (!u) return entry();
+  await u.reload().catch(() => {}); await u.getIdToken(true).catch(() => {});
+  if (!u.emailVerified) return verifyEmail();
+  try { await profile(); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
+}
+onAuthStateChanged(auth, () => { start(); });
