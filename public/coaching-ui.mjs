@@ -115,11 +115,17 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');
     const hideBox = h('input', { type: 'checkbox' });
-    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('span', { class: 'hint', style: 'align-self:center' }, items.filter((x) => x.status !== 'inactive').length + ' / 10 teachers'), h('button', { class: 'gold', type: 'button', onclick: () => { if (items.filter((x) => x.status !== 'inactive').length >= 10) { window.alert('A coaching centre can have up to 10 teachers. Switch one off first.'); return; } form(null); } }, 'Add teacher')),
+    const list = (items) => h('div', {}, h('div', { class: 'actions' }, h('span', { class: 'hint', style: 'align-self:center' }, items.filter((x) => x.status !== 'inactive').length + ' / 10 teachers'), h('button', { class: 'gold', type: 'button', onclick: () => { if (items.filter((x) => x.status !== 'inactive').length >= 10) { window.alert('A coaching centre can have up to 10 teachers. Switch one off first.'); return; } addById(); } }, 'Add teacher')),
       h('label', { class: 'chk' }, hideBox, 'Hide mobile and email in downloaded cards and PDFs (for public sharing)'),
       table(['Name', 'Email', 'Mobile', 'Qualification', 'Subjects', 'Classes', 'Batches', 'Status', ''], items.map((t) => h('tr', {}, h('td', {}, t.name), h('td', {}, t.email || '-'), h('td', {}, t.mobile || '-'), h('td', {}, [t.highestQualification ? t.highestQualification + (t.qualificationSubject ? ' in ' + t.qualificationSubject : '') : '', t.bed ? 'B.Ed' : '', t.deled ? 'D.El.Ed' : ''].filter(Boolean).join(', ') || '-'), h('td', {}, t.subjects.length > 4 ? t.subjects.length + ' subjects' : t.subjects.join(', ')), h('td', {}, (t.classes || []).join(', ') || '-'), h('td', {}, t.batches.map((x) => x.name).join(', ') || '-'),
         h('td', {}, t.status === 'inactive' ? 'Switched off' : 'Active'),
         h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => form(t) }, 'Edit'), h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, hideBox.checked) }, 'Download PDF'), h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, hideBox.checked) }, 'Download Card'), h('button', { type: 'button', onclick: async () => { try { await api('coachingTeacherStatus', { teacherId: t.id, status: t.status === 'inactive' ? 'active' : 'inactive' }); draw(); } catch (e) { window.alert(failText(e)); } } }, t.status === 'inactive' ? 'Switch on' : 'Switch off')))), 'No teachers yet. Add your first teacher.'));
+    // Add teacher now starts with the teacher's AZIZ ID. The old by-hand form stays as a fallback for a teacher who has no AZIZ ID yet.
+    const addById = () => {
+      box.replaceChildren(h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => draw() }, 'Back to Teachers')), h('h2', {}, 'Add teacher'), findTeacher(),
+        h('p', { class: 'hint' }, 'The teacher must accept your invitation before they join your centre.'),
+        h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => form(null) }, 'This teacher has no AZIZ ID yet? Add details by hand')));
+    };
     // Prepares a chosen picture: a full-size master (long edge at most 1600 px, never enlarged, one compression pass from the original, camera rotation honoured)
     // for the card and PDF, and a small thumbnail for lists and previews. Nothing is blurred or stretched.
     const readPicture = async (file) => {
