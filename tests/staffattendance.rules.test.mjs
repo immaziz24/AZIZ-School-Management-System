@@ -86,9 +86,9 @@ beforeEach(async () => {
 
 test('owner can mark, correct and re-save staff attendance', async () => {
   await allowed(set('owner-a', path(), rec()), 'create present');
-  await allowed(set('owner-a', path(), rec({ status: 'leave' })), 'correct to leave');
-  await allowed(set('owner-a', path(), rec({ status: 'late' })), 'correct to late');
-  await allowed(set('owner-a', path(), rec({ status: 'absent' })), 'correct to absent');
+  await allowed(set('owner-a', path(), rec({ status: 'leave', reason: 'Test correction' })), 'correct to leave');
+  await allowed(set('owner-a', path(), rec({ status: 'late', reason: 'Test correction' })), 'correct to late');
+  await allowed(set('owner-a', path(), rec({ status: 'absent', reason: 'Test correction' })), 'correct to absent');
   await allowed(set('owner-a', path(), rec({ status: 'absent' })), 'identical repeat save');
   await allowed(set('owner-a', path(rec({ staffUid: 't2' })), rec({ staffUid: 't2' })), 'second teacher');
   await allowed(set('owner-a', path(rec({ date: day(-1) })), rec({ date: day(-1) })), 'yesterday');

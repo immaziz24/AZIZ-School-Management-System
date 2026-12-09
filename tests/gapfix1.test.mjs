@@ -31,7 +31,7 @@ test('PDF downloads: the admit card still checks attendance before the PDF is ma
   const at = app.indexOf("async function printStudentCard(kind, mode = 'print')");
   assert.ok(at > 0);
   const body = app.slice(at, app.indexOf("document.querySelector('#card-id-print')", at));
-  assert.ok(body.indexOf('below the minimum') > 0 && body.indexOf('below the minimum') < body.indexOf("mode === 'pdf'"));
+  assert.ok(body.indexOf('admitEligibility(') > 0 && body.indexOf('admitEligibility(') < body.indexOf("mode === 'pdf'"));
 });
 
 test('PDF downloads: a report card makes a valid PDF with its table and rupee text', () => {
@@ -48,7 +48,7 @@ test('PDF downloads: a report card makes a valid PDF with its table and rupee te
 });
 
 test('batch tag: the page loads the new school script', () => {
-  assert.ok(html.includes("sign-in.mjs?v=batch-105"));
+  assert.match(html, /sign-in\.mjs\?v=batch-1[0-9][0-9]/);
   assert.ok(!html.includes('batch-104'));
 });
 

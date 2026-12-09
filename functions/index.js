@@ -8,7 +8,7 @@
 // Deploy with: firebase deploy --only functions
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue, FieldPath, AggregateField } = require('firebase-admin/firestore');
@@ -20,8 +20,13 @@ const REGION = 'asia-south1';
 setGlobalOptions({ region: REGION, maxInstances: 5 });
 initializeApp();
 const db = getFirestore();
+const { makeGate } = require('./gate');
+const quota = require('./quota');
+// Quiet hours for phone notifications (150) and per-school rate limits (108). See gate.js.
+const gate = makeGate({ db, logger });
+const sb = require('./storagebill'); // Storage add-on billing and chargeback (feature 157). See storagebill.js.
 
-const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "bookReservations", "workflowRules", "approvalRequests", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
+const BACKUP_COLLECTIONS = ["studentHistory", "storageRecords", "staffDocuments", "eBooks", "noticeAcks", "members", "students", "academicYears", "classes", "sections", "subjects", "classSubjects", "enrollments", "rollKeys", "exams", "marks", "attendance", "staffAttendance", "leaveRequests", "feeStructures", "payments", "notices", "timetable", "homework", "calendar", "books", "loans", "behaviour", "visitors", "substitutions", "routes", "transportRiders", "activities", "activityMembers", "inventory", "alumni", "expenses", "certificates", "tickets", "staffDirectory", "vendors", "minutes", "lostFound", "concessions", "achievements", "complaints", "assets", "sales", "syllabus", "trainings", "diary", "healthRecords", "lessonPlans", "ptmSlots", "payroll", "messages", "enquiries", "eventRegistrations", "familyAccess", "classTeachers", "teacherSlots", "teacherClasses", "departments", "auditLog", "scholarships", "scholarshipApps", "consentForms", "consentResponses", "staffProfiles", "hostelRooms", "hostelStays", "canteenMenu", "canteenPlans", "budgets", "purchaseOrders", "hostelAttendance", "hostelVisitors", "hostelIncidents", "liveClasses", "canteenWallet", "bookReservations", "workflowRules", "approvalRequests", "riskReviews", "questionBank", "onlineTests", "onlineTestKeys", "onlineAttempts", "pickupPeople", "pickupLogs", "settings"];
 const KEEP_BACKUPS = 14;
 // Batch 83: the platform's backup policy (platformConfig/backupPolicy, set on the admin Backups page) decides how long copies are kept
 // (keepDays, 7 to 3650) and how often they run (daily or weekly). With no policy: daily, kept 30 days (the same default the admin page shows).
@@ -116,22 +121,38 @@ async function sendToTokens(schoolId, tokenDocs, data) {
   return sent;
 }
 
+// Finds the phones for an audience and sends. The audience is { kind: 'all' } or { kind: 'class', classId } or { kind: 'student', studentId }.
+async function sendAudience(schoolId, audience, data) {
+  const tokens = db.collection('schools/' + schoolId + '/pushTokens');
+  const snap = audience.kind === 'class' ? await tokens.where('classId', '==', audience.classId).get()
+    : audience.kind === 'student' ? await tokens.where('studentId', '==', audience.studentId).get() : await tokens.get();
+  return sendToTokens(schoolId, snap.docs, data);
+}
+
 exports.pushOnNotice = onDocumentCreated('schools/{schoolId}/notices/{noticeId}', async (event) => {
   const notice = event.data?.data();
   if (!notice || !['all', 'families', 'class'].includes(notice.audience)) return;
-  const tokens = db.collection('schools/' + event.params.schoolId + '/pushTokens');
-  const snap = notice.audience === 'class' ? await tokens.where('classId', '==', notice.classId).get() : await tokens.get();
-  const sent = await sendToTokens(event.params.schoolId, snap.docs, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' });
-  logger.info('Notice push', { school: event.params.schoolId, tokens: snap.size, sent });
+  const audience = notice.audience === 'class' ? { kind: 'class', classId: String(notice.classId) } : { kind: 'all' };
+  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' }, sendAudience, 'N-' + event.params.noticeId);
+  logger.info('Notice push', { school: event.params.schoolId, ...result });
 });
 
 exports.pushOnFeeReminder = onDocumentCreated('schools/{schoolId}/feeReminders/{reminderId}', async (event) => {
   const reminder = event.data?.data();
   if (!reminder) return;
-  const snap = await db.collection('schools/' + event.params.schoolId + '/pushTokens').where('studentId', '==', reminder.studentId).get();
   const body = (reminder.message ? reminder.message + ' - ' : '') + 'Rs ' + reminder.amount + ' is overdue for ' + reminder.studentName + '.';
-  const sent = await sendToTokens(event.params.schoolId, snap.docs, { title: 'Fee reminder', body: body.slice(0, 160), url: './' });
-  logger.info('Fee reminder push', { school: event.params.schoolId, tokens: snap.size, sent });
+  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './' }, sendAudience, 'F-' + event.params.reminderId);
+  logger.info('Fee reminder push', { school: event.params.schoolId, ...result });
+});
+
+// Notifications held for quiet hours (feature 150) go out when the quiet hours end. Checked every 15 minutes.
+exports.releaseHeldPush = onSchedule({ schedule: '*/15 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const schools = await db.collection('schools').select().get();
+  let released = 0;
+  for (const school of schools.docs) {
+    try { released += (await gate.releaseQueue(school.id, sendAudience)).released; } catch (error) { logger.error('Held push release failed for ' + school.id, error); }
+  }
+  if (released) logger.info('Held push released', { released });
 });
 
 // ---- Backup restore (Batch 66) ----
@@ -141,7 +162,9 @@ const RESTORABLE = BACKUP_COLLECTIONS.filter((name) => !NEVER_RESTORE.has(name))
 const SCHOOL_ID_PATTERN = /^[A-Za-z0-9_-]{1,60}$/;
 const DATE_PATTERN = /^(\d{4}-\d{2}-\d{2}|pre-restore-\d{4}-\d{2}-\d{2}-\d{6})$/;
 
-async function requireOwner(request) {
+// Per-school rate limit (feature 108). A school over its allowance gets a plain 'try again in a few minutes'.
+const rateGate = (schoolId, bucket) => (typeof gate === 'undefined' ? Promise.resolve() : gate.enforceRate(schoolId, bucket, HttpsError));
+async function requireOwner(request, bucket = 'owner-actions') {
   const schoolId = request.data?.schoolId;
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (typeof schoolId !== 'string' || !SCHOOL_ID_PATTERN.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -149,6 +172,7 @@ async function requireOwner(request) {
   if (!member.exists || member.data().active !== true || member.data().role !== 'owner') throw new HttpsError('permission-denied', 'Only the school owner can do this.');
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
+  await rateGate(schoolId, bucket);
   return schoolId;
 }
 function checkedDate(value) {
@@ -186,7 +210,7 @@ exports.listBackups = onCall({ memory: '256MiB' }, async (request) => {
 
 // Compares one backup with the records now. Counts only: nothing is changed.
 exports.previewRestore = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'restore-preview');
   const backup = await readBackup(schoolId, checkedDate(request.data.date));
   const lists = [];
   for (const name of RESTORABLE) {
@@ -210,7 +234,7 @@ exports.previewRestore = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (
 // Restores chosen lists. mode 'missing' only adds records that are gone. mode 'overwrite' also puts back the saved version of records
 // that were changed. Records created after the backup are never removed. A safety copy of the lists is saved first.
 exports.restoreBackup = onCall({ memory: '1GiB', timeoutSeconds: 540 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'restore');
   const date = checkedDate(request.data.date);
   const mode = request.data.mode === 'overwrite' ? 'overwrite' : 'missing';
   const names = Array.isArray(request.data.lists) ? [...new Set(request.data.lists)].filter((name) => RESTORABLE.includes(name)) : [];
@@ -358,7 +382,7 @@ exports.autoFeeReminders = onSchedule({ schedule: '0 9 * * *', timeZone: 'Asia/K
 });
 
 exports.runFeeRemindersNow = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
-  const schoolId = await requireOwner(request);
+  const schoolId = await requireOwner(request, 'fee-reminders');
   const setting = await db.doc('schools/' + schoolId + '/settings/autoReminders').get();
   if (!setting.exists || setting.data().on !== true) throw new HttpsError('failed-precondition', 'Switch automatic reminders on and save first.');
   return sendAutoReminders(schoolId);
@@ -462,9 +486,11 @@ const addMonths = (text, count) => {
   return target.toISOString().slice(0, 10);
 };
 const addMonth = (text) => addMonths(text, 1);
-// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly) or 12 (yearly).
-const billCycleMonths = (plan) => ([3, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
+// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly), 6 (half-yearly) or 12 (yearly).
+const billCycleMonths = (plan) => ([3, 6, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
 const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
+// The agreed amount for one cycle (billing/price). It counts only while the school's plan, cycle and monthly price are still the ones it was agreed for.
+const billAgreed = (price, plan, months) => (price && price.planId === plan.plan && price.cycleMonths === months && price.monthlyPrice === Math.round(Number(plan.monthlyPrice)) && price.amount > 0 ? price.amount : null);
 
 async function billSchool(schoolId, day) {
   const out = { invoices: 0, overdue: 0, renewed: 0, suspended: 0 };
@@ -488,7 +514,10 @@ async function billSchool(schoolId, day) {
   const nextPeriod = renewsOn.slice(0, 7);
   const nextId = 'INV-AUTO-' + nextPeriod;
   if (renewsOn <= addDaysText(day, 7) && Number(plan.monthlyPrice) > 0) {
-    await invoices.doc(nextId).create({ period: nextPeriod, amount: Math.round(Number(plan.monthlyPrice)) * billCycleMonths(plan), dueOn: renewsOn, status: 'due', note: 'Made automatically' })
+    const months = billCycleMonths(plan);
+    const price = months > 1 ? await db.doc('schools/' + schoolId + '/billing/price').get() : null;
+    const amount = billAgreed(price && price.exists ? price.data() : null, plan, months) ?? Math.round(Number(plan.monthlyPrice)) * months;
+    await invoices.doc(nextId).create({ period: nextPeriod, amount, dueOn: renewsOn, status: 'due', note: 'Made automatically' })
       .then(() => { out.invoices += 1; }).catch(() => {});
   }
   // 2 and 4. Overdue invoices, and suspension after the grace days.
@@ -501,7 +530,8 @@ async function billSchool(schoolId, day) {
       if (!worst || item.dueOn < worst) worst = item.dueOn;
     }
   }
-  const grace = Math.max(0, Math.round(Number(plan.graceDays) || 0));
+  // Owner's rule (9 Dec 2026): 7 grace days unless the school has its own number.
+  const grace = Math.max(0, Math.round(plan.graceDays === undefined ? 7 : Number(plan.graceDays) || 0));
   if (worst && day > addDaysText(worst, grace)) {
     await billingRef.update({ status: 'suspended', note: ('Suspended automatically: invoice unpaid since ' + worst).slice(0, 200) });
     out.suspended += 1;
@@ -860,6 +890,7 @@ exports.admissionOptions = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 // Admit a student: record, class placement, and (if asked) the student and parent logins.
 exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
   const { schoolId, uid, role } = await requireDesk(request);
+  await rateGate(schoolId, 'desk-actions');
   const d = request.data || {};
   const admissionNo = text(d.admissionNo, 20);
   if (!/^[A-Za-z0-9-]{1,20}$/.test(admissionNo)) throw new HttpsError('invalid-argument', 'Admission number may use letters, numbers and hyphens only (up to 20).');
@@ -908,8 +939,9 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
   const slips = [];
   const created = [];
   const writes = [];
-  const wantStudent = d.studentLogin !== false;
-  const wantParent = d.parentLogin !== false;
+  const portals = quota.portalsAllowed(billing.exists ? billing.data() : null);
+  const wantStudent = portals && d.studentLogin !== false;
+  const wantParent = portals && d.parentLogin !== false;
   try {
     if (wantStudent) {
       const password = newPassword();
@@ -965,6 +997,7 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
 // Give a student or parent login a new password (shown once, changed at first sign-in).
 exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { schoolId, uid, role } = await requireDesk(request);
+  await rateGate(schoolId, 'password-reset');
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
   const studentId = text(request.data?.studentId, 20).toLowerCase();
   const relation = request.data?.relation === 'student' ? 'student' : 'parent';
@@ -984,6 +1017,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 // Yearly promotion. Preview first (apply false), then apply. Owner only. Students in the last class are left alone.
 exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
   const { schoolId, uid } = await requireDesk(request, { ownerOnly: true });
+  await rateGate(schoolId, 'promote');
   const d = request.data || {};
   const fromYearId = text(d.fromYearId, 20);
   const toYearId = text(d.toYearId, 20);
@@ -1156,7 +1190,7 @@ function normalizeSubdomain(value) {
   return /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/.test(x) && !x.includes('--') ? x : null;
 }
 const socialHost = (url, hosts) => { try { const u = new URL(url); return u.protocol === 'https:' && hosts.includes(u.hostname.replace(/^www\./, '')) && !u.username && !u.password; } catch { return false; } };
-const BILLING_CYCLES = ['Monthly', 'Yearly'];
+const BILLING_CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
 const YES_NO = ['Yes', 'No'];
 const TRIAL_CHOICES = ['30', '60', '90'];
 const INVITATION_METHODS = ['Owner signs in at the app with the invited email', 'Email invitation (when email sending is set up)'];
@@ -1170,20 +1204,25 @@ const toMinor = (rupees) => Math.round((Number(rupees) || 0) * 100);
 // The one place prices are worked out. The browser only displays this; it is never trusted for totals. All money is in paise.
 // A discount (percent) is taken off the recurring price only; the setup fee is shown as in the catalog. A trial means nothing is due now.
 function buildQuote(plan, planId, v) {
-  const cycle = v.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+  // Months in each cycle and the plan field that holds its offer price. A plan with no offer price charges the monthly price for each month.
+  const offers = { Monthly: [1, 'monthlyPrice'], Quarterly: [3, 'quarterlyPrice'], 'Half-yearly': [6, 'halfYearlyPrice'], Yearly: [12, 'yearlyPrice'] };
+  const cycle = Object.keys(offers).includes(v.billingCycle) ? v.billingCycle : 'Monthly';
+  const [cycleMonths, priceKey] = offers[cycle];
   const pct = /^[0-9]{1,3}$/.test(String(v.discountPercent ?? '0')) ? Number(v.discountPercent ?? 0) : 0;
   const monthlyMinor = toMinor(plan.monthlyPrice);
   const yearlyMinor = toMinor(plan.yearlyPrice);
-  const listMinor = cycle === 'Yearly' ? yearlyMinor : monthlyMinor;
-  const discountMinor = Math.round(listMinor * Math.min(Math.max(pct, 0), 100) / 100);
-  const recurringMinor = listMinor - discountMinor;
+  const listMinor = toMinor(plan[priceKey]) || monthlyMinor * cycleMonths;
+  // The amount charged is a whole number of rupees.
+  const recurringMinor = Math.round(listMinor * (100 - Math.min(Math.max(pct, 0), 100)) / 10000) * 100;
+  const discountMinor = listMinor - recurringMinor;
   const setupMinor = toMinor(plan.setupFee);
   const trial = v.trialEnabled !== 'No';
   const trialDays = trial ? Number(TRIAL_CHOICES.includes(v.trialDays) ? v.trialDays : '30') : 0;
   return {
     planId, planName: String(plan.name || planId), planVersion: String(plan.historyId || ''), cycle, discountPercent: pct,
     monthlyMinor, yearlyMinor, setupMinor, listMinor, discountMinor, recurringMinor,
-    monthlyEquivalentMinor: cycle === 'Yearly' ? Math.round(recurringMinor / 12) : recurringMinor,
+    monthlyEquivalentMinor: Math.round(recurringMinor / cycleMonths), cycleMonths, currency: 'INR',
+    savingsMinor: Math.max(0, monthlyMinor * cycleMonths - recurringMinor), renewalMinor: recurringMinor, firstYearMinor: recurringMinor * (12 / cycleMonths) + setupMinor,
     firstInvoiceMinor: recurringMinor + setupMinor, dueNowMinor: trial ? 0 : recurringMinor + setupMinor,
     trial, trialDays, studentLimit: Number(plan.studentLimit) || 0, staffLimit: Number(plan.staffLimit) || 0, storageMb: Number(plan.storageMb) || 0,
     features: Array.isArray(plan.features) ? plan.features.slice(0, 40).map((f) => String(f).slice(0, 80)) : [],
@@ -2646,7 +2685,7 @@ exports.quoteSubscription = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
   if (!planId) return { plans, quote: null };
   const plan = catalog.docs.find((x) => x.id === planId);
   if (!plan || plan.data().active !== true) throw new HttpsError('invalid-argument', 'That plan is not available.');
-  const values = { billingCycle: text(d.billingCycle, 10), discountPercent: text(d.discountPercent, 4), trialEnabled: text(d.trialEnabled, 3), trialDays: text(d.trialDays, 3) };
+  const values = { billingCycle: text(d.billingCycle, 12), discountPercent: text(d.discountPercent, 4), trialEnabled: text(d.trialEnabled, 3), trialDays: text(d.trialDays, 3) };
   if (values.discountPercent && (!/^[0-9]{1,3}$/.test(values.discountPercent) || Number(values.discountPercent) > 100)) throw new HttpsError('invalid-argument', 'The discount must be 0 to 100 percent.');
   return { plans, quote: buildQuote(plan.data(), plan.id, values) };
 });
@@ -2827,6 +2866,7 @@ async function requireMember(request, data, roles, feature) {
   if (!TENANT_ID.test(tenantId)) throw new HttpsError('invalid-argument', 'Unknown institution.');
   const uid = request.auth.uid;
   const [m, i] = await Promise.all([db.doc('memberships/' + uid + '_' + tenantId).get(), db.doc('institutions/' + tenantId).get()]);
+  if (typeof rateGate === 'function') await rateGate('inst:' + tenantId, 'institution-actions'); // feature 108: one account cannot flood the service.
   if (!m.exists || m.data().uid !== uid || m.data().status !== 'active' || !i.exists) throw new HttpsError('permission-denied', 'You do not have access to this account.');
   if (!roles.includes(m.data().role)) throw new HttpsError('permission-denied', m.data().role === 'owner' ? 'You cannot do this.' : 'Only the owner can do this.');
   if (m.data().role === 'teacher' && i.data().type !== 'coaching') throw new HttpsError('permission-denied', 'You do not have access to this account.');
@@ -5263,11 +5303,24 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     if (!school.exists) throw new HttpsError('not-found', 'Unknown school.'); if (!plan.exists) throw new HttpsError('not-found', 'Unknown plan.');
     const p = planChangePlan({ billing: bill.exists ? bill.data() : null, plan: { id: plan.id, ...plan.data() }, today, contractMonths: d.contractMonths, confirmEarly: d.confirmEarly === true, usage: usage.exists ? usage.data() : null });
     if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+    // A school leaving its trial keeps the price it was quoted. Otherwise a longer cycle takes the new plan's offer price.
+    const quotedSnap = await tx.get(db.doc('schools/' + schoolId + '/billing/price'));
+    const quoted = quotedSnap.exists && quotedSnap.data().planId === plan.id && (!bill.exists || bill.data().plan === 'trial') ? quotedSnap.data() : null;
+    if (quoted) Object.assign(p.fields, { monthlyPrice: quoted.monthlyPrice, cycleMonths: quoted.cycleMonths });
+    if (p.overLimit.length && p.newMonthly < p.oldMonthly && d.confirmOverLimit !== true) throw new HttpsError('failed-precondition', 'The school uses more than the new plan allows (' + p.overLimit.join(', ') + '). Tick the confirm box to move it anyway.');
+    const months = schCycle(bill.exists ? bill.data().cycleMonths : 1);
+    const record = !quoted && months > 1 ? schListPrice(plan.id, plan.data(), months) : null;
+    const upgrade = d.billUpgrade === true && bill.exists && bill.data().plan !== 'trial' && bill.data().status === 'active' ? { renewsOn: bill.data().renewsOn || '', months, oldAmount: billAgreed(quotedSnap.exists ? quotedSnap.data() : null, bill.data(), months) ?? p.oldMonthly * months, newAmount: billAgreed(record, p.fields, months) ?? p.newMonthly * months } : null;
     const prorated = bill.exists && bill.data().plan !== 'trial' && p.oldMonthly > 0 ? prorate({ oldMonthly: p.oldMonthly, newMonthly: p.newMonthly, changeOn: today }) : null;
     const auditId = accessAudit(tx, uid, email, 'change-plan', schoolId, reason, { before: bill.exists ? bill.data().plan || null : null, after: plan.id, early: p.early, overLimit: p.overLimit, net: prorated && prorated.ok ? prorated.net : null });
     if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
-    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId };
+    if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
+    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId, upgrade };
   });
+  const { upgrade } = result; delete result.upgrade;
+  if (upgrade) { try { result.upgradeInvoice = await lifecycleApi.billUpgrade(schoolId, result.plan, upgrade); } catch (error) { result.upgradeError = true; logger.error('Upgrade was not billed', error); } }
+  // A plan change sets the plan's own limits; add the paid add-ons back on top.
+  try { Object.assign(result.fields, await addonApi.reapply(schoolId, result.fields)); } catch (error) { logger.warn('Add-on limits were not re-applied after a plan change', error); }
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
   return { ...result, entitlementsUpdated };
 });
@@ -5427,7 +5480,12 @@ const schAddDays = (text, days) => new Date(Date.parse(text) + days * 86400000).
 // The same month step the nightly job uses: the same day next month, or the last day when that month is shorter.
 const schAddMonths = (text, n) => { const [y, m, d] = text.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
 const schAddMonth = (text) => schAddMonths(text, 1);
-const schCycle = (v) => ([3, 12].includes(Number(v)) ? Number(v) : 1);
+const schCycle = (v) => ([3, 6, 12].includes(Number(v)) ? Number(v) : 1);
+// The record of what a school agreed to pay for one cycle, for a school on the plan's list price.
+const schListPrice = (planId, plan, months) => {
+  const key = { 1: 'monthlyPrice', 3: 'quarterlyPrice', 6: 'halfYearlyPrice', 12: 'yearlyPrice' }[months]; const monthly = Math.round(schN(plan.monthlyPrice));
+  return { planId, cycleMonths: months, monthlyPrice: monthly, amount: Math.round(schN(plan[key])) || monthly * months, discountPercent: 0, planVersion: String(plan.historyId || '') };
+};
 // The next renewals and the day each invoice is made (7 days ahead), as the nightly job will do them.
 function scheduleDates(renewsOn, count, cycleMonths) { const out = []; if (!schDate(renewsOn)) return out; const c = schCycle(cycleMonths); for (let i = 0; i < count; i++) { const d = schAddMonths(renewsOn, i * c); out.push({ renewsOn: d, invoiceOn: schAddDays(d, -7), period: d.slice(0, 7) }); } return out; }
 // Where a school stands in the automatic billing cycle. autoInvoice: { exists, status } for INV-AUTO-<renewal month>; unpaid: [{ dueOn, status }].
@@ -5451,7 +5509,7 @@ function cleanSchedule(d, billing, today) {
   if (typeof d.autoBilling !== 'boolean') return { ok: false, error: 'Say whether automatic billing is on or off.' }; out.autoBilling = d.autoBilling;
   const renews = d.renewsOn === undefined || d.renewsOn === '' ? b.renewsOn : d.renewsOn;
   if (d.renewsOn !== undefined && d.renewsOn !== '') { if (!schDate(d.renewsOn)) return { ok: false, error: 'The renewal date must be YYYY-MM-DD.' }; if (d.renewsOn < today || d.renewsOn > schAddDays(today, 400)) return { ok: false, error: 'The renewal date must be from today to 400 days ahead.' }; out.renewsOn = d.renewsOn; }
-  if (d.cycleMonths !== undefined && d.cycleMonths !== '') { if (![1, 3, 12].includes(d.cycleMonths)) return { ok: false, error: 'The billing cycle is 1, 3 or 12 months.' }; out.cycleMonths = d.cycleMonths; }
+  if (d.cycleMonths !== undefined && d.cycleMonths !== '') { if (![1, 3, 6, 12].includes(d.cycleMonths)) return { ok: false, error: 'The billing cycle is 1, 3, 6 or 12 months.' }; out.cycleMonths = d.cycleMonths; }
   if (d.graceDays !== undefined && d.graceDays !== '') { if (!Number.isInteger(d.graceDays) || d.graceDays < 0 || d.graceDays > 60) return { ok: false, error: 'Grace days are 0 to 60.' }; out.graceDays = d.graceDays; }
   if (d.autoBilling) { if (b.status !== 'active') return { ok: false, error: 'Only an active school can be billed automatically.' }; if (!(schN(b.monthlyPrice) > 0)) return { ok: false, error: 'Set a monthly price above 0 first.' }; if (!schDate(renews)) return { ok: false, error: 'Give the renewal date.' }; }
   return { ok: true, fields: out };
@@ -5512,7 +5570,7 @@ exports.adminBillingScheduleOverview = onCall({ memory: '512MiB', timeoutSeconds
         autoInvoice = { exists: ai.exists, status: ai.exists ? ai.data().status : '' }; unpaid = up.docs.map((d) => d.data());
       }
       const st = scheduleState({ billing: x, autoInvoice, unpaid, day });
-      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: schN(x.graceDays), state: st.state, why: st.why, cycleMonths: schCycle(x.cycleMonths), next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3, x.cycleMonths) : [] });
+      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: x.graceDays === undefined ? 7 : schN(x.graceDays), state: st.state, why: st.why, cycleMonths: schCycle(x.cycleMonths), next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3, x.cycleMonths) : [] });
     }
   };
   await Promise.all(Array.from({ length: 10 }, worker));
@@ -5528,8 +5586,22 @@ exports.adminBillingScheduleSet = onCall({ memory: '256MiB', timeoutSeconds: 60 
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref); if (!snap.exists) throw new HttpsError('not-found', 'The school has no billing record.');
     const c = cleanSchedule(d, snap.data(), today); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    // A school on the list price moves to the offer price of the cycle chosen. An agreed price for the same cycle is kept; a special price is never changed.
+    let record = null;
+    if (c.fields.cycleMonths !== undefined) {
+      const b = snap.data(); const monthly = Math.round(schN(b.monthlyPrice));
+      const [plan, price] = await Promise.all([tx.get(db.doc('plans/' + (b.plan || 'none'))), tx.get(db.doc('schools/' + schoolId + '/billing/price'))]);
+      const old = price.exists ? price.data() : null; const mine = !!old && old.planId === b.plan && old.monthlyPrice === monthly;
+      const onList = plan.exists && (Math.round(schN(plan.data().monthlyPrice)) === monthly || (mine && !old.discountPercent));
+      if (onList && !(mine && old.cycleMonths === c.fields.cycleMonths)) {
+        record = schListPrice(b.plan, plan.data(), c.fields.cycleMonths);
+        if (record.monthlyPrice !== monthly) c.fields.monthlyPrice = record.monthlyPrice;
+      }
+    }
     const auditId = accessAudit(tx, uid, email, 'billing-schedule', schoolId, reason, { before: { autoBilling: snap.data().autoBilling === true, renewsOn: snap.data().renewsOn || '', graceDays: snap.data().graceDays || 0, cycleMonths: schCycle(snap.data().cycleMonths) }, after: c.fields });
-    tx.update(ref, c.fields); return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3, c.fields.cycleMonths || snap.data().cycleMonths) : [] };
+    tx.update(ref, c.fields);
+    if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
+    return { ok: true, fields: c.fields, auditId, next: c.fields.autoBilling ? scheduleDates(c.fields.renewsOn || snap.data().renewsOn, 3, c.fields.cycleMonths || snap.data().cycleMonths) : [] };
   });
 });
 
@@ -6046,6 +6118,35 @@ function dmOverview({ requests, map, checks, nowMs }) {
 }
 // --- domain health rules end ---
 
+// Custom domain steps (feature 067). Tells a school owner exactly which DNS records to add at their domain provider. Nothing is changed anywhere;
+// the platform's own public address is looked up at the moment of asking, so the steps never go stale.
+const DM_SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'nic', 'res']);
+function dmInstructions(domain, ips) {
+  const base = DM_BASES[0]; const labels = String(domain).split('.');
+  const apex = labels.length === 2 || (labels.length === 3 && DM_SECOND_LEVEL.has(labels[1]) && labels[2].length === 2);
+  const addresses = [...new Set((ips || []).map(String).filter(dmIsPublicIp))].sort();
+  const records = apex ? addresses.map((value) => ({ type: 'A', host: '@', value })) : [{ type: 'CNAME', host: labels[0], value: base }];
+  const where = apex ? 'the main address of your domain (the "@" or "root" record)' : 'the name "' + labels[0] + '"';
+  const steps = ['Sign in to the company where you bought ' + domain + ' and open its DNS settings.',
+    records.length ? 'Remove any old ' + (apex ? 'A' : 'CNAME') + ' record that already exists for ' + where + ', then add ' + (records.length > 1 ? 'these ' + records.length + ' records' : 'this record') + ': ' + records.map((r) => r.type + ' ' + r.host + ' -> ' + r.value).join('; ') + '.'
+      : 'We could not find our address just now. Ask support for the records to add, then try again in a few minutes.',
+    'Save. DNS can take from a few minutes to a day to spread. Do not delete the records afterwards.',
+    'Tell support (or wait): the secure certificate is switched on and the page opens at https://' + domain + ' once the records are found.'];
+  return { domain, kind: apex ? 'apex' : 'subdomain', records, steps };
+}
+exports.getDomainInstructions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ownerSchoolId = await requireOwner(request);
+  const domain = dmTrim((request.data || {}).domain);
+  if (!/^[a-z0-9]([a-z0-9.-]{0,98}[a-z0-9])?[.][a-z]{2,20}$/.test(domain)) throw new HttpsError('invalid-argument', 'Type a domain such as school.example.com.');
+  if (DM_BASES.some((b) => domain === b || domain.endsWith('.' + b))) throw new HttpsError('invalid-argument', 'That address belongs to the platform. Ask support for a subdomain instead.');
+  let ips = []; try { ips = await require('dns').promises.resolve4(DM_BASES[0]); } catch { ips = []; }
+  const instructions = dmInstructions(domain, ips);
+  // Batch 11: the school proves it owns the domain with a TXT record only it knows. When the proof and the records are found, the server verifies the request by itself.
+  const proof = { host: domainAuto.PROOF_HOST, value: domainAuto.proofValue(domainAuto.proofFor(await domainSalt(), ownerSchoolId, domain)) };
+  const steps = [...instructions.steps]; steps.splice(steps.length - 2, 0, 'Also add one TXT record: name "' + proof.host + '", value "' + proof.value + '". This proves the domain is yours, and lets us finish the setup automatically once our page opens on your address.');
+  return { ...instructions, steps, proof };
+});
+
 // Looks up DNS and the certificate for one address. It only ever connects to a PUBLIC address it has just looked up, on port 443, so a stored name can never be used to reach a private network.
 async function probeDomain(host, nowMs) {
   const dns = require('dns').promises; const tlsMod = require('tls'); const attempt = async (fn) => { try { return await fn(); } catch { return []; } };
@@ -6420,6 +6521,85 @@ exports.adminStorageRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 6
     }
     tx.update(db.doc('storageRequests/' + id), { status: decision, decidedOn: smDay(nowMs), ...(reply ? { reply } : {}) });
     accessAudit(tx, uid, email, decision === 'approved' ? 'storage-request-approve' : 'storage-request-reject', schoolId, why.reason, { request: id, mb, after, price }); return { requestId: id, schoolId, decision, mb, newLimitMb: after, invoiced: price > 0 };
+  });
+});
+
+// ---- Storage add-ons (feature 157) ----
+// An add-on is extra storage a school pays for every month. Granting one raises the school's allowance and bills the first month (part month if it starts mid-month).
+// A job on the 1st of each month bills every active add-on. Ending one lowers the allowance and settles the month it ends in (see storagebill.js).
+const ADDON_ID = /^ADD-[A-Za-z0-9-]{1,40}$/;
+async function billStorageAddons(nowMs) {
+  const today = smDay(nowMs); const ym = today.slice(0, 7); let created = 0; let skipped = 0;
+  const schools = await db.collection('schools').select().get();
+  for (const school of schools.docs) {
+    const snap = await db.collection('schools/' + school.id + '/storageAddons').where('status', '==', 'active').get();
+    for (const doc of snap.docs) {
+      const inv = sb.addonInvoice(doc.data(), doc.id, ym, today);
+      if (!inv) { skipped += 1; continue; }
+      try { await db.doc('schools/' + school.id + '/invoices/' + inv.id).create(inv.data); created += 1; } catch (e) { if (e && (e.code === 6 || /already exists/i.test(String(e.message)))) skipped += 1; else throw e; }
+    }
+  }
+  return { month: ym, created, skipped };
+}
+exports.storageAddonBilling = onSchedule({ schedule: '10 3 1 * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('storage add-on billing', await billStorageAddons(Date.now()));
+});
+// Runs the same billing for the current month now. Safe to press twice: a month already billed is skipped.
+exports.adminStorageAddonBillNow = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  await requirePlatformAdmin(request, { sensitive: true });
+  return billStorageAddons(Date.now());
+});
+exports.adminStorageAddonList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const schoolId = text((request.data || {}).schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const [school, snap, ledgerSnap] = await Promise.all([db.doc('schools/' + schoolId).get(), db.collection('schools/' + schoolId + '/storageAddons').limit(200).get(), db.collection('schools/' + schoolId + '/storageLedger').limit(400).get()]);
+  if (!school.exists) throw new HttpsError('not-found', 'Unknown school.');
+  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.startedOn).localeCompare(String(a.startedOn)));
+  const ledger = ledgerSnap.docs.map((d) => d.data()).sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  return { schoolId, name: String(school.data().name || ''), items, ledger, summary: sb.addonSummary(items) };
+});
+exports.adminStorageAddonGrant = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReasonOptional(data.reason);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const mb = data.mb; const priceInr = data.priceInr === undefined ? 0 : data.priceInr; const note = text(data.note, 120); const nowMs = Date.now(); const today = smDay(nowMs);
+  const addon = { mb, priceInr, startedOn: today };
+  if (!sb.validAddon(addon)) throw new HttpsError('invalid-argument', 'Enter whole numbers: the extra storage in MB (1 or more) and the monthly price in rupees (0 or more).');
+  const id = 'ADD-' + newEventId('S').slice(0, 24).replace(/[^A-Za-z0-9-]/g, '');
+  return db.runTransaction(async (tx) => {
+    const bill = await tx.get(db.doc('schools/' + schoolId + '/billing/main'));
+    if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.');
+    const current = Number(bill.data().storageMb) || 0; const next = sb.allowanceAfter(current, mb, 'add');
+    if (!next.ok) throw new HttpsError('failed-precondition', 'This school has no storage limit, so an add-on has nothing to add to. Set an allowance first.');
+    const inv = sb.addonInvoice(addon, id, today.slice(0, 7), today);
+    tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next.allowance });
+    tx.set(db.doc('schools/' + schoolId + '/storageAddons/' + id), { mb, priceInr, startedOn: today, status: 'active', createdBy: uid, ...(note ? { note } : {}) });
+    tx.set(db.doc('schools/' + schoolId + '/storageLedger/' + id + '-grant'), { kind: 'grant', addonId: id, mb, priceInr, before: current, after: next.allowance, invoiced: inv ? inv.data.amount : 0, day: today, atMs: nowMs, by: uid });
+    if (inv) tx.set(db.doc('schools/' + schoolId + '/invoices/' + inv.id), inv.data);
+    accessAudit(tx, uid, email, 'storage-addon-grant', schoolId, why.reason, { addon: id, mb, priceInr, before: current, after: next.allowance, invoiced: inv ? inv.data.amount : 0 });
+    return { schoolId, addonId: id, mb, priceInr, newLimitMb: next.allowance, invoiced: inv ? inv.data.amount : 0 };
+  });
+});
+exports.adminStorageAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const data = request.data || {}; const why = checkReasonOptional(data.reason);
+  const schoolId = text(data.schoolId, 40); if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const id = text(data.addonId, 60); if (!ADDON_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown add-on.');
+  const nowMs = Date.now(); const today = smDay(nowMs); const ym = today.slice(0, 7);
+  return db.runTransaction(async (tx) => {
+    const addonRef = db.doc('schools/' + schoolId + '/storageAddons/' + id); const invRef = db.doc('schools/' + schoolId + '/invoices/' + sb.invoiceId(id, ym));
+    const [addonSnap, bill, use, meas, invSnap] = await Promise.all([tx.get(addonRef), tx.get(db.doc('schools/' + schoolId + '/billing/main')), tx.get(db.doc('schools/' + schoolId + '/usage/main')), tx.get(db.doc('platformStorage/' + schoolId)), tx.get(invRef)]);
+    if (!addonSnap.exists) throw new HttpsError('not-found', 'Unknown add-on.'); const addon = addonSnap.data();
+    if (addon.status !== 'active') throw new HttpsError('failed-precondition', 'This add-on has already ended.');
+    if (!bill.exists) throw new HttpsError('failed-precondition', 'This school has no plan record yet.');
+    const current = Number(bill.data().storageMb) || 0; const next = current > 0 ? sb.allowanceAfter(current, addon.mb, 'remove').allowance : current;
+    const usedMb = Math.max(use.exists ? Number(use.data().storageMb) || 0 : 0, meas.exists ? smMb(meas.data().bytes) : 0);
+    if (next > 0 && usedMb > next && data.confirmBelowUse !== true) throw new HttpsError('failed-precondition', 'The school already uses ' + usedMb + ' MB, which is more than the ' + next + ' MB it would have after this add-on ends. Confirm to end it anyway.');
+    const ended = { ...addon, endedOn: today }; const adj = sb.endAdjustment(ended, invSnap.exists ? invSnap.data() : null, ym);
+    if (next !== current) tx.update(db.doc('schools/' + schoolId + '/billing/main'), { storageMb: next });
+    tx.update(addonRef, { status: 'ended', endedOn: today, ...(adj.creditInr > 0 ? { creditInr: adj.creditInr } : {}) });
+    tx.set(db.doc('schools/' + schoolId + '/storageLedger/' + id + '-end'), { kind: 'end', addonId: id, mb: addon.mb, priceInr: addon.priceInr, before: current, after: next, creditInr: adj.creditInr || 0, day: today, atMs: nowMs, by: uid });
+    if (adj.action === 'reduce') tx.update(invRef, { amount: adj.newAmount, note: ('Extra storage ' + (addon.mb >= 1024 && addon.mb % 1024 === 0 ? addon.mb / 1024 + ' GB' : addon.mb + ' MB') + ' for ' + ym + ' (ended ' + today + ')').slice(0, 200) });
+    accessAudit(tx, uid, email, 'storage-addon-end', schoolId, why.reason, { addon: id, mb: addon.mb, before: current, after: next, invoiceAction: adj.action, newAmount: adj.newAmount, creditInr: adj.creditInr });
+    return { schoolId, addonId: id, newLimitMb: next, invoiceAction: adj.action, newInvoiceAmount: adj.newAmount, creditInr: adj.creditInr };
   });
 });
 
@@ -8466,11 +8646,14 @@ exports.registerSchool = onCall({ memory: '256MiB', timeoutSeconds: 180 }, async
       activationStatus: 'Pending activation', ownerLoginEmail: v.ownerEmail, ownerInviteId: inviteId,
     });
     if (subId) tx.update(db.doc('subdomainReservations/' + subId), { status: 'used', usedAt: now, schoolId });
-    // A trial is a billing state, not a plan. The record keeps the existing 'trial' plan id (the dashboards rely on it) and remembers the chosen plan as intendedPlan.
+    // A trial is a billing state, not a plan. The record keeps the existing 'trial' plan id (the dashboards rely on it). The chosen plan and price are kept in billing/price.
     const billing = quote.trial
-      ? { plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(Date.now() + quote.trialDays * 86400000), studentLimit: 50, staffLimit: 10, intendedPlan: planId, billingCycle: quote.cycle }
-      : { plan: planId, status: 'active', startedOn: now.toDate().toISOString().slice(0, 10), studentLimit: quote.studentLimit, staffLimit: quote.staffLimit, storageMb: quote.storageMb, monthlyPrice: quote.monthlyEquivalentMinor / 100, billingCycle: quote.cycle, discountPercent: quote.discountPercent };
+      ? { plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(Date.now() + quote.trialDays * 86400000), studentLimit: 50, staffLimit: 10 }
+      : { plan: planId, status: 'active', startedOn: now.toDate().toISOString().slice(0, 10), studentLimit: quote.studentLimit, staffLimit: quote.staffLimit, storageMb: quote.storageMb, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), cycleMonths: quote.cycleMonths };
     tx.set(db.doc('schools/' + schoolId + '/billing/main'), billing);
+    // The itemised quote and the price version, kept as they were on the day of purchase.
+    const agreed = { planId, cycleMonths: quote.cycleMonths, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), amount: quote.recurringMinor / 100, discountPercent: quote.discountPercent, planVersion: quote.planVersion, quote, setAt: now };
+    for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), agreed);
     // The invitation expires. A scheduled job marks it expired, and an expired invitation can no longer be accepted (the rules need status "pending").
     tx.set(db.doc('invites/' + inviteId), { schoolId, email: v.ownerEmail, role: 'owner', status: 'pending', createdBy: uid, createdAt: now, expiresAt: Timestamp.fromMillis(Date.now() + INVITE_DAYS * 86400000) });
     tx.set(db.doc('platformAudit/' + auditId), { actor: uid, actorEmail: email, action: 'register-school', schoolId, reason,
@@ -8506,7 +8689,322 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
   return target.run({ ...request, data: d.args && typeof d.args === 'object' ? d.args : {} });
 });
 
+// ---- AZIZ One: AZIZ ID (Mark 01 Phase 02, ECO019, ECO025, ECO027). See auid.js and auidapi.js ----
+// The names start with 'institution', so the institution pages reach them through institutionApi above.
+const termsApi = require('./terms').makeTermsApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now() });
+exports.adminCommercialTermsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.get(request));
+exports.adminCommercialTermsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.save(request));
+
+// Pricing roadmap, Phase 02: the four-plan configuration. See plancfg.js.
+const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });
+exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
+exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
+exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// Pricing roadmap, Phase 04. publicPlans is open to everyone and returns published plans only; it is kept for a minute to limit reads.
+let publicPlansCache = null;
+exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () => {
+  if (!publicPlansCache || Date.now() - publicPlansCache.at > 60000) publicPlansCache = { at: Date.now(), data: await planConfigApi.publicView() };
+  return publicPlansCache.data;
+});
+exports.schoolPlanChoose = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const schoolId = await requireOwner(request);
+  return planConfigApi.choose(schoolId, request.data, buildQuote);
+});
+// Pricing roadmap, Phase 05. See quota.js.
+const recountOnChange = (collection) => onDocumentWritten({ document: 'schools/{schoolId}/' + collection + '/{id}', memory: '256MiB' }, async (event) => {
+  if (quota.countChanged(event)) await quota.recount(db, event.params.schoolId, Timestamp.now());
+});
+exports.countStudents = recountOnChange('students');
+exports.countStaff = recountOnChange('staff');
+// Lets a student or parent screen say plainly why it is closed. The block itself is in the database rules.
+exports.schoolPortalCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const schoolId = request.data?.schoolId;
+  if (typeof schoolId !== 'string' || !SCHOOL_ID_PATTERN.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  if (!(await db.doc('schools/' + schoolId + '/members/' + request.auth.uid).get()).exists) throw new HttpsError('permission-denied', 'Not a member of this school.');
+  const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
+  return { allowed: quota.portalsAllowed(billing.exists ? billing.data() : null) };
+});
+// Pricing roadmap, Phase 06. See setup.js.
+const setup = require('./setup');
+const setupApi = setup.makeSetupApi({ db, requirePlatformAdmin, adminAudit, today, now: () => Timestamp.now(), HttpsError });
+exports.adminSetupList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.list(request));
+exports.adminSetupGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.get(request));
+exports.adminSetupSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.save(request));
+// A new support ticket gets its first-reply deadline and, for Priority and Premium plans, high priority.
+exports.ticketDeadline = onDocumentCreated({ document: 'supportTickets/{ticketId}', memory: '256MiB' }, async (event) => {
+  const ticket = event.data?.data();
+  if (!ticket || ticket.dueOn) return;
+  const billing = await db.doc('schools/' + ticket.schoolId + '/billing/main').get();
+  await event.data.ref.update(setup.ticketDeadline(billing.exists ? billing.data().plan : '', ticket.createdOn, today()));
+});
+// Pricing roadmap, Phase 07. See addons.js.
+const addonApi = require('./addons').makeAddonApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });
+exports.adminAddonList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.list(request));
+exports.adminAddonGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.get(request));
+exports.adminAddonQuote = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.quote(request));
+exports.adminAddonApply = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.apply(request));
+exports.adminAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.end(request));
+exports.adminAddonPrices = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.setPrices(request));
+exports.serviceAddonBilling = onSchedule({ schedule: '20 3 1 * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('service add-on billing', await addonApi.billMonth());
+});
+// Pricing roadmap, Phase 08. See lifecycle.js.
+const lifecycleApi = require('./lifecycle').makeLifecycleApi({ db, today, now: () => Timestamp.now() });
+exports.renewalMilestones = onSchedule({ schedule: '40 9 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('renewal reminders', await lifecycleApi.remind());
+});
+// Pricing roadmap, Phase 09. See pricingrev.js.
+const pricingRevenueApi = require('./pricingrev').makeRevenueApi({ db, requirePlatformAdmin, adminAudit, today, HttpsError });
+exports.adminPricingRevenue = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => pricingRevenueApi.get(request));
+exports.adminPricingRevenueExport = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => pricingRevenueApi.export(request));
+exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
+const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
+exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
+exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
+// School owners and teachers (not reachable through the institution gateway).
+exports.schoolAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.schoolGet(request));
+
+// ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
+// The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
+// webhook below. A charge marks the school's renewal invoice paid, so the nightly billing job moves the renewal date on. A failed
+// charge is shown to the owner. Manual payment always keeps working. State is in schools/<id>/billing/autopay (written here only).
+const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const ap = require('./autopay');
+const RZP_KEY_ID = defineSecret('RAZORPAY_KEY_ID');
+const RZP_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET');
+const RZP_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET');
+
+async function rzpCall(method, path, body) {
+  const auth = 'Basic ' + Buffer.from(RZP_KEY_ID.value() + ':' + RZP_KEY_SECRET.value()).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1' + path, { method, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text(); let json = {}; try { json = JSON.parse(text); } catch { json = {}; }
+  if (!res.ok) {
+    logger.error('razorpay call failed', { path, status: res.status, code: json.error && json.error.code });
+    throw new HttpsError('failed-precondition', 'The card service refused this: ' + String((json.error && json.error.description) || 'try again later').slice(0, 160));
+  }
+  return json;
+}
+
+exports.autoRenewStart = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const [school, billing, state] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/autopay').get()]);
+  if (state.exists && state.data().status === 'active') throw new HttpsError('failed-precondition', 'Automatic renewal is already on.');
+  const b = billing.exists ? billing.data() : null;
+  const price = await db.doc('schools/' + schoolId + '/billing/price').get();
+  const agreed = b && price.exists ? billAgreed(price.data(), b, ap.cycleOf(b)) : null;
+  const p = ap.planBody(b, school.exists ? school.data().name : '', agreed);
+  if (!p.ok) throw new HttpsError('failed-precondition', p.error);
+  const plan = await rzpCall('POST', '/plans', p.body);
+  const sub = { plan_id: plan.id, total_count: ap.totalCount(p.cycle), customer_notify: 1, notes: { schoolId } };
+  const start = ap.startAt(b.renewsOn, Math.floor(Date.now() / 1000));
+  if (start) sub.start_at = start;
+  const made = await rzpCall('POST', '/subscriptions', sub);
+  await db.doc('schools/' + schoolId + '/billing/autopay').set({ subscriptionId: made.id, planId: plan.id, status: 'created', amountInr: p.amountInr, cycleMonths: p.cycle, createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid, failures: 0 });
+  return { ok: true, subscriptionId: made.id, keyId: RZP_KEY_ID.value(), amountInr: p.amountInr, schoolName: school.exists ? String(school.data().name || '') : '', firstChargeOn: start ? b.renewsOn : 'today' };
+});
+
+exports.autoRenewCancel = onCall({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const ref = db.doc('schools/' + schoolId + '/billing/autopay');
+  const found = await ref.get();
+  if (!found.exists || !['active', 'created', 'failed', 'halted'].includes(found.data().status)) throw new HttpsError('failed-precondition', 'Automatic renewal is not on.');
+  try { await rzpCall('POST', '/subscriptions/' + found.data().subscriptionId + '/cancel', { cancel_at_cycle_end: 0 }); }
+  catch (error) { if (found.data().status !== 'created') throw error; }
+  await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() });
+  return { ok: true };
+});
+
+// Applies one webhook event. Safe to run twice: a repeated charge finds its payment entry already made.
+async function applyAutopayEvent(a) {
+  if (a.type === 'ignore') return;
+  const ref = db.doc('schools/' + a.schoolId + '/billing/autopay');
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().subscriptionId !== a.subscriptionId) { logger.warn('razorpay event for an unknown subscription', { schoolId: a.schoolId, type: a.type }); return; }
+  const state = snap.data();
+  // Razorpay can send the same payment twice. A payment counts once, whichever invoice is owing at the time.
+  if (a.type === 'charged' && (state.lastPaymentId === a.paymentId || (state.appliedPaymentIds || []).includes(a.paymentId))) return;
+  if (a.type === 'activated') { if (state.status !== 'cancelled') await ref.update({ status: 'active', activatedAt: FieldValue.serverTimestamp() }); return; }
+  if (a.type === 'failed') { await ref.update({ status: 'failed', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason, failures: FieldValue.increment(1) }); return; }
+  if (a.type === 'halted') { await ref.update({ status: 'halted', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason }); return; }
+  if (a.type === 'ended') { await ref.update({ status: 'cancelled', cancelledAt: FieldValue.serverTimestamp() }); return; }
+  // A charge. Anything smaller than the plan amount (for example a small card check) is kept aside, not counted as rent.
+  const day = todayIST();
+  const owing = await db.collection('schools/' + a.schoolId + '/invoices').where('status', 'in', ['due', 'overdue']).get();
+  const pick = a.amountInr >= Number(state.amountInr || 0) ? ap.chooseInvoice(owing.docs.map((d) => ({ id: d.id, ...d.data() }))) : null;
+  if (!pick) { await ref.update({ status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
+  const invRef = db.doc('schools/' + a.schoolId + '/invoices/' + pick.id);
+  const entryRef = invRef.collection('payments').doc(ap.paymentEntryId(a.paymentId));
+  await db.runTransaction(async (tx) => {
+    const [entry, inv, auto] = await Promise.all([tx.get(entryRef), tx.get(invRef), tx.get(ref)]);
+    if (entry.exists || ((auto.exists && auto.data().appliedPaymentIds) || []).includes(a.paymentId)) return;
+    const cur = inv.exists ? inv.data() : null;
+    if (!cur || !['due', 'overdue'].includes(cur.status)) { tx.update(ref, { lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
+    const s = ap.settle({ id: pick.id, amount: Number(cur.amount) || 0, amountPaid: Number(cur.amountPaid) || 0 }, a.amountInr, day);
+    tx.update(invRef, s.fields);
+    tx.create(entryRef, { kind: 'payment', amount: Math.max(1, Math.round(a.amountInr)), method: 'gateway', status: 'verified', reference: a.paymentId, note: 'Automatic card renewal', by: 'razorpay', at: FieldValue.serverTimestamp(), auditId: 'auto' });
+    tx.update(ref, { appliedPaymentIds: FieldValue.arrayUnion(a.paymentId), status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, lastExcessInr: s.excess, failures: 0, lastFailureReason: FieldValue.delete() });
+  });
+}
+
+// Razorpay posts here. Every call is checked against the webhook secret before anything is read or written.
+exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_WEBHOOK_SECRET] }, async (req, res) => {
+  if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
+  if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); res.status(400).send('bad signature'); return; }
+  let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
+  try { await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
+  catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
+});
+
+// ---- Batch 8: bus location (feature 082) ----
+// A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
+// The driver has no login: the link holds a private key, and only a hash of it is stored (schools/<id>/busKeys/<route>, server only).
+const bus = require('./bus');
+exports.busKeyCreate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const schoolId = await requireOwner(request);
+  const routeId = request.data && request.data.routeId;
+  if (!bus.idOk(routeId)) throw new HttpsError('invalid-argument', 'Choose a route.');
+  const route = await db.doc('schools/' + schoolId + '/routes/' + routeId).get();
+  if (!route.exists) throw new HttpsError('not-found', 'That route does not exist.');
+  const key = bus.newKey();
+  await db.doc('schools/' + schoolId + '/busKeys/' + routeId).set({ hash: bus.hashKey(key), createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid });
+  return { ok: true, key };
+});
+async function busAuth(data) {
+  const d = data || {};
+  if (!bus.idOk(d.schoolId) || !bus.idOk(d.routeId)) throw new HttpsError('invalid-argument', 'This link is not valid.');
+  const found = await db.doc('schools/' + d.schoolId + '/busKeys/' + d.routeId).get();
+  if (!found.exists || !bus.keyMatches(d.key, found.data().hash)) throw new HttpsError('permission-denied', 'This link is no longer valid. Ask the school for a new one.');
+  return d;
+}
+exports.busPing = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const d = await busAuth(request.data);
+  const p = bus.validPing(d);
+  if (!p.ok) throw new HttpsError('invalid-argument', p.error);
+  const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
+  const last = await ref.get();
+  const now = Date.now();
+  if (last.exists && last.data().sharing === true && bus.tooSoon(last.data().atMs, now)) return { ok: true, skipped: true };
+  await ref.set({ routeId: d.routeId, ...p.clean, sharing: true, atMs: now, at: Timestamp.fromMillis(now) });
+  return { ok: true };
+});
+exports.busStop = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const d = await busAuth(request.data);
+  const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
+  const last = await ref.get();
+  if (last.exists) await ref.update({ sharing: false, atMs: Date.now(), at: Timestamp.fromMillis(Date.now()) });
+  return { ok: true };
+});
+
 // ===================================================================================================================================
+// ---- Batch 11: AI drafting (098), opt-in school comparison (155) and automatic domain verification (067) ----
+const aiDraft = require('./ai');
+const benchmark = require('./benchmark');
+const domainAuto = require('./domainauto');
+
+// 098. The owner types a few notes; a model writes a draft for one website box. The draft is returned to the owner, who edits and saves it. Nothing is published here.
+exports.draftSchoolText = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const schoolId = await requireOwner(request, 'ai-draft');
+  const d = request.data || {}; const kind = String(d.kind || '');
+  if (!Object.prototype.hasOwnProperty.call(aiDraft.KINDS, kind)) throw new HttpsError('invalid-argument', 'Choose which box to write.');
+  const points = aiDraft.cleanPoints(d.points);
+  if (!points) throw new HttpsError('invalid-argument', 'Type a few facts about your school first (at least 10 letters).');
+  const key = await getSecret('ANTHROPIC_API_KEY');
+  if (!key) return { ok: false, reason: 'not-configured' };
+  const [site, school] = await Promise.all([db.doc('schools/' + schoolId + '/site/main').get(), db.doc('schools/' + schoolId).get()]);
+  const name = (site.exists && site.data().name) || (school.exists && school.data().name) || '';
+  let out;
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 700, messages: [{ role: 'user', content: aiDraft.buildPrompt(kind, name, points) }] }),
+    });
+    if (!res.ok) { logger.error('Draft AI answered ' + res.status); throw new Error('status ' + res.status); }
+    out = await res.json();
+  } catch (error) { logger.error('Draft AI failed', error); throw new HttpsError('unavailable', 'The writing service did not answer. Try again in a few minutes.'); }
+  const text = aiDraft.cleanDraft(kind, out && out.content && out.content[0] && out.content[0].text);
+  if (!text) throw new HttpsError('unavailable', 'The writing service gave no text. Try again with a few more facts.');
+  return { ok: true, kind, text };
+});
+
+// 155. A school that has opted in (settings/benchmark.optIn) has its own figures worked out here and stored where only the server can read them.
+const benchDate = () => new Date(Date.now() - 30 * 86400000 + 330 * 60000).toISOString().slice(0, 10);
+async function benchmarkMetricsFor(schoolId) {
+  const base = 'schools/' + schoolId;
+  const [att, active] = await Promise.all([
+    db.collection(base + '/attendance').where('date', '>=', benchDate()).select('status').limit(60000).get(),
+    db.doc(base + '/settings/academic').get(),
+  ]);
+  const yearId = active.exists ? active.data().activeYearId : null;
+  const marks = yearId ? await db.collection(base + '/marks').where('yearId', '==', yearId).select('score', 'maxMarks', 'draft').limit(60000).get() : { docs: [] };
+  return { attendance: benchmark.attendanceRate(att.docs.map((x) => x.data())), exams: benchmark.examAverage(marks.docs.map((x) => x.data())) };
+}
+async function benchmarkStore(schoolId) {
+  const m = await benchmarkMetricsFor(schoolId);
+  await db.doc('benchmarkMetrics/' + schoolId).set({ ...m, atMs: Date.now() });
+  return m;
+}
+exports.getBenchmark = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const schoolId = await requireOwner(request, 'benchmark');
+  const setting = await db.doc('schools/' + schoolId + '/settings/benchmark').get();
+  if (!setting.exists || setting.data().optIn !== true) {
+    await db.doc('benchmarkMetrics/' + schoolId).delete().catch(() => {});
+    throw new HttpsError('failed-precondition', 'Switch on "Include my school in anonymous comparisons" first.');
+  }
+  const own = await benchmarkStore(schoolId);
+  const all = await db.collection('benchmarkMetrics').limit(2001).get();
+  const others = all.docs.filter((x) => x.id !== schoolId).map((x) => x.data());
+  return { rows: benchmark.benchmarkView(own, others), minSchools: benchmark.MIN_COHORT };
+});
+exports.benchmarkNightly = onSchedule({ schedule: '40 3 * * *', timeZone: 'Asia/Kolkata', memory: '1GiB', timeoutSeconds: 540 }, async () => {
+  const schools = await db.collection('schools').limit(1000).get(); let done = 0;
+  for (const s of schools.docs) {
+    try {
+      const setting = await db.doc('schools/' + s.id + '/settings/benchmark').get();
+      if (setting.exists && setting.data().optIn === true) { await benchmarkStore(s.id); done += 1; } else await db.doc('benchmarkMetrics/' + s.id).delete().catch(() => {});
+    } catch (error) { logger.error('Benchmark failed for ' + s.id, error); }
+  }
+  logger.info('Benchmark refreshed for ' + done + ' school(s).');
+});
+
+// 067. A random salt, made once and kept where only the server can read it, so a domain proof cannot be guessed.
+async function domainSalt() {
+  const ref = db.doc('serverState/domainSalt'); const found = await ref.get();
+  if (found.exists && found.data().salt) return found.data().salt;
+  await ref.create({ salt: require('crypto').randomBytes(24).toString('hex'), createdMs: Date.now() }).catch(() => {});
+  return (await ref.get()).data().salt;
+}
+// Every 30 minutes: for requests still waiting, look for the school's TXT proof and check the address opens our page over a valid certificate. If both are true the request is verified.
+exports.domainAutoVerify = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 300 }, async () => {
+  const salt = await domainSalt(); const dns = require('dns').promises; const schools = await db.collection('schools').limit(500).get();
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); let checked = 0; let verified = 0;
+  for (const s of schools.docs) {
+    if (checked >= 20) break;
+    let waiting; try { waiting = await db.collection('schools/' + s.id + '/domainRequests').where('status', 'in', ['requested', 'dns-pending']).get(); } catch { continue; }
+    for (const d of waiting.docs) {
+      if (checked >= 20) break;
+      const x = d.data(); const host = dmTrim(x.domain);
+      if (!DOMAIN_NAME.test(host) || DM_BASES.some((b) => host === b || host.endsWith('.' + b))) continue;
+      checked += 1;
+      try {
+        let txt = []; try { txt = await dns.resolveTxt(domainAuto.PROOF_HOST + '.' + host); } catch { txt = []; }
+        const proofOk = domainAuto.txtMatches(txt, domainAuto.proofFor(salt, s.id, host));
+        const r = await probeDomain(host, Date.now()); await dmSave(r, s.id, d.id);
+        const held = await db.doc('domainMap/' + host).get();
+        const decision = domainAuto.autoDecision({ proofOk, health: r.status, mapOwner: held.exists ? held.data().schoolId : null, schoolId: s.id });
+        if (decision === 'verify') {
+          const batch = db.batch();
+          batch.set(d.ref, { ...x, status: 'verified', checkedOn: today, ssl: 'active' });
+          batch.set(db.doc('domainMap/' + host), { schoolId: s.id, verifiedOn: today });
+          await batch.commit(); verified += 1; logger.info('Domain verified automatically: ' + host);
+        } else if (decision === 'conflict') logger.warn('Domain ' + host + ' is already linked to another school.');
+      } catch (error) { logger.error('Auto verify failed for ' + host, error); }
+    }
+  }
+  logger.info('Domain check: ' + checked + ' checked, ' + verified + ' verified.');
+});
+
 // Mark 1, batch B9 (SA-161 to SA-168, SA-159, SA-153, SA-030, SA-027): the Global Explorer. It has four parts: an overview built from nightly totals (so a
 // page view costs one read, not a scan of every school), an exact-value search across all accounts (masked rows only), a single-record reveal that needs a
 // reason, a recent second factor and, for a school, a sensitive access pass, and a drill-down for one account. Nothing here can export records in bulk.
@@ -9901,7 +10399,7 @@ function pdfInvoiceItems(school, inv, pay, nowMs) {
   T('ISSUED BY', 330, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 636, { size: 11, font: 'sansBold', color: PDF_INK });
   T('azizschoolmanagementsystem.com', 330, 621, { size: 10, font: 'sans', color: PDF_GREY }); if (pay.gstNumber) T('Tax number: ' + pdfClean(pay.gstNumber, 40), 330, 607, { size: 10, font: 'sans', color: PDF_GREY });
   const top = 560; it.push({ rect: [50, top - 26, 495, 26], fill: PDF_NAVY }); T('DESCRIPTION', 62, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 }); R('AMOUNT', 533, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 });
-  let y = top - 52; T(inv.kind === 'setup' ? 'Setup fee' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
+  let y = top - 52; T(inv.kind === 'setup' ? 'Setup fee' : inv.kind === 'storage' ? 'Extra storage' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
   T('Billing period ' + pdfClean(inv.period, 40) + (inv.note ? ' - ' + pdfClean(inv.note, 80) : ''), 62, y - 15, { size: 9, font: 'sans', color: PDF_GREY }); y -= 34; it.push({ line: [50, y + 10, 545, y + 10], color: PDF_RULE }); y -= 14;
   const sum = (name, value, strong) => { T(name, 330, y, { size: 10.5, font: strong ? 'sansBold' : 'sans', color: strong ? PDF_INK : PDF_GREY }); R(value, 533, y, { size: 10.5, font: 'sansBold', color: PDF_INK }); y -= 20; };
   sum('Subtotal', pdfMoney(inv.amount)); sum('Received', pdfMoney(pdfReceived(inv))); if (Number(inv.refunded) > 0) sum('Refunded', pdfMoney(inv.refunded)); y -= 22;
@@ -9925,3 +10423,4 @@ exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, i, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
   return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', bytes: buf.length, base64: buf.toString('base64') };
 });
+

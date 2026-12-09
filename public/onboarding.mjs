@@ -74,7 +74,7 @@ export const INVITATION_METHODS = ['Owner signs in at the app with the invited e
 export const TWO_FACTOR_POLICIES = ['Optional', 'Required for owner and principal', 'Required for all staff'];
 export const RETENTION_OPTIONS = ['Standard (platform policy)', 'Extended (7 years)', 'Minimum allowed'];
 export const VERIFICATION_STATUSES = ['Unverified', 'Documents received', 'Verified', 'Rejected'];
-export const BILLING_CYCLES = ['Monthly', 'Yearly'];
+export const BILLING_CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_OPTIONS = MONTH_NAMES.map((name, i) => [String(i + 1), name]);
 const CLASS_OPTIONS = CLASS_LADDER.map((c) => [c, c]);
@@ -654,7 +654,7 @@ export async function mountOnboarding(ctx, draftIdFromRoute) {
     if (key === 'termsAccepted' || key === 'privacyAccepted') return 'Pending: the owner accepts after signing in';
     if (!q) return S.quoteNote || 'Choose a plan to see this.';
     if (key === 'setupFee') return rupees(q.setupMinor);
-    if (key === 'subscriptionPrice') return rupees(q.recurringMinor) + ' per ' + (q.cycle === 'Yearly' ? 'year' : 'month') + (q.discountMinor ? ' after ' + q.discountPercent + '% off (list ' + rupees(q.listMinor) + ')' : '') + (q.trial ? '. Nothing is due for the first ' + q.trialDays + ' days.' : '. Due now: ' + rupees(q.dueNowMinor) + ' including the setup fee.');
+    if (key === 'subscriptionPrice') return rupees(q.recurringMinor) + ' per ' + ({ Yearly: 'year', 'Half-yearly': '6 months', Quarterly: '3 months' }[q.cycle] || 'month') + (q.discountMinor ? ' after ' + q.discountPercent + '% off (list ' + rupees(q.listMinor) + ')' : '') + (q.trial ? '. Nothing is due for the first ' + q.trialDays + ' days.' : '. Due now: ' + rupees(q.dueNowMinor) + ' including the setup fee.') + (q.savingsMinor ? ' Saves ' + rupees(q.savingsMinor) + ' against monthly.' : '') + ' First year with setup: ' + rupees(q.firstYearMinor) + '. Renewal: ' + rupees(q.renewalMinor) + ', no setup fee. Taxes are not included.';
     if (key === 'maxStudents') return q.studentLimit + ' students, ' + q.staffLimit + ' staff' + (q.trial ? ' (a trial starts with 50 students and 10 staff)' : '');
     if (key === 'storageAllocated') return q.storageMb >= 1024 ? (q.storageMb / 1024).toFixed(1).replace(/\.0$/, '') + ' GB' : q.storageMb + ' MB';
     if (key === 'entitlements') return q.features.length ? q.features.join(', ') : 'No features are listed for this plan.';

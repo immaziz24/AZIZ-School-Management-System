@@ -293,3 +293,7 @@ body[data-mode=superadmin] #owner-dashboard,body[data-mode=superadmin] #teacher-
 #platform-inbox h3{margin:0 0 8px;font-size:1rem}
 #platform-inbox .inbox-row{padding:8px 0;border-top:1px solid #eadcb8}
 #platform-inbox p{margin:4px 0 8px}
+
+#forgot-password{background:none;border:0;box-shadow:none;padding:2px 0;width:auto;min-height:0;font:inherit;color:var(--gold2);text-decoration:underline;text-underline-offset:3px;cursor:pointer;transform:none}
+#forgot-password:hover{background:none;transform:none}
+.lockstate{font-weight:600}

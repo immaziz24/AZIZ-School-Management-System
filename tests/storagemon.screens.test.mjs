@@ -11,9 +11,9 @@ test('SA-081 to SA-088: the screen is routed, titled, linked in the sidebar and 
   assert.match(html, /data-r="storagetools" href="#\/storagetools"/); assert.match(htaccess, /\|storage-admin\\\.mjs\|/); assert.match(cmd, /tests\/storagemon\.test\.mjs tests\/storagemon\.screens\.test\.mjs/);
   assert.match(admin, /name === 'storage'\) await viewStorage\(\)/, 'the old Storage screen is still there');
 });
-test('the screen calls only the six storage functions, every one exists on the server, and it uses plain text only', () => {
+test('the screen calls only the ten storage functions, every one exists on the server, and it uses plain text only', () => {
   const called = [...new Set([...screen.matchAll(/call\('(admin[A-Za-z]+)'/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(called, ['adminRetentionReport', 'adminStorageAllocate', 'adminStorageMeasure', 'adminStorageOverview', 'adminStorageRequestDecide', 'adminStorageSyncReported']);
+  assert.deepEqual(called, ['adminRetentionReport', 'adminStorageAddonBillNow', 'adminStorageAddonEnd', 'adminStorageAddonGrant', 'adminStorageAddonList', 'adminStorageAllocate', 'adminStorageMeasure', 'adminStorageOverview', 'adminStorageRequestDecide', 'adminStorageSyncReported']);
   for (const n of called) assert.match(fns, new RegExp('exports\\.' + n + ' = onCall'), n);
   assert.doesNotMatch(screen, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
   assert.doesNotMatch(screen, /firebase-firestore|firebase-storage|setDoc|writeBatch|updateDoc|deleteDoc|addDoc|deleteObject/, 'every change goes through a server function');

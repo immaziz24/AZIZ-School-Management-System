@@ -121,14 +121,16 @@ beforeEach(async () => {
 
 test('class teacher can mark, correct and re-save attendance for their class', async () => {
   await allowed(set('ct-a', path(), rec()), 'create present');
-  await allowed(set('ct-a', path(), rec({ status: 'absent' })), 'correct to absent');
-  await allowed(set('ct-a', path(), rec({ status: 'late' })), 'correct to late');
-  await allowed(set('ct-a', path(), rec({ status: 'leave' })), 'correct to approved leave');
-  await allowed(set('ct-a', path(), rec({ status: 'late' })), 'identical repeat save');
+  await allowed(set('ct-a', path(), rec({ status: 'absent', reason: 'Test correction' })), 'correct to absent');
+  await allowed(set('ct-a', path(), rec({ status: 'late', reason: 'Test correction' })), 'correct to late');
+  await allowed(set('ct-a', path(), rec({ status: 'leave', reason: 'Test correction' })), 'correct to approved leave');
+  await allowed(set('ct-a', path(), rec({ status: 'late', reason: 'Test correction' })), 'change back to late');
   await allowed(set('ct-a', path(rec({ studentId: 's2' })), rec({ studentId: 's2', status: 'absent' })), 'second student');
   await allowed(set('ct-a', path(rec({ date: day(-1) })), rec({ date: day(-1) })), 'yesterday');
   await allowed(set('ct-a', path(rec({ date: day(-60) })), rec({ date: day(-60) })), 'an earlier day this year');
   await allowed(set('ct-a', path(rec({ date: day(1) })), rec({ date: day(1) })), 'tomorrow (time zone slack)');
+  await allowed(set('ct-a', path(), rec({ status: 'late' })), 'identical repeat save');
+  await denied(set('ct-a', path(), rec({ status: 'present' })), 'a correction without a reason is refused');
 });
 
 test('class teacher and owner can read; the query shapes the app uses are allowed', async () => {

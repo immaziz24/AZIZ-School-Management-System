@@ -8,7 +8,7 @@ const screen = read('public/executive-admin.mjs'); const admin = read('public/ad
 
 test('SA-291 to SA-300: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runner', () => {
   assert.match(admin, /name === 'executive'\) \{ const m = await import\('\.\/executive-admin\.mjs\?v=[^']+'\); await m\.viewExecutive\(/); assert.match(admin, /executive: 'Executive view'/);
-  assert.match(html, /data-r="executive" href="#\/executive"/); assert.match(html, /admin\.mjs\?v=batch-13[3-9]/); assert.match(htaccess, /\|executive-admin\\\.mjs\|/); assert.match(cmd, /tests\/executive\.test\.mjs tests\/executive\.screens\.test\.mjs/);
+  assert.match(html, /data-r="executive" href="#\/executive"/); assert.match(html, /admin\.mjs\?v=batch-1(3[3-9]|40)/); assert.match(htaccess, /\|executive-admin\\\.mjs\|/); assert.match(cmd, /tests\/executive\.test\.mjs tests\/executive\.screens\.test\.mjs/);
 });
 test('the screen calls only the five owner functions that exist on the server, and never reads or writes the database from the browser', () => {
   const called = [...new Set([...screen.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]))].sort();
