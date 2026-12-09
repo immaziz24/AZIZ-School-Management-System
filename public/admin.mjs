@@ -2378,6 +2378,7 @@ async function route() {
     else if (name === 'school') await viewSchool(decodeURIComponent(parts[1] || ''));
     else if (name === 'owners') await viewOwners();
     else if (name === 'plans') await viewPlans();
+    else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=prc9-1'); await m.viewPricingRevenue({ h, show, toast }); }
     else if (name === 'addons') { const m = await import('./addons-admin.mjs?v=addons-1'); await m.viewAddons({ h, show, toast, parts }); }
     else if (name === 'setup') { const m = await import('./setup-admin.mjs?v=setup-1'); await m.viewSetup({ h, show, toast, parts }); }
     else if (name === 'billing') await viewBilling();

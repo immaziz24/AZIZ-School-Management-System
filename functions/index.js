@@ -530,7 +530,8 @@ async function billSchool(schoolId, day) {
       if (!worst || item.dueOn < worst) worst = item.dueOn;
     }
   }
-  const grace = Math.max(0, Math.round(Number(plan.graceDays) || 0));
+  // Owner's rule (9 Dec 2026): 7 grace days unless the school has its own number.
+  const grace = Math.max(0, Math.round(plan.graceDays === undefined ? 7 : Number(plan.graceDays) || 0));
   if (worst && day > addDaysText(worst, grace)) {
     await billingRef.update({ status: 'suspended', note: ('Suspended automatically: invoice unpaid since ' + worst).slice(0, 200) });
     out.suspended += 1;
@@ -5569,7 +5570,7 @@ exports.adminBillingScheduleOverview = onCall({ memory: '512MiB', timeoutSeconds
         autoInvoice = { exists: ai.exists, status: ai.exists ? ai.data().status : '' }; unpaid = up.docs.map((d) => d.data());
       }
       const st = scheduleState({ billing: x, autoInvoice, unpaid, day });
-      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: schN(x.graceDays), state: st.state, why: st.why, cycleMonths: schCycle(x.cycleMonths), next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3, x.cycleMonths) : [] });
+      items.push({ id: s.id, name: String(s.get('name') || ''), plan: x.plan || '', status: x.status || '', autoBilling: x.autoBilling === true, renewsOn: x.renewsOn || '', monthlyPrice: schN(x.monthlyPrice), graceDays: x.graceDays === undefined ? 7 : schN(x.graceDays), state: st.state, why: st.why, cycleMonths: schCycle(x.cycleMonths), next: x.autoBilling === true ? scheduleDates(x.renewsOn, 3, x.cycleMonths) : [] });
     }
   };
   await Promise.all(Array.from({ length: 10 }, worker));
@@ -8753,6 +8754,10 @@ const lifecycleApi = require('./lifecycle').makeLifecycleApi({ db, today, now: (
 exports.renewalMilestones = onSchedule({ schedule: '40 9 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 540 }, async () => {
   logger.info('renewal reminders', await lifecycleApi.remind());
 });
+// Pricing roadmap, Phase 09. See pricingrev.js.
+const pricingRevenueApi = require('./pricingrev').makeRevenueApi({ db, requirePlatformAdmin, adminAudit, today, HttpsError });
+exports.adminPricingRevenue = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => pricingRevenueApi.get(request));
+exports.adminPricingRevenueExport = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => pricingRevenueApi.export(request));
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
