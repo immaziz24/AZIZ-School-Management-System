@@ -5306,14 +5306,18 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     const quotedSnap = await tx.get(db.doc('schools/' + schoolId + '/billing/price'));
     const quoted = quotedSnap.exists && quotedSnap.data().planId === plan.id && (!bill.exists || bill.data().plan === 'trial') ? quotedSnap.data() : null;
     if (quoted) Object.assign(p.fields, { monthlyPrice: quoted.monthlyPrice, cycleMonths: quoted.cycleMonths });
+    if (p.overLimit.length && p.newMonthly < p.oldMonthly && d.confirmOverLimit !== true) throw new HttpsError('failed-precondition', 'The school uses more than the new plan allows (' + p.overLimit.join(', ') + '). Tick the confirm box to move it anyway.');
     const months = schCycle(bill.exists ? bill.data().cycleMonths : 1);
     const record = !quoted && months > 1 ? schListPrice(plan.id, plan.data(), months) : null;
+    const upgrade = d.billUpgrade === true && bill.exists && bill.data().plan !== 'trial' && bill.data().status === 'active' ? { renewsOn: bill.data().renewsOn || '', months, oldAmount: billAgreed(quotedSnap.exists ? quotedSnap.data() : null, bill.data(), months) ?? p.oldMonthly * months, newAmount: billAgreed(record, p.fields, months) ?? p.newMonthly * months } : null;
     const prorated = bill.exists && bill.data().plan !== 'trial' && p.oldMonthly > 0 ? prorate({ oldMonthly: p.oldMonthly, newMonthly: p.newMonthly, changeOn: today }) : null;
     const auditId = accessAudit(tx, uid, email, 'change-plan', schoolId, reason, { before: bill.exists ? bill.data().plan || null : null, after: plan.id, early: p.early, overLimit: p.overLimit, net: prorated && prorated.ok ? prorated.net : null });
     if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
     if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
-    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId };
+    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId, upgrade };
   });
+  const { upgrade } = result; delete result.upgrade;
+  if (upgrade) { try { result.upgradeInvoice = await lifecycleApi.billUpgrade(schoolId, result.plan, upgrade); } catch (error) { result.upgradeError = true; logger.error('Upgrade was not billed', error); } }
   // A plan change sets the plan's own limits; add the paid add-ons back on top.
   try { Object.assign(result.fields, await addonApi.reapply(schoolId, result.fields)); } catch (error) { logger.warn('Add-on limits were not re-applied after a plan change', error); }
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
@@ -8743,6 +8747,11 @@ exports.adminAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (reques
 exports.adminAddonPrices = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.setPrices(request));
 exports.serviceAddonBilling = onSchedule({ schedule: '20 3 1 * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
   logger.info('service add-on billing', await addonApi.billMonth());
+});
+// Pricing roadmap, Phase 08. See lifecycle.js.
+const lifecycleApi = require('./lifecycle').makeLifecycleApi({ db, today, now: () => Timestamp.now() });
+exports.renewalMilestones = onSchedule({ schedule: '40 9 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('renewal reminders', await lifecycleApi.remind());
 });
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });

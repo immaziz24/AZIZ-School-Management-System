@@ -72,6 +72,7 @@ function change(project, action, data, today) {
     if (id !== nextStage(p)) return fail('Steps are completed in order.');
     if (id === 'training' && p.trainings.length < pack.training) return fail('Record all ' + pack.training + ' training sessions first.');
     const note = str(d.note, 500);
+    if (id === 'golive' && !p.fee) return fail('Record the setup fee before the school goes live.');
     if (id === 'acceptance') {
       if (pack.deliverables.some(([k]) => !p.done[k])) return fail('Tick every item of the package first.');
       if (note.length < 2) return fail('Enter who at the school accepted the work.');
@@ -129,6 +130,10 @@ function makeSetupApi({ db, requirePlatformAdmin, adminAudit, today, now, HttpsE
       const input = request.data || {};
       const id = schoolIdOf(input.schoolId); const action = str(input.action, 20);
       const ref = db.doc('setupProjects/' + id);
+      if (action === 'stage' && input.id === 'golive') {
+        const unpaid = await db.collection('schools/' + id + '/invoices').where('status', 'in', ['due', 'overdue']).get();
+        if (unpaid.docs.length) throw new HttpsError('failed-precondition', 'The school has ' + unpaid.docs.length + ' invoice(s) not fully paid. Record the payment first.');
+      }
       const project = await db.runTransaction(async (tx) => {
         const [school, found] = [await tx.get(db.doc('schools/' + id)), await tx.get(ref)];
         if (!school.exists) throw new HttpsError('not-found', 'Unknown school.');

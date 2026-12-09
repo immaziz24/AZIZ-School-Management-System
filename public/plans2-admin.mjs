@@ -37,18 +37,21 @@ export async function viewPlanTools({ h, show, toast, parts }) {
 function change({ h, body, toast }) {
   let school = null; const chosen = h('div', { class: 'muted' }, 'No school chosen.'); const out = h('div', {});
   const plan = h('select', { 'aria-label': 'New plan' }); const months = h('input', { type: 'number', min: '0', max: '36', step: '1', value: '0', 'aria-label': 'Contract months' }); const early = h('input', { type: 'checkbox', 'aria-label': 'Confirm early move' });
+  const bill = h('input', { type: 'checkbox', 'aria-label': 'Bill the upgrade difference' }); bill.checked = true; const over = h('input', { type: 'checkbox', 'aria-label': 'Confirm move over the limits' });
   (async () => { try { const r = await call('adminPlanList'); plan.replaceChildren(...r.items.filter((p) => p.active).map((p) => h('option', { value: p.id }, p.name + ' (' + rs(p.monthlyPrice) + '/month, ' + p.studentLimit + ' students, ' + p.storageMb + ' MB)'))); } catch (e) { out.replaceChildren(...retry(h, e, () => change({ h, body, toast }))); } })();
   const go = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
-    if (!school) { toast('Choose a school first.'); return; } const reason = ask(toast, 'Why change the plan of ' + (school.name || school.id) + '?'); if (!reason) return; go.disabled = true;
+    if (!school) { toast('Choose a school first.'); return; } const reason = 'Plan changed by Super Admin'; go.disabled = true;
     try {
-      const r = await call('adminSchoolPlanChange', { schoolId: school.id, plan: plan.value, contractMonths: Number(months.value) || 0, confirmEarly: early.checked, reason });
+      const r = await call('adminSchoolPlanChange', { schoolId: school.id, plan: plan.value, contractMonths: Number(months.value) || 0, confirmEarly: early.checked, billUpgrade: bill.checked, confirmOverLimit: over.checked, reason });
       out.replaceChildren(h('div', { class: 'pt-card' }, h('b', {}, 'Plan changed to ' + r.plan + '.'), r.early ? h('div', {}, 'This was an early move inside the contract.') : '',
         r.overLimit.length ? h('div', {}, 'The school is already over the new limit for: ' + r.overLimit.join(', ') + '.') : '',
-        r.proration ? h('div', {}, 'Proration from ' + r.proration.from + ' to ' + r.proration.to + ': credit ' + rs(r.proration.credit) + ', charge ' + rs(r.proration.charge) + ', net ' + rs(r.proration.net) + '. Nothing was billed. Record it as a credit or debit note in Statements and notes if you want it on the account.') : h('div', {}, 'No proration (the school was on trial or had no price).'),
+        r.upgradeInvoice && r.upgradeInvoice.amount ? h('div', {}, 'Invoice ' + r.upgradeInvoice.id + ' for ' + rs(r.upgradeInvoice.amount) + ' was made for the upgrade difference.') : '',
+        r.upgradeError ? h('div', {}, 'The upgrade was not billed. Make the invoice by hand.') : '',
+        r.upgradeInvoice && r.upgradeInvoice.amount ? '' : r.proration ? h('div', {}, 'Proration from ' + r.proration.from + ' to ' + r.proration.to + ': credit ' + rs(r.proration.credit) + ', charge ' + rs(r.proration.charge) + ', net ' + rs(r.proration.net) + '. Nothing was billed. Record it as a credit or debit note in Statements and notes if you want it on the account.') : h('div', {}, 'No proration (the school was on trial or had no price).'),
         r.entitlementsUpdated ? '' : h('div', {}, 'Feature access was not refreshed. Use the Feature access tab.')));
     } catch (e) { toast(failText(e)); out.replaceChildren(h('div', { class: 'muted' }, failText(e))); } finally { go.disabled = false; } } }, 'Change plan');
   body.replaceChildren(h('div', { class: 'pt-card' }, picker({ h, onPick: (x) => { school = x; chosen.replaceChildren(h('b', {}, x.name || x.id), ' (' + x.id + ')'); } }), chosen,
-    field(h, 'New plan', plan), field(h, 'Contract months (0 = none)', months), field(h, 'Confirm a move to a cheaper plan inside a contract', early), go), out);
+    field(h, 'New plan', plan), field(h, 'Contract months (0 = none)', months), field(h, 'Confirm a move to a cheaper plan inside a contract', early), field(h, 'Upgrade: invoice the difference until the renewal date', bill), field(h, 'Downgrade: move even if the school is over the new limits', over), go), out);
 }
 
 function trials({ h, body, toast }) {
