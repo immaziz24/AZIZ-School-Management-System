@@ -61,8 +61,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
   async function teachers() {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID'], ['invites', 'Invitations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
-      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID'], ['invites', 'Invitations'], ['team', 'Team']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     // Phase 05: look up one teacher by their exact AZIZ ID. Shows only what the teacher chose to share; there is no search by name.
     const findTeacher = () => {
@@ -96,6 +96,21 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' });
       const load = async () => { try { const r = await api('institutionInviteList'); box.replaceChildren(m, r.items.length ? table(['Teacher ID', 'Role', 'Employment', 'Status', 'Reply by', ''], r.items.map((i) => h('tr', {}, h('td', {}, i.teacherAuid), h('td', {}, i.role), h('td', {}, i.employmentType), h('td', {}, i.status), h('td', {}, new Date(i.expiresAtMs).toLocaleDateString()),
         h('td', {}, i.status === 'pending' ? h('button', { type: 'button', onclick: async () => { try { await api('institutionInviteCancel', { inviteId: i.id }); load(); } catch (e) { m.textContent = failText(e); } } }, 'Cancel') : '')))) : h('p', { class: 'hint' }, 'No invitations yet. Use Find by AZIZ ID, then invite.')); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
+      load(); return box;
+    };
+    // Phase 08: the people who work here, their state, and the moves the owner can make. A reason is needed for notice, suspension, ending and declining.
+    const team = () => {
+      const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' }); const reason = h('input', { maxlength: 500, placeholder: 'Reason (needed for notice, suspend, end and decline)', style: 'width:100%' }); const archived = h('input', { type: 'checkbox' });
+      const when = (ms) => (ms ? new Date(ms - 1).toLocaleDateString() : '');
+      const act = async (call, extra) => { try { await api(call, extra); m.textContent = ''; load(); } catch (e) { m.textContent = failText(e); } };
+      const set = (auid, action, label) => h('button', { type: 'button', onclick: () => act('institutionEmploymentSet', { auid, action, reason: reason.value }) }, label);
+      const moves = { active: [['notice', 'Give notice'], ['suspend', 'Suspend'], ['end', 'End']], notice: [['withdraw-notice', 'Withdraw notice'], ['suspend', 'Suspend'], ['end', 'End']], suspended: [['reactivate', 'Reactivate'], ['end', 'End']], ended: [['archive', 'Archive']], archived: [] };
+      const load = async () => { try { const r = await api('institutionEmploymentList', { includeArchived: archived.checked });
+        box.replaceChildren(m, h('label', {}, reason), h('label', { class: 'chk' }, archived, 'Show archived', h('button', { type: 'button', onclick: load }, 'Refresh')),
+          r.members.length ? table(['Teacher', 'AZIZ ID', 'Role', 'Employment', 'State', ''], r.members.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.auid), h('td', {}, x.roles.join(', ')), h('td', {}, x.employmentType || '-'), h('td', {}, x.state + (x.state === 'notice' ? ' until ' + when(x.noticeEndsMs) : '') + (x.endReason ? ' (' + x.endReason + ')' : '')), h('td', { class: 'row-actions' }, moves[x.state].map(([a, l]) => set(x.auid, a, l)))))) : h('p', { class: 'hint' }, 'Nobody has joined yet. Invite a teacher with their AZIZ ID.'),
+          r.requests.filter((q) => q.status === 'requested').length ? h('div', {}, h('b', {}, 'Requests to leave'), r.requests.filter((q) => q.status === 'requested').map((q) => h('p', {}, (q.teacherAuid || 'A teacher') + ' wants to leave on ' + q.lastDay + (q.note ? ': ' + q.note : '') + ' ',
+            h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'accept' }) }, 'Accept'), h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'decline', reason: reason.value }) }, 'Decline')))) : null);
+      } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
       load(); return box;
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');

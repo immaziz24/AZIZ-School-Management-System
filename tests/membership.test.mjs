@@ -58,7 +58,7 @@ test('ECO093 the personal teacher profile is separate from institutional members
   assert.equal(JSON.stringify(w.data.get('teacherProfiles/teach1')), before, 'joining and role changes never edit the profile'); assert.equal((await w.inv.workspaces(as('teach1', {}))).items.length, 1);
   await w.mem.institutionRevoke(as('ownA', { tenantId: TEN.A, auid: AUID1 })); assert.equal(JSON.stringify(w.data.get('teacherProfiles/teach1')), before, 'leaving never edits the profile'); assert.equal(JSON.stringify(w.data.get('auidRegistry/' + AUID1)), reg, 'the AZIZ ID stays');
   assert.deepEqual((await w.inv.workspaces(as('teach1', {}))).items, []); assert.ok(!/scopeId|membership|role/i.test(Object.keys(w.data.get('teacherProfiles/teach1')).join()), 'the profile holds no membership fields');
-  assert.ok(w.data.get('identityMemberships/teach1_' + TEN.A), 'the history record is kept'); assert.equal(w.data.get('identityMemberships/teach1_' + TEN.A).status, 'revoked');
+  assert.ok(w.data.get('identityMemberships/teach1_' + TEN.A), 'the history record is kept'); assert.equal(w.data.get('identityMemberships/teach1_' + TEN.A).status, 'ended');
   // an institution cannot read the profile through membership calls: none of the membership calls return profile fields
   const open = await accept(w, 'teach1', (await coachInvite(w, 'ownA', 'A')).id); assert.equal(open.status, 'accepted'); assert.equal(live(w).length, 1, 'a returning teacher is re-activated, not duplicated');
 });

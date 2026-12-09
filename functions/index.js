@@ -8849,6 +8849,27 @@ exports.adminMembershipLimitsGet = onCall({ memory: '256MiB', timeoutSeconds: 30
 exports.adminMembershipLimitsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsSet(request));
 exports.adminLimitExceptionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionSet(request));
 exports.adminLimitExceptionRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionRevoke(request));
+// ---- AZIZ One Mark 02 Phase 08: employment lifecycle (ECO106 to ECO120). See employment.js. institutionEmployment*, institutionSeparationRespond and institutionDisputeRaise are reached through institutionApi ----
+const employmentApi = require('./employment').makeEmploymentApi({ db, gate, limits: membershipLimits, requireMember, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit, HttpsError, logger, newEventId });
+exports.institutionEmploymentSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentSet(request));
+exports.institutionEmploymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentUpdate(request));
+exports.institutionEmploymentList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentList(request));
+exports.institutionEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentHistory(request));
+exports.institutionSeparationRespond = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionSeparationRespond(request));
+exports.institutionDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionDisputeRaise(request));
+exports.schoolEmploymentSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentSet(request));
+exports.schoolEmploymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentUpdate(request));
+exports.schoolEmploymentList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentList(request));
+exports.schoolEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentHistory(request));
+exports.schoolSeparationRespond = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolSeparationRespond(request));
+exports.schoolDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolDisputeRaise(request));
+exports.teacherSeparationRequest = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherSeparationRequest(request));
+exports.teacherSeparationWithdraw = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherSeparationWithdraw(request));
+exports.teacherDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherDisputeRaise(request));
+exports.teacherAccessState = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherAccessState(request));
+exports.teacherEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherEmploymentHistory(request));
+exports.adminDisputeList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeList(request));
+exports.adminDisputeResolve = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeResolve(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));

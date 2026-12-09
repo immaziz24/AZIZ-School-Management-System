@@ -83,12 +83,21 @@ function invitesBox() {
         h('button', { type: 'button', onclick: refresh }, 'Back'), msg);
     } catch (e) { say(msg, oops(e)); }
   };
+  // Phase 08 (ECO109, ECO111, ECO113): the state of each place, a request to leave, and a way to report a problem. An ended place is not listed.
+  const stateText = (w) => (w.state === 'notice' ? 'leaving on ' + when(w.noticeEndsMs - 1) : w.state === 'suspended' ? 'access paused by the institution' : 'active');
+  const place = (w) => {
+    const line = h('p', {}, (w.name || w.scopeId) + ' · ' + w.role + (w.employmentType ? ' · ' + w.employmentType : '') + ' · ' + stateText(w) + ' ');
+    const form = (title, fields, send) => { const m = h('p', { class: 'err', role: 'status' }); box.replaceChildren(h('h2', {}, title), fields.map(([l, el]) => field(l, el)), h('button', { class: 'gold', type: 'button', onclick: async () => { try { await send(); say(m, 'Sent.', true); setTimeout(refresh, 800); } catch (e) { say(m, oops(e)); } } }, 'Send'), h('button', { type: 'button', onclick: refresh }, 'Back'), m); };
+    if (w.state === 'active') line.append(h('button', { type: 'button', onclick: () => { const day = h('input', { type: 'date' }); const note = h('textarea', { rows: 3, maxlength: 500 }); form('Request to leave ' + (w.name || 'this institution'), [['Last day (within 90 days)', day], ['Note', note]], () => call('teacherSeparationRequest', { scopeId: w.scopeId, lastDay: day.value || undefined, note: note.value })); } }, 'Request to leave'));
+    line.append(h('button', { type: 'button', onclick: () => { const note = h('textarea', { rows: 4, maxlength: 1000 }); form('Report a problem with ' + (w.name || 'this institution'), [['What happened? The platform team will look at it.', note]], () => call('teacherDisputeRaise', { scopeId: w.scopeId, note: note.value })); } }, 'Report a problem'));
+    return line;
+  };
   const refresh = async () => {
     try {
       const [inv, ws] = await Promise.all([call('teacherInviteList'), call('teacherWorkspaces')]);
       box.replaceChildren(h('h2', {}, 'Invitations'),
         inv.items.length ? inv.items.map((i) => h('p', {}, (i.scopeName || 'An institution') + ' · ' + i.role + ' · ' + i.employmentType + ' · ' + i.status + (i.status === 'pending' ? ' · reply by ' + when(i.expiresAtMs) : '') + ' ', h('button', { type: 'button', onclick: () => open(i.id) }, i.status === 'pending' ? 'Read and reply' : 'View'))) : h('p', { class: 'hint' }, 'No invitations yet. A centre can invite you with your AZIZ ID.'),
-        h('h2', {}, 'Your institutions'), ws.items.length ? ws.items.map((w) => h('p', {}, (w.name || w.scopeId) + ' · ' + w.role + (w.employmentType ? ' · ' + w.employmentType : ''))) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
+        h('h2', {}, 'Your institutions'), ws.items.length ? ws.items.map((w) => place(w)) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
     } catch (e) { box.replaceChildren(h('h2', {}, 'Invitations'), h('p', { class: 'err' }, 'Could not load invitations. Try again in a minute.')); }
   };
   refresh(); return box;

@@ -16,7 +16,12 @@ const whole = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_LIMIT;
 function cleanLimits(raw, base = DEFAULT_LIMITS) { const out = { ...base }; if (raw && typeof raw === 'object') for (const k of LIMIT_KEYS) if (whole(raw[k])) out[k] = raw[k]; return out; }
 
 const typeOf = (m) => m.type || (m.scope === 'school' ? 'school' : '');
-const isLive = (m) => m.active === true && m.status !== 'revoked';
+// Phase 08 (ECO107): the state of a membership. 'revoked' is the older name for 'ended'. A notice whose last day has passed counts as ended, with no timer needed.
+// Old migrated records with no status are 'active' when switched on and 'ended' when switched off.
+const STATES = ['active', 'notice', 'suspended', 'ended', 'archived'];
+const stateOf = (m, now = Date.now()) => { const s = m.status; if (s === 'revoked') return 'ended'; if (s === 'notice' && m.noticeEndsMs && m.noticeEndsMs <= now) return 'ended'; if (STATES.includes(s)) return s; return m.active === true ? 'active' : 'ended'; };
+const isLive = (m, now = Date.now()) => m.active === true && ['active', 'notice'].includes(stateOf(m, now)); // may open the workspace
+const holdsPlace = (m, now = Date.now()) => isLive(m, now) || stateOf(m, now) === 'suspended'; // a suspended teacher keeps the place until the membership ends
 const category = (m) => { const t = typeOf(m); if (t === 'school') return TEACHING.has(m.role) || (m.roles || []).some((r) => TEACHING.has(r)) ? 'schoolTeaching' : ''; if (t === 'coaching') return 'coaching'; if (t === 'tuition') return m.role === 'owner' ? 'tuition' : ''; return ''; };
 
 // ECO097: limits are read from the database at the moment of each decision; the app never carries them.
@@ -29,7 +34,7 @@ function makeLimits({ db, clock = () => Date.now() }) {
   }
   async function usage(uid) {
     const snap = await db.collection('identityMemberships').where('uid', '==', uid).limit(100).get(); const u = { schoolTeaching: 0, coaching: 0, tuition: 0 };
-    for (const d of snap.docs) if (isLive(d.data())) { const c = category(d.data()); if (c) u[c] += 1; }
+    for (const d of snap.docs) if (holdsPlace(d.data(), clock())) { const c = category(d.data()); if (c) u[c] += 1; }
     return u;
   }
   const WORDS = { schoolTeaching: 'You already have an active school teaching membership. Leave it first, or ask AZIZ support for an exception.', tuition: 'You already have your own tuition workspace.' };
@@ -63,7 +68,7 @@ function makeMembershipApi({ db, limits, requireMember, requireAdmin, adminAudit
   async function authorize(uid, { scopeId, roles, feature, resourceScopeId }) {
     if (typeof scopeId !== 'string' || !SCOPE_ID.test(scopeId)) throw new HttpsError('invalid-argument', 'Unknown institution.');
     const m = await db.doc('identityMemberships/' + uid + '_' + scopeId).get();
-    if (!m.exists || !isLive(m.data()) || m.data().uid !== uid || m.data().scopeId !== scopeId) throw new HttpsError('permission-denied', 'You do not have access to this institution.');
+    if (!m.exists || !isLive(m.data(), clock()) || m.data().uid !== uid || m.data().scopeId !== scopeId) throw new HttpsError('permission-denied', 'You do not have access to this institution.');
     const held = [m.data().role].concat(m.data().roles || []); if (!roles.some((r) => held.includes(r))) throw new HttpsError('permission-denied', 'Your role does not allow this.');
     if (resourceScopeId !== undefined && resourceScopeId !== scopeId) throw new HttpsError('permission-denied', 'That belongs to another institution.');
     const st = await scopeState(m.data().scope, scopeId, feature || 'workspace'); if (!st.ok) throw new HttpsError('failed-precondition', st.reason);
@@ -94,7 +99,7 @@ function makeMembershipApi({ db, limits, requireMember, requireAdmin, adminAudit
     if (!Array.isArray(want) || !want.length || want.length > 3 || !want.every((r) => ROLES.includes(r)) || new Set(want).size !== want.length) throw new HttpsError('invalid-argument', 'Choose one to three different roles: ' + ROLES.join(', ') + '.');
     return db.runTransaction(async (tx) => {
       const ref = db.doc('identityMemberships/' + t.uid + '_' + c.scopeId); const s1 = await tx.get(ref); const done = await bump(tx, t.uid);
-      if (!s1.exists || s1.data().scope !== c.scope || !isLive(s1.data())) throw new HttpsError('not-found', 'That teacher is not an active member here.');
+      if (!s1.exists || s1.data().scope !== c.scope || !isLive(s1.data(), clock())) throw new HttpsError('not-found', 'That teacher is not an active member here.');
       tx.update(ref, { role: want[0], roles: want }); done(); audit(tx, 'roles-changed', s1.data(), c.uid, { roles: want });
       return { roles: want };
     });
@@ -105,9 +110,9 @@ function makeMembershipApi({ db, limits, requireMember, requireAdmin, adminAudit
     return db.runTransaction(async (tx) => {
       const ref = db.doc('identityMemberships/' + t.uid + '_' + c.scopeId); const s1 = await tx.get(ref); const done = await bump(tx, t.uid);
       if (!s1.exists || s1.data().scope !== c.scope) throw new HttpsError('not-found', 'That teacher is not a member here.');
-      if (!isLive(s1.data())) return { status: 'revoked', already: true };
-      tx.update(ref, { active: false, status: 'revoked', revokedAtMs: clock(), revokedBy: c.uid }); done(); audit(tx, 'revoked', s1.data(), c.uid);
-      return { status: 'revoked' };
+      if (['ended', 'archived'].includes(stateOf(s1.data(), clock()))) return { status: 'ended', already: true };
+      tx.update(ref, { active: false, status: 'ended', endedAtMs: clock(), endedBy: c.uid, endReason: 'removed by the institution' }); done(); audit(tx, 'ended', s1.data(), c.uid);
+      return { status: 'ended' };
     });
   };
 
@@ -147,4 +152,4 @@ function makeMembershipApi({ db, limits, requireMember, requireAdmin, adminAudit
   }
   return { authorize, workspaceOpen, limitsGet, institutionRoles: rolesOf(instScope), institutionRevoke: revokeOf(instScope), schoolRoles: rolesOf(schoolScope), schoolRevoke: revokeOf(schoolScope), adminLimitsGet, adminLimitsSet, adminExceptionSet, adminExceptionRevoke };
 }
-module.exports = { DEFAULT_LIMITS, ROLES, cleanLimits, category, isLive, makeLimits, makeMembershipApi };
+module.exports = { DEFAULT_LIMITS, ROLES, STATES, cleanLimits, category, stateOf, isLive, holdsPlace, makeLimits, makeMembershipApi };
