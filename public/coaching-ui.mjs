@@ -61,8 +61,57 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
   async function teachers() {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
-      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID'], ['invites', 'Invitations'], ['team', 'Team']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+    };
+    // Phase 05: look up one teacher by their exact AZIZ ID. Shows only what the teacher chose to share; there is no search by name.
+    const findTeacher = () => {
+      const msg = h('p', { class: 'err', role: 'status' }); const result = h('div', {});
+      const input = h('input', { name: 'auid', maxlength: 12, placeholder: 'TCH7K2M9QXA', autocomplete: 'off', style: 'text-transform:uppercase;font-family:monospace' });
+      const LABELS = { photo: 'Photo', gender: 'Gender', location: 'Location', highestQualification: 'Highest qualification', university: 'University', teachingQualifications: 'Teaching qualifications', subjects: 'Subjects', classes: 'Classes', experienceYears: 'Experience (years)', languages: 'Languages', specialization: 'Specialization', biography: 'Biography', affiliations: 'Affiliations', achievements: 'Achievements', training: 'Training', availability: 'Availability', modePreference: 'Online or offline', privateTuition: 'Private tuition' };
+      const show = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x.day ? x.day + ' ' + x.from + '-' + x.to : '') : x)).join(', ') : v && typeof v === 'object' ? [v.locality, v.district, v.state].filter(Boolean).join(', ') : v === true ? 'Yes' : v === false ? 'No' : String(v));
+      const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
+        try { const r = await api('institutionTeacherLookup', { auid: input.value }); msg.textContent = '';
+          if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
+          const p = r.preview; result.append(h('div', { class: 'card' }, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
+            Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p.auid)));
+        } catch (er) { msg.textContent = failText(er); } } },
+        h('label', {}, 'Teacher AZIZ ID', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
+      return h('div', {}, h('p', { class: 'hint' }, 'Ask the teacher for their AZIZ ID (it starts with TCH). You see only what they share. Searching by name is not possible.'), form);
+    };
+    // Phase 06: invite the teacher you found. Nothing is added to your centre until the teacher accepts.
+    const inviteForm = (auid) => {
+      const m = h('p', { class: 'err', role: 'status' }); const on = (n, d) => h('input', { name: n, ...(d || {}) });
+      const role = h('select', { name: 'role' }, ['teacher', 'head-teacher', 'coordinator'].map((x) => h('option', { value: x }, x)));
+      const emp = h('select', { name: 'employmentType' }, ['full-time', 'part-time', 'visiting', 'contract'].map((x) => h('option', { value: x }, x)));
+      const subjects = on('subjects', { placeholder: 'Maths, Physics' }); const classes = on('classes', { placeholder: 'Class 9, Class 10' }); const batches = on('batches', { placeholder: 'Morning batch' }); const start = on('startDate', { type: 'date' });
+      const terms = h('textarea', { name: 'terms', rows: 4, maxlength: 1000, placeholder: 'Pay, hours and conditions' });
+      const csv = (v) => String(v.value || '').split(',').map((x) => x.trim()).filter(Boolean);
+      return h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault(); m.textContent = 'Sending.';
+        try { const r = await api('institutionTeacherInvite', { auid, role: role.value, employmentType: emp.value, subjects: csv(subjects), classes: csv(classes), batches: csv(batches), startDate: start.value, terms: terms.value }); m.className = 'ok'; m.textContent = 'Invitation sent. It stays open until ' + new Date(r.expiresAtMs).toLocaleDateString() + '.'; } catch (er) { m.className = 'err'; m.textContent = failText(er); } } },
+        h('b', {}, 'Invite this teacher'), h('label', {}, 'Role', role), h('label', {}, 'Employment', emp), h('label', {}, 'Subjects', subjects), h('label', {}, 'Classes', classes), h('label', {}, 'Batches', batches), h('label', {}, 'Start date', start), h('label', {}, 'Terms', terms),
+        h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Send invitation')), m);
+    };
+    const invitations = () => {
+      const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' });
+      const load = async () => { try { const r = await api('institutionInviteList'); box.replaceChildren(m, r.items.length ? table(['Teacher ID', 'Role', 'Employment', 'Status', 'Reply by', ''], r.items.map((i) => h('tr', {}, h('td', {}, i.teacherAuid), h('td', {}, i.role), h('td', {}, i.employmentType), h('td', {}, i.status), h('td', {}, new Date(i.expiresAtMs).toLocaleDateString()),
+        h('td', {}, i.status === 'pending' ? h('button', { type: 'button', onclick: async () => { try { await api('institutionInviteCancel', { inviteId: i.id }); load(); } catch (e) { m.textContent = failText(e); } } }, 'Cancel') : '')))) : h('p', { class: 'hint' }, 'No invitations yet. Use Find by AZIZ ID, then invite.')); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
+      load(); return box;
+    };
+    // Phase 08: the people who work here, their state, and the moves the owner can make. A reason is needed for notice, suspension, ending and declining.
+    const team = () => {
+      const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' }); const reason = h('input', { maxlength: 500, placeholder: 'Reason (needed for notice, suspend, end and decline)', style: 'width:100%' }); const archived = h('input', { type: 'checkbox' });
+      const when = (ms) => (ms ? new Date(ms - 1).toLocaleDateString() : '');
+      const act = async (call, extra) => { try { await api(call, extra); m.textContent = ''; load(); } catch (e) { m.textContent = failText(e); } };
+      const set = (auid, action, label) => h('button', { type: 'button', onclick: () => act('institutionEmploymentSet', { auid, action, reason: reason.value }) }, label);
+      const moves = { active: [['notice', 'Give notice'], ['suspend', 'Suspend'], ['end', 'End']], notice: [['withdraw-notice', 'Withdraw notice'], ['suspend', 'Suspend'], ['end', 'End']], suspended: [['reactivate', 'Reactivate'], ['end', 'End']], ended: [['archive', 'Archive']], archived: [] };
+      const load = async () => { try { const r = await api('institutionEmploymentList', { includeArchived: archived.checked });
+        box.replaceChildren(m, h('label', {}, reason), h('label', { class: 'chk' }, archived, 'Show archived', h('button', { type: 'button', onclick: load }, 'Refresh')),
+          r.members.length ? table(['Teacher', 'AZIZ ID', 'Role', 'Employment', 'State', ''], r.members.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.auid), h('td', {}, x.roles.join(', ')), h('td', {}, x.employmentType || '-'), h('td', {}, x.state + (x.state === 'notice' ? ' until ' + when(x.noticeEndsMs) : '') + (x.endReason ? ' (' + x.endReason + ')' : '')), h('td', { class: 'row-actions' }, moves[x.state].map(([a, l]) => set(x.auid, a, l)))))) : h('p', { class: 'hint' }, 'Nobody has joined yet. Invite a teacher with their AZIZ ID.'),
+          r.requests.filter((q) => q.status === 'requested').length ? h('div', {}, h('b', {}, 'Requests to leave'), r.requests.filter((q) => q.status === 'requested').map((q) => h('p', {}, (q.teacherAuid || 'A teacher') + ' wants to leave on ' + q.lastDay + (q.note ? ': ' + q.note : '') + ' ',
+            h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'accept' }) }, 'Accept'), h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'decline', reason: reason.value }) }, 'Decline')))) : null);
+      } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
+      load(); return box;
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');
     const hideBox = h('input', { type: 'checkbox' });
