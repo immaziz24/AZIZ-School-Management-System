@@ -1550,6 +1550,15 @@ function checkInstitution(type, values, nowYear = new Date().getUTCFullYear()) {
       if (n !== null && (!Number.isInteger(n) || n < 0 || n > max)) errors[key] = label + ' must be a whole number from 0 to ' + max + '.';
       clean[key] = n !== null && Number.isInteger(n) ? n : null;
     }
+    // Phase 03: location, contact person, branches, courses and working hours. All optional, so older centres still save.
+    opt('state', 60); opt('district', 60); opt('contactPerson', 80); opt('landmark', 120);
+    const sub = (x, max) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+    clean.branches = (Array.isArray(v.branches) ? v.branches.slice(0, 10) : []).map((b) => ({ name: sub(b && b.name, 80), address: sub(b && b.address, 200) })).filter((b) => b.name);
+    clean.courses = (Array.isArray(v.courses) ? v.courses.slice(0, 30) : []).map((c) => ({ name: sub(c && c.name, 80), durationMonths: Number.isInteger(Number(c && c.durationMonths)) && Number(c.durationMonths) >= 1 && Number(c.durationMonths) <= 60 ? Number(c.durationMonths) : null })).filter((c) => c.name);
+    const hrs = v.workingHours && typeof v.workingHours === 'object' ? v.workingHours : {};
+    const hh = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    if ((hrs.from && !hh.test(hrs.from)) || (hrs.to && !hh.test(hrs.to)) || (hrs.from && hrs.to && hrs.from >= hrs.to)) errors.workingHours = 'Opening time must be before closing time.';
+    clean.workingHours = { from: hh.test(hrs.from) ? hrs.from : '', to: hh.test(hrs.to) ? hrs.to : '', days: listOf(hrs.days, 7, 3).filter((d) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].includes(d)) };
     clean.displayName = clean.centreName;
   } else {
     errors.type = 'Choose Tuition or Coaching.';
@@ -8764,6 +8773,108 @@ exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (r
 exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.check(request));
 // School owners and teachers (not reachable through the institution gateway).
 exports.schoolAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.schoolGet(request));
+
+// ---- AZIZ One Mark 01 Phase 03: free teacher registration and the 30-field profile (ECO031 to ECO045). See teacherreg.js ----
+// The platform's SMS provider plugs in here. Until the owner picks one and enters its key, nothing is sent and no mobile is marked verified.
+async function sendPlatformSms() { return { ok: false, hint: 'The SMS provider is not set up yet.' }; }
+const teacherRegApi = require('./teacherreg').makeTeacherRegApi({ db, gate, bucket: () => getStorage().bucket(), reserveAuid: require('./auid').reserveAuid, HttpsError, logger, newEventId, now: () => Timestamp.now(), requireAdmin: (request) => requirePlatformAdmin(request), sendSms: sendPlatformSms });
+exports.teacherRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.register(request));
+exports.teacherProfileGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.get(request));
+exports.teacherProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.save(request));
+exports.teacherLinkCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.linkCheck(request));
+exports.teacherMobileSend = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.mobileSend(request));
+exports.teacherMobileVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.mobileVerify(request));
+// ---- AZIZ One Mark 01 Phase 04: existing account migration (ECO046 to ECO060). See migration.js. Reads the old records, adds new ones, never changes or deletes the old ones ----
+const migrationAdapters = require('./migrationadapters').makeMigrationAdapters({ db, auth: getAuth() });
+const migrationApi = require('./migration').makeMigrationApi({ db, adapters: migrationAdapters, reserveAuid: require('./auid').reserveAuid, HttpsError, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit, now: () => Timestamp.now(), projectId: process.env.GCLOUD_PROJECT || '', newId: newEventId, logger });
+exports.adminMigrationDryRun = onCall({ memory: '1GiB', timeoutSeconds: 540 }, (request) => migrationApi.dryRun(request));
+exports.adminMigrationApply = onCall({ memory: '1GiB', timeoutSeconds: 540 }, (request) => migrationApi.apply(request));
+exports.adminMigrationRollback = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => migrationApi.rollback(request));
+exports.adminMigrationApprove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => migrationApi.approve(request));
+exports.adminMigrationCases = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.cases(request));
+exports.adminMigrationResolve = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.resolve(request));
+// ---- AZIZ One Mark 02 Phase 05: exact teacher ID lookup (ECO061 to ECO075). See teachersearch.js. institutionTeacherLookup is reached through institutionApi ----
+const teacherSearchApi = require('./teachersearch').makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now(), lookupPreview: (auid) => teacherRegApi.lookupPreview(auid) });
+exports.institutionTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.institutionLookup(request));
+exports.schoolTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.schoolLookup(request));
+// ---- AZIZ One Mark 02 Phase 06: teacher invitations and acceptance (ECO076 to ECO090). See teacherinvite.js. institutionTeacherInvite, institutionInviteList and institutionInviteCancel are reached through institutionApi ----
+async function teacherInviteEligibility(scope, scopeId, { teacherUid }) {
+  const mem = await db.doc('identityMemberships/' + teacherUid + '_' + scopeId).get();
+  if (mem.exists && mem.data().active === true) return { ok: false, reason: 'This teacher is already part of your institution.' };
+  if (scope === 'institution') {
+    const i = await db.doc('institutions/' + scopeId).get();
+    if (!i.exists || i.data().status !== 'active') return { ok: false, reason: 'This account is not active.' };
+    if (i.data().type !== 'coaching') return { ok: false, reason: 'Only coaching centres can add teachers.' };
+    const [recs, mems] = await Promise.all([db.collection('institutions/' + scopeId + '/teachers').limit(200).get(), db.collection('identityMemberships').where('scopeId', '==', scopeId).limit(500).get()]);
+    const used = recs.docs.filter((d) => d.data().status !== 'inactive').length + mems.docs.filter((d) => d.data().active === true && d.data().inviteId).length;
+    if (used >= MAX_COACHING_TEACHERS) return { ok: false, reason: 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch one off first.' };
+    return { ok: true, name: String(i.data().name || ''), type: 'coaching' };
+  }
+  const sc = await db.doc('schools/' + scopeId).get(); if (!sc.exists) return { ok: false, reason: 'Unknown school.' };
+  const b = await db.doc('schools/' + scopeId + '/billing/main').get(); if (b.exists && ['suspended', 'cancelled'].includes(b.data().status)) return { ok: false, reason: 'This school account is not active.' };
+  return { ok: true, name: String(sc.data().name || ''), type: 'school' };
+}
+async function sendTeacherPush(teacherUid, data) {
+  const tokens = await db.collection('teacherDevices/' + teacherUid + '/tokens').limit(20).get();
+  return sendToTokens('teacher', tokens.docs, { kind: String(data.kind), inviteId: String(data.inviteId), title: String(data.title), body: String(data.body) });
+}
+const membershipLimits = require('./membership').makeLimits({ db });
+const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, limits: membershipLimits, HttpsError, logger, newEventId });
+exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.institutionInvite(request));
+exports.institutionInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteList(request));
+exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteCancel(request));
+exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.schoolInvite(request));
+exports.schoolInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteList(request));
+exports.schoolInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteCancel(request));
+exports.teacherInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteList(request));
+exports.teacherInviteGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteGet(request));
+exports.teacherInviteRespond = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.inviteRespond(request));
+exports.teacherAlertList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.alertList(request));
+exports.teacherWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.workspaces(request));
+exports.teacherDeviceRegister = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.deviceRegister(request));
+// ---- AZIZ One Mark 02 Phase 07: membership limits and permissions (ECO091 to ECO105). See membership.js. institutionMembershipRoles and institutionMembershipRevoke are reached through institutionApi ----
+const membershipApi = require('./membership').makeMembershipApi({ db, limits: membershipLimits, requireMember, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit,
+  scopeState: async (scope, scopeId) => {
+    if (scope === 'institution') { const i = await db.doc('institutions/' + scopeId).get(); return i.exists && i.data().status === 'active' ? { ok: true, name: String(i.data().name || '') } : { ok: false, reason: 'This institution is not active.' }; }
+    const sc = await db.doc('schools/' + scopeId).get(); if (!sc.exists) return { ok: false, reason: 'Unknown school.' };
+    const b = await db.doc('schools/' + scopeId + '/billing/main').get(); return b.exists && ['suspended', 'cancelled'].includes(b.data().status) ? { ok: false, reason: 'This school account is not active.' } : { ok: true, name: String(sc.data().name || '') };
+  }, HttpsError, logger, newEventId });
+exports.teacherWorkspaceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.workspaceOpen(request));
+exports.teacherMembershipLimits = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.limitsGet(request));
+exports.institutionMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRoles(request));
+exports.institutionMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRevoke(request));
+exports.schoolMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRoles(request));
+exports.schoolMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRevoke(request));
+exports.adminMembershipLimitsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsGet(request));
+exports.adminMembershipLimitsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsSet(request));
+exports.adminLimitExceptionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionSet(request));
+exports.adminLimitExceptionRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionRevoke(request));
+// ---- AZIZ One Mark 02 Phase 08: employment lifecycle (ECO106 to ECO120). See employment.js. institutionEmployment*, institutionSeparationRespond and institutionDisputeRaise are reached through institutionApi ----
+const employmentApi = require('./employment').makeEmploymentApi({ db, gate, limits: membershipLimits, requireMember, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit, HttpsError, logger, newEventId });
+exports.institutionEmploymentSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentSet(request));
+exports.institutionEmploymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentUpdate(request));
+exports.institutionEmploymentList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentList(request));
+exports.institutionEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionEmploymentHistory(request));
+exports.institutionSeparationRespond = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionSeparationRespond(request));
+exports.institutionDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.institutionDisputeRaise(request));
+exports.schoolEmploymentSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentSet(request));
+exports.schoolEmploymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentUpdate(request));
+exports.schoolEmploymentList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentList(request));
+exports.schoolEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolEmploymentHistory(request));
+exports.schoolSeparationRespond = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolSeparationRespond(request));
+exports.schoolDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.schoolDisputeRaise(request));
+exports.teacherSeparationRequest = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherSeparationRequest(request));
+exports.teacherSeparationWithdraw = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherSeparationWithdraw(request));
+exports.teacherDisputeRaise = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherDisputeRaise(request));
+exports.teacherAccessState = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherAccessState(request));
+exports.teacherEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherEmploymentHistory(request));
+exports.adminDisputeList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeList(request));
+exports.adminDisputeResolve = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeResolve(request));
+exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
+exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
+exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
+exports.teacherCertificateRemove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.certRemove(request));
+exports.adminTeacherVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.verify(request));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
