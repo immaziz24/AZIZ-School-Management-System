@@ -24,7 +24,7 @@ Rule of this phase: the old records (schools, members, memberships, students, at
 
 ## What you must do before a real run
 1. Practice restore of the daily backup (due before this phase, Phase 01 item 014).
-2. Run the emulator pilot on your PC: firebase emulators:exec --only firestore,auth --project demo-aziz "node --test tests/migration.emulator.test.mjs" (ECO049, ECO056, ECO058). A cloud staging database is optional.
+2. Run the emulator pilot on your PC: firebase emulators:exec --only firestore --project demo-aziz "node --test tests/migration.emulator.test.mjs" (ECO049, ECO056, ECO058). A cloud staging database is optional.
 3. Only then decide about production. The first live action is the read-only dry run.
 
 ## Safe order on live

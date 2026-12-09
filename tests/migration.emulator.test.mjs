@@ -1,21 +1,20 @@
-// ECO049, ECO056, ECO058: a small-school migration pilot on the real Firestore and Auth emulators. Skipped when no emulator is running; never touches live data.
-// Run: firebase emulators:exec --only firestore,auth --project demo-aziz "node --test tests/migration.emulator.test.mjs"
+// ECO049, ECO056, ECO058: a small-school migration pilot on the real Firestore emulator (sign-in accounts are stood in by a small list, so only the Firestore emulator is needed). Skipped when no emulator is running; never touches live data.
+// Run: firebase emulators:exec --only firestore --project demo-aziz "node --test tests/migration.emulator.test.mjs"
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const req = createRequire(import.meta.url);
-const skip = process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST ? false : 'no Firestore and Auth emulators running';
+const skip = process.env.FIRESTORE_EMULATOR_HOST ? false : 'no Firestore emulator running';
 
 test('pilot: one small school and one coaching centre are mapped, migrated, compared and rolled back; the old history is identical throughout', { skip }, async () => {
   const fromFunctions = createRequire(new URL('../functions/package.json', import.meta.url));
-  const { initializeApp, deleteApp } = fromFunctions('firebase-admin/app'); const { getFirestore, Timestamp } = fromFunctions('firebase-admin/firestore'); const { getAuth } = fromFunctions('firebase-admin/auth');
-  const M = req('../functions/migration.js'); const { makeMigrationAdapters } = req('../functions/migrationadapters.js'); const A = req('../functions/auid.js');
-  const app = initializeApp({ projectId: 'demo-aziz' }, 'mig-pilot'); const db = getFirestore(app); const auth = getAuth(app);
+  const { initializeApp, deleteApp } = fromFunctions('firebase-admin/app'); const { getFirestore, Timestamp } = fromFunctions('firebase-admin/firestore');   const M = req('../functions/migration.js'); const { makeMigrationAdapters } = req('../functions/migrationadapters.js'); const A = req('../functions/auid.js');
+  const app = initializeApp({ projectId: 'demo-aziz' }, 'mig-pilot'); const db = getFirestore(app); const accounts = new Map(); const auth = { async getUsers(ids) { return { users: ids.map((i) => accounts.get(i.uid)).filter(Boolean) }; } };
   const run = 'p' + Date.now().toString(36); const sch = 'pilot-' + run; const ins = 'ins-' + '0123456789abcdef0123';
   class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
   try {
     // accounts: owner, three verified teachers (t1 also teaches at the centre), one teacher with no verified email, a parent. Duplicate pairs are covered in tests/migration.test.mjs.
-    const mk = (uid, email, verified) => auth.createUser({ uid: run + uid, email: run + email, emailVerified: verified });
+    const mk = async (uid, email, verified) => { accounts.set(run + uid, { uid: run + uid, email: run + email, emailVerified: verified }); };
     await Promise.all([mk('own', 'own@x.in', true), mk('t1', 't1@x.in', true), mk('t2', 't2@x.in', true), mk('t3', 't3@x.in', false), mk('par', 'par@x.in', true), mk('t4', 't4@x.in', true)]);
     const roles = { own: 'owner', t1: 'teacher', t2: 'teacher', t3: 'teacher', par: 'parent', t4: 'teacher' };
     for (const [u, r] of Object.entries(roles)) await db.doc('schools/' + sch + '/members/' + run + u).set({ role: r, active: true });
