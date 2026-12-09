@@ -109,7 +109,7 @@ test('ECO061 the screens, the wiring and the removal of the old open preview', (
   assert.ok(read('functions/gate.js').includes("'teacher-lookup'"));
   const coaching = read('public/coaching-ui.mjs'); assert.match(coaching, /Find by AZIZ ID/); assert.match(coaching, /institutionTeacherLookup/); assert.ok(!/innerHTML/.test(coaching.slice(coaching.indexOf('const findTeacher'), coaching.indexOf('const batchesFull'))));
   const card = read('public/auid-card.mjs'); assert.match(card, /schoolTeacherLookup/); assert.match(card, /school-auid-owner/);
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-19/); assert.match(read('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-3/);
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-20/); assert.match(read('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-3/);
   for (const c of ['teacherLookups', 'lookupStats', 'lookupAlerts']) assert.ok(!read('firestore.rules').includes('match /' + c), c + ' has no browser rule');
   for (const name of ['by name', 'search by name']) assert.ok(!/searchByName|nameLower/.test(read('functions/teachersearch.js')), name);
 });

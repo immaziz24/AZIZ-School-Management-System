@@ -61,8 +61,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
   async function teachers() {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
-      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID'], ['invites', 'Invitations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     // Phase 05: look up one teacher by their exact AZIZ ID. Shows only what the teacher chose to share; there is no search by name.
     const findTeacher = () => {
@@ -74,10 +74,29 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
         try { const r = await api('institutionTeacherLookup', { auid: input.value }); msg.textContent = '';
           if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
           const p = r.preview; result.append(h('div', { class: 'card' }, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
-            Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share. Invitations come in a later update.')));
+            Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p.auid)));
         } catch (er) { msg.textContent = failText(er); } } },
         h('label', {}, 'Teacher AZIZ ID', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
       return h('div', {}, h('p', { class: 'hint' }, 'Ask the teacher for their AZIZ ID (it starts with TCH). You see only what they share. Searching by name is not possible.'), form);
+    };
+    // Phase 06: invite the teacher you found. Nothing is added to your centre until the teacher accepts.
+    const inviteForm = (auid) => {
+      const m = h('p', { class: 'err', role: 'status' }); const on = (n, d) => h('input', { name: n, ...(d || {}) });
+      const role = h('select', { name: 'role' }, ['teacher', 'head-teacher', 'coordinator'].map((x) => h('option', { value: x }, x)));
+      const emp = h('select', { name: 'employmentType' }, ['full-time', 'part-time', 'visiting', 'contract'].map((x) => h('option', { value: x }, x)));
+      const subjects = on('subjects', { placeholder: 'Maths, Physics' }); const classes = on('classes', { placeholder: 'Class 9, Class 10' }); const batches = on('batches', { placeholder: 'Morning batch' }); const start = on('startDate', { type: 'date' });
+      const terms = h('textarea', { name: 'terms', rows: 4, maxlength: 1000, placeholder: 'Pay, hours and conditions' });
+      const csv = (v) => String(v.value || '').split(',').map((x) => x.trim()).filter(Boolean);
+      return h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault(); m.textContent = 'Sending.';
+        try { const r = await api('institutionTeacherInvite', { auid, role: role.value, employmentType: emp.value, subjects: csv(subjects), classes: csv(classes), batches: csv(batches), startDate: start.value, terms: terms.value }); m.className = 'ok'; m.textContent = 'Invitation sent. It stays open until ' + new Date(r.expiresAtMs).toLocaleDateString() + '.'; } catch (er) { m.className = 'err'; m.textContent = failText(er); } } },
+        h('b', {}, 'Invite this teacher'), h('label', {}, 'Role', role), h('label', {}, 'Employment', emp), h('label', {}, 'Subjects', subjects), h('label', {}, 'Classes', classes), h('label', {}, 'Batches', batches), h('label', {}, 'Start date', start), h('label', {}, 'Terms', terms),
+        h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Send invitation')), m);
+    };
+    const invitations = () => {
+      const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' });
+      const load = async () => { try { const r = await api('institutionInviteList'); box.replaceChildren(m, r.items.length ? table(['Teacher ID', 'Role', 'Employment', 'Status', 'Reply by', ''], r.items.map((i) => h('tr', {}, h('td', {}, i.teacherAuid), h('td', {}, i.role), h('td', {}, i.employmentType), h('td', {}, i.status), h('td', {}, new Date(i.expiresAtMs).toLocaleDateString()),
+        h('td', {}, i.status === 'pending' ? h('button', { type: 'button', onclick: async () => { try { await api('institutionInviteCancel', { inviteId: i.id }); load(); } catch (e) { m.textContent = failText(e); } } }, 'Cancel') : '')))) : h('p', { class: 'hint' }, 'No invitations yet. Use Find by AZIZ ID, then invite.')); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
+      load(); return box;
     };
     const batchesFull = async () => (await api('tuitionBatchList')).items.filter((b) => b.status === 'active');
     const hideBox = h('input', { type: 'checkbox' });

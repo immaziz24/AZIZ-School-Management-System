@@ -202,7 +202,7 @@ test('the teacher page is routed, allowlisted, noindex and calls only the teache
   const ht = readFileSync(new URL('../.htaccess', import.meta.url), 'utf8');
   assert.match(ht, /\^teacher\/\?\$ public\/teacher\.html/); assert.match(ht, /teacher-ui\\\.mjs/);
   const html = readFileSync(new URL('../public/teacher.html', import.meta.url), 'utf8');
-  assert.match(html, /noindex/); assert.match(html, /\/teacher-ui\.mjs\?v=treg-1/);
+  assert.match(html, /noindex/); assert.match(html, /\/teacher-ui\.mjs\?v=treg-2/);
   const ui = readFileSync(new URL('../public/teacher-ui.mjs', import.meta.url), 'utf8');
   for (const n of ['teacherRegister', 'teacherProfileGet', 'teacherProfileSave', 'teacherLinkCheck', 'teacherCertificateAdd', 'teacherCertificateRemove', 'teacherPhotoSet']) assert.ok(ui.includes("'" + n + "'"), n);
   assert.ok(!/innerHTML/.test(ui), 'no innerHTML: names and text are shown as plain text');

@@ -8797,6 +8797,40 @@ exports.adminMigrationResolve = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 const teacherSearchApi = require('./teachersearch').makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now(), lookupPreview: (auid) => teacherRegApi.lookupPreview(auid) });
 exports.institutionTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.institutionLookup(request));
 exports.schoolTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.schoolLookup(request));
+// ---- AZIZ One Mark 02 Phase 06: teacher invitations and acceptance (ECO076 to ECO090). See teacherinvite.js. institutionTeacherInvite, institutionInviteList and institutionInviteCancel are reached through institutionApi ----
+async function teacherInviteEligibility(scope, scopeId, { teacherUid }) {
+  const mem = await db.doc('identityMemberships/' + teacherUid + '_' + scopeId).get();
+  if (mem.exists && mem.data().active === true) return { ok: false, reason: 'This teacher is already part of your institution.' };
+  if (scope === 'institution') {
+    const i = await db.doc('institutions/' + scopeId).get();
+    if (!i.exists || i.data().status !== 'active') return { ok: false, reason: 'This account is not active.' };
+    if (i.data().type !== 'coaching') return { ok: false, reason: 'Only coaching centres can add teachers.' };
+    const [recs, mems] = await Promise.all([db.collection('institutions/' + scopeId + '/teachers').limit(200).get(), db.collection('identityMemberships').where('scopeId', '==', scopeId).limit(500).get()]);
+    const used = recs.docs.filter((d) => d.data().status !== 'inactive').length + mems.docs.filter((d) => d.data().active === true && d.data().inviteId).length;
+    if (used >= MAX_COACHING_TEACHERS) return { ok: false, reason: 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch one off first.' };
+    return { ok: true, name: String(i.data().name || '') };
+  }
+  const sc = await db.doc('schools/' + scopeId).get(); if (!sc.exists) return { ok: false, reason: 'Unknown school.' };
+  const b = await db.doc('schools/' + scopeId + '/billing/main').get(); if (b.exists && ['suspended', 'cancelled'].includes(b.data().status)) return { ok: false, reason: 'This school account is not active.' };
+  return { ok: true, name: String(sc.data().name || '') };
+}
+async function sendTeacherPush(teacherUid, data) {
+  const tokens = await db.collection('teacherDevices/' + teacherUid + '/tokens').limit(20).get();
+  return sendToTokens('teacher', tokens.docs, { kind: String(data.kind), inviteId: String(data.inviteId), title: String(data.title), body: String(data.body) });
+}
+const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, HttpsError, logger, newEventId });
+exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.institutionInvite(request));
+exports.institutionInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteList(request));
+exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteCancel(request));
+exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.schoolInvite(request));
+exports.schoolInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteList(request));
+exports.schoolInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteCancel(request));
+exports.teacherInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteList(request));
+exports.teacherInviteGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteGet(request));
+exports.teacherInviteRespond = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.inviteRespond(request));
+exports.teacherAlertList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.alertList(request));
+exports.teacherWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.workspaces(request));
+exports.teacherDeviceRegister = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.deviceRegister(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));

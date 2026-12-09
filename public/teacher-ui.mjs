@@ -69,6 +69,31 @@ function mobileBox(p, st) {
     code, h('button', { type: 'button', onclick: async () => { try { await call('teacherMobileVerify', { code: code.value }); profile(); } catch (e) { say(msg, oops(e)); } } }, 'Verify'), msg);
 }
 
+// Phase 06 (ECO082, ECO084, ECO085): invitations from institutions. The teacher reads the terms and must tick the box to accept.
+function invitesBox() {
+  const box = h('div', { class: 'panel' }, h('h2', {}, 'Invitations'), h('p', { class: 'hint' }, 'Loading.')); const msg = h('p', { class: 'err', role: 'status' });
+  const when = (ms) => new Date(ms).toLocaleDateString();
+  const open = async (id) => {
+    try {
+      const d = await call('teacherInviteGet', { inviteId: id }); const ok = h('input', { type: 'checkbox' });
+      const lines = [['From', d.scopeName || 'An institution'], ['Role', d.role], ['Employment', d.employmentType], ['Subjects', d.subjects.join(', ')], ['Classes', d.classes.join(', ') || '-'], ['Batches', d.batches.join(', ') || '-'], ['Start date', d.startDate], ['Reply by', when(d.expiresAtMs)], ['Status', d.status]];
+      const reply = async (decision) => { try { const r = await call('teacherInviteRespond', { inviteId: id, decision, confirmed: ok.checked }); say(msg, r.status === 'accepted' ? 'You accepted. The institution now appears under Your institutions.' : r.status === 'declined' ? 'You declined.' : 'This invitation has expired.', r.status === 'accepted'); refresh(); } catch (e) { say(msg, oops(e)); } };
+      box.replaceChildren(h('h2', {}, 'Invitation'), lines.map(([k, v]) => h('p', {}, h('small', { class: 'hint' }, k + ': '), v)), h('p', {}, h('small', { class: 'hint' }, 'Terms: '), d.terms),
+        d.status === 'pending' ? h('div', {}, h('label', {}, ok, ' I have read and accept these terms'), h('button', { class: 'gold', type: 'button', onclick: () => reply('accept') }, 'Accept'), h('button', { type: 'button', onclick: () => reply('decline') }, 'Decline')) : h('p', { class: 'hint' }, 'This invitation is ' + d.status + '.'),
+        h('button', { type: 'button', onclick: refresh }, 'Back'), msg);
+    } catch (e) { say(msg, oops(e)); }
+  };
+  const refresh = async () => {
+    try {
+      const [inv, ws] = await Promise.all([call('teacherInviteList'), call('teacherWorkspaces')]);
+      box.replaceChildren(h('h2', {}, 'Invitations'),
+        inv.items.length ? inv.items.map((i) => h('p', {}, (i.scopeName || 'An institution') + ' · ' + i.role + ' · ' + i.employmentType + ' · ' + i.status + (i.status === 'pending' ? ' · reply by ' + when(i.expiresAtMs) : '') + ' ', h('button', { type: 'button', onclick: () => open(i.id) }, i.status === 'pending' ? 'Read and reply' : 'View'))) : h('p', { class: 'hint' }, 'No invitations yet. A centre can invite you with your AZIZ ID.'),
+        h('h2', {}, 'Your institutions'), ws.items.length ? ws.items.map((w) => h('p', {}, (w.name || w.scopeId) + ' · ' + w.role + (w.employmentType ? ' · ' + w.employmentType : ''))) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
+    } catch (e) { box.replaceChildren(h('h2', {}, 'Invitations'), h('p', { class: 'err' }, 'Could not load invitations. Try again in a minute.')); }
+  };
+  refresh(); return box;
+}
+
 async function profile() {
   const r = await call('teacherProfileGet'); if (!r.registered) return register();
   const p = r.profile; const st = r.status; const msg = h('p', { class: 'err', role: 'status' });
@@ -108,7 +133,7 @@ async function profile() {
     h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': r.completion.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: 'width:' + r.completion.percent + '%' })),
     h('p', { class: 'hint' }, 'Profile ' + r.completion.percent + '% complete. ' + (r.completion.ready ? 'You can now accept invitations from centres.' : 'Add: ' + r.completion.missingRequired.join(', ') + ' to be ready for invitations.'))),
     h('div', { class: 'panel' }, h('h2', {}, 'Profile photo'), photo, h('button', { onclick: async () => { if (!photo.files[0]) return say(photoMsg, 'Choose a picture first.'); try { await call('teacherPhotoSet', { file: await read(photo.files[0]) }); say(photoMsg, 'Photo saved.', true); } catch (e) { say(photoMsg, oops(e)); } } }, 'Upload photo'), photoMsg),
-    h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
+    invitesBox(), h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
 }
 
 async function start() {
