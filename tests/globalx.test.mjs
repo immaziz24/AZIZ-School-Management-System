@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import nodeCrypto from 'node:crypto';
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const between = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)) + (b.startsWith('// ---') ? b.length : 0));
 const strip = (s) => s.replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
 const explorerBlock = strip(between('// --- explorer rules begin', '// --- explorer rules end ---')); const globalPure = strip(between('// --- global rules begin', '// --- global rules end ---'));

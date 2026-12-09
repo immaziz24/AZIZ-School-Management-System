@@ -2338,6 +2338,7 @@ async function route() {
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
+    else if (name === 'identity') { const m = await import('./identity-admin.mjs?v=m5-1'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
@@ -2378,7 +2379,6 @@ async function route() {
     else if (name === 'school') await viewSchool(decodeURIComponent(parts[1] || ''));
     else if (name === 'owners') await viewOwners();
     else if (name === 'plans') await viewPlans();
-    else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=prc9-1'); await m.viewPricingRevenue({ h, show, toast }); }
     else if (name === 'addons') { const m = await import('./addons-admin.mjs?v=addons-1'); await m.viewAddons({ h, show, toast, parts }); }
     else if (name === 'setup') { const m = await import('./setup-admin.mjs?v=setup-1'); await m.viewSetup({ h, show, toast, parts }); }
     else if (name === 'billing') await viewBilling();
