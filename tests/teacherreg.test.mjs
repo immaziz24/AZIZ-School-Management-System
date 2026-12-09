@@ -124,15 +124,15 @@ test('ECO043 nothing is shown by default; only ticked fields appear in the previ
   const reg = await api.register({ ...who('u1', 'r@x.in'), data: { values: form } });
   await api.save({ ...who('u1', 'r@x.in'), data: { values: { highestQualification: 'M.Sc', subjects: ['Physics'], classes: ['Class 10'], address: 'Secret lane', dateOfBirth: '1990-05-05', emergencyContact: { name: 'Mum', mobile: '9000000003' }, biography: 'Hello' } } });
   const viewer = who('c1', 'centre@x.in');
-  let p = (await api.preview({ ...viewer, data: { auid: reg.auid } })).preview;
+  let p = await api.lookupPreview(reg.auid);
   assert.deepEqual(Object.keys(p).sort(), ['auid', 'fullName', 'verificationStatus']);
   await api.save({ ...who('u1', 'r@x.in'), data: { values: { visibility: { subjects: true, biography: true, classes: false } } } });
-  p = (await api.preview({ ...viewer, data: { auid: reg.auid } })).preview;
+  p = await api.lookupPreview(reg.auid);
   assert.deepEqual(p.subjects, ['Physics']); assert.equal(p.biography, 'Hello'); assert.equal(p.classes, undefined);
   for (const k of ['address', 'dateOfBirth', 'emergencyContact', 'mobile', 'email']) assert.equal(p[k], undefined, k + ' must stay private');
   await assert.rejects(api.save({ ...who('u1', 'r@x.in'), data: { values: { visibility: { emergencyContact: true } } } }), /never be shown/);
-  assert.equal((await api.preview({ ...viewer, data: { auid: 'COA000000000' } })).found, false, 'a non-teacher ID gives nothing');
-  assert.equal((await api.preview({ ...viewer, data: { auid: 'garbage' } })).found, false);
+  assert.equal(await api.lookupPreview('COA000000000'), null, 'a non-teacher ID gives nothing');
+  assert.equal(await api.lookupPreview('garbage'), null);
 });
 
 test('ECO041 certificates: real files only, kept private, reachable only by their owner', async () => {
@@ -192,7 +192,7 @@ test('new collections are Functions-only and every callable is wired, rate limit
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   for (const c of ['teacherProfiles', 'teacherContacts']) assert.ok(!rules.includes('match /' + c), c + ' must have no browser rule');
   const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
-  for (const n of ['teacherRegister', 'teacherProfileGet', 'teacherProfileSave', 'teacherLinkCheck', 'teacherPhotoSet', 'teacherCertificateAdd', 'teacherCertificateGet', 'teacherCertificateRemove', 'teacherPreview', 'adminTeacherVerify'])
+  for (const n of ['teacherRegister', 'teacherProfileGet', 'teacherProfileSave', 'teacherLinkCheck', 'teacherPhotoSet', 'teacherCertificateAdd', 'teacherCertificateGet', 'teacherCertificateRemove', 'adminTeacherVerify'])
     assert.ok(src.includes('exports.' + n + ' = onCall'), n);
   const gate = require('../functions/gate.js'); assert.ok(readFileSync(new URL('../functions/gate.js', import.meta.url), 'utf8').includes("'teacher-reg'"));
   const m = src.match(/const GATEWAY_NAME = (\/.*\/);/)[1]; assert.equal(new RegExp(m.slice(1, -1)).test('teacherRegister'), false);

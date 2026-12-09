@@ -20,7 +20,7 @@ Rule of this phase: the old records (schools, members, memberships, students, at
 | ECO057 | Backward-compatible APIs and routes | Built, tested | test lists every existing callable and route that must still exist |
 | ECO058 | Small-school pilot in staging | Pilot written, run owed | one small school plus a coaching centre on the real Firestore and Auth emulators (a safe copy, not the cloud staging project): dry run, apply, compare, repeat, rollback. The cloud staging project still has no database |
 | ECO059 | Test rollback and feature flags | Built, tested | switch platformConfig/migration (enabled, allowApply); rollback removes only what a run added |
-| ECO060 | Approval before production migration | Gate and approval call built; the approval itself is the owner's | on the live project apply refuses until productionApproved is true. adminMigrationApprove sets it only when the exact words APPROVE PRODUCTION MIGRATION are sent, and can revoke it |
+| ECO060 | Approval before production migration | APPROVED by the owner on 9 Dec 2026 (plan approved after the pilot passed). The live switch (productionApproved) stays OFF until the owner decides to run the real migration | on the live project apply refuses until productionApproved is true. adminMigrationApprove sets it only when the exact words APPROVE PRODUCTION MIGRATION are sent, and can revoke it |
 
 ## What you must do before a real run
 1. Practice restore of the daily backup (due before this phase, Phase 01 item 014).

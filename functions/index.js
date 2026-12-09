@@ -8793,11 +8793,14 @@ exports.adminMigrationRollback = onCall({ memory: '512MiB', timeoutSeconds: 300 
 exports.adminMigrationApprove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => migrationApi.approve(request));
 exports.adminMigrationCases = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.cases(request));
 exports.adminMigrationResolve = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.resolve(request));
+// ---- AZIZ One Mark 02 Phase 05: exact teacher ID lookup (ECO061 to ECO075). See teachersearch.js. institutionTeacherLookup is reached through institutionApi ----
+const teacherSearchApi = require('./teachersearch').makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now(), lookupPreview: (auid) => teacherRegApi.lookupPreview(auid) });
+exports.institutionTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.institutionLookup(request));
+exports.schoolTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.schoolLookup(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
 exports.teacherCertificateRemove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.certRemove(request));
-exports.teacherPreview = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.preview(request));
 exports.adminTeacherVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.verify(request));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----

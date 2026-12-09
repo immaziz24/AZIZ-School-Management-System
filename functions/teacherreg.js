@@ -272,15 +272,15 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
     await ref.collection('audit').doc(newEventId('A')).set({ actor: (admin && admin.uid) || 'admin', action: 'teacher-verification', status: d.status || '', at: now() });
     return { ok: true };
   }
-  // The minimal preview for an exact AZIZ ID (used by centres in Phase 05; here so the sharing rule is tested now).
-  async function preview(request) {
-    need(request); await limit(request.auth.uid, 'auid-check');
-    const id = String((request.data || {}).auid || '').trim().toUpperCase();
-    const reg = await db.doc('auidRegistry/' + id).get();
-    if (!reg.exists || reg.data().type !== 'teacher' || reg.data().status !== 'active') return { found: false };
-    const p = await profRef(reg.data().uid).get(); if (!p.exists) return { found: false };
-    return { found: true, preview: previewOf(p.data()) };
+  // The minimal preview for an exact teacher AZIZ ID. It does no sign-in check of its own: teachersearch.js decides who may ask, and nobody else can call this.
+  // Returns null for an unknown, retired or non-teacher ID, so all three look the same from outside.
+  async function lookupPreview(auid) {
+    const reg = await db.doc('auidRegistry/' + auid).get();
+    if (!reg.exists || reg.data().type !== 'teacher' || reg.data().status !== 'active') return null;
+    const p = await profRef(reg.data().uid).get(); if (!p.exists) return null;
+    return previewOf(p.data());
   }
+
   // ECO033: mobile ownership. A 6-digit code goes to the teacher's saved mobile number. It is stored only as a hash, lasts 10 minutes, allows 5 wrong tries, and at most 5 codes an hour (one a minute).
   // The code can only be asked for the mobile saved on the profile, and it stops working if that number changes. Delivery uses the platform's SMS provider; until one is set up the call says so and nothing is marked verified.
   const hashCode = (uid, mobile, code) => nodeCrypto.createHmac('sha256', 'teacher-mobile:' + uid + ':' + mobile).update(String(code)).digest('hex');
@@ -324,7 +324,7 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
     await profRef(uid).collection('audit').doc(newEventId('A')).set({ actor: uid, action: 'mobile-verified', at: now() });
     return { verified: true };
   }
-  return { register, get, save, certAdd, certGet, certRemove, linkCheck, photoSet, verify, preview, mobileSend, mobileVerify };
+  return { register, get, save, certAdd, certGet, certRemove, linkCheck, photoSet, verify, lookupPreview, mobileSend, mobileVerify };
 }
 
 module.exports = { FIELDS, REQUIRED, SHAREABLE, NEVER_SHARED, ALWAYS_SHOWN, checkProfile, completion, fieldStatus, previewOf, checkCertificate, hashContact, mobileOf, makeTeacherRegApi };
