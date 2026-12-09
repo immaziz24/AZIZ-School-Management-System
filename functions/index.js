@@ -8785,54 +8785,12 @@ exports.teacherLinkCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (req
 exports.teacherMobileSend = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.mobileSend(request));
 exports.teacherMobileVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.mobileVerify(request));
 // ---- AZIZ One Mark 01 Phase 04: existing account migration (ECO046 to ECO060). See migration.js. Reads the old records, adds new ones, never changes or deletes the old ones ----
-const migrationAdapters = {
-  async records(schoolIds) {
-    const out = [];
-    let last = null;
-    for (;;) {
-      let q = db.collection('schools').orderBy('__name__').limit(100); if (last) q = q.startAfter(last);
-      const page = await q.get(); if (page.empty) break;
-      for (const sc of page.docs) {
-        if (schoolIds.length && !schoolIds.includes(sc.id)) continue;
-        const members = await db.collection('schools/' + sc.id + '/members').get();
-        members.docs.forEach((m) => out.push({ source: 'school', scopeId: sc.id, uid: m.id, role: String(m.data().role || ''), active: m.data().active === true }));
-      }
-      last = page.docs[page.docs.length - 1];
-    }
-    if (!schoolIds.length) {
-      let l2 = null;
-      for (;;) {
-        let q = db.collection('memberships').orderBy('__name__').limit(500); if (l2) q = q.startAfter(l2);
-        const page = await q.get(); if (page.empty) break;
-        page.docs.forEach((m) => out.push({ source: 'institution', scopeId: String(m.data().tenantId || ''), uid: String(m.data().uid || ''), role: String(m.data().role || ''), active: m.data().status === 'active', teacherId: m.data().teacherId || '' }));
-        l2 = page.docs[page.docs.length - 1];
-      }
-    }
-    return out;
-  },
-  async users(uids) {
-    const map = {};
-    for (let i = 0; i < uids.length; i += 100) {
-      const r = await getAuth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })));
-      r.users.forEach((u) => { map[u.uid] = { email: u.email || '', emailVerified: u.emailVerified === true, phone: u.phoneNumber || '', name: u.displayName || '' }; });
-    }
-    return map;
-  },
-  async counts(schoolIds) {
-    const ids = [...schoolIds];
-    if (!ids.length) { let last = null; for (;;) { let q = db.collection('schools').orderBy('__name__').limit(200); if (last) q = q.startAfter(last); const p = await q.get(); if (p.empty) break; p.docs.forEach((d) => ids.push(d.id)); last = p.docs[p.docs.length - 1]; } }
-    const out = {};
-    for (const id of ids) for (const c of require('./migration').COUNTED) { try { out[id + '/' + c] = (await db.collection('schools/' + id + '/' + c).count().get()).data().count; } catch { out[id + '/' + c] = -1; } }
-    return out;
-  },
-  async create(path, data) { try { await db.doc(path).create(data); return true; } catch (error) { if (error.code === 6) return false; throw error; } },
-  async remove(path) { await db.doc(path).delete(); },
-  async openCases() { const s = await db.collection('duplicateCases').where('status', '==', 'open').limit(200).get(); return s.docs.map((d) => ({ id: d.id, ...d.data() })); },
-};
+const migrationAdapters = require('./migrationadapters').makeMigrationAdapters({ db, auth: getAuth() });
 const migrationApi = require('./migration').makeMigrationApi({ db, adapters: migrationAdapters, reserveAuid: require('./auid').reserveAuid, HttpsError, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit, now: () => Timestamp.now(), projectId: process.env.GCLOUD_PROJECT || '', newId: newEventId, logger });
 exports.adminMigrationDryRun = onCall({ memory: '1GiB', timeoutSeconds: 540 }, (request) => migrationApi.dryRun(request));
 exports.adminMigrationApply = onCall({ memory: '1GiB', timeoutSeconds: 540 }, (request) => migrationApi.apply(request));
 exports.adminMigrationRollback = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => migrationApi.rollback(request));
+exports.adminMigrationApprove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => migrationApi.approve(request));
 exports.adminMigrationCases = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.cases(request));
 exports.adminMigrationResolve = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.resolve(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));

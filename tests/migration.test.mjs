@@ -146,5 +146,17 @@ test('the new collections have no browser rule and the callables are admin only'
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   for (const c of ['identityMemberships', 'identityLinks', 'duplicateCases', 'migrationRuns']) assert.ok(!rules.includes('match /' + c), c);
   const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
-  for (const n of ['adminMigrationDryRun', 'adminMigrationApply', 'adminMigrationRollback', 'adminMigrationCases', 'adminMigrationResolve']) assert.ok(src.includes('exports.' + n + ' = onCall'), n);
+  for (const n of ['adminMigrationDryRun', 'adminMigrationApprove', 'adminMigrationApply', 'adminMigrationRollback', 'adminMigrationCases', 'adminMigrationResolve']) assert.ok(src.includes('exports.' + n + ' = onCall'), n);
+});
+
+test('ECO060 production approval needs the exact words, an administrator, and can be revoked', async () => {
+  const w = world({ project: M.PRODUCTION_PROJECT }); const dry = await w.api.dryRun(admin({}));
+  await assert.rejects(w.api.approve({ data: { confirm: 'APPROVE PRODUCTION MIGRATION' } }), (e) => e.code === 'permission-denied');
+  await assert.rejects(w.api.approve(admin({ confirm: 'yes' })), /exactly/);
+  await assert.rejects(w.api.apply(admin({ runId: dry.runId })), /not been approved/);
+  assert.equal((await w.api.approve(admin({ confirm: 'APPROVE PRODUCTION MIGRATION' }))).productionApproved, true);
+  assert.equal((await w.api.apply(admin({ runId: dry.runId }))).status, 'applied');
+  assert.equal((await w.api.approve(admin({ revoke: true }))).productionApproved, false);
+  const again = await w.api.dryRun(admin({})); await assert.rejects(w.api.apply(admin({ runId: again.runId })), /not been approved/);
+  assert.ok(w.audits.includes('migration-approved') && w.audits.includes('migration-approval-revoked'));
 });

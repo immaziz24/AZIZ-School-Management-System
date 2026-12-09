@@ -146,7 +146,16 @@ function makeMigrationApi({ db, auth, adapters, reserveAuid, HttpsError, require
     await adminAudit(who.uid, who.email, 'migration-duplicate-' + decision, '', 'Duplicate case decided', { caseId: ref.id });
     return { ok: true, decision };
   }
-  return { dryRun, apply, rollback, cases, resolve };
+  // ECO060: the owner's approval for the live project. Typing the exact words is the approval; "revoke" switches it off again. Apply still needs the switches and a fresh dry run.
+  async function approve(request) {
+    const who = await requireAdmin(request); const d = request.data || {};
+    if (d.revoke === true) { await flagRef.set({ productionApproved: false, revokedBy: who.uid, revokedAt: now() }, { merge: true }); await adminAudit(who.uid, who.email, 'migration-approval-revoked', '', 'Production migration approval revoked', {}); return { productionApproved: false }; }
+    ok(d.confirm === 'APPROVE PRODUCTION MIGRATION', 'failed-precondition', 'Type APPROVE PRODUCTION MIGRATION exactly to approve.');
+    await flagRef.set({ productionApproved: true, approvedBy: who.uid, approvedAt: now() }, { merge: true });
+    await adminAudit(who.uid, who.email, 'migration-approved', '', 'Production migration approved', {});
+    return { productionApproved: true };
+  }
+  return { dryRun, apply, rollback, cases, resolve, approve };
 }
 
 module.exports = { STAFF_ROLES, PRODUCTION_PROJECT, COUNTED, buildPlan, compareCounts, caseIdFor, memberId, makeMigrationApi };
