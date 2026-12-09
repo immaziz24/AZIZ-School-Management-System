@@ -37,7 +37,7 @@ function checkInvite(d, nowMs) {
   return { clean: { role: d.role, employmentType: d.employmentType, subjects: subjects.value, classes: classes.value, batches: batches.value, startDate: d.startDate, terms } };
 }
 
-function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, HttpsError, logger, newEventId, clock = () => Date.now() }) {
+function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limits = { check: async () => ({ ok: true }) }, HttpsError, logger, newEventId, clock = () => Date.now() }) {
   async function limit(uid, bucket) {
     let r; try { r = await gate.takeRate('user:' + uid, bucket); } catch { throw new HttpsError('unavailable', 'Could not check just now. Try again in a minute.'); }
     if (!r.ok) { const m = Math.max(1, Math.ceil((r.retryAfterMs || 60000) / 60000)); throw new HttpsError('resource-exhausted', 'Too many requests. Try again in about ' + m + ' minute' + (m === 1 ? '' : 's') + '.'); }
@@ -157,8 +157,12 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, Http
       const reg = await tx.get(db.doc('auidRegistry/' + inv.auid)); if (!reg.exists || reg.data().status !== 'active' || reg.data().uid !== uid) throw new HttpsError('failed-precondition', 'Your AZIZ ID is not active.');
       const el = await eligibility(inv.scope, inv.scopeId, { teacherUid: uid, forInvite: false }); if (!el.ok) throw new HttpsError('failed-precondition', el.reason);
       const memRef = db.doc('identityMemberships/' + uid + '_' + inv.scopeId); const mem = await tx.get(memRef);
-      if (mem.exists && mem.data().active === true) throw new HttpsError('already-exists', 'You are already part of this institution.');
-      tx.set(memRef, { uid, scope: inv.scope, scopeId: inv.scopeId, scopeName: inv.scopeName, role: inv.role, employmentType: inv.employmentType, subjects: inv.subjects, classes: inv.classes, batches: inv.batches, startDate: inv.startDate, active: true, inviteId: id, createdAt: at }); // ECO087
+      if (mem.exists && mem.data().active === true && mem.data().status !== 'revoked') throw new HttpsError('already-exists', 'You are already part of this institution.');
+      // Phase 07 (ECO094 to ECO096): this teacher's own place limits. Every acceptance for this teacher writes the same lock record, so two at once are handled one after the other.
+      const mine = db.doc('teacherMembershipLocks/' + uid); const mineSnap = await tx.get(mine); const type = el.type || (inv.scope === 'school' ? 'school' : 'coaching');
+      const lim = await limits.check(uid, { type, role: inv.role }); if (!lim.ok) throw new HttpsError('failed-precondition', lim.reason);
+      tx.set(memRef, { uid, scope: inv.scope, scopeId: inv.scopeId, scopeName: inv.scopeName, type, role: inv.role, roles: [inv.role], employmentType: inv.employmentType, subjects: inv.subjects, classes: inv.classes, batches: inv.batches, startDate: inv.startDate, status: 'active', active: true, inviteId: id, createdAt: at }); // ECO087, ECO091
+      tx.set(mine, { version: ((mineSnap.exists && mineSnap.data().version) || 0) + 1, atMs: at });
       tx.set(seat, { version: ((seatSnap.exists && seatSnap.data().version) || 0) + 1, lastInviteId: id });
       tx.update(ref, { status: 'accepted', decidedAtMs: at, membershipId: uid + '_' + inv.scopeId }); tx.delete(lockRef); audit(tx, 'accepted', { id, ...inv }, uid, { membershipId: uid + '_' + inv.scopeId });
       return { status: 'accepted', membershipId: uid + '_' + inv.scopeId };
@@ -167,7 +171,7 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, Http
   // ECO090: a workspace is listed only for an active membership, and a membership exists only after an acceptance went through.
   async function workspaces(request) {
     const uid = needUser(request, false); const snap = await db.collection('identityMemberships').where('uid', '==', uid).limit(50).get();
-    return { items: snap.docs.filter((d) => d.data().active === true).map((d) => ({ scope: d.data().scope, scopeId: d.data().scopeId, name: d.data().scopeName || '', role: d.data().role, employmentType: d.data().employmentType || '', startDate: d.data().startDate || '' })) };
+    return { items: snap.docs.filter((d) => d.data().active === true && d.data().status !== 'revoked').map((d) => ({ scope: d.data().scope, scopeId: d.data().scopeId, name: d.data().scopeName || '', role: d.data().role, employmentType: d.data().employmentType || '', startDate: d.data().startDate || '' })) };
   }
   // ECO083: the teacher chooses to receive pushes on this device. Only the signed-in teacher can add a token for themselves.
   async function deviceRegister(request) {

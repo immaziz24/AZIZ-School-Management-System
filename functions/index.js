@@ -8808,17 +8808,18 @@ async function teacherInviteEligibility(scope, scopeId, { teacherUid }) {
     const [recs, mems] = await Promise.all([db.collection('institutions/' + scopeId + '/teachers').limit(200).get(), db.collection('identityMemberships').where('scopeId', '==', scopeId).limit(500).get()]);
     const used = recs.docs.filter((d) => d.data().status !== 'inactive').length + mems.docs.filter((d) => d.data().active === true && d.data().inviteId).length;
     if (used >= MAX_COACHING_TEACHERS) return { ok: false, reason: 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch one off first.' };
-    return { ok: true, name: String(i.data().name || '') };
+    return { ok: true, name: String(i.data().name || ''), type: 'coaching' };
   }
   const sc = await db.doc('schools/' + scopeId).get(); if (!sc.exists) return { ok: false, reason: 'Unknown school.' };
   const b = await db.doc('schools/' + scopeId + '/billing/main').get(); if (b.exists && ['suspended', 'cancelled'].includes(b.data().status)) return { ok: false, reason: 'This school account is not active.' };
-  return { ok: true, name: String(sc.data().name || '') };
+  return { ok: true, name: String(sc.data().name || ''), type: 'school' };
 }
 async function sendTeacherPush(teacherUid, data) {
   const tokens = await db.collection('teacherDevices/' + teacherUid + '/tokens').limit(20).get();
   return sendToTokens('teacher', tokens.docs, { kind: String(data.kind), inviteId: String(data.inviteId), title: String(data.title), body: String(data.body) });
 }
-const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, HttpsError, logger, newEventId });
+const membershipLimits = require('./membership').makeLimits({ db });
+const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, limits: membershipLimits, HttpsError, logger, newEventId });
 exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.institutionInvite(request));
 exports.institutionInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteList(request));
 exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteCancel(request));
@@ -8831,6 +8832,23 @@ exports.teacherInviteRespond = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 exports.teacherAlertList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.alertList(request));
 exports.teacherWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.workspaces(request));
 exports.teacherDeviceRegister = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.deviceRegister(request));
+// ---- AZIZ One Mark 02 Phase 07: membership limits and permissions (ECO091 to ECO105). See membership.js. institutionMembershipRoles and institutionMembershipRevoke are reached through institutionApi ----
+const membershipApi = require('./membership').makeMembershipApi({ db, limits: membershipLimits, requireMember, requireAdmin: (request) => requirePlatformAdmin(request), adminAudit,
+  scopeState: async (scope, scopeId) => {
+    if (scope === 'institution') { const i = await db.doc('institutions/' + scopeId).get(); return i.exists && i.data().status === 'active' ? { ok: true, name: String(i.data().name || '') } : { ok: false, reason: 'This institution is not active.' }; }
+    const sc = await db.doc('schools/' + scopeId).get(); if (!sc.exists) return { ok: false, reason: 'Unknown school.' };
+    const b = await db.doc('schools/' + scopeId + '/billing/main').get(); return b.exists && ['suspended', 'cancelled'].includes(b.data().status) ? { ok: false, reason: 'This school account is not active.' } : { ok: true, name: String(sc.data().name || '') };
+  }, HttpsError, logger, newEventId });
+exports.teacherWorkspaceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.workspaceOpen(request));
+exports.teacherMembershipLimits = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.limitsGet(request));
+exports.institutionMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRoles(request));
+exports.institutionMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRevoke(request));
+exports.schoolMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRoles(request));
+exports.schoolMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRevoke(request));
+exports.adminMembershipLimitsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsGet(request));
+exports.adminMembershipLimitsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsSet(request));
+exports.adminLimitExceptionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionSet(request));
+exports.adminLimitExceptionRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionRevoke(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
