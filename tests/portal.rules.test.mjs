@@ -89,3 +89,10 @@ test('moving down to Light closes the portal at once, and moving up opens it aga
   await plan('elite');
   await allowed(get('pupil-g', `${S}/students/a1`), 'after moving up');
 });
+
+test('the platform administrator can mark an add-on invoice with a long id as paid', async () => {
+  assert.equal(await set(ADMIN, 'platformAdmins/padmin', { active: true }), 200);
+  const path = `${S}/invoices/INV-ADD-ADD-S-ABCDEFGH123456-202612`;
+  await allowed(set('padmin', path, { period: '2026-12', amount: 149, dueOn: '2026-12-16', status: 'paid' }), 'long id');
+  await denied(set('owner-g', path, { period: '2026-12', amount: 1, dueOn: '2026-12-16', status: 'paid' }), 'owner cannot');
+});

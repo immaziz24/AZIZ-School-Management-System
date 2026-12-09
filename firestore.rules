@@ -2544,7 +2544,7 @@ service cloud.firestore {
         }
 
         allow get, list: if (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
-        allow create, update: if isPlatformAdmin() && id30(invoiceId) && validInvoice(nd());
+        allow create, update: if isPlatformAdmin() && invoiceId.matches('[A-Za-z0-9-]{1,40}') && validInvoice(nd());
         allow delete: if isPlatformAdmin();
 
         // Payments, failed attempts and refunds against an invoice (Batch 77). Written once, never changed. Every entry carries the id of its

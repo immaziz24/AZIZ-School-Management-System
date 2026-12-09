@@ -5314,6 +5314,8 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
     return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId };
   });
+  // A plan change sets the plan's own limits; add the paid add-ons back on top.
+  try { Object.assign(result.fields, await addonApi.reapply(schoolId, result.fields)); } catch (error) { logger.warn('Add-on limits were not re-applied after a plan change', error); }
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
   return { ...result, entitlementsUpdated };
 });
@@ -8730,6 +8732,17 @@ exports.ticketDeadline = onDocumentCreated({ document: 'supportTickets/{ticketId
   if (!ticket || ticket.dueOn) return;
   const billing = await db.doc('schools/' + ticket.schoolId + '/billing/main').get();
   await event.data.ref.update(setup.ticketDeadline(billing.exists ? billing.data().plan : '', ticket.createdOn, today()));
+});
+// Pricing roadmap, Phase 07. See addons.js.
+const addonApi = require('./addons').makeAddonApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });
+exports.adminAddonList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.list(request));
+exports.adminAddonGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.get(request));
+exports.adminAddonQuote = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.quote(request));
+exports.adminAddonApply = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.apply(request));
+exports.adminAddonEnd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.end(request));
+exports.adminAddonPrices = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => addonApi.setPrices(request));
+exports.serviceAddonBilling = onSchedule({ schedule: '20 3 1 * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  logger.info('service add-on billing', await addonApi.billMonth());
 });
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
