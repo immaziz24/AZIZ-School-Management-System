@@ -18,7 +18,7 @@ files, the owner's PC folders and the Firebase project; nothing was changed to p
 | 010 | Canonical 158 school IDs | VERIFIED. File `AZIZ-158-feature-status-corrected.csv` (158 rows) |
 | 011 | Four-plan grants and role routes | VERIFIED (mapped, see `aziz-one-phase01-roles.md`). No plan grants exist yet |
 | 012 | Existing ecosystem capabilities and Android F-IDs | VERIFIED (inventory in `aziz-one-phase01-roles.md`). The full Android F catalogue is not in the Android project |
-| 013 | Baseline login and workflow tests | VERIFIED. 1649 tests pass; school owner sign-in seen live; owner reported the other sign-ins OK (8 Dec, roles not listed) |
+| 013 | Baseline login and workflow tests | VERIFIED (9 Dec 2026). 1649 tests passed; owner reported all live sign-ins pass: school owner, teacher, family, principal, tuition, coaching, Super Admin |
 | 014 | Recoverable backup and staging plan | VERIFIED. Plan written; delete protection and daily Firebase backup switched on (8 Dec). Practice restore due before Phase 04 |
 | 015 | Approve schema mapping and rollback plan | VERIFIED. Owner approved on 8 Dec 2026 |
 

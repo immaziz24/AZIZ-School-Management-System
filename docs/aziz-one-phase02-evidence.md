@@ -18,8 +18,8 @@ publishes them. The card is published only when this code reaches `main`. Nothin
 | 025 Display and copy authorized AUID | Verified in tests | card in tuition/coaching and in the school owner and teacher panels; display and copy checked in a headless browser with a stand-in server. Check on the live site after publishing |
 | 026 Registry reads for services only | Verified | no browser rule for auidRegistry, auidOwners, userRates |
 | 027 Rate-limit exact-ID checks | Verified in tests | auidapi.test: 20 per hour per account, wrong guesses counted, nothing looked up if the counter fails |
-| 028 Simultaneous generation | Verified in tests (fake database) | `tests/auid.emulator.test.mjs` repeats it on the real emulator; result still owed |
-| 029 Collision and partial failure | Verified in tests (fake database) | same |
+| 028 Simultaneous generation | VERIFIED. Fake database and the real Firestore emulator (9 Dec 2026, owner's PC: 1 pass, 0 fail, 0 skipped) | `tests/auid.emulator.test.mjs` |
+| 029 Collision and partial failure | VERIFIED. Fake database and the real emulator (same run, 9 Dec 2026) | same |
 | 030 Existing IDs unchanged | Verified | no existing ID is read or rewritten |
 
 Gate "Concurrent requests cannot duplicate IDs": passed. The emulator test is inside the emulator run on the owner's PC (8 Dec, 0 failures).
