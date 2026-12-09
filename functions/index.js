@@ -8873,6 +8873,15 @@ exports.teacherAccessState = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (r
 exports.teacherEmploymentHistory = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.teacherEmploymentHistory(request));
 exports.adminDisputeList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeList(request));
 exports.adminDisputeResolve = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => employmentApi.adminDisputeResolve(request));
+// Mark 4 Phase 13 (ECO181 to ECO195): the unified calendar. Built from the records the schools and centres already keep; only the teacher's two settings are stored.
+const calendarApi = require('./calendar').makeCalendarApi({ db, gate, requireMember, HttpsError, logger });
+exports.teacherCalendar = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.teacherCalendar(request));
+exports.teacherCalendarSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.teacherCalendarSettingsGet(request));
+exports.teacherCalendarSettingsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.teacherCalendarSettingsSet(request));
+exports.institutionTeacherAvailability = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.institutionTeacherAvailability(request));
+exports.institutionTeacherWorkload = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.institutionTeacherWorkload(request));
+exports.schoolTeacherAvailability = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.schoolTeacherAvailability(request));
+exports.schoolTeacherWorkload = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.schoolTeacherWorkload(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));

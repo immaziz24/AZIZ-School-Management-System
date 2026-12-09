@@ -206,5 +206,5 @@ test('screens: the owner\'s Team tab and the teacher\'s institutions list', () =
   const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8'); const c = read('public/coaching-ui.mjs'); const t = read('public/teacher-ui.mjs');
   for (const n of ['institutionEmploymentList', 'institutionEmploymentSet', 'institutionSeparationRespond']) assert.ok(c.includes("'" + n + "'"), n); assert.match(c, /\['team', 'Team'\]/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const team ='), c.indexOf('const batchesFull'))));
   for (const n of ['teacherSeparationRequest', 'teacherDisputeRaise']) assert.ok(t.includes("'" + n + "'"), n); assert.match(t, /Request to leave/); assert.match(t, /Report a problem/); assert.ok(!/innerHTML/.test(t.slice(t.indexOf('function invitesBox'), t.indexOf('async function profile'))));
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-24/); assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-3/);
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-25/); assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-4/);
 });

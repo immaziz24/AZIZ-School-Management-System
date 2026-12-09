@@ -99,6 +99,18 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       load(); return box;
     };
     // Phase 08: the people who work here, their state, and the moves the owner can make. A reason is needed for notice, suspension, ending and declining.
+    // Mark 4 Phase 13 (ECO190 to ECO195): the hours a teacher works HERE, and, only if the teacher agreed, when they are free. Other employers never appear.
+    const calendarPeek = () => {
+      const out = h('div', {}); const m = h('p', { class: 'err', role: 'status' }); const id = h('input', { placeholder: 'TCH7K2M9QXA', maxlength: 12, style: 'text-transform:uppercase;font-family:monospace' });
+      const hours = (x) => Math.floor(x / 60) + ' h ' + (x % 60) + ' min';
+      const run = async (call2) => { out.replaceChildren(); m.textContent = 'Checking.';
+        try { const r = await api(call2, { auid: id.value }); m.textContent = '';
+          if (call2 === 'institutionTeacherWorkload') out.append(h('p', {}, 'Weekly teaching time here: ' + hours(r.totalMinutes)), r.perScope.map((p) => h('p', {}, p.sessions + ' classes')));
+          else if (!r.shared) out.append(h('p', { class: 'hint' }, 'This teacher has not shared their free time.'));
+          else out.append(h('p', { class: 'hint' }, 'Busy times (India time). Everything else is free.'), r.days.map((d) => h('p', {}, d.dayName + ': ' + (d.busy.length ? d.busy.map((b) => b.start + '-' + b.end).join(', ') : 'free all day'))));
+        } catch (e) { m.textContent = failText(e); } };
+      return h('div', { class: 'card' }, h('b', {}, 'Hours and free time'), h('label', {}, 'Teacher AZIZ ID', id), h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => run('institutionTeacherWorkload') }, 'Hours here'), h('button', { type: 'button', onclick: () => run('institutionTeacherAvailability') }, 'Free time')), m, out);
+    };
     const team = () => {
       const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' }); const reason = h('input', { maxlength: 500, placeholder: 'Reason (needed for notice, suspend, end and decline)', style: 'width:100%' }); const archived = h('input', { type: 'checkbox' });
       const when = (ms) => (ms ? new Date(ms - 1).toLocaleDateString() : '');
@@ -106,7 +118,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       const set = (auid, action, label) => h('button', { type: 'button', onclick: () => act('institutionEmploymentSet', { auid, action, reason: reason.value }) }, label);
       const moves = { active: [['notice', 'Give notice'], ['suspend', 'Suspend'], ['end', 'End']], notice: [['withdraw-notice', 'Withdraw notice'], ['suspend', 'Suspend'], ['end', 'End']], suspended: [['reactivate', 'Reactivate'], ['end', 'End']], ended: [['archive', 'Archive']], archived: [] };
       const load = async () => { try { const r = await api('institutionEmploymentList', { includeArchived: archived.checked });
-        box.replaceChildren(m, h('label', {}, reason), h('label', { class: 'chk' }, archived, 'Show archived', h('button', { type: 'button', onclick: load }, 'Refresh')),
+        box.replaceChildren(m, calendarPeek(), h('label', {}, reason), h('label', { class: 'chk' }, archived, 'Show archived', h('button', { type: 'button', onclick: load }, 'Refresh')),
           r.members.length ? table(['Teacher', 'AZIZ ID', 'Role', 'Employment', 'State', ''], r.members.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.auid), h('td', {}, x.roles.join(', ')), h('td', {}, x.employmentType || '-'), h('td', {}, x.state + (x.state === 'notice' ? ' until ' + when(x.noticeEndsMs) : '') + (x.endReason ? ' (' + x.endReason + ')' : '')), h('td', { class: 'row-actions' }, moves[x.state].map(([a, l]) => set(x.auid, a, l)))))) : h('p', { class: 'hint' }, 'Nobody has joined yet. Invite a teacher with their AZIZ ID.'),
           r.requests.filter((q) => q.status === 'requested').length ? h('div', {}, h('b', {}, 'Requests to leave'), r.requests.filter((q) => q.status === 'requested').map((q) => h('p', {}, (q.teacherAuid || 'A teacher') + ' wants to leave on ' + q.lastDay + (q.note ? ': ' + q.note : '') + ' ',
             h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'accept' }) }, 'Accept'), h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'decline', reason: reason.value }) }, 'Decline')))) : null);

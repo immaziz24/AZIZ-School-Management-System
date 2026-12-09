@@ -3,7 +3,7 @@
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { mountTuition } from './tuition-ui.mjs?v=tc-31';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-24';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-25';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';

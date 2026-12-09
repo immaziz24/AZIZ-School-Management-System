@@ -142,7 +142,29 @@ async function profile() {
     h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': r.completion.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: 'width:' + r.completion.percent + '%' })),
     h('p', { class: 'hint' }, 'Profile ' + r.completion.percent + '% complete. ' + (r.completion.ready ? 'You can now accept invitations from centres.' : 'Add: ' + r.completion.missingRequired.join(', ') + ' to be ready for invitations.'))),
     h('div', { class: 'panel' }, h('h2', {}, 'Profile photo'), photo, h('button', { onclick: async () => { if (!photo.files[0]) return say(photoMsg, 'Choose a picture first.'); try { await call('teacherPhotoSet', { file: await read(photo.files[0]) }); say(photoMsg, 'Photo saved.', true); } catch (e) { say(photoMsg, oops(e)); } } }, 'Upload photo'), photoMsg),
-    invitesBox(), h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
+    invitesBox(), calendarBox(), h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
+}
+
+// Mark 4 Phase 13 (ECO181 to ECO195): the teacher's own calendar. Built on the server from the timetables of every place the teacher works. Nothing is typed here except two settings.
+function calendarBox() {
+  const box = h('div', { class: 'panel' }, h('h2', {}, 'My calendar'), h('p', { class: 'hint' }, 'Loading.')); const msg = h('p', { class: 'err', role: 'status' });
+  const load = async () => {
+    try {
+      const r = await call('teacherCalendar'); const days = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const week = [1, 2, 3, 4, 5, 6, 7].map((d) => { const list = r.events.filter((e) => e.day === d); return list.length ? h('div', {}, h('b', {}, days[d]), list.map((e) => h('p', {}, e.start + ' to ' + e.end + '  ' + e.title + ' (' + (e.scopeName || 'your account') + ')'))) : null; });
+      const bad = r.conflicts.map((c) => h('p', { class: 'err' }, c.type === 'overlap' ? 'Clash on ' + c.dayName + ': ' + c.aTitle + ' (' + c.aScope + ') and ' + c.bTitle + ' (' + c.bScope + ') overlap by ' + c.minutes + ' minutes.' : 'Tight change on ' + c.dayName + ': only ' + c.gapMinutes + ' minutes between ' + c.aTitle + ' (' + c.aScope + ') and ' + c.bTitle + ' (' + c.bScope + '). You asked for ' + c.neededMinutes + '.'));
+      const hours = (m) => Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+      const share = h('input', { type: 'checkbox', ...(r.settings.shareAvailability ? { checked: 'checked' } : {}) }); const buffer = h('input', { type: 'number', min: '0', max: '120', value: String(r.settings.travelBufferMinutes) });
+      const save = async () => { try { await call('teacherCalendarSettingsSet', { shareAvailability: share.checked, travelBufferMinutes: Number(buffer.value) }); say(msg, 'Saved.', true); load(); } catch (e) { say(msg, oops(e)); } };
+      box.replaceChildren(h('h2', {}, 'My calendar'), h('p', { class: 'hint' }, 'Times are India time. Only places where you are an active member are shown.'),
+        r.events.length ? week : h('p', { class: 'hint' }, 'No classes yet. They appear here when an institution adds you to a timetable.'),
+        bad.length ? h('div', {}, h('h3', {}, 'Clashes and tight changes'), bad) : h('p', { class: 'ok' }, 'No clashes.'),
+        h('h3', {}, 'Weekly teaching time'), h('p', {}, 'Total: ' + hours(r.workload.totalMinutes)), r.workload.perScope.map((p) => h('p', {}, (p.scopeName || 'Your account') + ': ' + hours(p.minutes) + ' in ' + p.sessions + ' classes')),
+        h('h3', {}, 'Sharing'), h('label', {}, share, ' Let the institutions I work for see when I am busy or free (never what or where).'), h('label', {}, 'Minimum travel time between two places (minutes) ', buffer),
+        h('button', { class: 'gold', type: 'button', onclick: save }, 'Save'), msg);
+    } catch (e) { box.replaceChildren(h('h2', {}, 'My calendar'), h('p', { class: 'err' }, oops(e))); }
+  };
+  load(); return box;
 }
 
 async function start() {
