@@ -8691,6 +8691,16 @@ const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatfo
 exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
 exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
 exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// Pricing roadmap, Phase 04. publicPlans is open to everyone and returns published plans only; it is kept for a minute to limit reads.
+let publicPlansCache = null;
+exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () => {
+  if (!publicPlansCache || Date.now() - publicPlansCache.at > 60000) publicPlansCache = { at: Date.now(), data: await planConfigApi.publicView() };
+  return publicPlansCache.data;
+});
+exports.schoolPlanChoose = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const schoolId = await requireOwner(request);
+  return planConfigApi.choose(schoolId, request.data, buildQuote);
+});
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));

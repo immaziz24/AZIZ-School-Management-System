@@ -90,6 +90,21 @@ const run = async (statusEl, action, done) => {
 
 // ---------- Signup ----------
 if (location.hash === '#signup') { signup.box.open = true; signup.box.scrollIntoView(); }
+// The plan picked on the pricing page. Only the names travel in the address; the server works out the price.
+const picked = { planId: new URLSearchParams(location.search).get('plan') ?? '', cycle: new URLSearchParams(location.search).get('cycle') ?? '' };
+const hasPick = ['light', 'starter', 'elite', 'growth'].includes(picked.planId) && ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'].includes(picked.cycle);
+if (hasPick) {
+  const line = document.createElement('p');
+  line.textContent = 'Plan chosen: ' + picked.planId[0].toUpperCase() + picked.planId.slice(1) + ', ' + picked.cycle.toLowerCase() + '. Nothing is charged during the 30-day trial.';
+  signup.form.prepend(line);
+}
+async function rememberPick(schoolId) {
+  if (!hasPick) return;
+  try {
+    const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+    await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose', { timeout: 8000 })({ schoolId, ...picked });
+  } catch { /* The school is made either way; the plan can be chosen later. */ }
+}
 onAuthStateChanged(auth, (user) => { signup.account.hidden = Boolean(user); });
 signup.form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -129,6 +144,7 @@ signup.form.addEventListener('submit', async (event) => {
     });
     await batch.commit();
     try { localStorage.setItem("aziz-signup-times", JSON.stringify([...times, Date.now()])); } catch { /* Storage may be off. */ }
+    await rememberPick(slug);
     signup.status.textContent = 'School created. Opening it now.';
     location.search = '?school=' + slug;
   } catch (error) {

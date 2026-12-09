@@ -22,16 +22,16 @@ test('plan details: only the platform administrator can read or save', async () 
 
 test('plan details: saved text comes back, unknown fields are dropped, long text is cut', async () => {
   const { api, store, audit } = make();
-  await api.save({ data: { common: { gst: ' 18% extra ', refunds: 'a'.repeat(5000), hack: 'x' }, plans: { elite: { supportTier: 'Priority' }, other: { supportTier: 'x' } } } });
+  await api.save({ data: { common: { gst: ' 18% extra ', refunds: 'a'.repeat(5000), hack: 'x' }, plans: { elite: { supportTier: 'Priority' } } } });
   const got = await api.get({});
-  assert.equal(got.common.gst, '18% extra'); assert.equal(got.common.refunds.length, 1000); assert.equal(got.plans.elite.supportTier, 'Priority');
-  assert.equal(got.common.hack, undefined); assert.equal(got.plans.other, undefined); assert.equal(audit.length, 1);
+  assert.equal(got.common.gst, '18% extra'); assert.equal(got.common.refunds.length, 1000); 
+  assert.equal(got.common.hack, undefined); assert.equal(got.plans, undefined); assert.equal(audit.length, 1);
   assert.deepEqual(Object.keys(store), ['platformConfig/commercialTerms']);
 });
 
 test('plan details: the screen, the server and the website are wired together', () => {
   const index = read('functions/index.js'); const screen = read('public/plan-terms-admin.mjs'); const admin = read('public/admin.mjs');
   for (const f of ['adminCommercialTermsGet', 'adminCommercialTermsSave']) { assert.match(index, new RegExp('exports\\.' + f + ' = onCall')); assert.match(screen, new RegExp(f)); }
-  for (const k of [...T.PLAN_KEYS, ...T.COMMON_KEYS]) assert.match(screen, new RegExp("\\['" + k + "'"));
+  for (const k of T.COMMON_KEYS) assert.match(screen, new RegExp("\\['" + k + "'"));
   assert.match(admin, /plan-terms-admin\.mjs/); assert.match(read('.htaccess'), /plan-terms-admin\\\.mjs/); assert.doesNotMatch(screen, /innerHTML|insertAdjacentHTML/);
 });

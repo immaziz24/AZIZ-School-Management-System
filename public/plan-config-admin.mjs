@@ -2,7 +2,7 @@
 // All text is shown as plain text.
 
 const FIELDS = [['name', 'Plan name'], ['description', 'Short description'], ['order', 'Display order (1 to 4)', true], ['monthlyPrice', 'Monthly price (Rs)', true], ['quarterlyPrice', 'Quarterly price (Rs)', true], ['halfYearlyPrice', 'Half-yearly price (Rs)', true], ['yearlyPrice', 'Yearly price (Rs)', true],
-  ['setupFee', 'Setup fee (Rs)', true], ['studentLimit', 'Student limit', true], ['staffLimit', 'Staff limit', true], ['storageMb', 'Storage (MB)', true]];
+  ['setupFee', 'Setup fee (Rs)', true], ['studentLimit', 'Student limit', true], ['staffLimit', 'Staff limit', true], ['storageMb', 'Storage (MB)', true], ['supportTier', 'Support tier'], ['responseTime', 'First reply time'], ['setupServices', 'What the setup fee includes']];
 const STATE = { live: 'Live', scheduled: 'Waiting for its date', replaced: 'Replaced', cancelled: 'Cancelled' };
 
 export function mountPlanConfig({ h, root, call, toast, onLive }) {
@@ -14,18 +14,21 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
     const plans = view.draft.plans.map((p) => {
       const inputs = {};
       const boxes = FIELDS.map(([key, label, number]) => {
-        const el = h('input', { 'aria-label': p.id + ' ' + label, style: 'width:100%', ...(number ? { type: 'number', min: '0' } : { maxlength: key === 'name' ? '60' : '200' }) });
+        const el = h('input', { 'aria-label': p.id + ' ' + label, style: 'width:100%', ...(number ? { type: 'number', min: '0' } : { maxlength: { name: '60', supportTier: '40', responseTime: '80', setupServices: '400' }[key] || '200' }) });
         el.value = p[key];
         inputs[key] = el;
         return h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, label), el);
       });
       const active = h('input', { type: 'checkbox' }); active.checked = p.active;
+      const portals = h('input', { type: 'checkbox' }); portals.checked = p.portals === true;
       const pick = h('input', { type: 'radio', name: 'recommendedPlan' }); pick.checked = view.draft.recommended === p.id;
       const card = h('details', {}, h('summary', {}, p.name + ' (' + view.counts[p.id] + ' features)'), boxes,
-        h('label', { style: 'display:block' }, active, ' Available to schools'), h('label', { style: 'display:block' }, pick, ' Recommended plan'));
-      return { id: p.id, inputs, active, pick, card };
+        h('label', { style: 'display:block' }, active, ' Available to schools'), h('label', { style: 'display:block' }, portals, ' Student and parent logins'), h('label', { style: 'display:block' }, pick, ' Recommended plan'));
+      return { id: p.id, inputs, active, portals, pick, card };
     });
     const badge = h('input', { 'aria-label': 'Badge text', maxlength: '30', style: 'width:100%' }); badge.value = view.draft.badge;
+    const show = h('input', { type: 'checkbox' }); show.checked = view.draft.showFeatures;
+    const notReady = h('input', { 'aria-label': 'Feature numbers not ready', maxlength: '600', style: 'width:100%' }); notReady.value = view.draft.notReady;
     const start = h('input', { type: 'date', 'aria-label': 'Start date', min: view.today }); start.value = view.today;
     const note = h('input', { 'aria-label': 'Note for the history (optional)', maxlength: '150', style: 'width:100%' });
     const preview = h('div', {});
@@ -33,8 +36,8 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
     publish.disabled = true;
     const save = h('button', { class: 'btn', type: 'button' }, 'Save draft and preview');
     const data = () => ({
-      plans: plans.map((p) => ({ id: p.id, active: p.active.checked, ...Object.fromEntries(Object.entries(p.inputs).map(([k, el]) => [k, el.value])) })),
-      recommended: (plans.find((p) => p.pick.checked) || {}).id || '', badge: badge.value,
+      plans: plans.map((p) => ({ id: p.id, active: p.active.checked, portals: p.portals.checked, ...Object.fromEntries(Object.entries(p.inputs).map(([k, el]) => [k, el.value])) })),
+      recommended: (plans.find((p) => p.pick.checked) || {}).id || '', badge: badge.value, showFeatures: show.checked, notReady: notReady.value,
     });
     const stale = () => { publish.disabled = true; preview.replaceChildren(); };
 
@@ -61,11 +64,13 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
       } catch (e) { toast('Not published. ' + (e && e.message ? e.message : '')); publish.disabled = false; }
     });
 
-    const form = h('div', {}, plans.map((p) => p.card), h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Badge text'), badge));
+    const form = h('div', {}, plans.map((p) => p.card), h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Badge text'), badge),
+      h('label', { style: 'display:block' }, show, ' Show the feature list on the pricing page'),
+      h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Feature numbers not ready (left off the pricing page)'), notReady));
     form.addEventListener('input', stale);
     form.addEventListener('change', stale);
     root.replaceChildren(h('h3', {}, 'The four plans'),
-      h('p', { class: 'muted' }, 'Open a plan to edit it. Prices do not include GST. Changes stay in the draft until you publish. Feature numbers are the proposed split and are not yet used to lock anything.'),
+      h('p', { class: 'muted' }, 'Open a plan to edit it. Prices do not include GST. Changes stay in the draft until you publish. The feature split is proposed and does not lock anything yet. Published prices and words show on the public pricing page.'),
       form, h('div', { class: 'row' }, save), preview,
       h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Start date'), start),
       h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, 'Note for the history (optional)'), note),

@@ -4,15 +4,11 @@
 // These are saved as notes of the offer. Billing, invoices and quotes do not use them yet.
 
 const PLAN_IDS = ['light', 'starter', 'elite', 'growth'];
-const PLAN_KEYS = ['supportTier', 'responseTime', 'setupServices'];
 const COMMON_KEYS = ['gst', 'discounts', 'limits', 'addons', 'billing', 'renewalReminders', 'gracePeriod', 'upgradeDowngrade', 'refunds', 'dataExport'];
 const MAX = 1000;
 
 const clean = (src, keys) => Object.fromEntries(keys.map((k) => [k, String((src && src[k]) ?? '').trim().slice(0, MAX)]));
-const cleanTerms = (data) => ({
-  common: clean(data && data.common, COMMON_KEYS),
-  plans: Object.fromEntries(PLAN_IDS.map((id) => [id, clean(data && data.plans && data.plans[id], PLAN_KEYS)])),
-});
+const cleanTerms = (data) => ({ common: clean(data && data.common, COMMON_KEYS) });
 
 function makeTermsApi({ db, requirePlatformAdmin, adminAudit, now }) {
   const ref = () => db.doc('platformConfig/commercialTerms');
@@ -32,4 +28,4 @@ function makeTermsApi({ db, requirePlatformAdmin, adminAudit, now }) {
   };
 }
 
-module.exports = { PLAN_IDS, PLAN_KEYS, COMMON_KEYS, cleanTerms, makeTermsApi };
+module.exports = { PLAN_IDS, COMMON_KEYS, cleanTerms, makeTermsApi };
