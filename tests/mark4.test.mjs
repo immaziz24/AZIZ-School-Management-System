@@ -104,7 +104,7 @@ test('ECO202, ECO203, ECO210 the passport shows approved fields, the status and 
 });
 
 test('ECO204 and ECO205 the QR link shows the minimum, expires, can be cancelled, and the secret is never stored', async () => {
-  const w = setup(); const s = await w.pass.share(as('teach1', { days: 7 })); assert.match(s.url, /verify\.html\?c=/); assert.equal(s.expiresMs, T0 + 7 * 86400000);
+  const w = setup(); const s = await w.pass.share(as('teach1', { days: 7 })); assert.match(s.url, /\/verify#id\.[A-Za-z0-9_-]{20,40}$/); assert.equal(s.expiresMs, T0 + 7 * 86400000);
   assert.ok(![...w.data.keys()].some((k) => k.includes(s.token)) && !JSON.stringify([...w.data.values()]).includes(s.token), 'only the hash is kept');
   const ok = await w.pass.verify({ data: { code: s.token }, rawRequest: { ip: '1.2.3.4' } }); assert.deepEqual(Object.keys(ok).sort(), ['auid', 'fullName', 'notice', 'valid', 'verificationStatus']); assert.equal(ok.valid, true); assert.equal(ok.fullName, 'Rina Das');
   assert.deepEqual(await w.pass.verify({ data: { code: 'b'.repeat(24) } }), { valid: false }); assert.deepEqual(await w.pass.verify({ data: { code: 'short' } }), { valid: false }); assert.deepEqual(await w.pass.verify({ data: {} }), { valid: false });

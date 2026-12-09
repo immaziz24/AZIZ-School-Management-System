@@ -8917,6 +8917,19 @@ const reliabilityApi = require('./reliability').makeReliabilityApi({ db, gate, H
 } });
 exports.teacherSyncWrites = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => reliabilityApi.syncWrites(request));
 exports.teacherResourceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => reliabilityApi.resourceOpen(request));
+// ---- AZIZ One Mark 05 Phases 17 and 19: Super Admin identity tools, fair use, resource report, closed beta. See mark5.js ----
+const mark5Api = require('./mark5').makeMark5Api({ db, requirePlatformAdmin, adminAudit, HttpsError, newId: newEventId, docId: FieldPath.documentId(), limitsOf: async (type) => { const d = await db.doc('platformConfig/institutionPlans').get(); return institutionEntitlements(type, (d.exists ? d.data() : {})[type]).limits; }, usageDoc: async () => { const u = await db.doc('platformJobs/usage').get(); return u.exists ? u.data() : null; } });
+exports.adminIdentityDirectory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.identityDirectory(request));
+exports.adminIdentityDetail = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.identityDetail(request));
+exports.adminIdentitySetStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.identitySetStatus(request));
+exports.adminMembershipSetState = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.membershipSetState(request));
+exports.adminIdentityAudit = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.auditHistory(request));
+exports.adminPrivacySummary = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.privacySummary(request));
+exports.adminFairUse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.fairUse(request));
+exports.adminResourceReport = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => mark5Api.resourceReport(request));
+exports.adminRegistrationGrowth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => mark5Api.registrationGrowth(request));
+exports.adminPilot = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.pilot(request));
+exports.adminConfigCheck = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => mark5Api.configCheck(request, { razorpayKeyId: () => RZP_KEY_ID.value(), razorpayKeySecret: () => RZP_KEY_SECRET.value(), razorpayWebhookSecret: () => RZP_WEBHOOK_SECRET.value() }));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the

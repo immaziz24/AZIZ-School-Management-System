@@ -51,7 +51,7 @@ function makePassportApi({ db, gate, HttpsError, logger, newId, clock = () => Da
     const days = Number.isInteger(d.days) ? d.days : SHARE_DAYS.def; if (days < SHARE_DAYS.min || days > SHARE_DAYS.max) throw new HttpsError('invalid-argument', 'Choose between 1 and 90 days.');
     const token = nodeCrypto.randomBytes(18).toString('base64url'); const now = clock();
     await db.doc('passportShares/' + hashOf(token)).set({ uid, createdMs: now, expiresMs: now + days * DAY, revoked: false });
-    return { ok: true, token, expiresMs: now + days * DAY, url: 'https://azizschoolmanagementsystem.com/verify.html?c=' + token, passport: passportOf(prof, [], await consentOf(uid)) };
+    return { ok: true, token, expiresMs: now + days * DAY, url: 'https://azizschoolmanagementsystem.com/verify#id.' + token, passport: passportOf(prof, [], await consentOf(uid)) };
   }
   // Anyone with the code may check it; limited per address. Only the minimum comes back, and an unknown, expired or cancelled code looks the same.
   async function verify(request) {
