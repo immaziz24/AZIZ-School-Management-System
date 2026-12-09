@@ -8823,6 +8823,8 @@ async function applyAutopayEvent(a) {
   const snap = await ref.get();
   if (!snap.exists || snap.data().subscriptionId !== a.subscriptionId) { logger.warn('razorpay event for an unknown subscription', { schoolId: a.schoolId, type: a.type }); return; }
   const state = snap.data();
+  // Razorpay can send the same payment twice. A payment counts once, whichever invoice is owing at the time.
+  if (a.type === 'charged' && (state.lastPaymentId === a.paymentId || (state.appliedPaymentIds || []).includes(a.paymentId))) return;
   if (a.type === 'activated') { if (state.status !== 'cancelled') await ref.update({ status: 'active', activatedAt: FieldValue.serverTimestamp() }); return; }
   if (a.type === 'failed') { await ref.update({ status: 'failed', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason, failures: FieldValue.increment(1) }); return; }
   if (a.type === 'halted') { await ref.update({ status: 'halted', lastFailureAt: FieldValue.serverTimestamp(), lastFailureReason: a.reason }); return; }
@@ -8835,14 +8837,14 @@ async function applyAutopayEvent(a) {
   const invRef = db.doc('schools/' + a.schoolId + '/invoices/' + pick.id);
   const entryRef = invRef.collection('payments').doc(ap.paymentEntryId(a.paymentId));
   await db.runTransaction(async (tx) => {
-    const [entry, inv] = await Promise.all([tx.get(entryRef), tx.get(invRef)]);
-    if (entry.exists) return;
+    const [entry, inv, auto] = await Promise.all([tx.get(entryRef), tx.get(invRef), tx.get(ref)]);
+    if (entry.exists || ((auto.exists && auto.data().appliedPaymentIds) || []).includes(a.paymentId)) return;
     const cur = inv.exists ? inv.data() : null;
     if (!cur || !['due', 'overdue'].includes(cur.status)) { tx.update(ref, { lastPaymentId: a.paymentId, unmatchedPaymentIds: FieldValue.arrayUnion(a.paymentId) }); return; }
     const s = ap.settle({ id: pick.id, amount: Number(cur.amount) || 0, amountPaid: Number(cur.amountPaid) || 0 }, a.amountInr, day);
     tx.update(invRef, s.fields);
     tx.create(entryRef, { kind: 'payment', amount: Math.max(1, Math.round(a.amountInr)), method: 'gateway', status: 'verified', reference: a.paymentId, note: 'Automatic card renewal', by: 'razorpay', at: FieldValue.serverTimestamp(), auditId: 'auto' });
-    tx.update(ref, { status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, lastExcessInr: s.excess, failures: 0, lastFailureReason: FieldValue.delete() });
+    tx.update(ref, { appliedPaymentIds: FieldValue.arrayUnion(a.paymentId), status: 'active', lastChargeAt: FieldValue.serverTimestamp(), lastChargeOn: day, lastPaymentId: a.paymentId, lastExcessInr: s.excess, failures: 0, lastFailureReason: FieldValue.delete() });
   });
 }
 
