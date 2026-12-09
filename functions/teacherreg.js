@@ -129,7 +129,7 @@ function checkCertificate(d, maxBytes = 2 * 1024 * 1024) {
   return { kind, title, contentType: m[1], buf };
 }
 
-function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, newEventId, now, requireAdmin }) {
+function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, newEventId, now, requireAdmin, sendSms, clock = () => Date.now() }) {
   const need = (request, verified = true) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
     if (verified && request.auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email address first.');
@@ -281,7 +281,50 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
     const p = await profRef(reg.data().uid).get(); if (!p.exists) return { found: false };
     return { found: true, preview: previewOf(p.data()) };
   }
-  return { register, get, save, certAdd, certGet, certRemove, linkCheck, photoSet, verify, preview };
+  // ECO033: mobile ownership. A 6-digit code goes to the teacher's saved mobile number. It is stored only as a hash, lasts 10 minutes, allows 5 wrong tries, and at most 5 codes an hour (one a minute).
+  // The code can only be asked for the mobile saved on the profile, and it stops working if that number changes. Delivery uses the platform's SMS provider; until one is set up the call says so and nothing is marked verified.
+  const hashCode = (uid, mobile, code) => nodeCrypto.createHmac('sha256', 'teacher-mobile:' + uid + ':' + mobile).update(String(code)).digest('hex');
+  const sameHash = (a, b) => { const x = Buffer.from(String(a), 'hex'); const y = Buffer.from(String(b), 'hex'); return x.length === y.length && x.length > 0 && nodeCrypto.timingSafeEqual(x, y); };
+  async function mobileSend(request) {
+    const uid = need(request); await limit(uid, 'teacher-reg');
+    const s = await profRef(uid).get(); if (!s.exists) throw new HttpsError('failed-precondition', 'Register as a teacher first.');
+    if (s.data().mobileVerified === true) return { status: 'verified' };
+    const mobile = s.data().mobile; const t = clock(); const ref = db.doc('teacherMobileCodes/' + uid); const code = String(nodeCrypto.randomInt(0, 1000000)).padStart(6, '0');
+    const decision = await db.runTransaction(async (tx) => {
+      const old = await tx.get(ref); const sends = ((old.exists ? old.data().sends : []) || []).filter((x) => t - x < 3600000);
+      const last = sends.length ? Math.max(...sends) : 0;
+      if (last && t - last < 60000) return { ok: false, status: 'wait', seconds: Math.ceil((60000 - (t - last)) / 1000) };
+      if (sends.length >= 5) return { ok: false, status: 'limit' };
+      return { ok: true, sends: [...sends, t] };
+    });
+    if (!decision.ok) return { status: decision.status, seconds: decision.seconds || 0 };
+    const sent = await sendSms({ to: mobile, text: code + ' is your AZIZ verification code. It works for 10 minutes. Do not share it with anyone.' });
+    if (!sent || !sent.ok) return { status: sent && sent.hint ? 'not-configured' : 'failed' };
+    await ref.set({ hash: hashCode(uid, mobile, code), mobile, expiresAtMs: t + 600000, wrong: 0, sends: decision.sends });
+    return { status: 'sent', seconds: 60 };
+  }
+  async function mobileVerify(request) {
+    const uid = need(request); await limit(uid, 'teacher-reg');
+    const code = String((request.data || {}).code || '').trim();
+    if (!/^[0-9]{6}$/.test(code)) throw new HttpsError('invalid-argument', 'Enter the 6-digit code from the message.');
+    const s = await profRef(uid).get(); if (!s.exists) throw new HttpsError('failed-precondition', 'Register as a teacher first.');
+    const ref = db.doc('teacherMobileCodes/' + uid); const t = clock();
+    const outcome = await db.runTransaction(async (tx) => {
+      const c = await tx.get(ref);
+      if (!c.exists || c.data().expiresAtMs < t || c.data().mobile !== s.data().mobile) return 'expired';
+      const d = c.data(); if (d.wrong >= 5) return 'locked';
+      if (!sameHash(d.hash, hashCode(uid, d.mobile, code))) { tx.update(ref, { wrong: d.wrong + 1 }); return d.wrong + 1 >= 5 ? 'locked' : 'wrong'; }
+      return 'ok';
+    });
+    if (outcome === 'expired') throw new HttpsError('failed-precondition', 'That code has expired. Ask for a new one.');
+    if (outcome === 'locked') throw new HttpsError('resource-exhausted', 'Too many wrong codes. Ask for a new code.');
+    if (outcome === 'wrong') throw new HttpsError('invalid-argument', 'That code is not right. Check the message and try again.');
+    await ref.delete();
+    await profRef(uid).set({ mobileVerified: true, updatedAt: now() }, { merge: true });
+    await profRef(uid).collection('audit').doc(newEventId('A')).set({ actor: uid, action: 'mobile-verified', at: now() });
+    return { verified: true };
+  }
+  return { register, get, save, certAdd, certGet, certRemove, linkCheck, photoSet, verify, preview, mobileSend, mobileVerify };
 }
 
 module.exports = { FIELDS, REQUIRED, SHAREABLE, NEVER_SHARED, ALWAYS_SHOWN, checkProfile, completion, fieldStatus, previewOf, checkCertificate, hashContact, mobileOf, makeTeacherRegApi };

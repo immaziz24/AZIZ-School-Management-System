@@ -8775,11 +8775,15 @@ exports.institutionAuidCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
 exports.schoolAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.schoolGet(request));
 
 // ---- AZIZ One Mark 01 Phase 03: free teacher registration and the 30-field profile (ECO031 to ECO045). See teacherreg.js ----
-const teacherRegApi = require('./teacherreg').makeTeacherRegApi({ db, gate, bucket: () => getStorage().bucket(), reserveAuid: require('./auid').reserveAuid, HttpsError, logger, newEventId, now: () => Timestamp.now(), requireAdmin: (request) => requirePlatformAdmin(request) });
+// The platform's SMS provider plugs in here. Until the owner picks one and enters its key, nothing is sent and no mobile is marked verified.
+async function sendPlatformSms() { return { ok: false, hint: 'The SMS provider is not set up yet.' }; }
+const teacherRegApi = require('./teacherreg').makeTeacherRegApi({ db, gate, bucket: () => getStorage().bucket(), reserveAuid: require('./auid').reserveAuid, HttpsError, logger, newEventId, now: () => Timestamp.now(), requireAdmin: (request) => requirePlatformAdmin(request), sendSms: sendPlatformSms });
 exports.teacherRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.register(request));
 exports.teacherProfileGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.get(request));
 exports.teacherProfileSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.save(request));
 exports.teacherLinkCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.linkCheck(request));
+exports.teacherMobileSend = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.mobileSend(request));
+exports.teacherMobileVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.mobileVerify(request));
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));

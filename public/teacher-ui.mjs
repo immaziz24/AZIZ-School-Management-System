@@ -60,6 +60,15 @@ const SHARE = [['subjects', 'Subjects'], ['classes', 'Classes'], ['highestQualif
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const pill = (s) => h('span', { class: 'tagv ' + (s === 'verified' ? 'verified' : '') }, s === 'verified' ? 'verified' : 'self-declared');
 
+// ECO033: prove the mobile number is yours with a 6-digit code sent to it.
+function mobileBox(p, st) {
+  if (st.mobile === 'verified') return h('p', { class: 'ok' }, 'Your mobile number is verified.');
+  const msg = h('p', { class: 'err', role: 'status' }); const code = h('input', { inputmode: 'numeric', maxlength: 6, placeholder: '6-digit code' });
+  return h('div', { class: 'panel' }, h('b', {}, 'Verify your mobile number'), h('p', { class: 'hint' }, 'We send a code to ' + p.mobile + '. Save the profile first if you changed the number.'),
+    h('button', { type: 'button', onclick: async () => { try { const r = await call('teacherMobileSend'); say(msg, r.status === 'sent' ? 'Code sent.' : r.status === 'wait' ? 'Wait ' + r.seconds + ' seconds.' : r.status === 'limit' ? 'Too many codes. Try later.' : r.status === 'not-configured' ? 'Mobile codes are not switched on yet. Your mobile stays self-declared for now.' : 'Could not send the code.', r.status === 'sent'); } catch (e) { say(msg, oops(e)); } } }, 'Send code'),
+    code, h('button', { type: 'button', onclick: async () => { try { await call('teacherMobileVerify', { code: code.value }); profile(); } catch (e) { say(msg, oops(e)); } } }, 'Verify'), msg);
+}
+
 async function profile() {
   const r = await call('teacherProfileGet'); if (!r.registered) return register();
   const p = r.profile; const st = r.status; const msg = h('p', { class: 'err', role: 'status' });
@@ -73,6 +82,7 @@ async function profile() {
     for (const [k] of TEXT) values[k] = f.get(k);
     values.availability = String(f.get('availability') || '').split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([0-9]{2}:[0-9]{2})\s*-\s*([0-9]{2}:[0-9]{2})$/.exec(x); return m ? { day: m[1], from: m[2], to: m[3] } : { day: '?' }; });
     try { await call('teacherProfileSave', { values }); say(msg, 'Saved.', true); profile(); } catch (er) { say(msg, oops(er)); } } },
+    mobileBox(p, st),
     h('div', { class: 'row' }, field(['Full name', pill(st.fullName)], h('input', { name: 'fullName', value: val('fullName'), required: true })), field(['Mobile', pill(st.mobile)], h('input', { name: 'mobile', value: val('mobile'), required: true }))),
     h('div', { class: 'row' }, field('Date of birth (private)', h('input', { name: 'dateOfBirth', type: 'date', value: val('dateOfBirth') })), field('Gender (optional)', h('select', { name: 'gender' }, ['', 'female', 'male', 'other'].map((g) => h('option', { value: g, selected: p.gender === g }, g || 'Not shown'))))),
     h('div', { class: 'row' }, field('State', h('input', { name: 'state', value: loc.state || '' })), field('District', h('input', { name: 'district', value: loc.district || '' }))), field('Locality', h('input', { name: 'locality', value: loc.locality || '' })),

@@ -27,9 +27,12 @@ function fakeDb() {
     } };
 }
 function fakeBucket() { const files = new Map(); return { files, file: (p) => ({ async save(buf) { files.set(p, buf); }, async download() { return [files.get(p)]; }, async delete() { files.delete(p); } }) }; }
+let sent = []; let smsOn = true; let clockMs = Date.now();
 function setup() {
+  sent = []; smsOn = true; clockMs = Date.now();
   const db = fakeDb(); const b = fakeBucket(); let n = 0; let rateOk = true;
   const api = T.makeTeacherRegApi({ db, gate: { takeRate: async () => ({ ok: rateOk }) }, bucket: () => b, reserveAuid: (o) => A.reserveAuid(o), HttpsError, logger: { warn() {} }, newEventId: () => 'A' + (n += 1), now: () => new Date(),
+    sendSms: async (m) => { sent.push(m); return smsOn ? { ok: true } : { ok: false, hint: 'off' }; }, clock: () => clockMs,
     requireAdmin: async (r) => { if (!r.auth || r.auth.token.admin !== true) throw new HttpsError('permission-denied', 'No.'); return { uid: r.auth.uid }; } });
   return { db, b, api, setRate: (v) => { rateOk = v; } };
 }
@@ -203,4 +206,43 @@ test('the teacher page is routed, allowlisted, noindex and calls only the teache
   const ui = readFileSync(new URL('../public/teacher-ui.mjs', import.meta.url), 'utf8');
   for (const n of ['teacherRegister', 'teacherProfileGet', 'teacherProfileSave', 'teacherLinkCheck', 'teacherCertificateAdd', 'teacherCertificateRemove', 'teacherPhotoSet']) assert.ok(ui.includes("'" + n + "'"), n);
   assert.ok(!/innerHTML/.test(ui), 'no innerHTML: names and text are shown as plain text');
+});
+
+test('ECO033 mobile ownership: a code goes to the saved mobile, wrong or old codes fail, the right code verifies', async () => {
+  const { api } = setup();
+  await api.register({ ...who('u1', 'r@x.in'), data: { values: form } });
+  const r = await api.mobileSend(who('u1', 'r@x.in'));
+  assert.equal(r.status, 'sent'); assert.equal(sent.length, 1); assert.equal(sent[0].to, '+919830012345');
+  const code = /^([0-9]{6}) /.exec(sent[0].text)[1];
+  assert.equal((await api.mobileSend(who('u1', 'r@x.in'))).status, 'wait', 'one code a minute');
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code: code === '000000' ? '111111' : '000000' } }), /not right/);
+  assert.equal((await api.get(who('u1', 'r@x.in'))).status.mobile, 'self-declared');
+  await api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code } });
+  assert.equal((await api.get(who('u1', 'r@x.in'))).status.mobile, 'verified');
+  assert.equal((await api.mobileSend(who('u1', 'r@x.in'))).status, 'verified');
+});
+
+test('ECO033 mobile codes: expire, lock after 5 wrong tries, stop working if the number changes, and say so when no SMS provider is set up', async () => {
+  const { api } = setup();
+  await api.register({ ...who('u1', 'r@x.in'), data: { values: form } });
+  await api.mobileSend(who('u1', 'r@x.in')); let code = /^([0-9]{6}) /.exec(sent[0].text)[1];
+  clockMs += 11 * 60000;
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code } }), /expired/);
+  await api.mobileSend(who('u1', 'r@x.in')); code = /^([0-9]{6}) /.exec(sent[1].text)[1]; const bad = code === '123456' ? '654321' : '123456';
+  for (let i = 0; i < 4; i += 1) await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code: bad } }), /not right/);
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code: bad } }), (e) => e.code === 'resource-exhausted');
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code } }), (e) => e.code === 'resource-exhausted', 'locked even for the right code');
+  clockMs += 61000; await api.mobileSend(who('u1', 'r@x.in')); const c3 = /^([0-9]{6}) /.exec(sent[2].text)[1];
+  await api.save({ ...who('u1', 'r@x.in'), data: { values: { mobile: '9000000077' } } });
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code: c3 } }), /expired/, 'a code for the old number is useless');
+  smsOn = false; clockMs += 61000;
+  assert.equal((await api.mobileSend(who('u1', 'r@x.in'))).status, 'not-configured');
+  assert.equal((await api.get(who('u1', 'r@x.in'))).status.mobile, 'self-declared');
+  await assert.rejects(api.mobileVerify({ ...who('u1', 'r@x.in'), data: { code: '123456' } }), /expired/);
+});
+
+test('ECO033 the mobile functions are wired', () => {
+  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('exports.teacherMobileSend = onCall') && src.includes('exports.teacherMobileVerify = onCall') && src.includes('sendSms: sendPlatformSms'));
+  assert.ok(readFileSync(new URL('../public/teacher-ui.mjs', import.meta.url), 'utf8').includes("'teacherMobileVerify'"));
 });

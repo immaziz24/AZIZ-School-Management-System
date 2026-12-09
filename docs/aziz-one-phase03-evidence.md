@@ -7,7 +7,7 @@ Test file: tests/teacherreg.test.mjs (15 tests). Nothing deployed or merged.
 |---|---|---|---|---|
 | ECO031 | Free independent teacher registration | Built | functions/teacherreg.js register, page /teacher | registration needs a verified email and is safe to repeat; rate limited |
 | ECO032 | Name, tuition-name and contact validation | Built | checkProfile; checkInstitution unchanged for tuition | name and mobile are checked |
-| ECO033 | Contact ownership verification | Partial | Email proven by the existing 6-digit code. Mobile stays "self-declared" until AZIZ confirms it (no SMS provider yet) | verification tests |
+| ECO033 | Contact ownership verification | Built | Email proven by the 6-digit email code. Mobile proven by a 6-digit code sent to the saved number (hashed, 10 minutes, 5 wrong tries, one a minute, five an hour, dies if the number changes). Delivery needs an SMS provider (sendPlatformSms in index.js); until then it says so and the mobile stays self-declared | mobile ownership tests |
 | ECO034 | Coaching onboarding: branding, location | Built | checkInstitution coaching: state, district, contact person, landmark (logo already existed) | both free routes |
 | ECO035 | Branches, courses, batches, working hours | Built | checkInstitution coaching: branches (10), courses (30), working hours; batches already existed | both free routes |
 | ECO036 | Isolated free centre with owner membership | Verified earlier | registerInstitution | unchanged |
@@ -27,6 +27,6 @@ Test file: tests/teacherreg.test.mjs (15 tests). Nothing deployed or merged.
 - Every call is rate limited per account (new buckets teacher-reg, teacher-cert).
 
 ## Still owed
-- Mobile number ownership needs an SMS provider (AZ-010). Until then mobile is shown as self-declared.
+- An SMS provider must be chosen and its key entered by the owner before mobile codes are actually delivered (plug into sendPlatformSms). The code logic is built and tested.
 - Admin screen to verify teachers (adminTeacherVerify exists; screen comes with Phase 05 or when you ask).
 - Real-emulator run and live check after deploy.
