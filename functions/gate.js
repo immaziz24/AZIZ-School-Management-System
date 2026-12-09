@@ -45,6 +45,13 @@ const DEFAULT_LIMITS = {
   'teacher-invite': { max: 20, windowMs: HOUR },
   'teacher-invite-reply': { max: 60, windowMs: HOUR },
   'teacher-calendar': { max: 120, windowMs: HOUR },
+  'teacher-earnings': { max: 60, windowMs: HOUR },
+  'passport-share': { max: 20, windowMs: HOUR },
+  'passport-verify': { max: 60, windowMs: HOUR },
+  'teacher-cert-request': { max: 20, windowMs: HOUR },
+  'teacher-device': { max: 60, windowMs: HOUR },
+  'teacher-attendance': { max: 60, windowMs: HOUR },
+  'teacher-sync': { max: 120, windowMs: HOUR },
   'auid-get': { max: 60, windowMs: HOUR }, // AZIZ One ECO027: exact-ID checks, counted per account
 };
 // The platform may raise or lower a limit for every school (defaults) or for one school (schools). Anything not a whole number of 1 or more is ignored.

@@ -8818,8 +8818,9 @@ async function teacherInviteEligibility(scope, scopeId, { teacherUid }) {
   return { ok: true, name: String(sc.data().name || ''), type: 'school' };
 }
 async function sendTeacherPush(teacherUid, data) {
-  const tokens = await db.collection('teacherDevices/' + teacherUid + '/tokens').limit(20).get();
-  return sendToTokens('teacher', tokens.docs, { kind: String(data.kind), inviteId: String(data.inviteId), title: String(data.title), body: String(data.body) });
+  // Mark 4 ECO212, ECO224: an alert for one workplace goes only to devices registered for it, and never after the teacher left it. Revoked devices get nothing.
+  const docs = await require('./attendance').makeAttendanceApi({ db, gate, HttpsError, logger, Timestamp }).routeTokens(teacherUid, data.scopeId ? String(data.scopeId) : '');
+  return sendToTokens('teacher', docs, { kind: String(data.kind), inviteId: String(data.inviteId), title: String(data.title), body: String(data.body) });
 }
 const membershipLimits = require('./membership').makeLimits({ db });
 const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, limits: membershipLimits, HttpsError, logger, newEventId });
@@ -8887,6 +8888,35 @@ exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 },
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
 exports.teacherCertificateRemove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.certRemove(request));
 exports.adminTeacherVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.verify(request));
+// ---- AZIZ One Mark 04 Phases 14 to 16 (ECO196 to ECO233). See earnings.js, passport.js, attendance.js, reliability.js. Names that start with 'institution' are reached through institutionApi ----
+const earningsApi = require('./earnings').makeEarningsApi({ db, gate, HttpsError, logger });
+exports.teacherEarnings = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => earningsApi.earnings(request));
+exports.teacherEarningsExport = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => earningsApi.earningsExport(request));
+const passportBase = { db, gate, HttpsError, logger, requireMember };
+const passportApi = require('./passport').makePassportApi({ ...passportBase, requireScopeOwner: async (request) => { const c = await requireMember(request, request.data, ['owner']); return { scope: 'institution', scopeId: c.tenantId, uid: c.uid }; } });
+const schoolPassportApi = require('./passport').makePassportApi({ ...passportBase, requireScopeOwner: async (request) => { const schoolId = await requireOwner(request); return { scope: 'school', scopeId: schoolId, uid: request.auth.uid }; } });
+exports.teacherPassport = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.passport(request));
+exports.teacherPassportShare = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.share(request));
+exports.passportVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.verify(request));
+exports.teacherPortfolioConsent = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.consent(request));
+exports.institutionTeacherPortfolio = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.institutionPortfolio(request, request.data));
+exports.teacherCertRequest = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.certRequest(request));
+exports.institutionCertRequestList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.certList(request));
+exports.institutionCertRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => passportApi.certDecide(request));
+exports.schoolCertRequestList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => schoolPassportApi.certList(request));
+exports.schoolCertRequestDecide = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => schoolPassportApi.certDecide(request));
+const attendanceApi = require('./attendance').makeAttendanceApi({ db, gate, HttpsError, logger, Timestamp });
+exports.teacherDeviceScope = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => attendanceApi.deviceScope(request));
+exports.teacherAttendanceMark = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => attendanceApi.mark(request));
+exports.teacherAttendanceList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => attendanceApi.list(request));
+const calendarMod = require('./calendar');
+const reliabilityApi = require('./reliability').makeReliabilityApi({ db, gate, HttpsError, calendarSettings: async (uid, w) => {
+  const c = calendarMod.cleanSettings(w.value || {}); if (c.error) return { ok: false, code: 'invalid', reason: c.error };
+  const R = require('./reliability'); const ref = db.doc('teacherCalendarSettings/' + uid);
+  return db.runTransaction(async (tx) => { const s = await tx.get(ref); const cur = s.exists ? Number(s.data().updatedAtMs || 0) : 0; const chk = R.staleCheck(w.baseVersion, cur); if (!chk.ok) return chk; const at = Date.now(); tx.set(ref, { ...(s.exists ? s.data() : {}), ...c.clean, updatedAtMs: at }); return { ok: true, version: at }; });
+} });
+exports.teacherSyncWrites = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => reliabilityApi.syncWrites(request));
+exports.teacherResourceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => reliabilityApi.resourceOpen(request));
 
 // ---- Batch 6: automatic card renewal with Razorpay (feature 071) ----
 // The school owner starts a card subscription from the Plan page. Razorpay charges the card on each renewal date and tells the
@@ -10546,4 +10576,3 @@ exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, i, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
   return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', bytes: buf.length, base64: buf.toString('base64') };
 });
-
