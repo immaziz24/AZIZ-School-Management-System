@@ -1909,12 +1909,16 @@ service cloud.firestore {
       // account to one student and can be switched off by the owner. Family accounts read only
       // published results for that student. Each helper uses at most two access calls because a
       // request may make ten in total across every rule that is evaluated.
+      // Pricing PRC044: the Light plan has no student or parent portal. No billing record means no restriction.
+      function familyPlan() {
+        return !sx('billing', 'main') || sg('billing', 'main').data.get('plan', '') != 'light';
+      }
       function familyActive() {
-        return sg('familyAccess', me()).data.active == true;
+        return sg('familyAccess', me()).data.active == true && familyPlan();
       }
       function familyOwns(studentId) {
         let f = sg('familyAccess', me()).data;
-        return f.active == true && (f.studentId == studentId || studentId in f.get('extraStudentIds', []));
+        return f.active == true && familyPlan() && (f.studentId == studentId || studentId in f.get('extraStudentIds', []));
       }
 
       // Notices. notices/{noticeId}: title, body, audience (all, teachers, families or class), classId

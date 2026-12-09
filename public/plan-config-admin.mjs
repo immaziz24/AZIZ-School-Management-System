@@ -20,11 +20,10 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
         return h('label', { style: 'display:block;margin:.4rem 0' }, h('span', { style: 'display:block' }, label), el);
       });
       const active = h('input', { type: 'checkbox' }); active.checked = p.active;
-      const portals = h('input', { type: 'checkbox' }); portals.checked = p.portals === true;
       const pick = h('input', { type: 'radio', name: 'recommendedPlan' }); pick.checked = view.draft.recommended === p.id;
       const card = h('details', {}, h('summary', {}, p.name + ' (' + view.counts[p.id] + ' features)'), boxes,
-        h('label', { style: 'display:block' }, active, ' Available to schools'), h('label', { style: 'display:block' }, portals, ' Student and parent logins'), h('label', { style: 'display:block' }, pick, ' Recommended plan'));
-      return { id: p.id, inputs, active, portals, pick, card };
+        h('label', { style: 'display:block' }, active, ' Available to schools'), h('label', { style: 'display:block' }, pick, ' Recommended plan'));
+      return { id: p.id, inputs, active, pick, card };
     });
     const badge = h('input', { 'aria-label': 'Badge text', maxlength: '30', style: 'width:100%' }); badge.value = view.draft.badge;
     const show = h('input', { type: 'checkbox' }); show.checked = view.draft.showFeatures;
@@ -36,7 +35,7 @@ export function mountPlanConfig({ h, root, call, toast, onLive }) {
     publish.disabled = true;
     const save = h('button', { class: 'btn', type: 'button' }, 'Save draft and preview');
     const data = () => ({
-      plans: plans.map((p) => ({ id: p.id, active: p.active.checked, portals: p.portals.checked, ...Object.fromEntries(Object.entries(p.inputs).map(([k, el]) => [k, el.value])) })),
+      plans: plans.map((p) => ({ id: p.id, active: p.active.checked, ...Object.fromEntries(Object.entries(p.inputs).map(([k, el]) => [k, el.value])) })),
       recommended: (plans.find((p) => p.pick.checked) || {}).id || '', badge: badge.value, showFeatures: show.checked, notReady: notReady.value,
     });
     const stale = () => { publish.disabled = true; preview.replaceChildren(); };

@@ -120,6 +120,6 @@ test('wiring: server functions, rules, screens and version tags are in place', (
   assert.ok(rules.includes('match /settings/benchmark')); assert.equal(/match \/benchmarkMetrics|match \/serverState/.test(rules), false, 'comparison figures and the salt have no rule, so nobody can read them from the app');
   for (const id of ['ai-kind', 'ai-points', 'ai-draft-run', 'ai-draft-text', 'ai-draft-use', 'ai-draft-status', 'bench-optin', 'bench-show', 'bench-status', 'bench-list']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(js.includes("from './gapfix11.mjs?v=gf11-1'") && js.includes('loadBenchmarkSetting(request);') && js.includes("restoreCall('draftSchoolText'") && js.includes("restoreCall('getBenchmark'"));
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2); assert.equal((html.match(/platform\.mjs\?v=batch-111/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2); assert.equal((html.match(/platform\.mjs\?v=batch-111/g) || []).length, 2);
   assert.ok(platform.includes("from './gapfix11.mjs?v=gf11-1'") && platform.includes("button('Hostinger steps'"));
 });

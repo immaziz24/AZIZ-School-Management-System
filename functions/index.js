@@ -8,7 +8,7 @@
 // Deploy with: firebase deploy --only functions
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue, FieldPath, AggregateField } = require('firebase-admin/firestore');
@@ -21,6 +21,7 @@ setGlobalOptions({ region: REGION, maxInstances: 5 });
 initializeApp();
 const db = getFirestore();
 const { makeGate } = require('./gate');
+const quota = require('./quota');
 // Quiet hours for phone notifications (150) and per-school rate limits (108). See gate.js.
 const gate = makeGate({ db, logger });
 const sb = require('./storagebill'); // Storage add-on billing and chargeback (feature 157). See storagebill.js.
@@ -937,8 +938,9 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
   const slips = [];
   const created = [];
   const writes = [];
-  const wantStudent = d.studentLogin !== false;
-  const wantParent = d.parentLogin !== false;
+  const portals = quota.portalsAllowed(billing.exists ? billing.data() : null);
+  const wantStudent = portals && d.studentLogin !== false;
+  const wantParent = portals && d.parentLogin !== false;
   try {
     if (wantStudent) {
       const password = newPassword();
@@ -8700,6 +8702,21 @@ exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () 
 exports.schoolPlanChoose = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const schoolId = await requireOwner(request);
   return planConfigApi.choose(schoolId, request.data, buildQuote);
+});
+// Pricing roadmap, Phase 05. See quota.js.
+const recountOnChange = (collection) => onDocumentWritten({ document: 'schools/{schoolId}/' + collection + '/{id}', memory: '256MiB' }, async (event) => {
+  if (quota.countChanged(event)) await quota.recount(db, event.params.schoolId, Timestamp.now());
+});
+exports.countStudents = recountOnChange('students');
+exports.countStaff = recountOnChange('staff');
+// Lets a student or parent screen say plainly why it is closed. The block itself is in the database rules.
+exports.schoolPortalCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const schoolId = request.data?.schoolId;
+  if (typeof schoolId !== 'string' || !SCHOOL_ID_PATTERN.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  if (!(await db.doc('schools/' + schoolId + '/members/' + request.auth.uid).get()).exists) throw new HttpsError('permission-denied', 'Not a member of this school.');
+  const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
+  return { allowed: quota.portalsAllowed(billing.exists ? billing.data() : null) };
 });
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });

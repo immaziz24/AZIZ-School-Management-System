@@ -48,7 +48,7 @@ test('wiring: the review screen, the rule and the version tags are in place', ()
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const js = read('../public/sign-in.mjs'); const html = read('../public/index.html'); const rules = read('../firestore.rules'); const lib = read('../public/gapfix9.mjs');
   assert.ok(js.includes("from './gapfix9.mjs?v=gf9-1'") && js.includes('showFaceCheck(tools, found.id, uid, url,'));
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2);
   assert.ok(rules.includes('match /settings/faceRefs'));
   assert.ok(lib.includes('@vladmandic/face-api@1.7.15') && !lib.includes('setDoc'), 'the checker is a pinned version and the module saves nothing itself');
   assert.ok(js.includes('if (!viewOnly) showFaceCheck'), 'only the owner sees the face check');

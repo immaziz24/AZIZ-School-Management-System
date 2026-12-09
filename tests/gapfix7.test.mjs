@@ -83,7 +83,7 @@ test('wiring: the risk board, the copied-answers button and the version tags are
   assert.ok(js.includes("document.querySelector('#teacher-similar')"));
   for (const id of ['teacher-similar', 'teacher-similar-status', 'teacher-similar-list']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(html.includes('<th>Suggested next steps</th>'));
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2);
 });
 
 test('138: a room name has a long random part and a safe shape', () => {
@@ -140,5 +140,5 @@ test('138: wiring - the screens, the rules and the backup list are in place', ()
   assert.ok(js.includes("'teacher-homework', 'teacher-live',"));
   assert.ok(rules.includes('match /liveClasses/{liveId}') && rules.includes('function validLive(item)'));
   assert.ok(/BACKUP_COLLECTIONS = \[[^\]]*"liveClasses"/.test(fn), 'live classes are in the nightly backup');
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2);
 });

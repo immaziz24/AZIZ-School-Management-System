@@ -24,7 +24,7 @@ const DEFAULTS = {
   ].map((p, i) => ({
     ...p, portals: p.id !== 'light',
     supportTier: ['Standard', 'Standard', 'Priority', 'Premium'][i],
-    responseTime: ['Within 1 business day', 'Within 1 business day', 'Within 4 business hours', 'Within 2 business hours'][i],
+    responseTime: 'Within 1 business day',
     setupServices: [
       'Standard website template, branding, school profile, first configuration and one remote orientation.',
       'Everything in Light, plus import of your clean student and staff sheets, role setup and two remote training sessions.',
@@ -67,7 +67,7 @@ function cleanDraft(data) {
       const out = { id, name: str(p.name, 60), description: str(p.description, 200), order: whole(p.order), active: p.active === true };
       for (const k of Object.keys(NUMBERS)) out[k] = whole(p[k]);
       for (const [k, max] of Object.entries(TEXTS)) out[k] = str(p[k], max);
-      out.portals = p.portals === true;
+      out.portals = out.id !== 'light'; // Fixed by PRC044; the database rules enforce it.
       return out;
     }),
     recommended: PLAN_IDS.includes(data && data.recommended) ? data.recommended : '',

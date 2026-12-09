@@ -5194,24 +5194,36 @@ importRun.addEventListener('click', async () => {
   if (!tools || tools.busy || !importReady.length) return;
   const request = schoolRequest;
   const ops = importReady;
-  // Plan limit: do not start an import that would pass the student limit of the plan.
-  if (importKind.value === 'students') {
+  // Plan limit (PRC050): the count comes from the server, before the import starts and again before every group of rows.
+  const overLimit = async (adding) => {
+    if (importKind.value !== 'students') return '';
     try {
-      const { doc, getDocFromServer } = firestoreTools;
+      const { doc, getDocFromServer, collection } = firestoreTools;
       const plan = await getDocFromServer(doc(tools.schoolRef, 'billing', 'main'));
       const limit = plan.exists() ? plan.data().studentLimit : undefined;
-      if (typeof limit === 'number' && studentRecords.length + ops.length > limit) {
-        importStatus.textContent = 'Your plan allows ' + limit + ' students and you have ' + studentRecords.length + '. You can add ' + Math.max(0, limit - studentRecords.length)
-          + ' more; remove rows or ask support to raise the limit.';
-        return;
-      }
-    } catch { /* No plan record: no limit to check. */ }
-  }
+      if (typeof limit !== 'number') return '';
+      const { getCountFromServer } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js');
+      const have = (await getCountFromServer(collection(tools.schoolRef, 'students'))).data().count;
+      return have + adding > limit ? 'Your plan allows ' + limit + ' students and you have ' + have + '. You can add ' + Math.max(0, limit - have) + ' more; remove rows or ask support to raise the limit.' : '';
+    } catch { return 'The student limit could not be checked. Check your connection and try again.'; }
+  };
+  tools.busy = true;
+  const refused = await overLimit(ops.length);
+  tools.busy = false;
+  if (refused) { importStatus.textContent = refused; return; }
   tools.busy = true;
   importRun.disabled = true;
   let done = 0;
   try {
     for (let start = 0; start < ops.length; start += IMPORT_BATCH) {
+      const stop = start ? await overLimit(ops.slice(start, start + IMPORT_BATCH).length) : '';
+      if (stop) {
+        tools.busy = false; importReady = [];
+        await loadAcademic(request);
+        document.dispatchEvent(new Event('usage-changed'));
+        if (request === schoolRequest) importStatus.textContent = 'Imported ' + done + ' of ' + ops.length + ', then stopped. ' + stop;
+        return;
+      }
       importStatus.textContent = 'Importing ' + (start + 1) + ' of ' + ops.length + '.';
       await tools.commit(ops.slice(start, start + IMPORT_BATCH));
       done = Math.min(start + IMPORT_BATCH, ops.length);
@@ -11673,6 +11685,17 @@ onAuthStateChanged(auth, async (user) => {
       if (portalFlags.portal === false) {
         status.hidden = false;
         status.textContent = 'The parent and student portal is switched off for now. Please contact the school.';
+        return;
+      }
+      const planAllows = await (async () => {
+        try {
+          const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+          return (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPortalCheck', { timeout: 8000 })({ schoolId: SCHOOL_ID })).data.allowed !== false;
+        } catch { return true; } // The database rules still decide.
+      })();
+      if (!planAllows) {
+        status.hidden = false;
+        status.textContent = 'Student and parent logins are not part of this school\u2019s plan. Please contact the school.';
         return;
       }
       try { const branding = await getDocFromServer(doc(schoolRef, 'settings', 'branding')); schoolLogo = branding.exists() ? branding.data().logo : ''; } catch { schoolLogo = ''; }

@@ -112,5 +112,5 @@ test('wiring: rules, screens, server and audit are in place', () => {
   // 050
   assert.ok(js.includes('Direct PDF download (feature 050)'));
   // tags
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2); assert.ok(js.includes("from './gapfix13.mjs?v=gf13-1'"));
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2); assert.ok(js.includes("from './gapfix13.mjs?v=gf13-1'"));
 });

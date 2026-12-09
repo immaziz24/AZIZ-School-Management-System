@@ -109,7 +109,7 @@ test('wiring: screens, rules, backup list and version tags are in place', () => 
   const js = read('../public/sign-in.mjs'); const html = read('../public/index.html'); const rules = read('../firestore.rules'); const fn = read('../functions/index.js');
   assert.ok(js.includes("from './gapfix10.mjs?v=gf10-1'"));
   for (const id of ['cards-maxdues', 'card-eligibility-class', 'cards-eligibility-list', 'inbox-filter', 'riskboard-filter']) assert.ok(html.includes('id="' + id + '"'), id);
-  assert.equal((html.match(/sign-in\.mjs\?v=batch-117/g) || []).length, 2);
+  assert.equal((html.match(/sign-in\.mjs\?v=batch-142/g) || []).length, 2);
   assert.ok(js.includes('correctionReason(prompt(') && js.includes("'staff-attendance-correction'") && js.includes("'admit-card-override'") && js.includes("'moderate-message'") && js.includes("'risk-review'"));
   assert.ok(js.includes('screenMessage(subject, body)') && js.includes('MESSAGE_DAILY_LIMIT') && js.includes('workloadByTeacher(timetableData)') && js.includes('drawRiskBoard();'));
   assert.ok(rules.includes('match /riskReviews/{studentId}') && rules.includes('function validRiskReview'));
