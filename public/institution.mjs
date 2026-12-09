@@ -7,6 +7,7 @@ import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-18';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
+import { mountAuidCard } from './auid-card.mjs?v=auid-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -153,6 +154,8 @@ function render(mode) {
     if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
   }
   const go = (to, mode) => { current = to; render(mode === 'add' ? 'Students+add' : undefined); };
+  // AZIZ ID (AZIZ One): owners see it at the top of Settings, coaching teachers on their Dashboard.
+  if (!mode && current === (isTeacher ? 'Dashboard' : 'Settings')) mountAuidCard({ inst, call, h, body });
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });

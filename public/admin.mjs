@@ -267,7 +267,7 @@ function closeOnboarding() {
 }
 async function openRegister(draftId) {
   if (!isAdmin()) { toast('Only a platform administrator can register schools.'); location.hash = '#/schools'; return; }
-  const mod = await import('./onboarding.mjs?v=batch-103');
+  const mod = await import('./onboarding.mjs?v=batch-141');
   await mod.mountOnboarding({
     db, app, user: S.user, h, toast, friendly,
     plans: async () => {
@@ -585,19 +585,31 @@ async function viewPlans() {
   setCrumbs('Plans and pricing');
   view().replaceChildren(loading('Loading plans.'));
   await loadPlans();
+  const terms = await import('./plan-terms-admin.mjs?v=terms-1');
+  const config = await import('./plan-config-admin.mjs?v=plans-1');
+  const configBox = h('div', { class: 'card' });
+  const termsBox = h('div', { class: 'card' });
   const rows = S.plans.map((p) => h('tr', {},
     h('td', {}, h('b', {}, p.name), h('div', { class: 'muted' }, p.id), p.active ? null : h('span', { class: 'pill bad' }, 'Inactive')),
     h('td', {}, money(p.monthlyPrice)), h('td', {}, money(p.yearlyPrice)), h('td', {}, money(p.setupFee)),
     h('td', {}, num(p.studentLimit) + ' students, ' + num(p.staffLimit) + ' staff, ' + num(p.storageMb) + ' MB'),
     h('td', { class: 'muted' }, (p.features || []).join(', ') || '-'),
-    h('td', {}, h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await editPlan(p)) await viewPlans(); }) }, 'Edit'),
+    h('td', {}, h('div', { class: 'row' }, FIXED_PLANS.includes(p.id) ? null : h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await editPlan(p)) await viewPlans(); }) }, 'Edit'),
       h('button', { class: 'btn sm', onclick: () => guarded(() => showHistory(p)) }, 'Price history')))));
   view().replaceChildren(
     h('div', { class: 'row' }, h('h2', { style: 'flex:1' }, 'Plans and pricing'), h('button', { class: 'btn gold', onclick: () => guarded(async () => { if (await editPlan(null)) await viewPlans(); }) }, 'Create a plan')),
     h('p', { class: 'muted' }, 'Prices are in rupees. Every price change is kept in the price history. Features are stored with the plan; switching features on and off per plan comes in a later batch.'),
     rows.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Monthly', 'Yearly', 'Setup fee', 'Limits', 'Features', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
-      : h('div', { class: 'empty' }, 'No plans yet. Create your first plan.'));
+      : h('div', { class: 'empty' }, 'No plans yet. Publish the four plans below.'),
+    configBox,
+    termsBox);
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+  const call = (name, data) => httpsCallable(getFunctions(app, 'asia-south1'), name)(data).then((r) => r.data);
+  config.mountPlanConfig({ h, root: configBox, toast, call, onLive: viewPlans });
+  terms.mountPlanTerms({ h, root: termsBox, toast, call });
 }
+
+const FIXED_PLANS = ['light', 'starter', 'elite', 'growth'];
 
 async function editPlan(plan) {
   const v = await formDialog({
@@ -617,6 +629,7 @@ async function editPlan(plan) {
     ],
   });
   if (!v) return false;
+  if (!plan && FIXED_PLANS.includes(v.id)) { toast('Edit Light, Starter, Elite and Growth in "The four plans" box.'); return false; }
   const features = v.features ? v.features.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 40) : [];
   const historyId = newId('H-');
   const batch = writeBatch(db);
@@ -2352,9 +2365,9 @@ async function route() {
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
     else if (name === 'governance') { const m = await import('./governance-admin.mjs?v=m4b9-1'); await m.viewGovernanceTools({ h, show, toast, parts }); }
     else if (name === 'backuptools') { const m = await import('./backup-admin.mjs?v=m4b9-1'); await m.viewBackupTools({ h, show, toast, parts }); }
-    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=m4b9-2'); await m.viewStorageTools({ h, show, toast, parts }); }
+    else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=gf4-1'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
-    else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=m4b9-2'); await m.viewPlanTools({ h, show, toast, parts }); }
+    else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=prc8-1'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
@@ -2365,6 +2378,9 @@ async function route() {
     else if (name === 'school') await viewSchool(decodeURIComponent(parts[1] || ''));
     else if (name === 'owners') await viewOwners();
     else if (name === 'plans') await viewPlans();
+    else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=prc9-1'); await m.viewPricingRevenue({ h, show, toast }); }
+    else if (name === 'addons') { const m = await import('./addons-admin.mjs?v=addons-1'); await m.viewAddons({ h, show, toast, parts }); }
+    else if (name === 'setup') { const m = await import('./setup-admin.mjs?v=setup-1'); await m.viewSetup({ h, show, toast, parts }); }
     else if (name === 'billing') await viewBilling();
     else if (name === 'analytics') await viewAnalytics();
     else if (name === 'notifications') await viewNotifications();

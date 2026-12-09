@@ -7,7 +7,7 @@ const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const STYLE = '.sm-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}.sm-wrap{overflow-x:auto}.sm-wrap table{width:100%;border-collapse:collapse}.sm-wrap th,.sm-wrap td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}'
   + '.sm-card{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}.sm-bar{height:8px;border-radius:4px;background:#ddd;overflow:hidden;min-width:90px}.sm-bar i{display:block;height:100%;background:#1b6b3a}.sm-bad{color:#b3261e}.sm-warn{color:#8a5a00}.sm-ok{color:#1b6b3a}';
-const TABS = [['overview', 'Schools and storage'], ['requests', 'Storage requests'], ['retention', 'Retention (dry run)']];
+const TABS = [['overview', 'Schools and storage'], ['requests', 'Storage requests'], ['addons', 'Add-ons and billing'], ['retention', 'Retention (dry run)']];
 const mbText = (mb) => { const n = Number(mb) || 0; return n >= 1024 ? Math.round((n / 1024) * 100) / 100 + ' GB' : Math.round(n * 100) / 100 + ' MB'; };
 const when = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().replace('T', ' ').slice(0, 16) + ' IST' : 'Never counted');
 const ask = (toast, q) => 'Super Admin action: ' + String(q).replace(/\?$/, '').slice(0, 180);
@@ -21,7 +21,7 @@ export async function viewStorageTools({ h, show, toast, parts }) {
   let tab = parts[1] || 'overview'; if (!TABS.some(([k]) => k === tab)) tab = 'overview';
   const body = h('div', {}); const tabs = h('div', { class: 'sm-row' });
   const go = (k) => { tab = k; draw(); };
-  const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => go(k) }, l))); body.replaceChildren(); ({ overview, requests, retention })[tab]({ h, body, toast, go }); };
+  const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => go(k) }, l))); body.replaceChildren(); ({ overview, requests, addons, retention })[tab]({ h, body, toast, go }); };
   show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Storage tools'), h('p', { class: 'muted' }, 'Counted from the real files in the cloud bucket, once a night and whenever you press Count. Nothing here deletes a file or a record. Every change to a school\'s allowance is written to the audit log with who made it.'), tabs, body));
   draw();
 }
@@ -80,6 +80,48 @@ function requests({ h, body, toast }) {
     try { const r = await call('adminStorageRequestDecide', { requestId: q.id, decision, reason, ...(priceInr ? { priceInr } : {}), ...(reply ? { reply } : {}) }); toast(decision === 'approved' ? 'Approved. New allowance ' + mbText(r.newLimitMb) + (r.invoiced ? ', invoice raised.' : '.') : 'Rejected.'); } catch (e) { toast(failText(e)); } load();
   }
   body.replaceChildren(out); load();
+}
+
+// Storage add-ons (feature 157): extra storage a school pays for every month. Granting raises the allowance and bills the first month; ending lowers it and settles the month.
+function addons({ h, body, toast }) {
+  const out = h('div', {}); const school = h('input', { type: 'text', maxlength: '40', placeholder: 'School id, for example abcd-school' });
+  const rupee = (n) => 'Rs ' + (Number(n) || 0).toLocaleString('en-IN');
+  async function load() {
+    const id = school.value.trim(); if (!id) { out.replaceChildren(h('div', { class: 'muted' }, 'Type a school id and press Show.')); return; }
+    out.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
+    try {
+      const r = await call('adminStorageAddonList', { schoolId: id }); const s = r.summary;
+      const mb = h('input', { type: 'number', min: '1', step: '1', placeholder: 'Extra MB' }); const price = h('input', { type: 'number', min: '0', step: '1', placeholder: 'Rupees per month' }); const note = h('input', { type: 'text', maxlength: '120', placeholder: 'Note (optional)' });
+      out.replaceChildren(
+        h('div', { class: 'sm-card' }, h('b', {}, (r.name || r.schoolId) + ': ' + s.active + ' active add-on(s)'), h('div', {}, mbText(s.mb) + ' extra storage, ' + rupee(s.monthlyInr) + ' a month.' + (s.creditInr ? ' Credit owed back to the school: ' + rupee(s.creditInr) + '.' : '')),
+          h('div', { class: 'muted' }, 'A new add-on raises the school\'s allowance at once and raises an invoice for the rest of this month. On the 1st of every month each active add-on is billed again. Ending one lowers the allowance and charges only the days used.')),
+        h('div', { class: 'sm-card' }, h('b', {}, 'Add an add-on'), h('div', { class: 'sm-row' }, mb, price, note, h('button', { class: 'btn gold', type: 'button', onclick: () => grant(id, mb, price, note) }, 'Add'))),
+        table(h, ['Started', 'Extra storage', 'Price', 'Status', 'Note', ''], r.items.map((a) => [a.startedOn, mbText(a.mb), rupee(a.priceInr) + ' a month',
+          a.status === 'active' ? 'Active' : 'Ended ' + (a.endedOn || '') + (a.creditInr ? ' - credit ' + rupee(a.creditInr) : ''), a.note || '',
+          a.status === 'active' ? h('button', { class: 'btn sm red', type: 'button', onclick: () => end(id, a) }, 'End') : ''])),
+        h('div', { class: 'sm-card' }, h('b', {}, 'Storage ledger'), h('div', { class: 'muted' }, 'Every time extra storage was added or ended, with the school\'s allowance before and after.')),
+        (r.ledger || []).length ? table(h, ['Date', 'Change', 'Extra storage', 'Allowance before', 'Allowance after', 'Money'], r.ledger.map((e) => [e.day, e.kind === 'grant' ? 'Added' : 'Ended', mbText(e.mb), mbText(e.before), mbText(e.after), e.kind === 'grant' ? (e.invoiced ? 'Invoiced ' + rupee(e.invoiced) : 'No charge') : (e.creditInr ? 'Credit ' + rupee(e.creditInr) : '')])) : h('div', { class: 'muted' }, 'No changes recorded yet.'));
+    } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e), ' '), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); }
+  }
+  async function grant(id, mb, price, note) {
+    const m = Number(mb.value); const p = price.value.trim() === '' ? 0 : Number(price.value);
+    if (!Number.isInteger(m) || m < 1 || !Number.isInteger(p) || p < 0) { toast('Type whole numbers: the extra MB (1 or more) and the monthly price in rupees.'); return; }
+    try { const r = await call('adminStorageAddonGrant', { schoolId: id, mb: m, priceInr: p, ...(note.value.trim() ? { note: note.value.trim() } : {}) }); toast('Added. New allowance ' + mbText(r.newLimitMb) + (r.invoiced ? ', invoice raised for ' + rupee(r.invoiced) + '.' : '.')); } catch (e) { toast(failText(e)); } load();
+  }
+  async function end(id, a) {
+    if (!window.confirm('End the ' + mbText(a.mb) + ' add-on? The school\'s allowance goes down by that much and this month is charged only for the days used.')) return;
+    const send = async (confirmBelowUse) => call('adminStorageAddonEnd', { schoolId: id, addonId: a.id, ...(confirmBelowUse ? { confirmBelowUse: true } : {}) });
+    const done = (r) => toast('Ended. Allowance now ' + mbText(r.newLimitMb) + (r.invoiceAction === 'reduce' ? '; this month\'s invoice lowered to ' + rupee(r.newInvoiceAmount) + '.' : r.creditInr ? '; ' + rupee(r.creditInr) + ' is owed back to the school.' : '.'));
+    try { done(await send(false)); } catch (e) {
+      if (e && e.code === 'functions/failed-precondition' && /already uses/.test(String(e.message))) { if (window.confirm(failText(e) + '\n\nEnd it anyway?')) { try { done(await send(true)); } catch (e2) { toast(failText(e2)); } } } else toast(failText(e));
+    } load();
+  }
+  async function billNow() {
+    if (!window.confirm('Bill this month for every active add-on now? A month already billed is skipped, so this is safe to repeat.')) return;
+    try { const r = await call('adminStorageAddonBillNow'); toast(r.month + ': ' + r.created + ' invoice(s) raised, ' + r.skipped + ' skipped.'); } catch (e) { toast(failText(e)); }
+  }
+  school.addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+  body.replaceChildren(h('div', { class: 'sm-row' }, school, h('button', { class: 'btn gold', type: 'button', onclick: load }, 'Show'), h('button', { class: 'btn', type: 'button', onclick: billNow }, 'Bill this month now')), out); load();
 }
 
 function retention({ h, body, toast }) {

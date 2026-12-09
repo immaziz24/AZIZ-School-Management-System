@@ -5,6 +5,15 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
+import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
+import { visitorLine, stillInside, incidentLine, incidentSummary, incidentOrder, deliveryLine, deliverySummary } from './gapfix13.mjs?v=gf13-1';
+import { AI_KINDS, AI_NOT_CONFIGURED, aiErrorText, benchmarkLine, benchmarkErrorText } from './gapfix11.mjs?v=gf11-1';
+import { correctionReason, attendancePercent, admitEligibility, MESSAGE_DAILY_LIMIT, screenMessage, messagesToday, inboxFilterMatch, inboxCounts, RISK_MARKS_MIN, attendanceStats, marksStats, attendanceFigures, marksPercent, weakestSubject, riskSignals, newReview, reviewLabel, reviewDue, reviewFilterMatch, workloadByTeacher, workloadLine } from './gapfix10.mjs?v=gf10-1';
+import { compareFaces, faceVerdictText, cleanRefs } from './gapfix9.mjs?v=gf9-1';
+import { parsePunches, planImport, buildMap, invertMap, validClock, busState, busAgeText, busStateText, mapEmbedUrl, mapLink, driverLink } from './gapfix8.mjs?v=gf8-1';
+import { interventionFor, interventionText, similarPairs, pairLine, liveToken, liveRoom, liveLink, validLive, liveState, liveStateLabel, sortLive } from './gapfix7.mjs?v=gf7-2';
+import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, matchBank, PO_NEXT, needsApproval, poTotal, poSummary, stockMatch,
+  HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
 const auth = getAuth(app);
 // The school comes from the page address (?school=green-valley); without it the original school is used.
@@ -1462,6 +1471,8 @@ async function loadPortal(tools, request) {
     loadPortalAlerts(tools, request, studentId);
     loadPortalEvents(tools, request, studentId);
     loadPortalCoursework(tools, request, studentId);
+    loadPortalLive(tools, request, studentId);
+    loadPortalBus(tools, request, studentId);
     loadPortalLeave(tools, request, studentId);
     portalHome = { att: null, pending: null, avg: null, subjects: null, due: null, today: [], homework: [], upcoming: [], name: '', classId: '', section: '', roll: '', admissionNo: '', photo: '' };
     renderPortalHome();
@@ -1885,6 +1896,7 @@ function addRow(body, cells) {
     tr.append(td);
   }
   body.append(tr);
+  return tr;
 }
 
 function renderAttendanceDetail() {
@@ -2134,8 +2146,9 @@ attForm.addEventListener('submit', async (event) => {
   const correctionCount = writes.filter((write) => write.corrected).length;
   let reason = '';
   if (correctionCount) {
-    reason = (prompt('You are correcting ' + correctionCount + ' saved mark' + (correctionCount === 1 ? '' : 's') + '. Why? (a few words, required)') ?? '').trim().slice(0, 120);
-    if (reason.length < 3) {
+    const asked = correctionReason(prompt('You are correcting ' + correctionCount + ' saved mark' + (correctionCount === 1 ? '' : 's') + '. Why? (a few words, required)'));
+    reason = asked.reason;
+    if (!asked.ok) {
       attMarkStatus.textContent = 'Nothing was saved. A correction needs a reason of at least 3 characters.';
       return;
     }
@@ -2359,6 +2372,7 @@ async function loadStaffAttendance(request) {
     staffReportMonth.value = localToday().slice(0, 7);
     renderStaffSheet();
     renderStaffReport();
+    await loadBiometricSetup(request);
   } catch {
     if (request === schoolRequest) {
       staffAttSection.hidden = false;
@@ -2380,10 +2394,21 @@ staffAttForm.addEventListener('submit', async (event) => {
   if (!tools || tools.busy) return;
   const date = staffAttDate.value;
   const writes = staffSelects().filter((select) => select.value !== '' && select.value !== select.dataset.original)
-    .map((select) => ({ uid: select.dataset.uid, status: select.value }));
+    .map((select) => ({ uid: select.dataset.uid, status: select.value, corrected: select.dataset.original !== '' }));
   if (!writes.length) {
     staffAttStatus.textContent = 'No new or changed attendance to save.';
     return;
+  }
+  // Changing a staff mark that was already saved needs a short reason, kept with the record and in the activity log.
+  const staffCorrections = writes.filter((write) => write.corrected).length;
+  let staffReason = '';
+  if (staffCorrections) {
+    const asked = correctionReason(prompt('You are correcting ' + staffCorrections + ' saved staff mark' + (staffCorrections === 1 ? '' : 's') + '. Why? (a few words, required)'));
+    staffReason = asked.reason;
+    if (!asked.ok) {
+      staffAttStatus.textContent = 'Nothing was saved. A correction needs a reason of at least 3 characters.';
+      return;
+    }
   }
   const request = schoolRequest;
   tools.busy = true;
@@ -2393,11 +2418,12 @@ staffAttForm.addEventListener('submit', async (event) => {
     for (let start = 0; start < writes.length; start += ATTENDANCE_PER_GROUP) {
       staffAttStatus.textContent = 'Saving staff attendance ' + (start + 1) + ' of ' + writes.length + '.';
       const results = await Promise.allSettled(writes.slice(start, start + ATTENDANCE_PER_GROUP)
-        .map(({ uid, status }) => tools.saveStaffAttendance(date, uid, status)));
+        .map(({ uid, status, corrected }) => tools.saveStaffAttendance(date, uid, status, corrected ? staffReason : '')));
       done += results.filter((result) => result.status === 'fulfilled').length;
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
+    if (staffCorrections) await writeAudit(tools.schoolRef, schoolUid, 'staff-attendance-correction', 'staffAttendance', date, staffCorrections + ' corrected: ' + staffReason);
     if (request !== schoolRequest) return;
     tools.busy = false;
     staffAttSave.disabled = false;
@@ -2652,9 +2678,19 @@ async function takeSelfie(ctx) {
     checkinSelfieVideo.srcObject = stream;
     checkinSelfieVideo.hidden = false;
     await checkinSelfieVideo.play();
-    for (let count = 3; count >= 1; count--) {
-      checkinStatus.textContent = 'Look at the camera. Taking the photo in ' + count + '.';
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Basic movement check (feature 131): a few small frames are compared while the countdown runs. It only adds a note for the reviewer.
+    const sampler = document.createElement('canvas');
+    sampler.width = 32;
+    sampler.height = 32;
+    const samplerContext = sampler.getContext('2d', { willReadFrequently: true });
+    const frames = [];
+    for (let step = 0; step < MOTION_FRAMES; step++) {
+      checkinStatus.textContent = 'Look at the camera and move your head a little. Taking the photo in ' + Math.ceil((MOTION_FRAMES - step) / 2) + '.';
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (checkinSelfieVideo.videoWidth > 0) {
+        samplerContext.drawImage(checkinSelfieVideo, 0, 0, 32, 32);
+        frames.push(greyFrame(samplerContext.getImageData(0, 0, 32, 32).data));
+      }
     }
     const side = Math.min(checkinSelfieVideo.videoWidth, checkinSelfieVideo.videoHeight);
     if (!(side > 0)) throw new Error('camera not ready');
@@ -2670,7 +2706,7 @@ async function takeSelfie(ctx) {
     context.fillText(schoolDay(ctx.loc) + ' ' + schoolTime(ctx.loc).slice(0, 5), 4, 195);
     for (const quality of [0.6, 0.45, 0.3]) {
       const photo = canvas.toDataURL('image/jpeg', quality);
-      if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= 38000) return photo;
+      if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= 38000) { const motion = motionScore(frames); return { photo, motion, liveness: livenessVerdict(motion) }; }
     }
     throw new Error('photo too large');
   } finally {
@@ -2723,15 +2759,15 @@ async function attemptCheckin(kind) {
     const day = schoolDay(ctx.loc);
     const id = day + '_' + ctx.uid + '_' + kind;
     if (ctx.loc.selfieRequired) {
-      let photo;
+      let taken;
       try {
-        photo = await takeSelfie(ctx);
+        taken = await takeSelfie(ctx);
       } catch {
         if (request === schoolRequest) checkinStatus.textContent = 'Could not take the selfie. Allow camera access for this site and try again. If the camera does not work, use Missed Check-in to tell the principal.';
         return;
       }
       checkinStatus.textContent = 'Saving your selfie.';
-      await setDoc(doc(ctx.schoolRef, 'staffSelfies', id), { staffUid: ctx.uid, date: day, kind, photo, at: serverTimestamp() });
+      await setDoc(doc(ctx.schoolRef, 'staffSelfies', id), { staffUid: ctx.uid, date: day, kind, photo: taken.photo, motion: taken.motion, liveness: taken.liveness, at: serverTimestamp() });
     }
     await setDoc(doc(ctx.schoolRef, 'staffCheckins', id),
       { staffUid: ctx.uid, date: day, kind, at: serverTimestamp(), lat: latitude, lng: longitude, accuracy: Math.round(accuracy * 10) / 10, status: 'verified',
@@ -2871,7 +2907,11 @@ async function renderCheckins() {
               image.alt = 'Selfie at ' + kind;
               image.width = 100;
               image.height = 100;
-              button.replaceWith(image);
+              const note = document.createElement('small');
+              note.textContent = ' ' + livenessNote(photo.data().liveness);
+              if (photo.data().liveness === 'still') note.style.color = '#b3261e';
+              button.replaceWith(image, note);
+              if (!viewOnly) showFaceCheck(tools, found.id, uid, url, note.parentNode ?? selfieCell);
             } else button.replaceWith(document.createTextNode('No ' + kind + ' selfie'));
           } catch {
             button.disabled = false;
@@ -4918,19 +4958,23 @@ async function printStudentCard(kind, mode = 'print') {
     const minimum = Number(document.querySelector('#cards-minpercent').value);
     const override = document.querySelector('#cards-override').checked;
     const activeYear = examData.years.find((item) => item.data().status === 'active');
+    const maxDues = document.querySelector('#cards-maxdues').value;
     try {
-      const marks = (await tools.attendanceOfStudent(cardsStudent.value)).docs.map((item) => item.data())
-        .filter((mark) => mark.yearId === activeYear.id && mark.status !== 'leave');
+      const marks = (await tools.attendanceOfStudent(cardsStudent.value)).docs.map((item) => item.data()).filter((mark) => mark.yearId === activeYear.id);
       if (request !== schoolRequest) return;
-      const percent = marks.length ? Math.round(marks.filter((mark) => mark.status !== 'absent').length / marks.length * 1000) / 10 : null;
-      if (percent !== null && Number.isFinite(minimum) && percent < minimum && !override) {
-        cardsStatus.textContent = 'Attendance is ' + percent + '%, below the minimum of ' + minimum
-          + '%. Tick "Print anyway" if the student is allowed to sit the exams.';
+      const percent = attendancePercent(marks);
+      const placed = placementData.enrollments.map((item) => item.data()).find((item) => item.studentId === cardsStudent.value && item.yearId === activeYear.id);
+      const balance = placed ? feeSummaryFor(cardsStudent.value, activeYear.id, placed.classId).balance : 0;
+      const verdict = admitEligibility({ percent, minPercent: minimum, balance, maxDues });
+      if (!verdict.eligible && !override) {
+        cardsStatus.textContent = verdict.reasons.join('. ') + '. Tick "Print anyway" if the student is allowed to sit the exams.';
         return;
       }
-      cardsStatus.textContent = percent === null ? 'No attendance is marked for this student yet.' : 'Attendance this year: ' + percent + '%.';
+      if (!verdict.eligible) await writeAudit(tools.schoolRef, schoolUid, 'admit-card-override', 'students', cardsStudent.value, verdict.reasons.join('; '));
+      cardsStatus.textContent = (percent === null ? 'No attendance is marked for this student yet.' : 'Attendance this year: ' + percent + '%.')
+        + (verdict.eligible ? '' : ' Printed anyway (recorded in the activity log).');
     } catch {
-      cardsStatus.textContent = 'Could not check attendance. Try again.';
+      cardsStatus.textContent = 'Could not check attendance or fees. Try again.';
       return;
     }
   }
@@ -5150,24 +5194,36 @@ importRun.addEventListener('click', async () => {
   if (!tools || tools.busy || !importReady.length) return;
   const request = schoolRequest;
   const ops = importReady;
-  // Plan limit: do not start an import that would pass the student limit of the plan.
-  if (importKind.value === 'students') {
+  // Plan limit (PRC050): the count comes from the server, before the import starts and again before every group of rows.
+  const overLimit = async (adding) => {
+    if (importKind.value !== 'students') return '';
     try {
-      const { doc, getDocFromServer } = firestoreTools;
+      const { doc, getDocFromServer, collection } = firestoreTools;
       const plan = await getDocFromServer(doc(tools.schoolRef, 'billing', 'main'));
       const limit = plan.exists() ? plan.data().studentLimit : undefined;
-      if (typeof limit === 'number' && studentRecords.length + ops.length > limit) {
-        importStatus.textContent = 'Your plan allows ' + limit + ' students and you have ' + studentRecords.length + '. You can add ' + Math.max(0, limit - studentRecords.length)
-          + ' more; remove rows or ask support to raise the limit.';
-        return;
-      }
-    } catch { /* No plan record: no limit to check. */ }
-  }
+      if (typeof limit !== 'number') return '';
+      const { getCountFromServer } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js');
+      const have = (await getCountFromServer(collection(tools.schoolRef, 'students'))).data().count;
+      return have + adding > limit ? 'Your plan allows ' + limit + ' students and you have ' + have + '. You can add ' + Math.max(0, limit - have) + ' more; remove rows or ask support to raise the limit.' : '';
+    } catch { return 'The student limit could not be checked. Check your connection and try again.'; }
+  };
+  tools.busy = true;
+  const refused = await overLimit(ops.length);
+  tools.busy = false;
+  if (refused) { importStatus.textContent = refused; return; }
   tools.busy = true;
   importRun.disabled = true;
   let done = 0;
   try {
     for (let start = 0; start < ops.length; start += IMPORT_BATCH) {
+      const stop = start ? await overLimit(ops.slice(start, start + IMPORT_BATCH).length) : '';
+      if (stop) {
+        tools.busy = false; importReady = [];
+        await loadAcademic(request);
+        document.dispatchEvent(new Event('usage-changed'));
+        if (request === schoolRequest) importStatus.textContent = 'Imported ' + done + ' of ' + ops.length + ', then stopped. ' + stop;
+        return;
+      }
       importStatus.textContent = 'Importing ' + (start + 1) + ' of ' + ops.length + '.';
       await tools.commit(ops.slice(start, start + IMPORT_BATCH));
       done = Math.min(start + IMPORT_BATCH, ops.length);
@@ -5858,10 +5914,10 @@ document.addEventListener('mod-open', (event) => {
 // Owner can change any saved record in these lists. Records that keep their number (like a payment receipt)
 // are not here: the rules only allow a payment to be voided, never edited.
 const NO_EDIT = new Set(['messages', 'enquiries', 'eventRegistrations', 'activityMembers', 'scholarshipApps', 'consentForms',
-  'hostelStays', 'canteenPlans', 'bookReservations', 'questionBank', 'onlineTests', 'pickupPeople']);
+  'hostelStays', 'canteenPlans', 'bookReservations', 'questionBank', 'onlineTests', 'pickupPeople', 'hostelVisitors', 'hostelIncidents']);
 const KEEP_ID = new Set(['routes', 'activities', 'inventory', 'expenses', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound',
   'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'alumni', 'ptmSlots', 'storageRecords', 'scholarships',
-  'hostelRooms', 'canteenMenu', 'workflowRules']);
+  'hostelRooms', 'canteenMenu', 'workflowRules', 'budgets', 'purchaseOrders']);
 function ownerList(cfg) {
   const section = document.querySelector('#' + cfg.id);
   const status = document.querySelector('#' + cfg.id + '-status');
@@ -5926,11 +5982,11 @@ function ownerList(cfg) {
     if (form && cfg.prepare) cfg.prepare(form, api.items);
     cfg.summary?.(api.items);
     list.replaceChildren();
-    for (const record of [...api.items].sort(cfg.sort ?? ((a, b) => a.id.localeCompare(b.id)))) {
+    for (const record of [...api.items].filter((entry) => !cfg.filter || cfg.filter(entry.data())).sort(cfg.sort ?? ((a, b) => a.id.localeCompare(b.id)))) {
       const item = document.createElement('li');
       item.textContent = cfg.line(record.data(), record) + ' ';
       for (const extra of cfg.extra?.(record, act) ?? []) item.append(extra, ' ');
-      if (form && !NO_EDIT.has(cfg.collection) && !cfg.noEdit) {
+      if (form && !NO_EDIT.has(cfg.collection) && !cfg.noEdit && !cfg.isLocked?.(record.data())) {
         const editButton = document.createElement('button');
         editButton.type = 'button';
         editButton.textContent = 'Edit';
@@ -6275,6 +6331,92 @@ document.querySelector('#expenses-csv').addEventListener('click', () => {
       .map((record) => [record.data().date, record.data().category, record.data().amount, record.data().note ?? '', record.data().vendor ?? '',
         PAY_MODE[record.data().payMode] ?? '', record.data().status ?? 'approved'])]);
 });
+
+// Budgets (feature 149): a monthly budget per expense category, shown against what the Expenses list says was spent.
+lists.budgets = ownerList({
+  id: 'budgets', collection: 'budgets', empty: 'No budgets yet.', saved: 'Budget saved.', lazy: true,
+  sort: (a, b) => b.data().month.localeCompare(a.data().month) || a.data().category.localeCompare(b.data().category),
+  prepare: (form) => { if (!form.elements.namedItem('month').value) form.elements.namedItem('month').value = localToday().slice(0, 7); },
+  build: (fields, items) => {
+    const amount = wholeNumber(fields, 'amount');
+    const month = text(fields, 'month');
+    if (!text(fields, 'category') || !/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month) || !(amount >= 1)) return { error: 'Enter the category, the month and the budget in whole rupees.' };
+    if (items.some((record) => record.data().month === month && record.data().category.trim().toLowerCase() === text(fields, 'category').toLowerCase())) {
+      return { error: 'There is already a budget for that category and month. Edit it instead.' };
+    }
+    return { id: newId('BG'), data: { category: text(fields, 'category'), month, amount, ...optional(fields, 'note') } };
+  },
+  line: (item) => {
+    const now = budgetStatus(item, (lists.expenses?.items ?? []).map((record) => record.data()));
+    return item.month + ' - ' + item.category + ' - budget ' + rupees(item.amount) + ', spent ' + rupees(now.spent) + ' (' + now.percent + '%)'
+      + (now.state === 'over' ? ' - OVER BUDGET by ' + rupees(-now.left) : now.state === 'near' ? ' - NEARLY USED, ' + rupees(now.left) + ' left' : ' - ' + rupees(now.left) + ' left')
+      + (item.note ? ' (' + item.note + ')' : '');
+  },
+});
+document.querySelector('#budgets').addEventListener('mod-open', async () => { await lists.budgets.ensure(); lists.budgets.render(); });
+document.querySelector('#budgets-match').addEventListener('click', () => {
+  const status = document.querySelector('#budgets-match-status');
+  const out = document.querySelector('#budgets-match-list');
+  out.replaceChildren();
+  const { rows, bad } = parseBankLines(document.querySelector('#budgets-bank').value);
+  if (!rows.length) { status.textContent = 'No usable bank lines. Each line needs a date and an amount, for example: 2026-12-05, Electricity board, 8400.'; return; }
+  const result = matchBank(rows, lists.expenses.items.map((record) => record.data()));
+  status.textContent = result.matched.length + ' matched, ' + result.unmatchedBank.length + ' bank line(s) with no expense, ' + result.unmatchedExpenses.length
+    + ' expense(s) in that period not seen in the bank' + (bad.length ? ', ' + bad.length + ' line(s) could not be read' : '') + '.';
+  for (const m of result.matched) listItem(out, 'MATCHED - ' + m.bank.date + ' ' + m.bank.description + ' ' + rupees(m.bank.amount) + ' = expense ' + m.expense.date + ' ' + m.expense.category + (m.gap ? ' (' + m.gap + ' day apart)' : ''));
+  for (const b of result.unmatchedBank) listItem(out, 'NOT IN EXPENSES - ' + b.date + ' ' + b.description + ' ' + rupees(b.amount) + '. Add it in Expenses.');
+  for (const e of result.unmatchedExpenses) listItem(out, 'NOT IN BANK - ' + e.date + ' ' + e.category + ' ' + rupees(e.amount) + (e.vendor ? ' to ' + e.vendor : '') + ' (' + (PAY_MODE[e.payMode] ?? 'how paid not stated') + ')');
+  for (const line of bad) listItem(out, 'COULD NOT READ - ' + line);
+});
+
+// Purchase orders (feature 120): draft, ordered, received. Receiving can add to inventory stock and record the cost as an expense.
+lists.purchaseorders = ownerList({
+  id: 'purchaseorders', collection: 'purchaseOrders', empty: 'No purchase orders yet.', saved: 'Order saved.', lazy: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.id.localeCompare(a.id),
+  isLocked: (item) => item.status !== 'draft',
+  canRemove: (record) => ['draft', 'cancelled'].includes(record.data().status),
+  prepare: (form, items) => {
+    const list = document.querySelector('#purchaseorders-vendors');
+    list.replaceChildren();
+    for (const record of lists.vendors?.items ?? []) { const option = document.createElement('option'); option.value = record.data().name; list.append(option); }
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    const sum = poSummary(items.map((record) => record.data()));
+    document.querySelector('#purchaseorders-total').textContent = sum.open + ' open order(s) worth ' + rupees(sum.openValue) + '. Received so far: ' + rupees(sum.received) + '.';
+  },
+  build: (fields) => {
+    const quantity = wholeNumber(fields, 'quantity');
+    const rate = wholeNumber(fields, 'rate');
+    if (!text(fields, 'vendor') || !text(fields, 'item') || !(quantity >= 1) || !(rate >= 0) || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Enter the vendor, the item, a whole quantity, the price each in whole rupees and the date.' };
+    return { id: newId('PO'), data: { vendor: text(fields, 'vendor'), item: text(fields, 'item'), quantity, rate, date: text(fields, 'date'), status: 'draft', ...optional(fields, 'note') } };
+  },
+  line: (item, record) => record.id + ' - ' + item.date + ' - ' + item.vendor + ' - ' + item.item + ' x ' + item.quantity + ' at ' + rupees(item.rate) + ' = ' + rupees(poTotal(item))
+    + ' - ' + item.status.toUpperCase() + (item.receivedOn ? ' ' + item.receivedOn : '') + (item.note ? ' (' + item.note + ')' : ''),
+  extra: (record, act) => {
+    if (viewOnly) return [];
+    const item = record.data();
+    return PO_NEXT[item.status].map((next) => actionButton(next === 'ordered' ? (item.status === 'awaiting' ? 'Approve and order' : needsApproval(approvalRules(), 'purchaseOrder', poTotal(item)) ? 'Send for approval' : 'Mark ordered') : next === 'received' ? 'Mark received' : item.status === 'awaiting' ? 'Reject order' : 'Cancel order', async () => {
+      if (next === 'cancelled' && !confirm(item.status === 'awaiting' ? 'Reject this order?' : 'Cancel this order?')) return;
+      // An approval rule (feature 156): a large order waits for the owner before it goes to the vendor.
+      const target = next === 'ordered' && item.status === 'draft' && needsApproval(approvalRules(), 'purchaseOrder', poTotal(item)) ? 'awaiting' : next;
+      const updated = { ...item, status: target, ...(next === 'received' ? { receivedOn: localToday() } : {}) };
+      if (next !== 'received') { act(() => academic.save('purchaseOrders', record.id, updated), target === 'awaiting' ? 'Sent for approval.' : 'Order updated.'); return; }
+      const stock = stockMatch((lists.inventory?.items ?? []).map((r) => ({ id: r.id, data: r.data() })), item.item);
+      const addStock = stock && confirm('Add ' + item.quantity + ' to the stock of "' + stock.data.name + '" in Inventory?');
+      const addExpense = poTotal(item) >= 1 && confirm('Record ' + rupees(poTotal(item)) + ' to ' + item.vendor + ' as an expense?');
+      act(async () => {
+        await academic.save('purchaseOrders', record.id, updated);
+        if (addStock) await academic.save('inventory', stock.id, { ...stock.data, quantity: Math.min(1000000, stock.data.quantity + item.quantity) });
+        if (addExpense) {
+          await academic.save('expenses', newId('EX'), { date: localToday(), category: 'Purchases', amount: poTotal(item), vendor: item.vendor, note: 'Purchase order ' + record.id,
+            ...(poTotal(item) >= approvalThreshold() ? { status: 'pending' } : {}) });
+        }
+        if (addStock) lists.inventory.load(schoolRequest);
+        if (addExpense) lists.expenses.load(schoolRequest);
+      }, 'Order received' + (addStock ? ', stock updated' : '') + (addExpense ? ', expense recorded' : '') + '.');
+    }));
+  },
+});
+document.querySelector('#purchaseorders').addEventListener('mod-open', async () => { await lists.vendors.ensure(); lists.purchaseorders.render(); });
 
 let storagePlanMb = null;
 lists.storage = ownerList({
@@ -6941,6 +7083,78 @@ lists.hostelstays = ownerList({
   },
 });
 
+// Hostel visitors (feature 144): who came to see a boarder, and who is still inside.
+const boarders = () => {
+  const staying = new Set((lists.hostelstays?.items ?? []).filter((record) => record.data().status === 'staying').map((record) => record.data().studentId));
+  return activeStudents().filter((record) => staying.has(record.id));
+};
+lists.hostelvisitors = ownerList({
+  id: 'hostelvisitors', collection: 'hostelVisitors', empty: 'No visitors recorded yet.', saved: 'Visit saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.data().timeIn.localeCompare(a.data().timeIn),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), boarders(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    if (!form.elements.namedItem('timeIn').value) form.elements.namedItem('timeIn').value = nowTime();
+    const inside = stillInside(items.map((record) => record.data()));
+    document.querySelector('#hostelvisitors-inside').textContent = inside.length ? inside.length + ' visitor(s) still inside: ' + inside.map((v) => v.visitor + ' (' + v.studentName + ')').join(', ') + '.' : 'No visitor is inside now.';
+  },
+  build: (fields) => {
+    const student = pickedStudent(fields);
+    if (!student || !text(fields, 'visitor') || !DATE_TEXT.test(text(fields, 'date')) || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(text(fields, 'timeIn'))) return { error: 'Choose the boarder and write the visitor, the date and the time in.' };
+    return { id: newId('HV'), data: { studentId: student.id, studentName: student.data().name, visitor: text(fields, 'visitor'), ...optional(fields, 'relation'), date: text(fields, 'date'), timeIn: text(fields, 'timeIn'), ...optional(fields, 'note') } };
+  },
+  line: visitorLine,
+  extra: (record, act) => (record.data().timeOut || viewOnly) ? [] : [actionButton('Visitor left', () => act(() => academic.save('hostelVisitors', record.id, { ...record.data(), timeOut: nowTime() }), 'Marked as left.'))],
+});
+document.querySelector('#hostelvisitors').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelvisitors.render(); });
+
+// Hostel incidents (feature 144): health, discipline, safety and property, open until the owner resolves them.
+lists.hostelincidents = ownerList({
+  id: 'hostelincidents', collection: 'hostelIncidents', empty: 'No incidents recorded.', saved: 'Incident saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => incidentOrder(a.data(), b.data()),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), boarders(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    document.querySelector('#hostelincidents-summary').textContent = incidentSummary(items.map((record) => record.data()));
+  },
+  build: (fields) => {
+    const student = pickedStudent(fields);
+    if (!student || !text(fields, 'detail') || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Choose the boarder, the date, and write what happened.' };
+    return { id: newId('HI'), data: { studentId: student.id, studentName: student.data().name, date: text(fields, 'date'), kind: text(fields, 'kind') || 'other', detail: text(fields, 'detail'), status: 'open' } };
+  },
+  line: incidentLine,
+  extra: (record, act) => {
+    if (record.data().status === 'resolved' || viewOnly) return [];
+    return [actionButton('Resolve', () => {
+      const action = (prompt('What was done? (optional)') ?? '').trim().slice(0, 200);
+      return act(() => academic.save('hostelIncidents', record.id, { ...record.data(), status: 'resolved', resolvedOn: localToday(), ...(action ? { action } : {}) }), 'Marked as resolved.');
+    })];
+  },
+});
+document.querySelector('#hostelincidents').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelincidents.render(); });
+
+// Feature 150: what happened to each notice or fee reminder sent to family phones.
+async function loadPushLog(request) {
+  const status = document.querySelector('#pushlog-status'); const list = document.querySelector('#pushlog-list');
+  if (!academic || viewOnly) return;
+  status.textContent = 'Loading.';
+  try {
+    const { collection, query, orderBy, limit, getDocsFromServer } = firestoreTools;
+    const found = await getDocsFromServer(query(collection(academic.schoolRef, 'pushLog'), orderBy('atMs', 'desc'), limit(30)));
+    if (request !== schoolRequest) return;
+    list.replaceChildren();
+    const entries = found.docs.map((record) => record.data());
+    for (const entry of entries) listItem(list, deliveryLine(entry));
+    status.textContent = deliverySummary(entries);
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load the delivery list.'; }
+}
+function showPushLog(request) {
+  const section = document.querySelector('#pushlog'); if (!section || viewOnly) return;
+  section.hidden = false;
+  section.addEventListener('mod-open', () => loadPushLog(schoolRequest));
+  document.querySelector('#pushlog-refresh').onclick = () => loadPushLog(schoolRequest);
+}
+
 // Canteen (feature 145).
 lists.canteenmenu = ownerList({
   id: 'canteenmenu', collection: 'canteenMenu', empty: 'No menu items yet.', saved: 'Menu item saved.',
@@ -6950,10 +7164,32 @@ lists.canteenmenu = ownerList({
     if (!DAY_ORDER.includes(text(fields, 'day')) || !MEAL_ORDER.includes(text(fields, 'meal')) || !text(fields, 'items') || (price !== undefined && !(price >= 0))) {
       return { error: 'Choose the day and the meal, enter the items, and a whole-rupee price if any.' };
     }
-    return { id: newId('CM'), data: { day: text(fields, 'day'), meal: text(fields, 'meal'), items: text(fields, 'items'), ...(price === undefined ? {} : { price }) } };
+    const stock = text(fields, 'stock') ? wholeNumber(fields, 'stock') : undefined;
+    if (stock !== undefined && !(stock >= 0 && stock <= 100000)) return { error: 'Stock must be a whole number of portions.' };
+    const diet = ['veg', 'egg', 'non-veg', 'vegan', 'jain'].includes(text(fields, 'diet')) ? { diet: text(fields, 'diet') } : {};
+    return { id: newId('CM'), data: { day: text(fields, 'day'), meal: text(fields, 'meal'), items: text(fields, 'items'), ...(price === undefined ? {} : { price }),
+      ...diet, ...optional(fields, 'allergens'), ...(stock === undefined ? {} : { stock }) } };
   },
-  line: (item) => item.day + ' ' + item.meal + ': ' + item.items + (item.price !== undefined ? ' - ' + rupees(item.price) : ''),
+  prepare: () => {},
+  line: (item) => {
+    const clash = lists.canteenplans?.loaded ? dietIssues(lists.canteenplans.items.map((record) => record.data()), item) : [];
+    return item.day + ' ' + item.meal + ': ' + item.items + (item.price !== undefined ? ' - ' + rupees(item.price) : '')
+      + (item.diet ? ' - ' + item.diet : '') + (item.allergens ? ' - contains ' + item.allergens : '')
+      + (item.stock !== undefined ? ' - ' + item.stock + ' in stock' + (stockState(item) === 'out' ? ' - OUT OF STOCK' : stockState(item) === 'low' ? ' - LOW STOCK' : '') : '')
+      + (clash.length ? ' - DO NOT SERVE: ' + clash.join(', ') : '');
+  },
+  extra: (record, act) => {
+    if (viewOnly || record.data().stock === undefined) return [];
+    return [['Add stock', 1], ['Served', -1]].map(([label, sign]) => actionButton(label, () => {
+      const amount = Number(prompt(label + ': how many portions?') ?? '');
+      if (!Number.isInteger(amount) || amount < 1) return;
+      const stock = record.data().stock + sign * amount;
+      if (stock < 0 || stock > 100000) { document.querySelector('#canteenmenu-status').textContent = 'That would take the stock below zero or too high.'; return; }
+      act(() => academic.save('canteenMenu', record.id, { ...record.data(), stock }), 'Stock updated.');
+    }));
+  },
 });
+document.querySelector('#canteenmenu').addEventListener('mod-open', async () => { await lists.canteenplans.ensure(); lists.canteenmenu.render(); });
 lists.canteenplans = ownerList({
   id: 'canteenplans', collection: 'canteenPlans', empty: 'No meal plans yet.', saved: 'Meal plan added.', noEdit: true,
   sort: (a, b) => (b.data().active === true) - (a.data().active === true) || a.data().studentName.localeCompare(b.data().studentName),
@@ -6965,11 +7201,88 @@ lists.canteenplans = ownerList({
     const student = pickedStudent(fields);
     const fee = wholeNumber(fields, 'monthlyFee');
     if (!student || !text(fields, 'plan') || !(fee >= 0) || !DATE_TEXT.test(text(fields, 'from'))) return { error: 'Choose the student, name the plan, and enter the fee in whole rupees.' };
-    return { id: newId('CP'), data: { studentId: student.id, studentName: student.data().name, plan: text(fields, 'plan'), monthlyFee: fee, from: text(fields, 'from'), active: true } };
+    return { id: newId('CP'), data: { studentId: student.id, studentName: student.data().name, plan: text(fields, 'plan'), monthlyFee: fee, from: text(fields, 'from'), active: true,
+      ...(['veg', 'egg', 'non-veg', 'vegan', 'jain'].includes(text(fields, 'diet')) ? { diet: text(fields, 'diet') } : {}), ...optional(fields, 'allergy') } };
   },
-  line: (item) => item.studentName + ' - ' + item.plan + ' - ' + rupees(item.monthlyFee) + ' a month - from ' + item.from + (item.active ? '' : ' - STOPPED'),
+  line: (item) => item.studentName + ' - ' + item.plan + ' - ' + rupees(item.monthlyFee) + ' a month - from ' + item.from + (item.diet ? ' - ' + item.diet : '')
+    + (item.allergy ? ' - allergy: ' + item.allergy : '') + (item.active ? '' : ' - STOPPED'),
   extra: (record, act) => viewOnly ? [] : [actionButton(record.data().active ? 'Stop plan' : 'Restart plan',
     () => act(() => academic.save('canteenPlans', record.id, { ...record.data(), active: !record.data().active }), 'Updated.'))],
+});
+
+// Prepaid canteen balance (feature 145): a ledger of money added and purchases. A balance is worked out from the entries, never typed in.
+lists.canteenwallet = ownerList({
+  id: 'canteenwallet', collection: 'canteenWallet', empty: 'No entries yet.', saved: 'Entry saved.', noEdit: true, noRemove: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || b.id.localeCompare(a.id),
+  prepare: (form, items) => {
+    fillSelect(form.elements.namedItem('studentId'), activeStudents(), studentOption);
+    if (!form.elements.namedItem('date').value) form.elements.namedItem('date').value = localToday();
+    const box = document.querySelector('#canteenwallet-balances');
+    box.replaceChildren();
+    for (const row of walletBalances(items.map((record) => record.data()))) listItem(box, row.studentName + ' - ' + rupees(row.balance) + (row.balance < 50 ? ' - LOW BALANCE' : ''));
+  },
+  build: (fields, items) => {
+    const student = pickedStudent(fields);
+    const amount = wholeNumber(fields, 'amount');
+    const kind = text(fields, 'kind');
+    if (!student || !['topup', 'spend'].includes(kind) || !(amount >= 1 && amount <= 1000000) || !DATE_TEXT.test(text(fields, 'date'))) return { error: 'Choose the student, the entry, a whole-rupee amount and the date.' };
+    const have = balanceOf(items.map((record) => record.data()), student.id);
+    if (kind === 'spend' && amount > have) return { error: student.data().name + ' has only ' + rupees(have) + ' on the card. Add money first.' };
+    return { id: newId('CW'), data: { studentId: student.id, studentName: student.data().name, kind, amount, date: text(fields, 'date'), ...optional(fields, 'note') } };
+  },
+  line: (item) => item.date + ' - ' + item.studentName + ' - ' + (item.kind === 'topup' ? 'added ' : 'purchase ') + rupees(item.amount) + (item.note ? ' (' + item.note + ')' : ''),
+});
+
+// Hostel roll call and meals (feature 144): one mark per boarder, per date, per roll or meal.
+lists.hostelattendance = ownerList({
+  id: 'hostelattendance', collection: 'hostelAttendance', empty: 'No roll call marked yet.', saved: 'Marked.', noEdit: true,
+  sort: (a, b) => b.data().date.localeCompare(a.data().date) || HOSTEL_SESSIONS.indexOf(a.data().kind) - HOSTEL_SESSIONS.indexOf(b.data().kind) || a.data().studentName.localeCompare(b.data().studentName),
+  prepare: (form, items) => {
+    const staying = new Set((lists.hostelstays?.items ?? []).filter((record) => record.data().status === 'staying').map((record) => record.data().studentId));
+    fillSelect(form.elements.namedItem('studentId'), activeStudents().filter((record) => staying.has(record.id)), studentOption);
+    const date = form.elements.namedItem('date');
+    if (!date.value) date.value = localToday();
+    const sums = rollSummary(items.map((record) => record.data()), date.value);
+    document.querySelector('#hostelattendance-summary').textContent = date.value + ': ' + HOSTEL_SESSIONS.map((name) => name + ' '
+      + sums[name].present + ' present' + (sums[name].absent ? ', ' + sums[name].absent + ' absent' : '') + (sums[name].leave ? ', ' + sums[name].leave + ' on leave' : '')).join('; ') + '.';
+  },
+  build: (fields, items) => {
+    const student = pickedStudent(fields);
+    const stay = (lists.hostelstays?.items ?? []).find((record) => record.data().studentId === text(fields, 'studentId') && record.data().status === 'staying');
+    const kind = text(fields, 'kind');
+    const status = text(fields, 'status');
+    if (!student || !stay || !HOSTEL_SESSIONS.includes(kind) || !['present', 'absent', 'leave'].includes(status) || !DATE_TEXT.test(text(fields, 'date'))) {
+      return { error: 'Choose the date, the roll or meal, a boarder and the status.' };
+    }
+    const same = items.find((record) => record.data().studentId === student.id && record.data().date === text(fields, 'date') && record.data().kind === kind);
+    return { id: same ? same.id : newId('HA'), data: { studentId: student.id, studentName: student.data().name, roomId: stay.data().roomId, date: text(fields, 'date'), kind, status } };
+  },
+  line: (item) => item.date + ' - ' + item.kind + ' - ' + item.studentName + ' - ' + item.status.toUpperCase(),
+  extra: (record, act) => viewOnly ? [] : ['present', 'absent', 'leave'].filter((status) => status !== record.data().status)
+    .map((status) => actionButton(status === 'leave' ? 'On leave' : status[0].toUpperCase() + status.slice(1), () => act(() => academic.save('hostelAttendance', record.id, { ...record.data(), status }), 'Updated.'))),
+});
+document.querySelector('#hostelattendance').addEventListener('mod-open', async () => { await lists.hostelstays.ensure(); lists.hostelattendance.render(); });
+document.querySelector('#hostelattendance-form').elements.namedItem('date').addEventListener('change', () => lists.hostelattendance.render());
+document.querySelector('#hostelattendance-all').addEventListener('click', async () => {
+  const tools = academic;
+  const form = document.querySelector('#hostelattendance-form');
+  const status = document.querySelector('#hostelattendance-status');
+  const date = form.elements.namedItem('date').value;
+  const kind = form.elements.namedItem('kind').value;
+  if (!tools || tools.busy || viewOnly) return;
+  if (!DATE_TEXT.test(date) || !HOSTEL_SESSIONS.includes(kind)) { status.textContent = 'Choose the date and the roll or meal first.'; return; }
+  const todo = unmarkedBoarders((lists.hostelstays?.items ?? []).map((record) => record.data()), lists.hostelattendance.items.map((record) => record.data()), date, kind);
+  if (!todo.length) { status.textContent = 'Every boarder already has a mark for ' + kind + ' on ' + date + '.'; return; }
+  const request = schoolRequest;
+  tools.busy = true;
+  try {
+    for (const stay of todo) await tools.save('hostelAttendance', newId('HA'), { studentId: stay.studentId, studentName: stay.studentName, roomId: stay.roomId, date, kind, status: 'present' });
+    tools.busy = false;
+    await lists.hostelattendance.load(request);
+    if (request === schoolRequest) status.textContent = 'Marked ' + todo.length + ' boarder(s) present for ' + kind + ' on ' + date + '. Change the ones who are absent or on leave.';
+  } catch {
+    if (request === schoolRequest) status.textContent = 'That did not work. Some marks may be saved; check the list and try again.';
+  } finally { tools.busy = false; }
 });
 
 // Book reservations (feature 137): a waiting list per book, first come first served.
@@ -7014,11 +7327,13 @@ lists.workflowrules = ownerList({
   build: (fields) => {
     const over = wholeNumber(fields, 'over');
     if (!text(fields, 'name') || !(over >= 1 && over <= 100000000)) return { error: 'Name the rule and enter the amount in whole rupees.' };
-    return { id: newId('WR'), data: { name: text(fields, 'name'), over, kind: 'expense' } };
+    const kind = text(fields, 'kind') === 'purchaseOrder' ? 'purchaseOrder' : 'expense';
+    return { id: newId('WR'), data: { name: text(fields, 'name'), over, kind, active: fields.get('active') === 'on' || fields.get('active') === true, ...optional(fields, 'note') } };
   },
-  line: (item) => item.name + ' - an expense of ' + rupees(item.over) + ' or more waits for approval',
+  line: (item) => item.name + ' - ' + (item.kind === 'purchaseOrder' ? 'a purchase order' : 'an expense') + ' of ' + rupees(item.over) + ' or more waits for approval' + (item.active === false ? ' (RULE OFF)' : '') + (item.note ? ' (' + item.note + ')' : ''),
 });
-const approvalThreshold = () => Math.min(...(lists.workflowrules?.items ?? []).map((record) => record.data()).filter((rule) => rule.kind === 'expense').map((rule) => rule.over), Infinity);
+const approvalRules = () => (lists.workflowrules?.items ?? []).map((record) => record.data());
+const approvalThreshold = (kind = 'expense') => Math.min(...approvalRules().filter((rule) => rule.kind === kind && rule.active !== false).map((rule) => rule.over), Infinity);
 
 // Question bank and online tests (feature 139).
 lists.questionbank = ownerList({
@@ -7409,6 +7724,47 @@ const riskBody = document.querySelector('#riskboard-body');
 const riskClasses = document.querySelector('#riskboard-classes');
 const riskStatus = document.querySelector('#riskboard-status');
 let riskRows = [];
+let riskReviewMap = new Map();
+// The risk table: students with a signal, each with a review state and buttons to start a follow-up or close it with a note.
+function drawRiskBoard() {
+  riskBody.replaceChildren();
+  const filter = document.querySelector('#riskboard-filter')?.value ?? 'all';
+  const today = localToday();
+  const flagged = riskRows.filter((row) => row.signals.length).sort((a, b) => b.signals.length - a.signals.length || (a.attPct ?? 101) - (b.attPct ?? 101));
+  for (const row of flagged) {
+    const review = riskReviewMap.get(row.id);
+    if (!reviewFilterMatch(review, filter, today)) continue;
+    const tr = addRow(riskBody, [row.name, row.classId ? nameOfClass(row.classId) : '-', percentText(row.attPct), percentText(row.marksPct), row.overdue ? rupees(row.overdue) : '-',
+      (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; '), row.advice || '-',
+      reviewLabel(review, today, row.signals) + (review ? ' - ' + review.note : '')]);
+    const actions = document.createElement('td');
+    if (!viewOnly) {
+      for (const [status, label] of [['following', review?.status === 'following' ? 'Update follow-up' : 'Start follow-up'], ['resolved', 'Mark resolved']]) {
+        if (review?.status === status && status === 'resolved') continue;
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = label;
+        button.addEventListener('click', () => saveRiskReview(row, status));
+        actions.append(button, ' ');
+      }
+    }
+    tr.append(actions);
+  }
+}
+async function saveRiskReview(row, status) {
+  const note = prompt(status === 'following' ? 'What will you do, and with whom? (a few words, required)' : 'How was it resolved? (a few words, required)');
+  if (note === null) return;
+  const review = newReview({ status, note, today: localToday(), by: schoolUid });
+  if (!review) { riskStatus.textContent = 'Nothing was saved. Add a note of at least 3 characters.'; return; }
+  try {
+    const { doc, setDoc } = firestoreTools;
+    await setDoc(doc(academic.schoolRef, 'riskReviews', row.id), review);
+    riskReviewMap.set(row.id, review);
+    await writeAudit(academic.schoolRef, schoolUid, 'risk-review', 'students', row.id, status + ': ' + review.note);
+    drawRiskBoard();
+    riskStatus.textContent = status === 'following' ? 'Follow-up saved. It is due again on ' + review.followUp + '.' : 'Marked resolved.';
+  } catch { riskStatus.textContent = 'Could not save the review. Try again.'; }
+}
+document.querySelector('#riskboard-filter')?.addEventListener('change', () => { if (riskRows.length) drawRiskBoard(); });
 const percentText = (value) => value === null ? 'not enough data' : Math.round(value) + '%';
 document.querySelector('#riskboard-run').addEventListener('click', async () => {
   const request = schoolRequest;
@@ -7419,47 +7775,29 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
     const { collection, getDocsFromServer, query, where } = firestoreTools;
     const since = addDays(localToday(), -30);
     const middle = addDays(localToday(), -15);
-    const [attendance, marks] = await Promise.all([
+    const [attendance, marks, reviewDocs] = await Promise.all([
       getDocsFromServer(query(collection(academic.schoolRef, 'attendance'), where('date', '>=', since))),
       getDocsFromServer(query(collection(academic.schoolRef, 'marks'), where('yearId', '==', year.id))),
+      getDocsFromServer(collection(academic.schoolRef, 'riskReviews')).catch(() => ({ docs: [] })),
     ]);
     if (request !== schoolRequest) return;
     const classOf = new Map(placementData.enrollments.filter((record) => record.data().yearId === year.id).map((record) => [record.data().studentId, record.data().classId]));
-    const att = new Map();
-    for (const record of attendance.docs) {
-      const item = record.data();
-      const entry = att.get(item.studentId) ?? { all: 0, here: 0, early: 0, earlyHere: 0, late: 0, lateHere: 0 };
-      const here = item.status === 'absent' ? 0 : 1;
-      entry.all += 1; entry.here += here;
-      if (item.date < middle) { entry.early += 1; entry.earlyHere += here; } else { entry.late += 1; entry.lateHere += here; }
-      att.set(item.studentId, entry);
-    }
-    const score = new Map();
-    for (const record of marks.docs) {
-      const item = record.data();
-      if (item.draft === true) continue;
-      const entry = score.get(item.studentId) ?? { got: 0, max: 0 };
-      entry.got += item.score; entry.max += item.maxMarks;
-      score.set(item.studentId, entry);
-    }
+    riskReviewMap = new Map(reviewDocs.docs.map((record) => [record.id, record.data()]));
+    const att = attendanceStats(attendance.docs.map((record) => record.data()), middle);
+    const score = marksStats(marks.docs.map((record) => record.data()));
     const haveFees = feeData.structures.length > 0;
     const students = studentRecords.filter((record) => record.data().status === 'active');
     riskRows = [];
     const byClass = new Map();
     for (const record of students) {
       const classId = classOf.get(record.id) ?? '';
-      const a = att.get(record.id);
-      const attPct = a && a.all >= 5 ? a.here / a.all * 100 : null;
-      const trend = a && a.early >= 3 && a.late >= 3 ? a.lateHere / a.late * 100 - a.earlyHere / a.early * 100 : null;
+      const { attPct, trend } = attendanceFigures(att.get(record.id));
       const s = score.get(record.id);
-      const marksPct = s && s.max > 0 ? s.got / s.max * 100 : null;
+      const marksPct = marksPercent(s);
       const overdue = haveFees && classId ? feeSummaryFor(record.id, year.id, classId).overdue : 0;
-      const signals = [];
-      if (attPct !== null && attPct < 75) signals.push('attendance below 75%');
-      if (trend !== null && trend <= -20 && !(attPct !== null && attPct < 75)) signals.push('attendance falling');
-      if (marksPct !== null && marksPct < 40) signals.push('exam average below 40%');
-      if (overdue > 0) signals.push('fees overdue ' + rupees(overdue));
-      riskRows.push({ id: record.id, name: record.data().name, classId, attPct, marksPct, overdue, signals });
+      const signals = riskSignals({ attPct, trend, marksPct, overdue }, rupees);
+      const weakSubject = marksPct !== null && marksPct < RISK_MARKS_MIN && weakestSubject(s) ? rbSubjectName(weakestSubject(s)) : '';
+      riskRows.push({ id: record.id, name: record.data().name, classId, attPct, marksPct, overdue, signals, advice: interventionText({ attPct, trend, marksPct, overdue, weakSubject }) });
       const group = byClass.get(classId) ?? { n: 0, att: [], marks: [], overdueCount: 0 };
       group.n += 1;
       if (attPct !== null) group.att.push(attPct);
@@ -7467,19 +7805,16 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
       if (overdue > 0) group.overdueCount += 1;
       byClass.set(classId, group);
     }
-    riskBody.replaceChildren();
-    const flagged = riskRows.filter((row) => row.signals.length).sort((a, b) => b.signals.length - a.signals.length || (a.attPct ?? 101) - (b.attPct ?? 101));
-    for (const row of flagged) {
-      addRow(riskBody, [row.name, row.classId ? nameOfClass(row.classId) : '-', percentText(row.attPct), percentText(row.marksPct), row.overdue ? rupees(row.overdue) : '-',
-        (row.signals.length >= 2 ? 'HIGH: ' : 'Watch: ') + row.signals.join('; ')]);
-    }
+    const flagged = riskRows.filter((row) => row.signals.length);
+    drawRiskBoard();
     riskClasses.replaceChildren();
     const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     for (const [classId, group] of [...byClass].sort((a, b) => nameOfClass(a[0]).localeCompare(nameOfClass(b[0])))) {
       if (group.n < 5) { addRow(riskClasses, [classId ? nameOfClass(classId) : 'Not placed', group.n, 'hidden', 'hidden', 'hidden']); continue; }
       addRow(riskClasses, [classId ? nameOfClass(classId) : 'Not placed', group.n, percentText(average(group.att)), percentText(average(group.marks)), Math.round(group.overdueCount / group.n * 100) + '% of students']);
     }
-    riskStatus.textContent = flagged.length ? flagged.length + ' of ' + students.length + ' active students show a signal.' : 'No student shows a signal in the last 30 days.'
+    const dueCount = flagged.filter((row) => reviewDue(riskReviewMap.get(row.id), localToday())).length;
+    riskStatus.textContent = (flagged.length ? flagged.length + ' of ' + students.length + ' active students show a signal.' + (dueCount ? ' ' + dueCount + ' follow-up' + (dueCount === 1 ? ' is' : 's are') + ' due.' : '') : 'No student shows a signal in the last 30 days.')
       + (haveFees ? '' : ' Fee data was not loaded, so fees are not part of this check.');
   } catch {
     if (request === schoolRequest) riskStatus.textContent = 'Could not analyse. Try again.';
@@ -7487,9 +7822,10 @@ document.querySelector('#riskboard-run').addEventListener('click', async () => {
 });
 document.querySelector('#riskboard-csv').addEventListener('click', () => {
   if (!riskRows.length) { riskStatus.textContent = 'Press Analyse first.'; return; }
-  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals'],
+  downloadCsv('student-risk', [['Student', 'Class', 'Attendance 30 days %', 'Exam average %', 'Fees overdue', 'Signals', 'Suggested next steps', 'Review'],
     ...riskRows.filter((row) => row.signals.length).map((row) => [row.name, row.classId ? nameOfClass(row.classId) : '', row.attPct === null ? '' : Math.round(row.attPct),
-      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; ')])]);
+      row.marksPct === null ? '' : Math.round(row.marksPct), row.overdue, row.signals.join('; '), row.advice || '',
+      reviewLabel(riskReviewMap.get(row.id), localToday(), row.signals) + (riskReviewMap.get(row.id) ? ' - ' + riskReviewMap.get(row.id).note : '')])]);
 });
 
 // ---------- Batch 64 ----------
@@ -7837,6 +8173,7 @@ function refreshAttention() {
     [count(lists.complaints, (item) => item.status === 'escalated'), 'escalated complaint(s)'],
     [count(lists.complaints, complaintOverdue), 'complaint(s) past the date to answer'],
     [count(lists.expenses, (item) => item.status === 'pending'), 'expense(s) waiting for approval'],
+    [count(lists.purchaseorders, (item) => item.status === 'awaiting'), 'purchase order(s) waiting for approval'],
     [count(lists.scholarshipapps, (item) => item.status === 'applied'), 'scholarship application(s) waiting for a decision'],
     [count(lists.lostfound, (item) => item.status === 'open'), 'lost and found item(s) still open'],
     [count(lists.syllabus, (item) => item.status !== 'Done'), 'syllabus chapter(s) not finished'],
@@ -8064,7 +8401,20 @@ lists.payroll = ownerList({
   },
   line: (item) => item.month + ' - ' + staffLabel(item.staffUid) + ' - net ' + rupees(item.basic + item.allowances - item.deductions)
     + ' (basic ' + rupees(item.basic) + ', allowances ' + rupees(item.allowances) + ', deductions ' + rupees(item.deductions) + ')'
-    + (item.paidOn ? ' - paid ' + item.paidOn : ' - NOT PAID') + (item.note ? ' (' + item.note + ')' : ''),
+    + (item.paidOn ? ' - paid ' + item.paidOn : ' - NOT PAID') + (item.locked ? ' - LOCKED' : '') + (item.note ? ' (' + item.note + ')' : ''),
+  isLocked: (item) => item.locked === true,
+  canRemove: (record) => record.data().locked !== true,
+  summary: (items) => {
+    const runs = document.querySelector('#payroll-runs');
+    runs.replaceChildren();
+    for (const run of payRunSummary(items.map((record) => record.data()))) {
+      listItem(runs, run.month + ': ' + run.count + ' record(s), net ' + rupees(run.net) + ' - '
+        + (run.state === 'locked' ? 'LOCKED' : run.state === 'part-locked' ? 'PART LOCKED (' + run.locked + ' of ' + run.count + ')' : 'open')
+        + (run.unpaid ? ' - ' + run.unpaid + ' not marked paid' : ''));
+    }
+    const month = document.querySelector('#payroll-lock-month');
+    if (!month.value) month.value = localToday().slice(0, 7);
+  },
   extra: (record) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -8073,6 +8423,35 @@ lists.payroll = ownerList({
     return [button];
   },
 });
+
+// Lock or unlock a whole month's pay run (feature 134). The rules refuse any change to a locked record, so this is not only a screen.
+async function setPayRun(lock) {
+  const tools = academic;
+  const status = document.querySelector('#payroll-status');
+  const month = document.querySelector('#payroll-lock-month').value;
+  if (!tools || tools.busy || viewOnly) return;
+  if (!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month)) { status.textContent = 'Choose the month first.'; return; }
+  const data = lists.payroll.items.map((record) => record.data());
+  const changed = lock ? lockPayRun(data, month, localToday()) : unlockPayRun(data, month);
+  if (!changed.length) { status.textContent = lock ? 'Nothing to lock: no open salary records for ' + month + '.' : 'Nothing to unlock for ' + month + '.'; return; }
+  const unpaid = changed.filter((item) => !item.paidOn).length;
+  if (lock && unpaid && !confirm(unpaid + ' of ' + changed.length + ' record(s) are not marked paid. Lock them anyway?')) return;
+  if (!confirm(lock ? 'Lock the ' + month + ' pay run (' + changed.length + ' records)? They cannot be changed or removed until you unlock the month.'
+    : 'Unlock the ' + month + ' pay run (' + changed.length + ' records)? This is written in the audit log.')) return;
+  const request = schoolRequest;
+  tools.busy = true;
+  try {
+    for (const item of changed) await tools.save('payroll', item.staffUid + '_' + item.month, item);
+    tools.busy = false;
+    await writeAudit(tools.schoolRef, schoolUid, lock ? 'payroll-lock' : 'payroll-unlock', 'payroll', month, changed.length + ' record(s)');
+    await lists.payroll.load(request);
+    if (request === schoolRequest) status.textContent = (lock ? 'Locked ' : 'Unlocked ') + changed.length + ' record(s) for ' + month + '.';
+  } catch {
+    if (request === schoolRequest) status.textContent = 'That did not work. Check what is locked and try again.';
+  } finally { tools.busy = false; }
+}
+document.querySelector('#payroll-lock').addEventListener('click', () => setPayRun(true));
+document.querySelector('#payroll-unlock').addEventListener('click', () => setPayRun(false));
 
 // Income tax estimate (new regime, 4% cess). Taxable yearly pay = (basic + allowances) x 12 minus the Rs 75,000 standard deduction.
 // Slabs: up to 4 lakh nil, then 5%, 10%, 15%, 20%, 25% each 4 lakh, and 30% above 24 lakh. Tax is nil up to 12 lakh taxable,
@@ -8109,6 +8488,8 @@ document.querySelector('#payroll-calc').addEventListener('click', () => {
 
 lists.inbox = ownerList({
   id: 'inbox', collection: 'messages', empty: 'No messages yet.',
+  filter: (item) => inboxFilterMatch(item, document.querySelector('#inbox-filter')?.value ?? 'all'),
+  summary: (items) => { const c = inboxCounts(items.map((record) => record.data())); document.querySelector('#inbox-status').textContent = c.needs + ' waiting for a reply, ' + c.flagged + ' flagged, ' + c.hidden + ' hidden.'; },
   sort: (a, b) => b.data().createdAt.localeCompare(a.data().createdAt) || b.id.localeCompare(a.id),
   line: (item) => (item.mod === 'hidden' ? '[HIDDEN from parent] ' : item.mod === 'flagged' ? '[FLAGGED] ' : '')
     + item.createdAt + ' - ' + nameOfStudent(item.studentId) + ' - ' + item.subject + ': ' + item.body
@@ -8136,7 +8517,10 @@ lists.inbox = ownerList({
           next.mod = mod;
           if (note) next.modNote = note;
         }
-        act(() => academic.save('messages', record.id, next), done);
+        act(async () => {
+          await academic.save('messages', record.id, next);
+          await writeAudit(academic.schoolRef, schoolUid, 'moderate-message', 'messages', record.id, (mod || 'restored') + (next.modNote ? ': ' + next.modNote : ''));
+        }, done);
       });
       return control;
     };
@@ -8323,7 +8707,7 @@ websiteForm.addEventListener('submit', async (event) => {
 
 // Feature switches set by the platform administrator hide the matching modules for every school.
 // This hides them in the app; it does not block the underlying records.
-const FLAG_MODULES = { website: ['website', 'siteextras', 'enquiries'], finance: ['fees', 'payroll', 'expenses', 'finance', 'concessions', 'sales', 'vendors', 'defaulters'],
+const FLAG_MODULES = { website: ['website', 'siteextras', 'enquiries'], finance: ['fees', 'payroll', 'expenses', 'budgets', 'purchaseorders', 'finance', 'concessions', 'sales', 'vendors', 'defaulters'],
   library: ['library'], transport: ['routes', 'riders'] };
 // The platform's switches (platformConfig/flags) plus this school's computed entitlements (schools/<id>/entitlements/main): features that are off for
 // the school's plan, rollout or beta group, or that its override switched off, and which roles may use a feature.
@@ -9832,22 +10216,11 @@ document.querySelector('#defaulters-csv').addEventListener('click', () => {
 });
 
 function renderWorkload() {
-  const byTeacher = new Map();
-  for (const { data } of timetableData) {
-    const name = (data.teacher ?? '').trim() || '(no teacher named)';
-    const entry = byTeacher.get(name) ?? { periods: 0, days: new Map(), classes: new Set() };
-    entry.periods += 1;
-    entry.days.set(data.day, (entry.days.get(data.day) ?? 0) + 1);
-    entry.classes.add(data.className);
-    byTeacher.set(name, entry);
-  }
+  const rows = workloadByTeacher(timetableData);
   workloadList.replaceChildren();
-  for (const [name, entry] of [...byTeacher].sort((a, b) => b[1].periods - a[1].periods || a[0].localeCompare(b[0]))) {
-    listItem(workloadList, name + ' - ' + entry.periods + ' periods a week, busiest day ' + Math.max(...entry.days.values())
-      + ' periods, ' + entry.classes.size + ' classes');
-  }
+  for (const [name, entry] of rows) listItem(workloadList, workloadLine(name, entry));
   workloadSection.hidden = false;
-  workloadStatus.textContent = byTeacher.size ? 'Counted from the timetable.' : 'The timetable is empty, so there is nothing to count yet.';
+  workloadStatus.textContent = rows.length ? 'Counted from the timetable.' : 'The timetable is empty, so there is nothing to count yet.';
 }
 
 const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments', 'eBooks', 'noticeAcks', 'members', 'students', 'academicYears', 'classes', 'sections', 'subjects', 'classSubjects', 'enrollments',
@@ -9855,7 +10228,7 @@ const BACKUP_COLLECTIONS = ['studentHistory', 'storageRecords', 'staffDocuments'
   'timetable', 'homework', 'calendar', 'books', 'loans', 'behaviour', 'visitors', 'substitutions', 'routes', 'transportRiders',
   'activities', 'activityMembers', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffDirectory', 'vendors', 'minutes', 'lostFound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'healthRecords', 'lessonPlans', 'ptmSlots', 'payroll', 'messages',
   'enquiries', 'eventRegistrations', 'familyAccess', 'classTeachers', 'auditLog', 'scholarships', 'scholarshipApps', 'consentForms', 'consentResponses', 'staffProfiles',
-  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'bookReservations', 'workflowRules', 'approvalRequests', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
+  'hostelRooms', 'hostelStays', 'canteenMenu', 'canteenPlans', 'budgets', 'purchaseOrders', 'hostelAttendance', 'hostelVisitors', 'hostelIncidents', 'canteenWallet', 'bookReservations', 'workflowRules', 'approvalRequests', 'riskReviews', 'questionBank', 'onlineTests', 'onlineTestKeys', 'onlineAttempts', 'pickupPeople', 'pickupLogs', 'feeReminders'];
 
 // School data pack: every list as a CSV file inside one ZIP (stored, not compressed) built here in the browser.
 const CRC_TABLE = (() => {
@@ -9918,7 +10291,7 @@ const RESTORE_NAMES = { students: 'Students', payments: 'Fee payments', feeStruc
   classes: 'Classes', sections: 'Sections', subjects: 'Subjects', enrollments: 'Class placements', staffProfiles: 'Staff profiles', staffDirectory: 'Staff contact directory',
   staffDocuments: 'Staff vault records', books: 'Library books', loans: 'Library loans', notices: 'Notices', homework: 'Homework', timetable: 'Timetable', payroll: 'Payroll',
   expenses: 'Expenses', onlineTests: 'Online tests', questionBank: 'Question bank', storageRecords: 'Storage records', inventory: 'Inventory', routes: 'Routes',
-  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', bookReservations: 'Book reservations',
+  hostelRooms: 'Hostel rooms', hostelStays: 'Hostel stays', canteenMenu: 'Canteen menu', canteenPlans: 'Canteen plans', budgets: 'Budgets', purchaseOrders: 'Purchase orders', hostelAttendance: 'Hostel roll call', hostelVisitors: 'Hostel visitors', hostelIncidents: 'Hostel incidents', canteenWallet: 'Canteen prepaid balance', bookReservations: 'Book reservations',
   workflowRules: 'Approval rules', onlineTestKeys: 'Online test answer keys', onlineAttempts: 'Online test attempts', pickupPeople: 'Pickup people', pickupLogs: 'Pickup log',
   studentHistory: 'Student history', rollKeys: 'Roll numbers', staffAttendance: 'Staff attendance', leaveRequests: 'Leave requests', calendar: 'School calendar',
   behaviour: 'Behaviour notes', visitors: 'Visitors', substitutions: 'Substitutions', transportRiders: 'Transport riders', activities: 'Activities', activityMembers: 'Activity members',
@@ -10088,12 +10461,13 @@ const resetInsights = () => {
 
 async function loadOwnerLists(request) {
   const names = ['routes', 'riders', 'activities', 'members', 'substitutions', 'inventory', 'alumni', 'expenses', 'certificates', 'tickets', 'staffdir', 'vendors', 'minutes', 'lostfound', 'concessions', 'achievements', 'complaints', 'assets', 'sales', 'syllabus', 'trainings', 'diary', 'health', 'lessons', 'ptm', 'payroll', 'inbox', 'enquiries', 'eventregs', 'storage', 'vehicles', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
-    'hostelrooms', 'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'workflowrules', 'questionbank', 'onlinetests', 'pickuppeople'];
+    'hostelrooms', 'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'workflowrules', 'questionbank', 'onlinetests', 'pickuppeople',
+    'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet', 'hostelvisitors', 'hostelincidents'];
   // These lists feed no other screen, so they are read only when the owner opens them. The rest are needed at once by the
   // Needs Attention list, fee balances, finance summaries and the staff and activity screens.
   const lazyNames = new Set(['substitutions', 'alumni', 'certificates', 'vendors', 'minutes', 'achievements', 'assets', 'sales', 'trainings',
     'diary', 'health', 'lessons', 'ptm', 'eventregs', 'appraisals', 'scholarships', 'scholarshipapps', 'consents',
-    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople']);
+    'hostelstays', 'canteenmenu', 'canteenplans', 'bookreservations', 'questionbank', 'onlinetests', 'pickuppeople', 'budgets', 'purchaseorders', 'hostelattendance', 'canteenwallet', 'hostelvisitors', 'hostelincidents']);
   vaultSection.hidden = false;
   ebooksSection.hidden = false;
   qrcardsSection.hidden = false;
@@ -10454,6 +10828,7 @@ async function loadPortalMessages(request) {
     const saved = await getDocsFromServer(query(collection(schoolRef, 'messages'), where('createdBy', '==', context.uid)));
     if (request !== schoolRequest || context !== portalMessaging) return;
     portalMessagesList.replaceChildren();
+    context.todayCount = messagesToday(saved.docs.map((record) => record.data()), localToday());
     for (const record of saved.docs.sort((a, b) => b.data().createdAt.localeCompare(a.data().createdAt) || b.id.localeCompare(a.id))) {
       const item = record.data();
       if (item.mod === 'hidden') continue;
@@ -10477,13 +10852,19 @@ messageForm.addEventListener('submit', async (event) => {
     portalMessagesStatus.textContent = 'Enter a subject and a message.';
     return;
   }
+  if ((context.todayCount ?? 0) >= MESSAGE_DAILY_LIMIT) {
+    portalMessagesStatus.textContent = 'You can send up to ' + MESSAGE_DAILY_LIMIT + ' messages a day. Please try again tomorrow.';
+    return;
+  }
   const { doc, setDoc } = firestoreTools;
   const request = schoolRequest;
   context.busy = true;
   portalMessagesStatus.textContent = 'Sending.';
   try {
+    const screened = screenMessage(subject, body);
     await setDoc(doc(context.tools.schoolRef, 'messages', newId('MS')), {
       studentId: context.studentId, subject, body, createdAt: localToday(), createdBy: context.uid,
+      ...(screened.flagged ? { mod: 'flagged', modNote: ('Auto: ' + screened.why).slice(0, 200) } : {}),
     });
     context.busy = false;
     messageForm.reset();
@@ -10507,6 +10888,7 @@ const assessmentSelect = document.querySelector('#assessment-select');
 const assessmentRemove = document.querySelector('#assessment-remove');
 const assessmentScoresForm = document.querySelector('#assessment-scores');
 const assessmentBody = document.querySelector('#assessment-body');
+let teacherSubmissionRows = []; // the submissions on screen, for the similarity review (feature 140)
 let teacherAssessments = []; // records of this teacher's class and subject
 let assessmentRoster = []; // { studentId, sectionName, rollNo, yearId }
 
@@ -10520,6 +10902,7 @@ async function loadTeacherSubmissions(request) {
     const saved = await getDocsFromServer(query(collection(context.schoolRef, 'submissions'), where('classId', '==', context.classId)));
     if (request !== schoolRequest || context !== teacherHomework) return;
     teacherSubmissionsList.replaceChildren();
+    teacherSubmissionRows = saved.docs.map((record) => ({ id: record.id, ...record.data() }));
     for (const record of saved.docs.sort((a, b) => b.data().submittedOn.localeCompare(a.data().submittedOn) || a.id.localeCompare(b.id))) {
       const item = record.data();
       const button = document.createElement('button');
@@ -11188,11 +11571,11 @@ onAuthStateChanged(auth, async (user) => {
 
   schoolStatus.textContent = 'Checking school access.';
   try {
-    const { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
+    const { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
       'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'
     );
     if (request !== schoolRequest) return;
-    firestoreTools = { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, serverTimestamp, setDoc, updateDoc, where };
+    firestoreTools = { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where };
     const schoolRef = doc(getFirestore(app), 'schools', SCHOOL_ID);
     const membership = await getDocFromServer(doc(schoolRef, 'members', user.uid));
     viewerRole = membership.data()?.role ?? '';
@@ -11201,6 +11584,12 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && membership.data().mustChange === true) {
       const changed = await forcePasswordChange(user, doc(schoolRef, 'members', user.uid), updateDoc);
       if (!changed) { status.hidden = true; schoolStatus.textContent = 'You must choose a new password to continue. Sign in again.'; return; }
+    }
+    // AZIZ One: the school's ID for the owner, a teacher's own ID for a teacher (ECO019, ECO025).
+    for (const slot of document.querySelectorAll('.school-auid')) { slot.dataset.token = ''; slot.replaceChildren(); }
+    if (membership.data()?.active === true && ['owner', 'teacher'].includes(viewerRole)) {
+      const root = document.querySelector('#school-auid-' + viewerRole);
+      import('./auid-card.mjs?v=auid-2').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
     }
     // Admission / office staff: the Admission desk only.
     if (membership.data()?.active === true && membership.data().role === 'office') {
@@ -11260,7 +11649,7 @@ onAuthStateChanged(auth, async (user) => {
         .then((found) => found.docs.map((record) => record.id)).catch(() => []);
       const isClassTeacher = myClassIds.length > 0;
       if (request !== schoolRequest) return;
-      for (const id of ['my-attendance', 'leave-request', 'teacher-homework', 'teacher-timetable', 'teacher-calendar', 'teacher-cover',
+      for (const id of ['my-attendance', 'leave-request', 'teacher-homework', 'teacher-live', 'teacher-timetable', 'teacher-calendar', 'teacher-cover',
         'teacher-lessons', 'teacher-notices', 'teacher-submissions', 'teacher-assessments', 'teacher-requests']) document.querySelector('#' + id).hidden = false;
       attMarkSection.hidden = !isClassTeacher;
       teacherStudentLeaveSection.hidden = !isClassTeacher;
@@ -11276,6 +11665,7 @@ onAuthStateChanged(auth, async (user) => {
         loadMyDispute(request, schoolRef, user.uid),
         loadMyLeave(request, schoolRef, user.uid),
         loadTeacherNotices(request, schoolRef, user.uid),
+        loadTeacherLive(request),
         loadTeacherHomework(request),
         loadTeacherMaterials(request),
         loadTeacherTimetable(request, schoolRef, user.uid),
@@ -11295,6 +11685,17 @@ onAuthStateChanged(auth, async (user) => {
       if (portalFlags.portal === false) {
         status.hidden = false;
         status.textContent = 'The parent and student portal is switched off for now. Please contact the school.';
+        return;
+      }
+      const planAllows = await (async () => {
+        try {
+          const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+          return (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPortalCheck', { timeout: 8000 })({ schoolId: SCHOOL_ID })).data.allowed !== false;
+        } catch { return true; } // The database rules still decide.
+      })();
+      if (!planAllows) {
+        status.hidden = false;
+        status.textContent = 'Student and parent logins are not part of this school\u2019s plan. Please contact the school.';
         return;
       }
       try { const branding = await getDocFromServer(doc(schoolRef, 'settings', 'branding')); schoolLogo = branding.exists() ? branding.data().logo : ''; } catch { schoolLogo = ''; }
@@ -11466,8 +11867,8 @@ onAuthStateChanged(auth, async (user) => {
       staffAttendanceOn: (date) => getDocsFromServer(query(collection(schoolRef, 'staffAttendance'), where('date', '==', date))),
       staffAttendanceBetween: (from, to) => getDocsFromServer(query(collection(schoolRef, 'staffAttendance'),
         where('date', '>=', from), where('date', '<=', to))),
-      saveStaffAttendance: (date, uid, status) => setDoc(doc(schoolRef, 'staffAttendance', date + '_' + uid),
-        { staffUid: uid, date, status, markedBy: user.uid }),
+      saveStaffAttendance: (date, uid, status, reason = '') => setDoc(doc(schoolRef, 'staffAttendance', date + '_' + uid),
+        { staffUid: uid, date, status, markedBy: user.uid, ...(reason ? { reason } : {}) }),
       attendanceOn: (date) => getDocsFromServer(query(collection(schoolRef, 'attendance'), where('date', '==', date))),
       attendanceOfStudent: (studentId) => getDocsFromServer(query(collection(schoolRef, 'attendance'), where('studentId', '==', studentId))),
       marksFor: (examId) => getDocsFromServer(query(collection(schoolRef, 'marks'), where('examId', '==', examId))),
@@ -11517,6 +11918,9 @@ onAuthStateChanged(auth, async (user) => {
       if (!superView) startQrScreen();
       startDisputes();
       startHours();
+      loadBusTracking(request);
+      loadBenchmarkSetting(request);
+      showPushLog(request);
       await Promise.allSettled([
         roster.then(() => (request === schoolRequest ? renderLeaveReview() : undefined)),
         roster.then(() => (request === schoolRequest ? loadOwnerLists(request) : undefined)),
@@ -12200,6 +12604,32 @@ document.querySelector('#autorem-save').addEventListener('click', async () => {
     autoRemStatus.textContent = data.on ? 'Saved. Reminders will go out automatically every morning.' : 'Saved. Automatic reminders are off.';
   } catch (error) { autoRemStatus.textContent = 'Could not save (' + (error?.code ?? 'error') + ').'; }
 });
+// Quiet hours for phone notifications (feature 150). The server holds notices and fee reminders sent inside the window.
+const quietStatus = document.querySelector('#quiet-status');
+async function loadQuiet() {
+  if (!academic) return;
+  const request = schoolRequest;
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    const snap = await getDocFromServer(doc(academic.schoolRef, 'settings', 'pushQuiet'));
+    if (request !== schoolRequest) return;
+    const data = snap.exists() ? snap.data() : { on: false, start: '21:00', end: '07:00' };
+    document.querySelector('#quiet-on').checked = data.on === true;
+    document.querySelector('#quiet-start').value = data.start;
+    document.querySelector('#quiet-end').value = data.end;
+    quietStatus.textContent = data.on === true ? 'Quiet hours are ON: ' + data.start + ' to ' + data.end + ' India time.' : 'Quiet hours are off.';
+  } catch { if (request === schoolRequest) quietStatus.textContent = 'Could not load the quiet hours.'; }
+}
+document.querySelector('#feereminders').addEventListener('mod-open', loadQuiet);
+document.querySelector('#quiet-save').addEventListener('click', async () => {
+  if (viewOnly || !academic) { quietStatus.textContent = 'Only the owner can change this.'; return; }
+  const data = { on: document.querySelector('#quiet-on').checked, start: document.querySelector('#quiet-start').value, end: document.querySelector('#quiet-end').value };
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(data.start) || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(data.end) || data.start === data.end) { quietStatus.textContent = 'Choose a start and an end time that are different.'; return; }
+  try {
+    await academic.save('settings', 'pushQuiet', data);
+    quietStatus.textContent = data.on ? 'Saved. Phone notifications are held from ' + data.start + ' to ' + data.end + '.' : 'Saved. Quiet hours are off.';
+  } catch (error) { quietStatus.textContent = 'Could not save (' + (error?.code ?? 'error') + ').'; }
+});
 document.querySelector('#autorem-run').addEventListener('click', async () => {
   if (viewOnly || !academic) { autoRemStatus.textContent = 'Only the owner can do this.'; return; }
   autoRemStatus.textContent = 'Running.';
@@ -12369,3 +12799,349 @@ async function drawBiggest() {
   } catch { if (request === schoolRequest) { biggestList.replaceChildren(); listItem(biggestList, 'Could not load the file list.'); } }
 }
 document.querySelector('#storage').addEventListener('mod-open', drawBiggest);
+
+// Feature 140: answers on the same homework that look copied from each other. A pointer for the teacher, never a verdict.
+document.querySelector('#teacher-similar')?.addEventListener('click', () => {
+  const list = document.querySelector('#teacher-similar-list'); const status = document.querySelector('#teacher-similar-status');
+  list.replaceChildren();
+  if (!teacherSubmissionRows.length) { status.textContent = 'There are no submissions to compare yet.'; return; }
+  const pairs = similarPairs(teacherSubmissionRows);
+  for (const pair of pairs) { const item = document.createElement('li'); item.textContent = pairLine(pair); list.append(item); }
+  status.textContent = pairs.length ? pairs.length + ' pair(s) look alike. Talk to the students before you decide anything: friends often study together.' : 'No two answers look alike. Very short answers (under 8 words) are not compared.';
+});
+
+// Feature 138: live classes. The teacher schedules one for the class; the class's students and parents see it and join with one click.
+const liveRow = (record) => ({ id: record.id, ...record.data() });
+function liveLine(item, nowMs) {
+  const state = liveState(item, nowMs);
+  return liveStateLabel(state) + ' - ' + item.title + ' - ' + item.date + ' at ' + item.start + ' for ' + item.minutes + ' min';
+}
+function liveAnchor(url, text) {
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = text; return a;
+}
+async function loadTeacherLive(request) {
+  const context = teacherHomework;
+  const list = document.querySelector('#teacher-live-list'); const status = document.querySelector('#teacher-live-status');
+  if (!context || !list) return;
+  const { collection, query, where, getDocsFromServer, doc, updateDoc, deleteDoc } = firestoreTools;
+  status.textContent = 'Loading live classes.';
+  try {
+    const found = await getDocsFromServer(query(collection(context.schoolRef, 'liveClasses'), where('classId', '==', context.classId)));
+    if (request !== schoolRequest || context !== teacherHomework) return;
+    const nowMs = Date.now(); list.replaceChildren();
+    for (const item of sortLive(found.docs.map(liveRow), nowMs)) {
+      const li = document.createElement('li'); li.append(liveLine(item, nowMs) + ' ');
+      if (liveState(item, nowMs) !== 'ended') li.append(liveAnchor(item.link, 'Open the class'));
+      if (item.recording) li.append(' ', liveAnchor(item.recording, 'Watch the recording'));
+      if (item.createdBy === context.uid) {
+        const rec = document.createElement('button'); rec.type = 'button'; rec.textContent = item.recording ? 'Change recording link' : 'Add recording link';
+        rec.addEventListener('click', async () => {
+          const link = (prompt('Paste the recording link (https://...):', item.recording ?? '') ?? '').trim();
+          if (!link) return;
+          const check = validLive({ ...item, recording: link });
+          if (!check.ok) { status.textContent = check.errors.recording || 'That link cannot be saved.'; return; }
+          try { await updateDoc(doc(context.schoolRef, 'liveClasses', item.id), { recording: link }); } catch { status.textContent = 'Could not save the link. Try again.'; return; }
+          await loadTeacherLive(request);
+        });
+        const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
+        del.addEventListener('click', async () => {
+          if (!confirm('Delete this live class?')) return;
+          try { await deleteDoc(doc(context.schoolRef, 'liveClasses', item.id)); } catch { status.textContent = 'Could not delete. Try again.'; return; }
+          await loadTeacherLive(request);
+        });
+        li.append(' ', rec, ' ', del);
+      }
+      list.append(li);
+    }
+    status.textContent = found.docs.length ? '' : 'No live classes yet. Schedule one below.';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load live classes. Try again.'; }
+}
+document.querySelector('#live-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const context = teacherHomework; const status = document.querySelector('#teacher-live-status');
+  if (!context || context.busy) { status.textContent = 'You need a class and subject assigned first.'; return; }
+  const f = new FormData(event.currentTarget);
+  const own = String(f.get('link') ?? '').trim();
+  const token = liveToken(crypto.getRandomValues(new Uint8Array(12)));
+  const link = own || liveLink(liveRoom(context.schoolRef.id, token));
+  const check = validLive({ title: f.get('title'), classId: context.classId, date: f.get('date'), start: f.get('start'), minutes: f.get('minutes'), link });
+  if (!check.ok) { status.textContent = Object.values(check.errors)[0]; return; }
+  context.busy = true;
+  try {
+    const { doc, setDoc, serverTimestamp } = firestoreTools;
+    const id = 'L' + Date.now().toString(36) + token.slice(0, 5);
+    await setDoc(doc(context.schoolRef, 'liveClasses', id), { ...check.clean, createdBy: context.uid, at: serverTimestamp() });
+    event.currentTarget.reset(); status.textContent = 'Scheduled. Students and parents of the class can now see it.';
+  } catch { status.textContent = 'Could not schedule the class. Try again.'; } finally { context.busy = false; }
+  await loadTeacherLive(schoolRequest);
+});
+async function loadPortalLive(tools, request, studentId) {
+  const section = document.querySelector('#portal-live'); const list = document.querySelector('#portal-live-list'); const status = document.querySelector('#portal-live-status');
+  if (!section) return;
+  const { schoolRef, collection, getDocsFromServer, query, where } = tools;
+  section.hidden = false; status.textContent = 'Loading live classes.';
+  try {
+    const placements = await getDocsFromServer(query(collection(schoolRef, 'enrollments'), where('studentId', '==', studentId)));
+    const latest = placements.docs.map((record) => record.data()).sort((a, b) => b.yearId.localeCompare(a.yearId))[0];
+    const found = latest ? await getDocsFromServer(query(collection(schoolRef, 'liveClasses'), where('classId', '==', latest.classId))) : { docs: [] };
+    if (request !== schoolRequest) return;
+    const nowMs = Date.now(); list.replaceChildren();
+    for (const item of sortLive(found.docs.map(liveRow), nowMs).slice(0, 20)) {
+      const li = document.createElement('li'); li.append(liveLine(item, nowMs) + ' ');
+      const state = liveState(item, nowMs);
+      if (state !== 'ended') li.append(liveAnchor(item.link, state === 'live' ? 'Join now' : 'Join link (opens when the class starts)'));
+      if (item.recording) li.append(' ', liveAnchor(item.recording, 'Watch the recording'));
+      list.append(li);
+    }
+    status.textContent = list.children.length ? '' : 'No live classes are scheduled for your class.';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load live classes. Try again.'; }
+}
+
+// Feature 126: staff attendance from a fingerprint machine's exported file. AZIZ cannot connect to the machine; the owner uploads the file it exports.
+let biometricPlan = null;
+async function loadBiometricSetup(request) {
+  const section = document.querySelector('#biometric-import'); if (!section) return;
+  const tools = academic; const { getDocFromServer, doc } = firestoreTools;
+  section.hidden = false;
+  let cfg = { map: {}, lateAfter: '09:15' };
+  try { const found = await getDocFromServer(doc(tools.schoolRef, 'settings', 'biometric')); if (found.exists()) cfg = { map: found.data().map ?? {}, lateAfter: found.data().lateAfter ?? '09:15' }; } catch { /* no numbers saved yet */ }
+  if (request !== schoolRequest) return;
+  const numbers = invertMap(cfg.map); const body = document.querySelector('#biometric-map-body'); body.replaceChildren();
+  for (const uid of staffRoster) {
+    const row = document.createElement('tr'); const a = document.createElement('td'); const b = document.createElement('td'); const input = document.createElement('input');
+    a.textContent = teacherName(uid); input.type = 'text'; input.maxLength = 20; input.dataset.uid = uid; input.value = numbers[uid] ?? ''; input.setAttribute('aria-label', 'Machine number for ' + teacherName(uid));
+    b.append(input); row.append(a, b); body.append(row);
+  }
+  document.querySelector('#biometric-late').value = cfg.lateAfter;
+  biometricPlan = null; document.querySelector('#biometric-apply').disabled = true;
+}
+document.querySelector('#biometric-map-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.querySelector('#biometric-status');
+  const built = buildMap([...document.querySelectorAll('#biometric-map-body input')].map((i) => ({ uid: i.dataset.uid, number: i.value })));
+  const late = document.querySelector('#biometric-late').value;
+  if (built.error) { status.textContent = built.error; return; }
+  if (!validClock(late)) { status.textContent = 'Choose the late time.'; return; }
+  try { const { doc, setDoc } = firestoreTools; await setDoc(doc(academic.schoolRef, 'settings', 'biometric'), { map: built.map, lateAfter: late }); status.textContent = 'Saved ' + Object.keys(built.map).length + ' machine number(s).'; }
+  catch { status.textContent = 'Could not save. Try again.'; }
+});
+document.querySelector('#biometric-preview')?.addEventListener('click', async () => {
+  const status = document.querySelector('#biometric-status'); const list = document.querySelector('#biometric-preview-list');
+  const file = document.querySelector('#biometric-file').files?.[0]; list.replaceChildren(); biometricPlan = null; document.querySelector('#biometric-apply').disabled = true;
+  if (!file) { status.textContent = 'Choose the file from the machine first.'; return; }
+  if (file.size > 3 * 1024 * 1024) { status.textContent = 'That file is too large (over 3 MB). Export a shorter date range.'; return; }
+  const built = buildMap([...document.querySelectorAll('#biometric-map-body input')].map((i) => ({ uid: i.dataset.uid, number: i.value })));
+  if (built.error) { status.textContent = built.error; return; }
+  const parsed = parsePunches(await file.text());
+  if (!parsed.rows.length) { status.textContent = 'No punches could be read. Each line needs the machine number, a date and a time.'; return; }
+  const dates = parsed.rows.map((r) => r.date).sort(); const { collection, query, where, getDocsFromServer } = firestoreTools;
+  let existing = new Set();
+  try { const found = await getDocsFromServer(query(collection(academic.schoolRef, 'staffAttendance'), where('date', '>=', dates[0]), where('date', '<=', dates[dates.length - 1]))); existing = new Set(found.docs.map((r) => r.id)); }
+  catch { status.textContent = 'Could not check existing attendance. Try again.'; return; }
+  const plan = planImport({ punches: parsed.rows, map: built.map, lateAfter: document.querySelector('#biometric-late').value, existing, today: localToday() });
+  biometricPlan = plan;
+  const add = (text) => { const li = document.createElement('li'); li.textContent = text; list.append(li); };
+  add(plan.records.filter((r) => r.status === 'present').length + ' day(s) to mark Present, ' + plan.records.filter((r) => r.status === 'late').length + ' to mark Late (first punch after ' + plan.late + ').');
+  if (plan.skipped) add(plan.skipped + ' day(s) already have a record and will not be changed.');
+  if (plan.unknown.length) add('Machine numbers not linked to a teacher (ignored): ' + plan.unknown.join(', ') + '.');
+  if (plan.future) add(plan.future + ' punch(es) dated in the future were ignored.');
+  if (parsed.skipped) add(parsed.skipped + ' line(s) could not be read (header or damaged lines) and were skipped.');
+  add('Nobody is marked absent by this import. Mark absences and leave yourself on the Staff Attendance sheet.');
+  status.textContent = plan.records.length ? 'Check the summary, then press Apply.' : 'Nothing new to apply.';
+  document.querySelector('#biometric-apply').disabled = plan.records.length === 0;
+});
+document.querySelector('#biometric-apply')?.addEventListener('click', async () => {
+  const status = document.querySelector('#biometric-status'); const plan = biometricPlan; const tools = academic;
+  if (!plan || !plan.records.length || !tools || tools.busy) return;
+  tools.busy = true; document.querySelector('#biometric-apply').disabled = true; let done = 0;
+  try {
+    for (let start = 0; start < plan.records.length; start += ATTENDANCE_PER_GROUP) {
+      status.textContent = 'Saving ' + (start + 1) + ' of ' + plan.records.length + '.';
+      const results = await Promise.allSettled(plan.records.slice(start, start + ATTENDANCE_PER_GROUP).map((r) => tools.saveStaffAttendance(r.date, r.uid, r.status)));
+      done += results.filter((r) => r.status === 'fulfilled').length;
+      if (results.some((r) => r.status === 'rejected')) throw new Error('some failed');
+    }
+    status.textContent = 'Done. ' + done + ' day(s) saved to staff attendance.'; biometricPlan = null;
+  } catch { status.textContent = 'Saved ' + done + ' of ' + plan.records.length + '. Some could not be saved (check each teacher is still active). Preview and apply again to finish; saved days are skipped.'; }
+  finally { tools.busy = false; }
+  await renderStaffSheet(); await renderStaffReport();
+});
+
+// Feature 082: bus location. The owner makes a private driver link for each route and sees where each bus is; parents see their own child's bus.
+async function loadBusTracking(request) {
+  const section = document.querySelector('#bus-tracking'); const list = document.querySelector('#bus-list'); const status = document.querySelector('#bus-status');
+  if (!section || !academic) return;
+  const { collection, getDocsFromServer } = firestoreTools;
+  section.hidden = false; status.textContent = 'Loading routes.';
+  try {
+    const [routes, spots] = await Promise.all([academic.list('routes'), getDocsFromServer(collection(academic.schoolRef, 'busLocations')).catch(() => ({ docs: [] }))]);
+    if (request !== schoolRequest) return;
+    const where = new Map(spots.docs.map((r) => [r.id, r.data()])); const nowMs = Date.now(); list.replaceChildren();
+    for (const route of routes.docs) {
+      const r = route.data(); const loc = where.get(route.id); const state = busState(loc, nowMs);
+      const li = document.createElement('li');
+      li.append(r.name + (r.vehicle ? ' (' + r.vehicle + ')' : '') + (r.driver ? ', driver ' + r.driver : '') + ' - ' + busStateText(state) + '. ' + (loc ? busAgeText(loc, nowMs) + ' ' : ''));
+      if (loc && state !== 'off') { const a = document.createElement('a'); a.href = mapLink(loc.lat, loc.lng); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'See on the map'; li.append(a, ' '); }
+      const make = document.createElement('button'); make.type = 'button'; make.textContent = 'Make driver link';
+      const box = document.createElement('div');
+      make.addEventListener('click', async () => {
+        if (!confirm('Make a new driver link for ' + r.name + '? An older link for this route stops working.')) return;
+        make.disabled = true;
+        try {
+          const made = await restoreCall('busKeyCreate', { routeId: route.id });
+          const url = driverLink(location.origin, SCHOOL_ID, route.id, made.key);
+          const input = document.createElement('input'); input.type = 'text'; input.readOnly = true; input.value = url; input.size = 60; input.setAttribute('aria-label', 'Driver link for ' + r.name);
+          const note = document.createElement('p'); note.textContent = 'Send this link to the driver (for example on WhatsApp). It is shown only now. Anyone with it can share the bus position, so do not post it publicly.';
+          box.replaceChildren(input, note); input.select();
+        } catch { status.textContent = 'Could not make the link. Check the functions are deployed and try again.'; }
+        make.disabled = false;
+      });
+      li.append(make, box); list.append(li);
+    }
+    status.textContent = routes.docs.length ? '' : 'Add a transport route first (Transport Routes above).';
+  } catch { if (request === schoolRequest) status.textContent = 'Could not load bus tracking. Try again.'; }
+}
+let busTimer = 0;
+async function loadPortalBus(tools, request, studentId) {
+  const section = document.querySelector('#portal-bus'); const status = document.querySelector('#portal-bus-status'); const view = document.querySelector('#portal-bus-view');
+  if (!section) return;
+  const { schoolRef, getDocFromServer, doc } = tools;
+  clearInterval(busTimer);
+  const refresh = async () => {
+    try {
+      const rider = await getDocFromServer(doc(schoolRef, 'transportRiders', studentId)).catch(() => null);
+      if (!rider || !rider.exists()) { section.hidden = true; clearInterval(busTimer); return; }
+      section.hidden = false;
+      const route = await getDocFromServer(doc(schoolRef, 'routes', rider.data().routeId)).catch(() => null);
+      const found = await getDocFromServer(doc(schoolRef, 'busLocations', rider.data().routeId)).catch(() => null);
+      if (request !== schoolRequest) { clearInterval(busTimer); return; }
+      const loc = found && found.exists() ? found.data() : null; const state = busState(loc, Date.now()); view.replaceChildren();
+      status.textContent = (route && route.exists() ? route.data().name + ': ' : '') + busStateText(state) + '. ' + (loc ? busAgeText(loc, Date.now()) : 'The driver has not shared a position yet.');
+      if (loc && state !== 'off') {
+        const frame = document.createElement('iframe'); frame.src = mapEmbedUrl(loc.lat, loc.lng); frame.title = 'Bus position on the map'; frame.loading = 'lazy'; frame.style.cssText = 'width:100%;height:300px;border:0'; frame.referrerPolicy = 'no-referrer';
+        const a = document.createElement('a'); a.href = mapLink(loc.lat, loc.lng); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open the bigger map';
+        view.append(frame, a);
+      }
+    } catch { if (request === schoolRequest) status.textContent = 'Could not load the bus position. Try again.'; }
+  };
+  await refresh(); busTimer = setInterval(refresh, 30000);
+}
+
+// Feature 131: the owner can pick a teacher's reference photo and see a face check note beside each selfie. Nothing is blocked or saved except the choice of reference photo.
+async function showFaceCheck(tools, selfieId, uid, url, holder) {
+  const { doc, getDocFromServer, setDoc } = firestoreTools;
+  const line = document.createElement('div'); const text = document.createElement('small'); const set = document.createElement('button');
+  set.type = 'button'; set.textContent = 'Use as reference photo'; line.append(text);
+  holder.append(line);
+  let refs = {};
+  try { const found = await getDocFromServer(doc(tools.schoolRef, 'settings', 'faceRefs')); if (found.exists()) refs = cleanRefs(found.data().refs); } catch { /* no reference chosen yet */ }
+  const referenceId = refs[uid];
+  const load = (src) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; });
+  if (!referenceId || referenceId === selfieId) text.textContent = referenceId === selfieId ? 'This is the reference photo for this teacher.' : faceVerdictText('noreference');
+  else {
+    text.textContent = 'Face check running...';
+    try {
+      const reference = await getDocFromServer(doc(tools.schoolRef, 'staffSelfies', referenceId));
+      const refUrl = reference.exists() ? reference.data().photo : '';
+      if (typeof refUrl !== 'string' || !refUrl.startsWith('data:image/jpeg;base64,')) text.textContent = 'The reference photo is no longer saved. Choose a new one.';
+      else { const result = await compareFaces(await load(url), await load(refUrl)); text.textContent = faceVerdictText(result.verdict); if (result.verdict === 'different' || result.verdict === 'noface') text.style.color = '#b3261e'; }
+    } catch { text.textContent = faceVerdictText('unavailable'); }
+  }
+  if (referenceId !== selfieId) {
+    set.addEventListener('click', async () => {
+      if (!confirm('Use this photo as the reference for ' + staffLabel(uid) + '? Make sure it really is them.')) return;
+      set.disabled = true;
+      try { await setDoc(doc(tools.schoolRef, 'settings', 'faceRefs'), { refs: { ...refs, [uid]: selfieId } }); set.replaceWith(document.createTextNode(' Saved as the reference photo.')); }
+      catch { set.disabled = false; text.textContent = 'Could not save. Try again.'; }
+    });
+    line.append(' ', set);
+  }
+}
+
+// Feature 049: check every student of one class for the admit card at once (attendance and fees), so problems show before printing.
+document.querySelector('#card-eligibility-class')?.addEventListener('click', async () => {
+  const list = document.querySelector('#cards-eligibility-list');
+  const year = activeYearRecord(); const tools = academic; const request = schoolRequest;
+  list.replaceChildren();
+  if (!tools || !year) { cardsStatus.textContent = 'Set an active academic year first.'; return; }
+  const own = placementData.enrollments.find((item) => item.data().studentId === cardsStudent.value && item.data().yearId === year.id);
+  if (!own) { cardsStatus.textContent = 'Choose a student who is placed in a class this year.'; return; }
+  const classId = own.data().classId;
+  cardsStatus.textContent = 'Checking the whole class.';
+  try {
+    const { collection, getDocsFromServer, query, where } = firestoreTools;
+    const saved = await getDocsFromServer(query(collection(tools.schoolRef, 'attendance'), where('yearId', '==', year.id), where('classId', '==', classId)));
+    if (request !== schoolRequest) return;
+    const byStudent = new Map();
+    for (const record of saved.docs) { const mark = record.data(); byStudent.set(mark.studentId, [...(byStudent.get(mark.studentId) ?? []), mark]); }
+    const minimum = document.querySelector('#cards-minpercent').value; const maxDues = document.querySelector('#cards-maxdues').value;
+    const rows = [];
+    for (const enrol of placementData.enrollments.filter((item) => item.data().yearId === year.id && item.data().classId === classId)) {
+      const student = studentRecords.find((item) => item.id === enrol.data().studentId)?.data();
+      if (!student || student.status !== 'active') continue;
+      const percent = attendancePercent(byStudent.get(enrol.data().studentId));
+      const balance = feeSummaryFor(enrol.data().studentId, year.id, classId).balance;
+      rows.push({ name: student.name, percent, balance, ...admitEligibility({ percent, minPercent: minimum, balance, maxDues }) });
+    }
+    rows.sort((a, b) => Number(a.eligible) - Number(b.eligible) || a.name.localeCompare(b.name));
+    for (const row of rows) listItem(list, row.name + ' - attendance ' + (row.percent === null ? 'not marked' : row.percent + '%') + ', fees due ' + rupees(row.balance) + ' - ' + (row.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE: ' + row.reasons.join('; ')));
+    const blocked = rows.filter((row) => !row.eligible).length;
+    cardsStatus.textContent = rows.length ? blocked + ' of ' + rows.length + ' students in ' + nameOfClass(classId) + ' are not eligible.' : 'No active students are placed in this class.';
+  } catch { if (request === schoolRequest) cardsStatus.textContent = 'Could not check the class. Try again.'; }
+});
+
+// Feature 098: an optional AI draft for one website box. The owner reads it, edits it, puts it in the box and presses Save. Nothing is published here.
+const aiKind = document.querySelector('#ai-kind');
+if (aiKind) for (const [value, label] of AI_KINDS) { const option = document.createElement('option'); option.value = value; option.textContent = label; aiKind.append(option); }
+document.querySelector('#ai-draft-run')?.addEventListener('click', async () => {
+  const status = document.querySelector('#ai-draft-status'); const box = document.querySelector('#ai-draft-text'); const use = document.querySelector('#ai-draft-use'); const run = document.querySelector('#ai-draft-run');
+  box.hidden = true; use.hidden = true;
+  const points = document.querySelector('#ai-points').value.trim();
+  if (points.length < 10) { status.textContent = 'Type a few facts about your school first (at least 10 letters).'; return; }
+  run.disabled = true; status.textContent = 'Writing a draft.';
+  try {
+    const result = await restoreCall('draftSchoolText', { kind: aiKind.value, points });
+    if (!result.ok) { status.textContent = AI_NOT_CONFIGURED; }
+    else { box.value = result.text; box.hidden = false; use.hidden = false; status.textContent = 'Here is a draft. Read it and fix anything that is not true. Then put it in the box and press Save website content.'; }
+  } catch (error) { status.textContent = aiErrorText(error); }
+  run.disabled = false;
+});
+document.querySelector('#ai-draft-use')?.addEventListener('click', () => {
+  const target = websiteForm.elements.namedItem(aiKind.value); const box = document.querySelector('#ai-draft-text');
+  if (!target || !box.value.trim()) return;
+  if (target.value.trim() && !confirm('The box already has text. Replace it with this draft?')) return;
+  target.value = box.value.slice(0, Number(target.maxLength) > 0 ? Number(target.maxLength) : box.value.length);
+  document.querySelector('#ai-draft-status').textContent = 'Put in the box. Change it to your own words if you like, then press Save website content.';
+  showReadiness();
+});
+
+// Feature 155: opt-in comparison with other schools. The server works out the figures; only your band and the middle of the group come back.
+async function loadBenchmarkSetting(request) {
+  const box = document.querySelector('#bench-optin'); if (!box || !academic) return;
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    const found = await getDocFromServer(doc(academic.schoolRef, 'settings', 'benchmark'));
+    if (request !== schoolRequest) return;
+    box.checked = found.exists() && found.data().optIn === true;
+  } catch { /* not chosen yet */ }
+}
+document.querySelector('#bench-optin')?.addEventListener('change', async (event) => {
+  const box = event.target; const status = document.querySelector('#bench-status'); const wanted = box.checked;
+  if (wanted && !confirm('Include your school in anonymous comparisons? Your attendance and exam averages are worked out and compared only as a group. No other school sees your name or figures.')) { box.checked = false; return; }
+  try {
+    const { doc, setDoc } = firestoreTools;
+    await setDoc(doc(academic.schoolRef, 'settings', 'benchmark'), { optIn: wanted, optedOn: localToday() });
+    await writeAudit(academic.schoolRef, schoolUid, 'benchmark-opt', 'settings', 'benchmark', wanted ? 'joined' : 'left');
+    status.textContent = wanted ? 'Your school is included. Press Show comparison.' : 'Your school is no longer included. Your figures are removed the next time the comparison runs.';
+  } catch { box.checked = !wanted; status.textContent = 'Could not save. Try again.'; }
+});
+document.querySelector('#bench-show')?.addEventListener('click', async () => {
+  const status = document.querySelector('#bench-status'); const list = document.querySelector('#bench-list'); const button = document.querySelector('#bench-show');
+  list.replaceChildren(); button.disabled = true; status.textContent = 'Working out the comparison. This can take a minute.';
+  try {
+    const result = await restoreCall('getBenchmark', {});
+    for (const row of result.rows) listItem(list, benchmarkLine(row, result.minSchools));
+    status.textContent = 'Compared with the schools that have joined. Figures are for the last 30 days (attendance) and this year (exams).';
+  } catch (error) { status.textContent = benchmarkErrorText(error); }
+  button.disabled = false;
+});

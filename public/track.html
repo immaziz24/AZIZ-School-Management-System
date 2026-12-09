@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Share bus location</title>
+<style>
+:root{--black:#111722;--gold:#D6B36A;--ivory:#F5F2E9;--ink:#171717;--mute:#64748B}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--ivory);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:1rem}
+.card{width:100%;max-width:430px;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(17,23,34,.15)}
+.top{background:var(--black);color:var(--gold);padding:1.1rem 1.3rem;border-bottom:3px solid var(--gold)}.top h1{margin:0;font-size:1.2rem}
+.body{padding:1.2rem 1.3rem}button{width:100%;padding:1rem;margin:.4rem 0;border:0;border-radius:10px;font-size:1.1rem;font-weight:700;cursor:pointer}
+#start{background:#21834B;color:#fff}#stop{background:#DC2626;color:#fff}button[disabled]{opacity:.45;cursor:default}
+#state{font-weight:700;margin:.8rem 0}small{color:var(--mute)}
+</style></head><body>
+<main class="card">
+  <div class="top"><h1>Share bus location</h1></div>
+  <div class="body">
+    <p id="where"></p>
+    <button id="start" type="button">Start sharing</button>
+    <button id="stop" type="button" disabled>Stop sharing</button>
+    <p id="state" role="status">Not sharing.</p>
+    <p><small>Keep this page open and the screen on while the bus is moving. Press Stop when the trip ends. Parents of children on this route can see where the bus is while you share. Nothing else on the phone is read.</small></p>
+  </div>
+</main>
+<script type="module" src="track.mjs?v=gf8-1"></script>
+</body></html>
