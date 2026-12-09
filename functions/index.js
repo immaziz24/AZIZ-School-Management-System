@@ -8718,6 +8718,19 @@ exports.schoolPortalCheck = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asy
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   return { allowed: quota.portalsAllowed(billing.exists ? billing.data() : null) };
 });
+// Pricing roadmap, Phase 06. See setup.js.
+const setup = require('./setup');
+const setupApi = setup.makeSetupApi({ db, requirePlatformAdmin, adminAudit, today, now: () => Timestamp.now(), HttpsError });
+exports.adminSetupList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.list(request));
+exports.adminSetupGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.get(request));
+exports.adminSetupSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => setupApi.save(request));
+// A new support ticket gets its first-reply deadline and, for Priority and Premium plans, high priority.
+exports.ticketDeadline = onDocumentCreated({ document: 'supportTickets/{ticketId}', memory: '256MiB' }, async (event) => {
+  const ticket = event.data?.data();
+  if (!ticket || ticket.dueOn) return;
+  const billing = await db.doc('schools/' + ticket.schoolId + '/billing/main').get();
+  await event.data.ref.update(setup.ticketDeadline(billing.exists ? billing.data().plan : '', ticket.createdOn, today()));
+});
 exports.planConfigApply = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 60 }, async () => { await planConfigApi.applyDue(); });
 const auidApi = require('./auidapi').makeAuidApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now() });
 exports.institutionAuidGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => auidApi.get(request));
