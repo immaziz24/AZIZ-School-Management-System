@@ -185,7 +185,20 @@ test('wiring: callables, gateway, rate buckets, Functions-only data, screens and
   assert.ok(src.includes('exports.acceptTeacherInvite = onCall'), 'the existing centre-teacher invitation is untouched');
   const g = read('functions/gate.js'); assert.ok(g.includes("'teacher-invite':") && g.includes("'teacher-invite-reply':"));
   const rules = read('firestore.rules'); for (const c of ['teacherInvites', 'teacherInviteLocks', 'teacherSeatLocks', 'teacherInviteAudit', 'teacherAlerts', 'teacherDevices']) assert.ok(!rules.includes('match /' + c), c + ' has no browser rule');
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-23/); const c = read('public/coaching-ui.mjs'); assert.match(c, /institutionTeacherInvite/); assert.match(c, /institutionInviteCancel/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const inviteForm'), c.indexOf('const batchesFull'))));
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-24/); const c = read('public/coaching-ui.mjs'); assert.match(c, /institutionTeacherInvite/); assert.match(c, /institutionInviteCancel/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const inviteForm'), c.indexOf('const batchesFull'))));
   const t = read('public/teacher-ui.mjs'); for (const n of ['teacherInviteList', 'teacherInviteGet', 'teacherInviteRespond', 'teacherWorkspaces']) assert.ok(t.includes("'" + n + "'"), n); assert.match(t, /I have read and accept these terms/); assert.ok(!/innerHTML/.test(t.slice(t.indexOf('function invitesBox'), t.indexOf('async function profile'))));
   assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-3/);
+});
+
+test('a hand-added teacher record gets the AZIZ ID once the teacher accepts', async () => {
+  const w = setup(); const REC = 'institutions/' + TEN + '/teachers/TC-ABC123';
+  await rejects(invite(w, { teacherRecordId: 'TC-ABC123' }), 'not-found', /not in your list/); await rejects(invite(w, { teacherRecordId: '../x' }), 'invalid-argument');
+  w.data.set(REC, { name: 'Anita Kumari', status: 'active' });
+  const r = await invite(w, { teacherRecordId: 'TC-ABC123' }); assert.equal(w.data.get('teacherInvites/' + r.id).legacyTeacherId, 'TC-ABC123');
+  assert.equal(w.data.get(REC).auid, undefined, 'nothing is attached before the teacher accepts');
+  await w.api.inviteRespond(as('teach1', { inviteId: r.id, decision: 'accept', confirmed: true }));
+  assert.equal(w.data.get(REC).auid, GOOD); assert.equal(w.data.get(REC).linkedUid, 'teach1'); assert.equal(w.data.get(REC).name, 'Anita Kumari', 'the rest of the record is untouched');
+  w.data.set('identityMemberships/teach1_' + TEN, { active: false, status: 'ended', scopeId: TEN }); w.data.delete('teacherInviteLocks/' + TEN + '_teach1');
+  await rejects(invite(w, { teacherRecordId: 'TC-ABC123' }), 'failed-precondition', /already has an AZIZ ID/);
+  const plain = await invite(w, {}); assert.equal(w.data.get('teacherInvites/' + plain.id).legacyTeacherId, undefined, 'an invite without a record works as before');
 });

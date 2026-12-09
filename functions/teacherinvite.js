@@ -63,11 +63,15 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
     const teacherUid = reg.data().uid; const prof = await db.doc('teacherProfiles/' + teacherUid).get();
     if (!prof.exists) throw new HttpsError('not-found', 'No active teacher has that AZIZ ID.');
     if (teacherUid === uid) throw new HttpsError('failed-precondition', 'You cannot invite yourself.');
+    // Optional: the hand-added teacher record this AZIZ ID belongs to. When the teacher accepts, the ID is attached to that record.
+    const legacyId = scope === 'institution' && typeof data.teacherRecordId === 'string' && data.teacherRecordId ? data.teacherRecordId : '';
+    if (legacyId && !/^TC-[A-Z0-9]{6,20}$/.test(legacyId)) throw new HttpsError('invalid-argument', 'Choose a teacher from your list.');
     const id = newEventId('TI'); const at = clock(); let scopeName = '';
     await db.runTransaction(async (tx) => {
       const el = await eligibility(scope, scopeId, { teacherUid, forInvite: true }); // ECO078: the centre is active, has room, and the teacher is not already in
       if (!el.ok) throw new HttpsError('failed-precondition', el.reason); scopeName = el.name || '';
       const lockRef = db.doc('teacherInviteLocks/' + scopeId + '_' + teacherUid); const lock = await tx.get(lockRef);
+      if (legacyId) { const rec = await tx.get(db.doc('institutions/' + scopeId + '/teachers/' + legacyId)); if (!rec.exists) throw new HttpsError('not-found', 'That teacher is not in your list.'); if (rec.data().auid) throw new HttpsError('failed-precondition', 'That teacher already has an AZIZ ID.'); }
       if (lock.exists) {
         const old = await tx.get(db.doc('teacherInvites/' + lock.data().inviteId));
         if (old.exists && old.data().status === 'pending') {
@@ -75,7 +79,7 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
           tx.update(old.ref, { status: 'expired', decidedAtMs: at }); audit(tx, 'expired', { id: old.id, ...old.data() }, 'system');
         }
       }
-      const inv = { scope, scopeId, scopeName, inviterUid: uid, teacherUid, auid: r.auid, ...checked.clean, status: 'pending', createdAtMs: at, expiresAtMs: at + EXPIRY_MS, decidedAtMs: 0 };
+      const inv = { scope, scopeId, scopeName, inviterUid: uid, teacherUid, auid: r.auid, ...checked.clean, status: 'pending', createdAtMs: at, expiresAtMs: at + EXPIRY_MS, decidedAtMs: 0, ...(legacyId ? { legacyTeacherId: legacyId } : {}) };
       tx.set(db.doc('teacherInvites/' + id), inv); tx.set(lockRef, { inviteId: id, scope, scopeId, teacherUid, expiresAtMs: inv.expiresAtMs });
       audit(tx, 'created', { id, ...inv }, uid);
       // ECO082: an alert only the invited teacher can read. It carries the headline, never the terms.
@@ -157,11 +161,13 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
       const reg = await tx.get(db.doc('auidRegistry/' + inv.auid)); if (!reg.exists || reg.data().status !== 'active' || reg.data().uid !== uid) throw new HttpsError('failed-precondition', 'Your AZIZ ID is not active.');
       const el = await eligibility(inv.scope, inv.scopeId, { teacherUid: uid, forInvite: false }); if (!el.ok) throw new HttpsError('failed-precondition', el.reason);
       const memRef = db.doc('identityMemberships/' + uid + '_' + inv.scopeId); const mem = await tx.get(memRef);
+      const legRef = inv.legacyTeacherId && inv.scope === 'institution' ? db.doc('institutions/' + inv.scopeId + '/teachers/' + inv.legacyTeacherId) : null; const leg = legRef ? await tx.get(legRef) : null;
       if (mem.exists && MS.holdsPlace(mem.data(), at)) throw new HttpsError('already-exists', 'You are already part of this institution.');
       // Phase 07 (ECO094 to ECO096): this teacher's own place limits. Every acceptance for this teacher writes the same lock record, so two at once are handled one after the other.
       const mine = db.doc('teacherMembershipLocks/' + uid); const mineSnap = await tx.get(mine); const type = el.type || (inv.scope === 'school' ? 'school' : 'coaching');
       const lim = await limits.check(uid, { type, role: inv.role }); if (!lim.ok) throw new HttpsError('failed-precondition', lim.reason);
       tx.set(memRef, { uid, scope: inv.scope, scopeId: inv.scopeId, scopeName: inv.scopeName, type, role: inv.role, roles: [inv.role], employmentType: inv.employmentType, subjects: inv.subjects, classes: inv.classes, batches: inv.batches, startDate: inv.startDate, status: 'active', active: true, epoch: 1, auid: inv.auid, terms: inv.terms, inviteId: id, createdAt: at }); // ECO087, ECO091
+      if (leg && leg.exists && !leg.data().auid) tx.update(legRef, { auid: inv.auid, linkedUid: uid, linkedAtMs: at }); // the hand-added record now shows this teacher's AZIZ ID
       tx.set(mine, { version: ((mineSnap.exists && mineSnap.data().version) || 0) + 1, atMs: at });
       tx.set(seat, { version: ((seatSnap.exists && seatSnap.data().version) || 0) + 1, lastInviteId: id });
       tx.update(ref, { status: 'accepted', decidedAtMs: at, membershipId: uid + '_' + inv.scopeId }); tx.delete(lockRef); audit(tx, 'accepted', { id, ...inv }, uid, { membershipId: uid + '_' + inv.scopeId });
