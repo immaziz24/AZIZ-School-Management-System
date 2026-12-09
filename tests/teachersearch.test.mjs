@@ -109,7 +109,14 @@ test('ECO061 the screens, the wiring and the removal of the old open preview', (
   assert.ok(read('functions/gate.js').includes("'teacher-lookup'"));
   const coaching = read('public/coaching-ui.mjs'); assert.match(coaching, /Find by AZIZ ID/); assert.match(coaching, /institutionTeacherLookup/); assert.ok(!/innerHTML/.test(coaching.slice(coaching.indexOf('const findTeacher'), coaching.indexOf('const batchesFull'))));
   const card = read('public/auid-card.mjs'); assert.match(card, /schoolTeacherLookup/); assert.match(card, /school-auid-owner/);
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-21/); assert.match(read('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-3/);
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-22/); assert.match(read('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-3/);
   for (const c of ['teacherLookups', 'lookupStats', 'lookupAlerts']) assert.ok(!read('firestore.rules').includes('match /' + c), c + ' has no browser rule');
   for (const name of ['by name', 'search by name']) assert.ok(!/searchByName|nameLower/.test(read('functions/teachersearch.js')), name);
+});
+
+test('Add teacher starts with the AZIZ ID and keeps the by-hand form as a fallback', () => {
+  const c = readFileSync(new URL('../public/coaching-ui.mjs', import.meta.url), 'utf8');
+  assert.match(c, /addById\(\); \} \}, 'Add teacher'/);
+  const body = c.slice(c.indexOf('const addById'), c.indexOf('// Prepares a chosen picture'));
+  assert.match(body, /findTeacher\(\)/); assert.match(body, /form\(null\)/); assert.match(body, /no AZIZ ID yet/);
 });

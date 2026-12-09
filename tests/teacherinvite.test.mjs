@@ -185,7 +185,7 @@ test('wiring: callables, gateway, rate buckets, Functions-only data, screens and
   assert.ok(src.includes('exports.acceptTeacherInvite = onCall'), 'the existing centre-teacher invitation is untouched');
   const g = read('functions/gate.js'); assert.ok(g.includes("'teacher-invite':") && g.includes("'teacher-invite-reply':"));
   const rules = read('firestore.rules'); for (const c of ['teacherInvites', 'teacherInviteLocks', 'teacherSeatLocks', 'teacherInviteAudit', 'teacherAlerts', 'teacherDevices']) assert.ok(!rules.includes('match /' + c), c + ' has no browser rule');
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-21/); const c = read('public/coaching-ui.mjs'); assert.match(c, /institutionTeacherInvite/); assert.match(c, /institutionInviteCancel/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const inviteForm'), c.indexOf('const batchesFull'))));
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-22/); const c = read('public/coaching-ui.mjs'); assert.match(c, /institutionTeacherInvite/); assert.match(c, /institutionInviteCancel/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const inviteForm'), c.indexOf('const batchesFull'))));
   const t = read('public/teacher-ui.mjs'); for (const n of ['teacherInviteList', 'teacherInviteGet', 'teacherInviteRespond', 'teacherWorkspaces']) assert.ok(t.includes("'" + n + "'"), n); assert.match(t, /I have read and accept these terms/); assert.ok(!/innerHTML/.test(t.slice(t.indexOf('function invitesBox'), t.indexOf('async function profile'))));
   assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-3/);
 });
