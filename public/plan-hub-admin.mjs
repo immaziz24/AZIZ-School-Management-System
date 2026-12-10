@@ -20,8 +20,27 @@ export function barNode(h) {
   return h('nav', { class: 'ph-bar', 'aria-label': 'Plans and pricing sections', id: 'ph-bar' }, h('style', {}, STYLE),
     TABS.map(([label, href], i) => { const a = h('a', { href }, label); if (href === here && TABS.findIndex((t) => t[1] === here) === i) a.setAttribute('aria-current', 'page'); return a; }));
 }
+// Auto prices: type the monthly price and the other three cycles fill in by themselves (3 months about 3% off, 6 months 10% off, 12 months 2 months free).
+// Every price still ends in 49 or 99, and you can overwrite any of them afterwards.
+const snap = (x) => (x < 100 ? Math.max(1, Math.round(x)) : Math.max(1, Math.round(x / 50) * 50 - 1));
+export function autoPrices(monthly) {
+  const m = Number(monthly); if (!Number.isFinite(m) || m <= 0) return null;
+  return { quarterly: Math.min(snap(m * 2.9), Math.floor(m * 3)), halfYearly: Math.min(snap(m * 5.4), Math.floor(m * 6)), yearly: Math.min(snap(m * 10), Math.floor(m * 12)) };
+}
+const labelOf = (input) => ((input.closest('label') || {}).innerText || '').trim();
+export function installAutoPrices() {
+  if (installAutoPrices.done) return; installAutoPrices.done = true;
+  document.addEventListener('input', (e) => {
+    const t = e.target; if (!t || t.tagName !== 'INPUT' || t.type !== 'number' || !/^Monthly price/i.test(labelOf(t))) return;
+    const box = t.closest('details') || t.closest('form') || t.closest('section') || document;
+    const prices = autoPrices(t.value); if (!prices) return;
+    const set = (re, v) => { const el = [...box.querySelectorAll('input[type=number]')].find((i) => re.test(labelOf(i))); if (el && el !== t) { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } };
+    set(/^Quarterly price/i, prices.quarterly); set(/^Half-yearly price/i, prices.halfYearly); set(/^Yearly price/i, prices.yearly);
+  }, true);
+}
 // Puts the bar above every plan screen. Called once when Super Admin opens.
 export function installPlanBar(h) {
+  installAutoPrices();
   const box = document.getElementById('view'); if (!box || box.dataset.phWatch) return; box.dataset.phWatch = '1';
   const put = () => {
     const key = location.hash.replace(/^#\//, '').split('/')[0];
