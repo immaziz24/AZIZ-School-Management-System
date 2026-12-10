@@ -1001,6 +1001,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
   const studentId = text(request.data?.studentId, 20).toLowerCase();
   const relation = request.data?.relation === 'student' ? 'student' : 'parent';
+  await require('./school-entitlement').requireFamilyPortal(db, HttpsError, schoolId, relation); // Four-plan Phase 03: Light has no parent or student logins.
   if (!studentId) throw new HttpsError('invalid-argument', 'Enter the admission number.');
   const base = 'schools/' + schoolId;
   const links = await db.collection(base + '/familyAccess').where('relation', '==', relation).get();
@@ -3957,7 +3958,7 @@ exports.coachingInsightsIntelligence = onCall({ memory: '512MiB', timeoutSeconds
   const last6 = []; { let m = cyNow; for (let i = 0; i < 6; i++) { m = prevCycle(m); last6.unshift(m); } }
   const [se, bSnap, tSnap, sSnap, attSnap, openSnap, salSnap, hCh, hParts, curCh, curParts, nextCh, exSnap, setSnap, stateSnap, paySnap, metaSnap] = await Promise.all([loadStudentsAndEvents(ctx), ctx.col('batches').limit(100).get(), ctx.col('teachers').limit(60).get(), ctx.col('sessions').limit(300).get(),
     loadAttendance(ctx, addDays(today, -59), today), ctx.col('feeCharges').where('balancePaise', '>', 0).limit(PERIOD_CAP).get(), ctx.col('salaryDues').where('balancePaise', '>', 0).limit(1000).get(),
-    ctx.col('feeCharges').where('cycle', 'in', last6).limit(PERIOD_CAP * 2).get(), financeParts(ctx, last6[0] + '-01', last6[5] + '-31'), ctx.col('feeCharges').where('cycle', '==', cyNow).limit(PERIOD_CAP).get(), ctx.col('feeCharges').where('cycle', '==', cyNext).limit(PERIOD_CAP).get(), financeParts(ctx, cyNow + '-01', today),
+    ctx.col('feeCharges').where('cycle', 'in', last6).limit(PERIOD_CAP * 2).get(), financeParts(ctx, last6[0] + '-01', last6[5] + '-31'), ctx.col('feeCharges').where('cycle', '==', cyNow).limit(PERIOD_CAP).get(), financeParts(ctx, cyNow + '-01', today), ctx.col('feeCharges').where('cycle', '==', cyNext).limit(PERIOD_CAP).get(),
     ctx.col('exams').where('date', '>=', addDays(today, -60)).limit(100).get(), ctx.doc('config/insightSettings').get(), ctx.col('insightStates').limit(500).get(), ctx.col('payments').orderBy('createdAt', 'desc').limit(800).get(), ctx.doc('config/summaryMeta').get()]);
   const chk = checkInsightSettings(setSnap.exists ? setSnap.data() : {}); const settings = chk.ok ? chk.clean : { ...INSIGHT_DEFAULTS };
   const students = se.students; const batches = bSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const teachers = tSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const sessions = sSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -8712,6 +8713,13 @@ const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatfo
 exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
 exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
 exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// Four-plan Phase 04: failed background jobs for the Plan overview (read only).
+const planOverviewApi = require('./planoverview').makePlanOverviewApi({ db, requirePlatformAdmin });
+exports.adminPlanOverviewJobs = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planOverviewApi.jobs(request));
+// Four-plan Phase 04: Feature Manager draft (saves a draft only; nothing is published).
+const featureManagerApi = require('./featuremgr').makeFeatureManagerApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now(), HttpsError });
+exports.adminFeatureDraftGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => featureManagerApi.get(request));
+exports.adminFeatureDraftSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => featureManagerApi.save(request));
 // Pricing roadmap, Phase 04. publicPlans is open to everyone and returns published plans only; it is kept for a minute to limit reads.
 let publicPlansCache = null;
 exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () => {

@@ -2333,12 +2333,12 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name) && (!a.dataset.tab || a.dataset.tab === (parts[1] === 'bank' ? 'bank' : 'schedule')));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', planregistry: 'Plan registry (draft)', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
-    else if (name === 'identity') { const m = await import('./identity-admin.mjs?v=m5-1'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-2'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
@@ -2369,6 +2369,8 @@ async function route() {
     else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=gf4-1'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
     else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=prc8-1'); await m.viewPlanTools({ h, show, toast, parts }); }
+    else if (name === 'planregistry') { const m = await import('./plan-registry-admin.mjs?v=fp2-1'); await m.viewPlanRegistry({ h, show, toast }); }
+    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-1'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
@@ -2419,6 +2421,7 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
+  import('./plan-hub-admin.mjs?v=fp4-1').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
 async function recordAttempt(user) {
