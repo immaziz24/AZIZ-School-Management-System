@@ -1,0 +1,159 @@
+ID,Category,Feature,PDF_tier,Repo_tier,Tier_match,Kind,Owner,Principal,Teacher,Parent_Light,Student_Light,Status,Evidence,Code_files,Test_files
+001,A Public Website & Communication,"Premium responsive homepage, navigation and footer",Light,Light,yes,school,M,V,P,P,P,Partial,strong,school.mjs ; onboarding.mjs ; school.html,mark5-privacy.test.mjs ; institution.test.mjs
+002,A Public Website & Communication,"School profile, history, vision, mission and leadership information",Light,Light,yes,school,M,V,P,P,P,Partial,strong,index.js ; sign-in.mjs ; admin.mjs,storagemon.test.mjs ; billing2.test.mjs
+003,A Public Website & Communication,"Academic programmes, classes and subject information",Light,Light,yes,school,M,V,P,P,P,Partial,some,school.mjs ; sign-in.mjs ; school.html,
+004,A Public Website & Communication,Admissions information and enquiry form,Elite,Light,NO,school,M,V,P,P,P,Partial,strong,sign-in.mjs ; admission-desk.mjs ; school.mjs,batch91.rules.test.mjs
+005,A Public Website & Communication,Faculty and staff profiles with approved qualifications,Elite,Starter,NO,school,M,V,P,P,P,Partial,some,school.mjs ; sign-in.mjs ; i18n.mjs,
+006,A Public Website & Communication,"Facilities, campus information and photo gallery",Elite,Starter,NO,school,M,V,P,P,P,Partial,strong,onboarding.mjs ; sign-in.mjs ; school.mjs,onboarding.server.test.mjs ; onboarding.unit.test.mjs
+007,A Public Website & Communication,"Events, notices, news and public announcements",Light,Light,yes,school,M,M,P,P,P,Partial,strong,index.js ; coaching-ui.mjs ; i18n.mjs,comms.test.mjs ; usage.test.mjs
+008,A Public Website & Communication,"Contact details, map embed and enquiry routing",Light,Light,yes,school,M,V,P,P,P,Partial,strong,profile-card.mjs ; school.mjs ; identity-admin.mjs,pricingpage.test.mjs ; mark5.test.mjs
+009,A Public Website & Communication,"SEO metadata, accessible headings, optimized images and mobile navigation",Elite,Light,NO,mixed,B,B,B,B,B,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix3.test.mjs ; gapfix13.test.mjs
+010,"B Accounts, Authentication & Permissions",Secure login and logout using server-side PHP sessions,Light,Light,yes,school,S,S,S,-,-,Partial,strong,index.js ; sign-in.mjs ; institution.mjs,security.test.mjs
+011,"B Accounts, Authentication & Permissions",Owner-created user accounts and account activation/deactivation,Light,Light,yes,school,M,V,-,-,-,Partial,strong,index.js ; admin.mjs ; global-admin.mjs,globalx.test.mjs ; platform.rules.test.mjs
+012,"B Accounts, Authentication & Permissions",Separate Owner and Principal permission sets,Light,Light,yes,school,M,V,-,-,-,Partial,some,index.js ; teachersearch.js ; calendar.js,
+013,"B Accounts, Authentication & Permissions","Teacher, Office Staff/Accountant, Student and Parent role access",Starter,Light,NO,school,M,V,-,-,-,Partial,strong,admission-desk.mjs ; institution.mjs ; gapfix7.mjs,saas.rules.test.mjs ; teachersearch.test.mjs
+014,"B Accounts, Authentication & Permissions","Password hashing, reset workflow and session expiry",Light,Light,yes,school,S,S,S,-,-,Partial,strong,institution.mjs ; admin.mjs ; teacher-ui.mjs,gapfix1.test.mjs ; mark5-verify.test.mjs
+015,"B Accounts, Authentication & Permissions",Protected routes and server-side authorization checks,Light,Light,yes,mandatory,B,B,B,B,B,Partial,strong,index.js ; mark5.js ; membership.js,platformaccess.test.mjs ; mark4.test.mjs
+016,"B Accounts, Authentication & Permissions",Parent-to-child linking and account recovery process,Starter,Starter,yes,school,M,V,-,-,-,Unverified,none,,
+017,"B Accounts, Authentication & Permissions",Audit trail for sensitive account and permission changes,Starter,Light,NO,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; index.js ; admin.mjs,auidapi.test.mjs ; comms.test.mjs
+018,C Academic Administration,"Academic year creation, activation and closure",Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.js ; firestore.rules,globalx.test.mjs
+019,C Academic Administration,Class and section creation and management,Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.js ; academic-ui.mjs,coaching.test.mjs ; onboarding.server.test.mjs
+020,C Academic Administration,Subject setup and class/section subject mapping,Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.js ; firestore.rules,academic.test.mjs ; institution.test.mjs
+021,C Academic Administration,"Teacher assignment to classes, sections and subjects",Light,Light,yes,school,M,M,V,-,-,Partial,strong,index.js ; sign-in.mjs ; firestore.rules,coaching.test.mjs ; batch96.rules.test.mjs
+022,C Academic Administration,Timetable and school calendar foundation,Elite,Light,NO,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.html ; index.js,batch96.rules.test.mjs ; calendar.test.mjs
+023,C Academic Administration,Class promotion and academic-year rollover with validation,Starter,Starter,yes,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.js ; index.html,gapfix3.test.mjs ; platform.rules.test.mjs
+024,C Academic Administration,School-wide academic settings and grading configuration,Elite,Light,NO,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.html ; index.js,onboarding.unit.test.mjs
+025,D Student & Staff Management,Student admission and registration form,Light,Light,yes,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.js ; poster.mjs,studio.test.mjs ; institution.test.mjs
+026,D Student & Staff Management,Unique admission number and roll-number management,Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; firestore.rules ; index.js,saas.rules.test.mjs ; portal.rules.test.mjs
+027,D Student & Staff Management,"Student profile, photograph and guardian details",Light,Light,yes,school,M,M,V,-,-,Partial,strong,index.js ; sign-in.mjs ; fees-ui.mjs,globalx.test.mjs ; tuition.test.mjs
+028,D Student & Staff Management,"Class, section and academic-year assignment",Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,intelligence.test.mjs
+029,D Student & Staff Management,"Student search, filters, status and profile history",Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.js ; index.html,globalx.test.mjs ; automation.test.mjs
+030,D Student & Staff Management,Teacher and staff profiles with permitted record management,Light,Light,yes,school,M,M,S,-,-,Partial,strong,index.js ; firestore.rules ; sign-in.mjs,supportaccess.test.mjs ; teachersearch.test.mjs
+031,D Student & Staff Management,"Bulk student/staff import with preview, validation and error report",Elite,Starter,NO,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; index.html,globalx.test.mjs
+032,D Student & Staff Management,Parent/guardian records and multi-child relationship management,Light,Starter,NO,school,M,M,-,-,-,Partial,strong,index.js ; sign-in.mjs ; fees-ui.mjs,globalx.test.mjs ; tuition.test.mjs
+033,E Attendance & Daily Operations,Class-wise daily student attendance,Light,Light,yes,school,M,M,M,-,-,Partial,strong,index.js ; firestore.rules,gapfix10.test.mjs ; employment.test.mjs
+034,E Attendance & Daily Operations,"Present, absent, late and approved-leave statuses as per school policy",Light,Light,yes,school,M,M,M,-,-,Partial,strong,index.js ; sign-in.mjs ; academic-ui.mjs,comms.test.mjs ; finance.test.mjs
+035,E Attendance & Daily Operations,Teacher/staff attendance as a separately permissioned extension,Light,Elite,NO,school,M,M,S,-,-,Partial,some,sign-in.mjs ; firestore.rules ; index.js,
+036,E Attendance & Daily Operations,Duplicate attendance prevention for the same class/date/session,Light,Light,yes,mandatory,B,B,B,B,B,Partial,some,firestore.rules,
+037,E Attendance & Daily Operations,Authorized attendance correction with reason and audit log,Starter,Light,NO,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; index.js ; firestore.rules,gapfix10.test.mjs ; tuition.test.mjs
+038,E Attendance & Daily Operations,"Daily, monthly and class-wise attendance reports",Elite,Light,NO,school,M,M,V,-,-,Partial,some,sign-in.mjs ; index.html ; i18n.mjs,
+039,E Attendance & Daily Operations,Student and parent attendance views with privacy restrictions,Starter,Starter,yes,school,M,V,V,-,-,Unverified,none,,
+040,F Examinations & Results,"Exam creation by academic year, class and exam type",Light,Light,yes,school,M,M,V,-,-,Partial,some,index.js ; firestore.rules,
+041,F Examinations & Results,Subject-wise maximum marks and pass marks configuration,Light,Light,yes,school,M,M,M,-,-,Partial,strong,sign-in.mjs ; firestore.rules ; index.js,intelligence.test.mjs ; coaching.test.mjs
+042,F Examinations & Results,Teacher marks entry restricted to assigned subjects/classes,Light,Light,yes,school,M,V,M,-,-,Unverified,none,,
+043,F Examinations & Results,"Marks validation and draft, save and submit states",Light,Light,yes,school,M,M,M,-,-,Partial,some,sign-in.mjs ; i18n.mjs ; index.html,
+044,F Examinations & Results,"Automatic total, percentage and grade calculation using approved rules",Light,Light,yes,mandatory,B,B,B,B,B,Partial,strong,sign-in.mjs ; setup-checklist.mjs ; intelligence-ui.mjs,fees.test.mjs ; features.test.mjs
+045,F Examinations & Results,"Principal/admin review, correction and approval workflow",Light,Starter,NO,school,M,M,V,-,-,Partial,some,sign-in.mjs,
+046,F Examinations & Results,Result publication control; families see published results only,Starter,Starter,yes,school,M,M,V,-,-,Partial,some,sign-in.mjs ; firestore.rules ; index.html,
+047,F Examinations & Results,"Class, student and subject performance reports",Elite,Starter,NO,school,M,M,M,-,-,Partial,some,intelligence-ui.mjs,
+048,"G Documents, Fees & Finance",Branded marksheets and report cards,Light,Light,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.js ; index.html,gapfix1.test.mjs
+049,"G Documents, Fees & Finance",Admit-card template and eligibility checks,Elite,Starter,NO,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; i18n.mjs ; gapfix10.mjs,gapfix10.test.mjs ; gapfix1.test.mjs
+050,"G Documents, Fees & Finance",Individual and bulk PDF generation and downloads,Elite,Starter,NO,school,M,M,V,-,-,Partial,strong,receipt.mjs ; tuition-ui.mjs ; controls-ui.mjs,gapfix13.test.mjs ; fees.test.mjs
+051,"G Documents, Fees & Finance",Student ID cards and certificates using approved templates,Elite,Starter,NO,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; index.html ; auid-card.mjs,auidapi.test.mjs ; teachersearch.test.mjs
+052,"G Documents, Fees & Finance","Fee heads, class-wise fee structures and due schedules",Light,Light,yes,school,M,V,-,-,-,Partial,some,sign-in.mjs ; onboarding.mjs ; index.js,
+053,"G Documents, Fees & Finance","Full/partial payments, concessions and outstanding balances",Light,Light,yes,school,M,V,-,-,-,Partial,strong,index.js ; fees-ui.mjs ; academic-ui.mjs,academic.test.mjs ; fees.test.mjs
+054,"G Documents, Fees & Finance",Numbered receipts and payment history,Light,Light,yes,school,M,V,-,-,-,Partial,strong,index.js ; receipt.mjs ; tuition-ui.mjs,tuition.test.mjs ; globalx.test.mjs
+055,"G Documents, Fees & Finance",Financial summaries and controlled exports,Light,Starter,NO,school,M,V,-,-,-,Partial,some,controls-ui.mjs ; receipt.mjs,
+056,"H Portals, Communication & Analytics","Student dashboard with own profile, timetable, attendance and published",Starter,Starter,yes,school,V,V,-,-,-,Partial,some,sign-in.mjs ; index.html ; i18n.mjs,
+057,"H Portals, Communication & Analytics",Parent dashboard with linked children and permitted school records,Starter,Starter,yes,school,V,V,-,-,-,Partial,some,sign-in.mjs ; index.html,
+058,"H Portals, Communication & Analytics","Notices targeted by role, class or section",Light,Starter,NO,school,M,M,M,-,-,Partial,strong,sign-in.mjs ; index.js ; firestore.rules,employment.test.mjs
+059,"H Portals, Communication & Analytics",Homework and study-material access where school policy permits,Starter,Starter,yes,school,M,M,M,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix7.test.mjs ; migration.emulator.test.mjs
+060,"H Portals, Communication & Analytics",Messages and communication workflow with permissions and moderation,Elite,Elite,yes,school,M,M,M,-,-,Partial,strong,index.js ; sign-in.mjs ; admin.mjs,comms.test.mjs ; quality.test.mjs
+061,"H Portals, Communication & Analytics",Leave applications and approval status,Elite,Starter,NO,school,M,S,S,-,-,Partial,some,sign-in.mjs ; i18n.mjs ; index.html,
+062,"H Portals, Communication & Analytics",Dashboard summaries and operational reports,Light,Light,yes,school,M,M,V,-,-,Unverified,none,,
+063,"H Portals, Communication & Analytics",Exports and activity logs for authorized staff,Elite,Starter,NO,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.js ; firestore.rules,batch74.screens.test.mjs
+064,"I Tenant Provisioning, Website & Domains",AZIZ Super Admin Dashboard,Starter,Elite,NO,platform,-,-,-,-,-,Partial,strong,index.js ; firestore.rules ; admin.mjs,comms.test.mjs ; storagemon.test.mjs
+065,"I Tenant Provisioning, Website & Domains",Automatic school registration and tenant provisioning,Light,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; onboarding.mjs ; admin.mjs,teacherreg.test.mjs ; onboarding.server.test.mjs
+066,"I Tenant Provisioning, Website & Domains",Automatic public school website generator,Elite,Light,NO,platform,V,-,-,-,-,Partial,some,index.html ; firestore.rules,
+067,"I Tenant Provisioning, Website & Domains",Custom domain mapping and verification,Elite,Growth,NO,school,M,-,-,-,-,Partial,strong,index.js ; onboarding.mjs ; admin.mjs,onboarding.server.test.mjs ; onboarding.unit.test.mjs
+068,"I Tenant Provisioning, Website & Domains",Website theme marketplace,Elite,Growth,NO,school,M,-,-,-,-,Partial,some,admin.mjs,thememarket.screens.test.mjs
+069,"I Tenant Provisioning, Website & Domains",School website content manager,Elite,Elite,yes,school,M,V,-,-,-,Partial,some,sign-in.mjs ; index.js ; index.html,
+070,J Subscriptions & Commercial Controls,Subscription and plan entitlement control,Light,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; admin.mjs ; sign-in.mjs,plans.test.mjs ; features.test.mjs
+071,J Subscriptions & Commercial Controls,Automated SaaS billing and renewals,Light,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; admin.mjs ; platform.mjs,billing2.test.mjs ; billing.test.mjs
+072,J Subscriptions & Commercial Controls,Free trial management,Starter,Starter,yes,platform,V,-,-,-,-,Partial,strong,index.js ; admin.mjs ; platform.mjs,plans.test.mjs ; onboarding.server.test.mjs
+073,J Subscriptions & Commercial Controls,Multi-school data isolation,Light,Light,yes,platform,B,B,B,B,B,Partial,strong,intelligence-ui.mjs ; insights-admin.mjs ; coaching-ui.mjs,export.test.mjs ; teachersearch.test.mjs
+074,K School Experience Extensions,Bulk school data import and migration,Elite,Elite,yes,school,M,V,-,-,-,Partial,strong,index.js ; identity-admin.mjs ; plancfg.js,mark5-indexes.test.mjs ; migration.test.mjs
+075,K School Experience Extensions,School-specific academic settings and board policies,Elite,Elite,yes,school,M,M,V,-,-,Unverified,none,,
+076,K School Experience Extensions,Custom admission form builder,Elite,Elite,yes,school,M,V,-,-,-,Unverified,none,,
+077,K School Experience Extensions,Parent mobile-friendly portal,Starter,Starter,yes,school,M,V,-,-,-,Unverified,none,,
+078,K School Experience Extensions,Approved WhatsApp notification integration,Elite,Growth,NO,school,M,V,V,-,-,Partial,strong,index.js ; premium.mjs ; profile-studio.mjs,studio.test.mjs ; comms.screens.test.mjs
+079,K School Experience Extensions,Student promotion automation,Elite,Elite,yes,school,M,M,-,-,-,Unverified,none,,
+080,K School Experience Extensions,Teacher workload dashboard,Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; calendar.js ; index.html,gapfix10.test.mjs ; calendar.test.mjs
+081,K School Experience Extensions,Digital homework submission,Elite,Elite,yes,school,M,M,M,-,-,Partial,some,sign-in.mjs ; index.html ; firestore.rules,
+082,K School Experience Extensions,School transport GPS tracking integration,Growth,Growth,yes,school,M,V,V,-,-,Unverified,none,,
+083,K School Experience Extensions,School-specific configurable reports,Elite,Elite,yes,school,M,M,V,-,-,Unverified,none,,
+084,"L Reliability, Privacy & Support",Per-school storage quotas,Light,Elite,NO,school,V,V,-,-,-,Partial,some,index.js,
+085,"L Reliability, Privacy & Support",Per-school usage monitoring,Elite,Elite,yes,school,V,V,-,-,-,Partial,some,admin.mjs,usage.test.mjs ; usage.screens.test.mjs
+086,"L Reliability, Privacy & Support",Automated backups and tested restoration,Light,Light,yes,mixed,V,-,-,-,-,Partial,strong,index.js ; sign-in.mjs ; admin.mjs,backuptools.screens.test.mjs ; storagemon.test.mjs
+087,"L Reliability, Privacy & Support",Customer support ticket system,Elite,Light,NO,school,M,-,-,-,-,Partial,strong,index.js ; admin.mjs ; firestore.rules,supportaccess.test.mjs ; platform.rules.test.mjs
+088,"L Reliability, Privacy & Support",Guided school onboarding checklist,Starter,Starter,yes,school,M,-,-,-,-,Partial,some,tuition-ui.mjs,tuition.test.mjs
+089,J Subscriptions & Commercial Controls,Subscription renewal grace periods,Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; sign-in.mjs ; fees-ui.mjs,billing2.test.mjs ; saas.rules.test.mjs
+090,J Subscriptions & Commercial Controls,School data export on cancellation,Starter,Elite,NO,school,M,-,-,-,-,Partial,strong,index.js ; governance-admin.mjs ; index.html,governance.screens.test.mjs ; platformaccess.test.mjs
+091,"L Reliability, Privacy & Support",Audit logs and security monitoring,Light,Elite,NO,school,M,V,-,-,-,Partial,strong,index.js ; sign-in.mjs ; firestore.rules,security.test.mjs ; quality.test.mjs
+092,"L Reliability, Privacy & Support",Multi-school uptime and performance monitoring,Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; quality-admin.mjs ; monitor-admin.mjs,quality.test.mjs ; monitor.test.mjs
+093,J Subscriptions & Commercial Controls,AZIZ revenue and subscription analytics,Starter,Elite,NO,platform,-,-,-,-,-,Partial,strong,index.js ; admin.mjs ; platform.mjs,billing.test.mjs ; revenue.test.mjs
+094,J Subscriptions & Commercial Controls,School privacy and consent center,Starter,Elite,NO,school,M,V,V,-,-,Partial,strong,index.js ; sign-in.mjs ; platform.mjs,platform.rules.test.mjs ; mark4.test.mjs
+095,J Subscriptions & Commercial Controls,Progressive Web App support,Elite,Starter,NO,mandatory,B,B,B,B,B,Partial,some,sign-in.mjs ; index.html,
+096,K School Experience Extensions,Multilingual English/Bengali/Hindi interface,Elite,Starter,NO,school,M,V,V,-,-,Partial,strong,index.html ; school.html ; profile-card.mjs,academic.test.mjs ; coaching.test.mjs
+097,K School Experience Extensions,Online school-fee payment gateway and reconciliation,Elite,Growth,NO,school,M,-,-,-,-,Partial,strong,index.js ; autopay.js ; platform.mjs,gapfix6.test.mjs ; upgrade.test.mjs
+098,K School Experience Extensions,AI-assisted school content drafting with approval,Growth,Growth,yes,school,M,-,-,-,-,Partial,strong,index.js ; onboarding.mjs ; sign-in.mjs,gapfix11.test.mjs ; academic.test.mjs
+099,M Advanced SaaS Infrastructure & Governance,School slug and subdomain uniqueness / reservation,Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; bizcard.mjs ; premium.mjs,platform.rules.test.mjs ; onboarding.server.test.mjs
+100,M Advanced SaaS Infrastructure & Governance,Domain ownership challenge and automatic TLS lifecycle,Elite,Growth,NO,platform,V,-,-,-,-,Partial,strong,index.js ; domains-admin.mjs,domains.test.mjs ; domains.screens.test.mjs
+101,M Advanced SaaS Infrastructure & Governance,"School suspension, reactivation and safe read-only access",Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; mark5.js ; admin.mjs,mark5.test.mjs ; employment.test.mjs
+102,M Advanced SaaS Infrastructure & Governance,"Tenant-aware background jobs, queues and retries",Elite,Elite,yes,platform,B,B,B,B,B,Partial,strong,index.js ; sign-in.mjs ; gate.js,automation.test.mjs ; gapfix3.test.mjs
+103,M Advanced SaaS Infrastructure & Governance,"Subscription usage limits for students, staff and storage",Starter,Elite,NO,platform,V,-,-,-,-,Partial,some,intelligence-ui.mjs ; global-admin.mjs,
+104,M Advanced SaaS Infrastructure & Governance,School admin invitation and verified ownership transfer,Elite,Elite,yes,platform,V,-,-,-,-,Partial,strong,index.js ; admin.mjs ; teacherinvite.js,teacherinvite.test.mjs ; membership.test.mjs
+105,M Advanced SaaS Infrastructure & Governance,SaaS-wide feature flags and gradual rollout,Elite,Elite,yes,platform,-,-,-,-,-,Unverified,none,,
+106,M Advanced SaaS Infrastructure & Governance,Central template versioning and safe theme upgrades,Elite,Elite,yes,platform,V,-,-,-,-,Partial,some,platform.mjs ; sign-in.mjs ; firestore.rules,
+107,M Advanced SaaS Infrastructure & Governance,Automated onboarding health checks and launch checklist,Elite,Elite,yes,platform,V,-,-,-,-,Partial,strong,sign-in.mjs ; firestore.rules ; index.html,quality.test.mjs ; domains.test.mjs
+108,M Advanced SaaS Infrastructure & Governance,Tenant-scoped API rate limits and abuse protection,Starter,Elite,NO,platform,B,B,B,B,B,Partial,strong,gate.js ; index.js,teacherreg.test.mjs ; mark4.test.mjs
+109,M Advanced SaaS Infrastructure & Governance,Disaster recovery drills and recovery objectives,Elite,Elite,yes,platform,V,-,-,-,-,Partial,strong,i18n.mjs ; index.html ; firestore.rules,backuptools.screens.test.mjs
+110,M Advanced SaaS Infrastructure & Governance,"School data retention, deletion and legal-hold workflow",Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; admin.mjs ; backup-admin.mjs,storagemon.test.mjs ; onboarding.unit.test.mjs
+111,N Advanced School Operations,Library Management System,Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; academic-ui.mjs ; index.html,features.test.mjs ; academic.test.mjs
+112,N Advanced School Operations,Complete Transport Management,Elite,Elite,yes,school,M,M,V,-,-,Partial,strong,sign-in.mjs ; i18n.mjs ; index.js,finance.test.mjs ; gapfix8.test.mjs
+113,N Advanced School Operations,Student Health & Medical Management,Growth,Elite,NO,school,M,M,V,-,-,Partial,strong,index.html ; sign-in.mjs ; i18n.mjs,quality.test.mjs
+114,N Advanced School Operations,Student Discipline & Behaviour Management,Elite,Elite,yes,school,M,M,M,-,-,Partial,strong,index.html ; gapfix13.mjs ; sign-in.mjs,behaviour.screens.test.mjs
+115,N Advanced School Operations,Extracurricular & Activity Management,Elite,Elite,yes,school,M,M,M,-,-,Unverified,none,,
+116,N Advanced School Operations,Lesson Planning & Learning Management,Elite,Elite,yes,school,M,M,M,-,-,Partial,some,sign-in.mjs ; index.html ; i18n.mjs,
+117,N Advanced School Operations,Continuous Assessment System,Elite,Elite,yes,school,M,M,M,-,-,Partial,some,index.js ; sign-in.mjs ; onboarding.mjs,
+118,N Advanced School Operations,Complete Admission Workflow,Elite,Elite,yes,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.html,onboarding.unit.test.mjs
+119,N Advanced School Operations,Staff HR & Payroll Management,Elite,Elite,yes,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,employment.test.mjs ; gapfix2.test.mjs
+120,N Advanced School Operations,Inventory & Procurement Management,Growth,Elite,NO,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,platform.rules.test.mjs
+121,N Advanced School Operations,Visitor & Campus Security Management,Growth,Elite,NO,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix13.test.mjs ; storagemon.test.mjs
+122,N Advanced School Operations,Parent-Teacher Meeting Management,Elite,Elite,yes,school,M,M,M,-,-,Partial,some,sign-in.mjs ; index.js ; i18n.mjs,
+123,N Advanced School Operations,Alumni Management,Growth,Elite,NO,school,M,V,-,-,-,Partial,some,sign-in.mjs ; index.html ; firestore.rules,
+124,N Advanced School Operations,Substitute Teacher Management,Elite,Elite,yes,school,M,M,V,-,-,Partial,some,sign-in.mjs ; firestore.rules ; index.html,
+125,N Advanced School Operations,School Event & Competition Registration,Elite,Elite,yes,school,M,M,M,-,-,Partial,some,sign-in.mjs ; i18n.mjs ; index.html,
+126,E Attendance & Daily Operations,Fingerprint / Biometric Attendance for Teaching & Non-Teaching Staff,Growth,Growth,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix8.test.mjs ; mark4.test.mjs
+127,T Tenant Cloud Storage,Tenant Cloud Storage Management,Starter,Elite,NO,school,M,V,-,-,-,Partial,strong,index.js ; admin.mjs ; addons.js,gapfix13.test.mjs ; gapfix4.test.mjs
+128,O Smart Attendance & Workforce,Selfie Attendance with GPS Check-in/Check-out,Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; admin.mjs ; attendance.js,mark4.test.mjs ; storagemon.test.mjs
+129,O Smart Attendance & Workforce,QR Code Staff & Student Attendance,Elite,Elite,yes,school,M,M,S,-,-,Unverified,none,,mark5-verify.test.mjs
+130,O Smart Attendance & Workforce,Attendance Geofencing & Location Accuracy Controls,Elite,Growth,NO,school,M,M,S,-,-,Partial,strong,index.js ; onboarding.mjs,onboarding.server.test.mjs ; onboarding.unit.test.mjs
+131,O Smart Attendance & Workforce,"Selfie Verification, Liveness & Anti-Spoofing",Growth,Growth,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; gapfix5.mjs ; attendance.js,gapfix5.test.mjs ; mark4.test.mjs
+132,O Smart Attendance & Workforce,"Shift Scheduling, Overtime & Break Tracking",Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,sign-in.mjs ; attendance.js ; intelligence-ui.mjs,gapfix9.test.mjs ; intelligence.test.mjs
+133,O Smart Attendance & Workforce,"Attendance Disputes, Missed Punches & Approval",Elite,Elite,yes,school,M,M,S,-,-,Partial,some,firestore.rules,
+134,O Smart Attendance & Workforce,Attendance-to-Payroll Reconciliation,Growth,Growth,yes,school,M,V,V,-,-,Partial,strong,i18n.mjs ; index.js ; ui.mjs,employment.test.mjs ; migration.emulator.test.mjs
+135,P Library & Digital Learning,Library Barcode/QR Circulation & Stock Audit,Elite,Elite,yes,school,M,M,-,-,-,Partial,some,sign-in.mjs,
+136,P Library & Digital Learning,"Digital Library, E-Books & Access Licensing",Growth,Growth,yes,school,M,M,S,-,-,Partial,strong,ui.mjs ; marketing-admin.mjs ; platform.mjs,storagelimit.test.mjs ; storagemon.test.mjs
+137,P Library & Digital Learning,"Book Reservation, Renewal & Waiting List",Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,index.js ; sign-in.mjs ; index.html,batch98.rules.test.mjs
+138,P Library & Digital Learning,Online Live Classes & Recording Management,Growth,Growth,yes,school,M,M,M,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix7.test.mjs ; activity.screens.test.mjs
+139,P Library & Digital Learning,Question Bank & Online Examination Engine,Elite,Growth,NO,school,M,M,M,-,-,Partial,some,sign-in.mjs ; index.js ; index.html,
+140,P Library & Digital Learning,Assignment Plagiarism and Similarity Review,Growth,Growth,yes,school,M,M,M,-,-,Partial,strong,gapfix7.mjs ; sign-in.mjs,gapfix7.test.mjs
+141,Q School Administration & HR,Staff Document Vault & Expiry Alerts,Elite,Elite,yes,school,M,V,S,-,-,Partial,strong,sign-in.mjs ; firestore.rules ; platform.mjs,mark5-storage.emulator.test.mjs ; storagemon.test.mjs
+142,Q School Administration & HR,Staff Performance Appraisal & Training Records,Growth,Elite,NO,school,M,M,S,-,-,Partial,some,sign-in.mjs ; index.html ; firestore.rules,
+143,Q School Administration & HR,Employee Self-Service HR Portal,Elite,Elite,yes,school,M,S,S,-,-,Partial,some,firestore.rules ; platform.mjs,
+144,Q School Administration & HR,Campus Hostel & Boarding Management,Growth,Growth,yes,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix13.test.mjs ; gapfix2.test.mjs
+145,Q School Administration & HR,School Canteen & Meal Management,Growth,Elite,NO,school,M,M,-,-,-,Partial,strong,sign-in.mjs ; index.html ; firestore.rules,gapfix2.test.mjs ; institution.test.mjs
+146,Q School Administration & HR,Student Pickup Authorization with QR Verification,Growth,Elite,NO,school,M,M,-,-,-,Partial,some,sign-in.mjs ; index.html ; firestore.rules,
+147,Q School Administration & HR,"School Complaint, Grievance & Resolution Desk",Elite,Elite,yes,school,M,M,S,-,-,Partial,strong,admin.mjs ; ui.mjs ; sign-in.mjs,employment.test.mjs ; mark5.test.mjs
+148,R Finance & Parent Experience,Automated Fee Reminders & Collection Campaigns,Elite,Elite,yes,school,M,V,-,-,-,Partial,some,sign-in.mjs ; index.html ; index.js,
+149,R Finance & Parent Experience,"Accounting Ledger, Expense Approval & Bank Reconciliation",Growth,Growth,yes,school,M,-,-,-,-,Partial,strong,sign-in.mjs ; fees-ui.mjs ; index.js,gapfix13.test.mjs ; fees.test.mjs
+150,R Finance & Parent Experience,Parent Mobile Push Notifications & Acknowledgements,Elite,Elite,yes,school,M,V,V,-,-,Unverified,none,,teacherinvite.test.mjs
+151,R Finance & Parent Experience,"Parent Consent, Permissions & Digital Forms",Elite,Elite,yes,school,M,M,V,-,-,Partial,some,index.js ; sign-in.mjs ; firestore.rules,
+152,R Finance & Parent Experience,Scholarship Eligibility & Award Management,Growth,Elite,NO,school,M,V,-,-,-,Partial,some,sign-in.mjs ; firestore.rules ; index.html,
+153,S Premium SaaS Intelligence,Predictive Attendance & Dropout Risk Indicators,Growth,Growth,yes,school,M,M,V,-,-,Partial,strong,intelligence-ui.mjs ; index.js,intelligence.test.mjs
+154,S Premium SaaS Intelligence,AI Academic Intervention Suggestions with Teacher Review,Growth,Growth,yes,school,M,M,M,-,-,Partial,strong,sign-in.mjs ; gapfix7.mjs,gapfix7.test.mjs
+155,S Premium SaaS Intelligence,School Performance Benchmarking with Privacy Controls,Growth,Growth,yes,school,M,V,-,-,-,Partial,strong,index.js ; sign-in.mjs ; gapfix11.mjs,gapfix11.test.mjs
+156,S Premium SaaS Intelligence,Configurable Workflow & Approval Automation,Growth,Growth,yes,school,M,V,-,-,-,Partial,strong,sign-in.mjs ; firestore.rules ; index.html,automation.test.mjs
+157,S Premium SaaS Intelligence,"Advanced Tenant Storage Billing, Reconciliation & Lifecycle Controls",Elite,Growth,NO,platform,V,-,-,-,-,Partial,strong,index.js ; firestore.rules ; addons.js,storagemon.screens.test.mjs ; gapfix4.test.mjs
+158,O Smart Attendance & Workforce,School-Posted QR Teacher Check-in / Check-out,Elite,Elite,yes,school,M,M,S,-,-,Partial,some,sign-in.mjs ; firestore.rules ; index.html,
