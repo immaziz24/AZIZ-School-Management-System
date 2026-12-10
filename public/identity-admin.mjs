@@ -7,7 +7,7 @@ const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const num = (n) => (Number(n) || 0).toLocaleString('en-IN');
 const dmy = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 10).split('-').reverse().join('-') : '-');
-const TABS = [['', 'Teacher IDs'], ['coaching', 'Coaching IDs'], ['limits', 'Limits and exceptions'], ['disputes', 'Disputes and duplicates'], ['usage', 'Free usage'], ['audit', 'Audit and privacy'], ['beta', 'Closed beta'], ['checks', 'Release checks']];
+const TABS = [['', 'Teacher IDs'], ['coaching', 'Coaching IDs'], ['limits', 'Limits and exceptions'], ['disputes', 'Disputes and duplicates'], ['usage', 'Free usage'], ['audit', 'Audit and privacy'], ['beta', 'Closed beta'], ['checks', 'Release checks'], ['migration', 'Migration dry run']];
 
 export async function viewIdentity({ h, show, toast, sub }) {
   const lead = h('h1', {}, 'Teachers, IDs and release');
@@ -118,8 +118,26 @@ export async function viewIdentity({ h, show, toast, sub }) {
       h('h3', {}, 'Secrets'), table(['Secret', 'State'], Object.entries(c.secrets).map(([k, v]) => row(k, v)), 'None.'), h('p', {}, 'Production migration switch: ' + (c.productionMigrationApproved ? 'ON (approved)' : 'OFF')), h('p', { class: 'muted' }, 'Checked at ' + new Date(c.at + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' (India time).'));
   }
 
+  // ---------- Migration dry run (ECO265). Read-only: it compares old records with the new model and writes only a report. There is no Apply button here. ----------
+  async function migration() {
+    const ids = h('input', { type: 'text', maxlength: 200, placeholder: 'School ID (one school, for example the small school you chose)', 'aria-label': 'School ID', style: 'min-width:22rem' });
+    const out = h('div', {}); const m = msgBox();
+    const go = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
+      const list = ids.value.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5);
+      if (!list.length) { m.textContent = 'Type at least one school ID first.'; return; }
+      go.disabled = true; m.textContent = 'Running the dry run. This can take a minute.';
+      try {
+        const r = await call('adminMigrationDryRun', { schoolIds: list });
+        m.textContent = 'Done. Report ' + r.runId + ' saved. No school record was changed.';
+        out.replaceChildren(h('h3', {}, 'Summary'), table(['Item', 'Count'], Object.entries(r.summary || {}).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, typeof v === 'object' ? JSON.stringify(v) : String(v)))), 'Nothing found.'),
+          h('p', {}, 'Review cases opened: ' + num(r.cases)), h('h3', {}, 'Skipped (first 50)'), table(['Account', 'Email', 'Reason'], (r.skipped || []).map((x) => h('tr', {}, h('td', {}, String(x.uid || '')), h('td', {}, String(x.email || '')), h('td', {}, String(x.reason || x.why || '')))), 'None skipped.'));
+      } catch (e) { m.textContent = failText(e); } finally { go.disabled = false; }
+    } }, 'Run dry run');
+    show(lead, tabs('migration'), h('div', { class: 'card' }, h('p', {}, 'A dry run only reads and compares. It writes a report and review cases and changes no school record. Apply and rollback are not on this screen.'), h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap' }, ids, go, m)), out);
+  }
+
   try {
     if (sub === 'coaching') return await directory('coaching'); if (sub === 'limits') return await limits(); if (sub === 'disputes') return await disputes(); if (sub === 'usage') return await usage();
-    if (sub === 'audit') return await audit(); if (sub === 'beta') return await beta(); if (sub === 'checks') return await checks(); return await directory('teacher');
+    if (sub === 'audit') return await audit(); if (sub === 'beta') return await beta(); if (sub === 'checks') return await checks(); if (sub === 'migration') return await migration(); return await directory('teacher');
   } catch (e) { fail(e, sub); }
 }

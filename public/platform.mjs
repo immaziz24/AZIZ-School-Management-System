@@ -98,16 +98,37 @@ if (hasPick) {
   line.textContent = 'Plan chosen: ' + picked.planId[0].toUpperCase() + picked.planId.slice(1) + ', ' + picked.cycle.toLowerCase() + '. Nothing is charged during the 30-day trial.';
   signup.form.prepend(line);
 }
+// Four-plan Phase 05: the price the visitor saw travels in the address. It is checked against the published price again here; if it
+// changed, the visitor must accept the new price before the school is created. If it cannot be checked, the plan is not recorded.
+const shownPrice = Number(new URLSearchParams(location.search).get('price') || '');
+let priceState = hasPick && shownPrice > 0 ? 'checking' : 'none'; let confirmedPrice = shownPrice;
+const priceBox = document.createElement('label'); const priceTick = document.createElement('input'); priceTick.type = 'checkbox'; const priceText = document.createElement('span');
+priceBox.hidden = true; priceBox.append(priceTick, ' ', priceText); signup.form.prepend(priceBox);
+if (priceState === 'checking') {
+  (async () => {
+    try {
+      const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+      const view = (await httpsCallable(getFunctions(app, 'asia-south1'), 'publicPlans', { timeout: 8000 })({})).data;
+      const row = ((view.plans || []).find((p) => p.id === picked.planId) || { cycles: [] }).cycles.find((c) => c.cycle === picked.cycle);
+      if (!row) { priceState = 'unknown'; return; }
+      if (Number(row.price) === shownPrice) { priceState = 'ok'; return; }
+      priceState = 'changed'; confirmedPrice = Number(row.price);
+      priceText.textContent = 'The price changed since you looked: it is now \u20b9' + Number(row.price).toLocaleString('en-IN') + ' per ' + picked.cycle.toLowerCase() + ' cycle (you saw \u20b9' + shownPrice.toLocaleString('en-IN') + '). Tick to accept the new price.';
+      priceBox.hidden = false;
+    } catch { priceState = 'unknown'; }
+  })();
+}
 async function rememberPick(schoolId) {
-  if (!hasPick) return;
+  if (!hasPick || priceState === 'unknown' || priceState === 'checking') return; // price not confirmed: the school is made, the plan is chosen later
   try {
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-    await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose', { timeout: 8000 })({ schoolId, ...picked });
+    await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose', { timeout: 8000 })({ schoolId, ...picked, ...(priceState === 'ok' || priceState === 'changed' ? { expectedPrice: confirmedPrice } : {}) });
   } catch { /* The school is made either way; the plan can be chosen later. */ }
 }
 onAuthStateChanged(auth, (user) => { signup.account.hidden = Boolean(user); });
 signup.form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (priceState === 'changed' && !priceTick.checked) { signup.status.textContent = 'The price changed. Tick the box at the top of the form to accept the new price, or go back to the pricing page.'; return; }
   const f = new FormData(signup.form);
   const slug = String(f.get('slug')).trim().toLowerCase();
   const name = String(f.get('name')).trim();
