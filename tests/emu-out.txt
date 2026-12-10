@@ -1,0 +1,50 @@
+[36m[1mi  emulators:[22m[39m Starting emulators: firestore, storage
+[36m[1mi  emulators:[22m[39m Detected demo project ID "demo-aziz", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail.
+[36m[1mi  firestore:[22m[39m Firestore Emulator logging to [1mfirestore-debug.log[22m
+[32m[1m+  firestore:[22m[39m Firestore Emulator was started in standard edition.
+[32m[1m+  firestore:[22m[39m Firestore Emulator UI websocket is running on 9150.
+[36m[1mi [22m[39m Running script: [1mnode --test --test-concurrency=1 tests/mark5-rules.emulator.test.mjs tests/mark5-storage.emulator.test.mjs[22m
+✔ ECO256 tenant isolation: the owner of one school reads and writes their own school but not another school (6565.926ms)
+✔ ECO256 an existing check-in record is never edited by the teacher, and a stranger or another school's owner cannot read it (374.7458ms)
+✔ ECO258 the new Mark 4 and Mark 5 records and settings are for server code only: nobody signed in or signed in can read, write or delete them from the browser (1944.7841ms)
+✔ ECO257 sanity: the seed itself was written (the emulator bypass token works), so the refusals above are real refusals (217.2534ms)
+✖ ECO257 staff documents: only the school's owner adds one (a PDF or picture up to 5 MB, new name only); only owner and principal read; nobody else, ever (646.721ms)
+✔ ECO257 e-library: the owner adds one PDF up to 20 MB; the owner, principal, active teachers and active families read; other schools and former staff cannot (783.1983ms)
+✔ ECO257 every other path is closed: no file can be written or read outside the two named folders (147.4336ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10893.4016
+
+✖ failing tests:
+
+test at tests\mark5-storage.emulator.test.mjs:25:1
+✖ ECO257 staff documents: only the school's owner adds one (a PDF or picture up to 5 MB, new name only); only owner and principal read; nobody else, ever (646.721ms)
+  AssertionError [ERR_ASSERTION]: a file is never replaced
+  
+  200 !== 403
+  
+      at TestContext.<anonymous> (file:///E:/AZIZ%20School%20Management%20System/tests/mark5-storage.emulator.test.mjs:28:130)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+[33m[1m! [22m[39m Script exited unsuccessfully (code 1)
+[36m[1mi  emulators:[22m[39m Shutting down emulators.
+[36m[1mi  firestore:[22m[39m Stopping Firestore Emulator
+[33m[1m! [22m[39m Firestore Emulator has exited upon receiving signal: SIGINT
+[36m[1mi  storage:[22m[39m Stopping Storage Emulator
+[36m[1mi  hub:[22m[39m Stopping emulator hub
+[36m[1mi  logging:[22m[39m Stopping Logging Emulator
+
+[1m[31mError:[39m[22m Script "[1mnode --test --test-concurrency=1 tests/mark5-rules.emulator.test.mjs tests/mark5-storage.emulator.test.mjs[22m" exited with code 1

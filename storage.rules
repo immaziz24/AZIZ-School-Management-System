@@ -29,7 +29,7 @@ service firebase.storage {
     // replaced; the owner removes it. The owner and principal can read it.
     match /schools/{schoolId}/staffDocs/{docId} {
       allow read: if isViewer(schoolId);
-      allow create: if isOwner(schoolId) && withinStorage(schoolId)
+      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId)
         && docId.matches('SD-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
@@ -47,7 +47,7 @@ service firebase.storage {
     }
     match /schools/{schoolId}/ebooks/{docId} {
       allow read: if canReadLibrary(schoolId);
-      allow create: if isOwner(schoolId) && withinStorage(schoolId)
+      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId)
         && docId.matches('EB-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType == 'application/pdf';

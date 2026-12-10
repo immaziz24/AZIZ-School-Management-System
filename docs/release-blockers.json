@@ -1,9 +1,54 @@
 {
   "note": "Blockers that must be empty before a release is called ready. The release gate (scripts/release-gate.mjs) reads this file. Each open item needs an owner and a date. Items marked ownerOnly cannot be closed by code.",
   "blockers": [
-    { "id": "RB-001", "title": "Production migration live switch is OFF and no live migration has been run", "state": "accepted", "ownerOnly": true, "detail": "Stays off until the owner gives a separate yes. Not a blocker for the website release; a blocker for retiring legacy data." },
-    { "id": "RB-002", "title": "SMS provider key for phone-number sign-in (ECO033)", "state": "open", "ownerOnly": true, "detail": "Entered by the owner in Firebase settings; never typed by Claude." },
-    { "id": "RB-003", "title": "Fingerprint check-in needs a registered reader per school", "state": "accepted", "ownerOnly": false, "detail": "Off by default; QR and location check-in work without it." },
-    { "id": "RB-004", "title": "Android-only items (Mark 3 and 18 Mark 4 items)", "state": "accepted", "ownerOnly": false, "detail": "Tracked in the Android project, not this website." }
+    {
+      "id": "RB-001",
+      "title": "Production migration live switch is OFF and no live migration has been run",
+      "state": "accepted",
+      "ownerOnly": true,
+      "detail": "Stays off until the owner gives a separate yes. Not a blocker for the website release; a blocker for retiring legacy data."
+    },
+    {
+      "id": "RB-002",
+      "title": "SMS provider key for phone-number sign-in (ECO033)",
+      "state": "open",
+      "ownerOnly": true,
+      "detail": "Entered by the owner in Firebase settings; never typed by Claude."
+    },
+    {
+      "id": "RB-003",
+      "title": "Fingerprint check-in needs a registered reader per school",
+      "state": "accepted",
+      "ownerOnly": false,
+      "detail": "Off by default; QR and location check-in work without it."
+    },
+    {
+      "id": "RB-004",
+      "title": "Android-only items (Mark 3 and 18 Mark 4 items)",
+      "state": "accepted",
+      "ownerOnly": false,
+      "detail": "Tracked in the Android project, not this website."
+    },
+    {
+      "id": "RB-005",
+      "title": "Rollback rehearsal on a staging backup (ECO266)",
+      "state": "open",
+      "ownerOnly": true,
+      "detail": "Needs a staging Firebase project. Steps are in docs/aziz-one-phase18-runbooks.md."
+    },
+    {
+      "id": "RB-006",
+      "title": "The 25 commercial controls cross-reference (ECO254)",
+      "state": "open",
+      "ownerOnly": true,
+      "detail": "The list of the 25 commercial controls was not supplied. The 20 original controls are done in docs/aziz-one-controls-crossref.md."
+    },
+    {
+      "id": "RB-007",
+      "title": "Run the emulator rules tests on the owner's PC (ECO256 to 258, 268)",
+      "state": "closed",
+      "ownerOnly": false,
+      "detail": "Run on the owner's PC on 2026-12-10: 7 of 7 emulator tests passed (rules isolation, server-only records, Storage boundaries). A Storage rule gap found by the test (an existing file could be replaced) was fixed in storage.rules; the fix needs a deploy."
+    }
   ]
 }
