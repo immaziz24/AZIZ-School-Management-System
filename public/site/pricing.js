@@ -27,9 +27,12 @@ const el = (tag, attrs = {}, ...children) => {
 };
 const $ = (id) => document.getElementById(id);
 
-function draw(data, cycle) {
+// pricing-guard (four-plan Phase 05): stale = the latest prices could not be confirmed, so starting a plan is paused.
+function draw(data, cycle, stale) {
   $('plan-cards').replaceChildren(...data.plans.map((p) => {
     const f = cardFacts(p, cycle);
+    const row = p.cycles.find((c) => c.cycle === cycle);
+    const link = f.link.replace('#signup', '&price=' + encodeURIComponent(row.price) + '#signup'); // the price the visitor saw; sign-up checks it again
     const best = p.id === data.recommended;
     return el('div', { class: 'card price' + (best ? ' feat' : '') },
       best && data.badge ? el('span', { class: 'tag' }, data.badge) : null,
@@ -39,7 +42,8 @@ function draw(data, cycle) {
       el('p', { class: 'sub' }, f.setup), el('p', { class: 'sub' }, f.firstYear),
       el('ul', {}, el('li', {}, 'Up to ' + p.studentLimit.toLocaleString('en-IN') + ' students'), el('li', {}, 'Up to ' + p.staffLimit + ' staff'), el('li', {}, storage(p.storageMb) + ' file storage'),
         p.featureCount ? el('li', {}, p.featureCount + ' features') : null, p.supportTier ? el('li', {}, p.supportTier + ' support') : null),
-      el('a', { class: 'btn' + (best ? ' gold-bg' : ''), href: f.link, 'aria-label': 'Start free trial with ' + p.name }, 'Start free trial'));
+      stale ? el('span', { class: 'btn', role: 'link', 'aria-disabled': 'true', style: 'opacity:.5;cursor:not-allowed' }, 'Prices cannot be confirmed right now')
+        : el('a', { class: 'btn' + (best ? ' gold-bg' : ''), href: link, 'aria-label': 'Start free trial with ' + p.name }, 'Start free trial'));
   }));
 }
 
@@ -47,29 +51,57 @@ const table = (target, first, plans, rows) => target.replaceChildren(
   el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, first), ...plans.map((p) => el('th', { scope: 'col' }, p.name)))),
   el('tbody', {}, ...rows.map(([label, cell]) => el('tr', {}, el('th', { scope: 'row' }, label), ...plans.map((p) => el('td', {}, String(cell(p))))))));
 
-async function start() {
-  let data;
+const CACHE = 'aziz-pricing-last'; const MAX_AGE = 7 * 86400000; const REFRESH_MS = 60000;
+// Gets the published plans. If the server cannot be reached, returns the last release this browser confirmed (never invented prices),
+// marked stale, for at most 7 days. An empty release clears the saved copy.
+export async function load(fetchFn = fetch, store = (typeof localStorage !== 'undefined' ? localStorage : null), now = Date.now()) {
   try {
-    const response = await fetch(URL_PLANS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"data":{}}' });
+    const response = await fetchFn(URL_PLANS, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: '{"data":{}}' });
     if (!response.ok) throw new Error('status ' + response.status);
-    data = (await response.json()).result;
-  } catch { data = null; }
-  if (!data || !data.plans.length) {
-    $('plan-status').replaceChildren('Our plans are being updated. ', el('a', { href: '/contact' }, 'Contact us'), ' for prices, or ', el('a', { href: '/app#signup' }, 'start your free trial'), '.');
-    return;
+    const data = (await response.json()).result;
+    if (!data || !Array.isArray(data.plans)) throw new Error('bad answer');
+    try { if (store) { if (data.plans.length) store.setItem(CACHE, JSON.stringify({ at: now, data })); else store.removeItem(CACHE); } } catch { /* private mode */ }
+    return { data, stale: false, at: now };
+  } catch {
+    try { const c = store ? JSON.parse(store.getItem(CACHE) || 'null') : null; if (c && c.data && Array.isArray(c.data.plans) && c.data.plans.length && now - c.at < MAX_AGE && now >= c.at) return { data: c.data, stale: true, at: c.at }; } catch { /* none */ }
+    return { data: null, stale: false, at: now };
   }
-  const plans = data.plans;
-  $('plan-status').hidden = true; $('cycles').hidden = false; $('plan-note').hidden = false; $('compare').hidden = false;
-  $('cycles').addEventListener('change', (e) => draw(data, e.target.value));
-  draw(data, $('cycles').querySelector('input:checked').value);
-  table($('compare-table'), 'What you get', plans, [
-    ['Students', (p) => p.studentLimit.toLocaleString('en-IN')], ['Staff', (p) => p.staffLimit], ['File storage', (p) => storage(p.storageMb)],
-    ['Student and parent logins', (p) => (p.portals ? 'Included' : 'Not included')], ['Support', (p) => p.supportTier || '-'],
-    ['First reply', (p) => p.responseTime || '-'], ['Setup includes', (p) => p.setupServices || '-'],
-  ]);
-  if (data.features.length) {
-    $('feature-box').hidden = false;
-    table($('feature-table'), 'Feature', plans, data.features.map((f) => [f.name, (p) => (RANK.indexOf(p.id) >= RANK.indexOf(f.from) ? '\u2726' : '\u2014')]));
-  }
+}
+
+async function start() {
+  let shown = ''; let wired = false;
+  const render = (res) => {
+    const data = res.data; const status = $('plan-status');
+    if (!data || !data.plans.length) {
+      status.hidden = false; status.replaceChildren('Our plans are being updated. ', el('a', { href: '/contact' }, 'Contact us'), ' for prices, or ', el('a', { href: '/app#signup' }, 'start your free trial'), '.');
+      $('cycles').hidden = true; $('plan-note').hidden = true; $('compare').hidden = true; $('plan-cards').replaceChildren(); return;
+    }
+    const plans = data.plans;
+    if (res.stale) {
+      status.hidden = false;
+      status.replaceChildren('We could not reach the latest prices. These were last confirmed on ' + new Date(res.at).toLocaleDateString('en-IN') + '. Starting a plan is paused until the prices can be confirmed. ', el('button', { type: 'button', class: 'btn', onclick: () => refresh(true) }, 'Check again'));
+    } else status.hidden = true;
+    $('cycles').hidden = false; $('plan-note').hidden = false; $('compare').hidden = false;
+    if (!wired) { wired = true; $('cycles').addEventListener('change', (e) => draw(last.data, e.target.value, last.stale)); }
+    draw(data, $('cycles').querySelector('input:checked').value, res.stale);
+    table($('compare-table'), 'What you get', plans, [
+      ['Students', (p) => p.studentLimit.toLocaleString('en-IN')], ['Staff', (p) => p.staffLimit], ['File storage', (p) => storage(p.storageMb)],
+      ['Student and parent logins', (p) => (p.portals ? 'Included' : 'Not included')], ['Support', (p) => p.supportTier || '-'],
+      ['First reply', (p) => p.responseTime || '-'], ['Setup includes', (p) => p.setupServices || '-'],
+    ]);
+    if ((data.features || []).length) {
+      $('feature-box').hidden = false;
+      table($('feature-table'), 'Feature', plans, data.features.map((f) => [f.name, (p) => (RANK.indexOf(p.id) >= RANK.indexOf(f.from) ? '\u2726' : '\u2014')]));
+    }
+  };
+  let last = { data: null, stale: false };
+  const refresh = async (force) => {
+    const res = await load(); const sig = JSON.stringify(res.data) + '|' + res.stale;
+    if (force || sig !== shown) { shown = sig; last = res; render(res); }
+  };
+  await refresh(true);
+  // An open page follows a publish within a minute: it asks again every 60 seconds while visible, and when the tab comes back.
+  setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') refresh(false); }, REFRESH_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(false); });
 }
 if (typeof document !== 'undefined') start();

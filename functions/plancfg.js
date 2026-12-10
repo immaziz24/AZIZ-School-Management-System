@@ -189,6 +189,8 @@ function makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, now, today, n
       if (!plan.exists || plan.data().active !== true) throw new HttpsError('failed-precondition', 'That plan is not available.');
       if (!billing.exists || billing.data().status !== 'trial') throw new HttpsError('failed-precondition', 'Only a school on trial can choose a plan here.');
       const quote = quoteOf(plan.data(), planId, { billingCycle: cycle, trialEnabled: 'Yes', trialDays: '30' });
+      // Four-plan Phase 05: if the visitor confirmed a price, the server only records the plan when it is still that price.
+      if (data && data.expectedPrice !== undefined && Number(data.expectedPrice) !== quote.recurringMinor / 100) throw new HttpsError('failed-precondition', 'The price changed to Rs ' + (quote.recurringMinor / 100) + '. Open the pricing page again to confirm it.');
       const record = { planId, cycleMonths: quote.cycleMonths, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), amount: quote.recurringMinor / 100, discountPercent: 0, planVersion: quote.planVersion, quote, setAt: now() };
       await db.runTransaction(async (tx) => { for (const name of ['price', 'quote-' + newId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), record); });
       return { ok: true, planName: quote.planName, cycle: quote.cycle, amount: record.amount, setupFee: quote.setupMinor / 100 };
