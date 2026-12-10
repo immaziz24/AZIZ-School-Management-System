@@ -1,0 +1,2562 @@
+{
+ "version": "rev2-draft-1",
+ "source": "AZIZ Four-plan master roadmap Revision 2, 08 Dec 2026",
+ "status": "DRAFT: not published, not approved",
+ "plans": [
+  "light",
+  "starter",
+  "elite",
+  "growth"
+ ],
+ "capacityProposal": {
+  "students": [
+   150,
+   300,
+   1000,
+   3000
+  ],
+  "staff": [
+   15,
+   30,
+   100,
+   300
+  ],
+  "storageGB": [
+   1,
+   5,
+   20,
+   50
+  ],
+  "note": "Proposal from Rev 2; owner decides; code keeps current limits until approved"
+ },
+ "features": [
+  {
+   "id": 1,
+   "name": "Premium responsive homepage, navigation and footer",
+   "category": "A Public Website & Communication",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": "P",
+    "student": "P"
+   }
+  },
+  {
+   "id": 2,
+   "name": "School profile, history, vision, mission and leadership information",
+   "category": "A Public Website & Communication",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": "P",
+    "student": "P"
+   }
+  },
+  {
+   "id": 3,
+   "name": "Academic programmes, classes and subject information",
+   "category": "A Public Website & Communication",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": "P",
+    "student": "P"
+   }
+  },
+  {
+   "id": 4,
+   "name": "Admissions information and enquiry form",
+   "category": "A Public Website & Communication",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 5,
+   "name": "Faculty and staff profiles with approved qualifications",
+   "category": "A Public Website & Communication",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 6,
+   "name": "Facilities, campus information and photo gallery",
+   "category": "A Public Website & Communication",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 7,
+   "name": "Events, notices, news and public announcements",
+   "category": "A Public Website & Communication",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "P",
+    "parent": "P",
+    "student": "P"
+   }
+  },
+  {
+   "id": 8,
+   "name": "Contact details, map embed and enquiry routing",
+   "category": "A Public Website & Communication",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "P",
+    "parent": "P",
+    "student": "P"
+   }
+  },
+  {
+   "id": 9,
+   "name": "SEO metadata, accessible headings, optimized images and mobile navigation",
+   "category": "A Public Website & Communication",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "mixed",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 10,
+   "name": "Secure login and logout using server-side PHP sessions",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "S",
+    "principal": "S",
+    "teacher": "S",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 11,
+   "name": "Owner-created user accounts and account activation/deactivation",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 12,
+   "name": "Separate Owner and Principal permission sets",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 13,
+   "name": "Teacher, Office Staff/Accountant, Student and Parent role access",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "starter",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 14,
+   "name": "Password hashing, reset workflow and session expiry",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "S",
+    "principal": "S",
+    "teacher": "S",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 15,
+   "name": "Protected routes and server-side authorization checks",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "mandatory",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": "B",
+    "student": "B"
+   }
+  },
+  {
+   "id": 16,
+   "name": "Parent-to-child linking and account recovery process",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 17,
+   "name": "Audit trail for sensitive account and permission changes",
+   "category": "B Accounts, Authentication & Permissions",
+   "tier": "starter",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 18,
+   "name": "Academic year creation, activation and closure",
+   "category": "C Academic Administration",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 19,
+   "name": "Class and section creation and management",
+   "category": "C Academic Administration",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 20,
+   "name": "Subject setup and class/section subject mapping",
+   "category": "C Academic Administration",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 21,
+   "name": "Teacher assignment to classes, sections and subjects",
+   "category": "C Academic Administration",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 22,
+   "name": "Timetable and school calendar foundation",
+   "category": "C Academic Administration",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 23,
+   "name": "Class promotion and academic-year rollover with validation",
+   "category": "C Academic Administration",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 24,
+   "name": "School-wide academic settings and grading configuration",
+   "category": "C Academic Administration",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 25,
+   "name": "Student admission and registration form",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 26,
+   "name": "Unique admission number and roll-number management",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 27,
+   "name": "Student profile, photograph and guardian details",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 28,
+   "name": "Class, section and academic-year assignment",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 29,
+   "name": "Student search, filters, status and profile history",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 30,
+   "name": "Teacher and staff profiles with permitted record management",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 31,
+   "name": "Bulk student/staff import with preview, validation and error report",
+   "category": "D Student & Staff Management",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 32,
+   "name": "Parent/guardian records and multi-child relationship management",
+   "category": "D Student & Staff Management",
+   "tier": "light",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 33,
+   "name": "Class-wise daily student attendance",
+   "category": "E Attendance & Daily Operations",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 34,
+   "name": "Present, absent, late and approved-leave statuses as per school policy",
+   "category": "E Attendance & Daily Operations",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 35,
+   "name": "Teacher/staff attendance as a separately permissioned extension",
+   "category": "E Attendance & Daily Operations",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 36,
+   "name": "Duplicate attendance prevention for the same class/date/session",
+   "category": "E Attendance & Daily Operations",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "mandatory",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": "B",
+    "student": "B"
+   }
+  },
+  {
+   "id": 37,
+   "name": "Authorized attendance correction with reason and audit log",
+   "category": "E Attendance & Daily Operations",
+   "tier": "starter",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 38,
+   "name": "Daily, monthly and class-wise attendance reports",
+   "category": "E Attendance & Daily Operations",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 39,
+   "name": "Student and parent attendance views with privacy restrictions",
+   "category": "E Attendance & Daily Operations",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 40,
+   "name": "Exam creation by academic year, class and exam type",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 41,
+   "name": "Subject-wise maximum marks and pass marks configuration",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 42,
+   "name": "Teacher marks entry restricted to assigned subjects/classes",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 43,
+   "name": "Marks validation and draft, save and submit states",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 44,
+   "name": "Automatic total, percentage and grade calculation using approved rules",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "mandatory",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": "B",
+    "student": "B"
+   }
+  },
+  {
+   "id": 45,
+   "name": "Principal/admin review, correction and approval workflow",
+   "category": "F Examinations & Results",
+   "tier": "light",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 46,
+   "name": "Result publication control; families see published results only",
+   "category": "F Examinations & Results",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 47,
+   "name": "Class, student and subject performance reports",
+   "category": "F Examinations & Results",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 48,
+   "name": "Branded marksheets and report cards",
+   "category": "G Documents, Fees & Finance",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 49,
+   "name": "Admit-card template and eligibility checks",
+   "category": "G Documents, Fees & Finance",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 50,
+   "name": "Individual and bulk PDF generation and downloads",
+   "category": "G Documents, Fees & Finance",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 51,
+   "name": "Student ID cards and certificates using approved templates",
+   "category": "G Documents, Fees & Finance",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 52,
+   "name": "Fee heads, class-wise fee structures and due schedules",
+   "category": "G Documents, Fees & Finance",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 53,
+   "name": "Full/partial payments, concessions and outstanding balances",
+   "category": "G Documents, Fees & Finance",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 54,
+   "name": "Numbered receipts and payment history",
+   "category": "G Documents, Fees & Finance",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 55,
+   "name": "Financial summaries and controlled exports",
+   "category": "G Documents, Fees & Finance",
+   "tier": "light",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 56,
+   "name": "Student dashboard with own profile, timetable, attendance and published",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "V",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 57,
+   "name": "Parent dashboard with linked children and permitted school records",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "V",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 58,
+   "name": "Notices targeted by role, class or section",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "light",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 59,
+   "name": "Homework and study-material access where school policy permits",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 60,
+   "name": "Messages and communication workflow with permissions and moderation",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 61,
+   "name": "Leave applications and approval status",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "S",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 62,
+   "name": "Dashboard summaries and operational reports",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 63,
+   "name": "Exports and activity logs for authorized staff",
+   "category": "H Portals, Communication & Analytics",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 64,
+   "name": "AZIZ Super Admin Dashboard",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "-",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 65,
+   "name": "Automatic school registration and tenant provisioning",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 66,
+   "name": "Automatic public school website generator",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 67,
+   "name": "Custom domain mapping and verification",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 68,
+   "name": "Website theme marketplace",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 69,
+   "name": "School website content manager",
+   "category": "I Tenant Provisioning, Website & Domains",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 70,
+   "name": "Subscription and plan entitlement control",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 71,
+   "name": "Automated SaaS billing and renewals",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 72,
+   "name": "Free trial management",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 73,
+   "name": "Multi-school data isolation",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": "B",
+    "student": "B"
+   }
+  },
+  {
+   "id": 74,
+   "name": "Bulk school data import and migration",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 75,
+   "name": "School-specific academic settings and board policies",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 76,
+   "name": "Custom admission form builder",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 77,
+   "name": "Parent mobile-friendly portal",
+   "category": "K School Experience Extensions",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 78,
+   "name": "Approved WhatsApp notification integration",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 79,
+   "name": "Student promotion automation",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 80,
+   "name": "Teacher workload dashboard",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 81,
+   "name": "Digital homework submission",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 82,
+   "name": "School transport GPS tracking integration",
+   "category": "K School Experience Extensions",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 83,
+   "name": "School-specific configurable reports",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 84,
+   "name": "Per-school storage quotas",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "V",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 85,
+   "name": "Per-school usage monitoring",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "V",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 86,
+   "name": "Automated backups and tested restoration",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "light",
+   "currentTier": "light",
+   "tierApproved": true,
+   "kind": "mixed",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 87,
+   "name": "Customer support ticket system",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "elite",
+   "currentTier": "light",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 88,
+   "name": "Guided school onboarding checklist",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "starter",
+   "currentTier": "starter",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 89,
+   "name": "Subscription renewal grace periods",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 90,
+   "name": "School data export on cancellation",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 91,
+   "name": "Audit logs and security monitoring",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "light",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": "-",
+    "student": "-"
+   }
+  },
+  {
+   "id": 92,
+   "name": "Multi-school uptime and performance monitoring",
+   "category": "L Reliability, Privacy & Support",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 93,
+   "name": "AZIZ revenue and subscription analytics",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "-",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 94,
+   "name": "School privacy and consent center",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 95,
+   "name": "Progressive Web App support",
+   "category": "J Subscriptions & Commercial Controls",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "mandatory",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 96,
+   "name": "Multilingual English/Bengali/Hindi interface",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "starter",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 97,
+   "name": "Online school-fee payment gateway and reconciliation",
+   "category": "K School Experience Extensions",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 98,
+   "name": "AI-assisted school content drafting with approval",
+   "category": "K School Experience Extensions",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 99,
+   "name": "School slug and subdomain uniqueness / reservation",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 100,
+   "name": "Domain ownership challenge and automatic TLS lifecycle",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 101,
+   "name": "School suspension, reactivation and safe read-only access",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 102,
+   "name": "Tenant-aware background jobs, queues and retries",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 103,
+   "name": "Subscription usage limits for students, staff and storage",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 104,
+   "name": "School admin invitation and verified ownership transfer",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 105,
+   "name": "SaaS-wide feature flags and gradual rollout",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "-",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 106,
+   "name": "Central template versioning and safe theme upgrades",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 107,
+   "name": "Automated onboarding health checks and launch checklist",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 108,
+   "name": "Tenant-scoped API rate limits and abuse protection",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "B",
+    "principal": "B",
+    "teacher": "B",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 109,
+   "name": "Disaster recovery drills and recovery objectives",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 110,
+   "name": "School data retention, deletion and legal-hold workflow",
+   "category": "M Advanced SaaS Infrastructure & Governance",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 111,
+   "name": "Library Management System",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 112,
+   "name": "Complete Transport Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 113,
+   "name": "Student Health & Medical Management",
+   "category": "N Advanced School Operations",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 114,
+   "name": "Student Discipline & Behaviour Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 115,
+   "name": "Extracurricular & Activity Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 116,
+   "name": "Lesson Planning & Learning Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 117,
+   "name": "Continuous Assessment System",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 118,
+   "name": "Complete Admission Workflow",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 119,
+   "name": "Staff HR & Payroll Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 120,
+   "name": "Inventory & Procurement Management",
+   "category": "N Advanced School Operations",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 121,
+   "name": "Visitor & Campus Security Management",
+   "category": "N Advanced School Operations",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 122,
+   "name": "Parent-Teacher Meeting Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 123,
+   "name": "Alumni Management",
+   "category": "N Advanced School Operations",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 124,
+   "name": "Substitute Teacher Management",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 125,
+   "name": "School Event & Competition Registration",
+   "category": "N Advanced School Operations",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 126,
+   "name": "Fingerprint / Biometric Attendance for Teaching & Non-Teaching Staff",
+   "category": "E Attendance & Daily Operations",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 127,
+   "name": "Tenant Cloud Storage Management",
+   "category": "T Tenant Cloud Storage",
+   "tier": "starter",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 128,
+   "name": "Selfie Attendance with GPS Check-in/Check-out",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 129,
+   "name": "QR Code Staff & Student Attendance",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 130,
+   "name": "Attendance Geofencing & Location Accuracy Controls",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 131,
+   "name": "Selfie Verification, Liveness & Anti-Spoofing",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 132,
+   "name": "Shift Scheduling, Overtime & Break Tracking",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 133,
+   "name": "Attendance Disputes, Missed Punches & Approval",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 134,
+   "name": "Attendance-to-Payroll Reconciliation",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 135,
+   "name": "Library Barcode/QR Circulation & Stock Audit",
+   "category": "P Library & Digital Learning",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 136,
+   "name": "Digital Library, E-Books & Access Licensing",
+   "category": "P Library & Digital Learning",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 137,
+   "name": "Book Reservation, Renewal & Waiting List",
+   "category": "P Library & Digital Learning",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 138,
+   "name": "Online Live Classes & Recording Management",
+   "category": "P Library & Digital Learning",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 139,
+   "name": "Question Bank & Online Examination Engine",
+   "category": "P Library & Digital Learning",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 140,
+   "name": "Assignment Plagiarism and Similarity Review",
+   "category": "P Library & Digital Learning",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 141,
+   "name": "Staff Document Vault & Expiry Alerts",
+   "category": "Q School Administration & HR",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 142,
+   "name": "Staff Performance Appraisal & Training Records",
+   "category": "Q School Administration & HR",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 143,
+   "name": "Employee Self-Service HR Portal",
+   "category": "Q School Administration & HR",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "S",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 144,
+   "name": "Campus Hostel & Boarding Management",
+   "category": "Q School Administration & HR",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 145,
+   "name": "School Canteen & Meal Management",
+   "category": "Q School Administration & HR",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 146,
+   "name": "Student Pickup Authorization with QR Verification",
+   "category": "Q School Administration & HR",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 147,
+   "name": "School Complaint, Grievance & Resolution Desk",
+   "category": "Q School Administration & HR",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 148,
+   "name": "Automated Fee Reminders & Collection Campaigns",
+   "category": "R Finance & Parent Experience",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 149,
+   "name": "Accounting Ledger, Expense Approval & Bank Reconciliation",
+   "category": "R Finance & Parent Experience",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 150,
+   "name": "Parent Mobile Push Notifications & Acknowledgements",
+   "category": "R Finance & Parent Experience",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 151,
+   "name": "Parent Consent, Permissions & Digital Forms",
+   "category": "R Finance & Parent Experience",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 152,
+   "name": "Scholarship Eligibility & Award Management",
+   "category": "R Finance & Parent Experience",
+   "tier": "growth",
+   "currentTier": "elite",
+   "tierApproved": false,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 153,
+   "name": "Predictive Attendance & Dropout Risk Indicators",
+   "category": "S Premium SaaS Intelligence",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "V",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 154,
+   "name": "AI Academic Intervention Suggestions with Teacher Review",
+   "category": "S Premium SaaS Intelligence",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "M",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 155,
+   "name": "School Performance Benchmarking with Privacy Controls",
+   "category": "S Premium SaaS Intelligence",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 156,
+   "name": "Configurable Workflow & Approval Automation",
+   "category": "S Premium SaaS Intelligence",
+   "tier": "growth",
+   "currentTier": "growth",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "V",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 157,
+   "name": "Advanced Tenant Storage Billing, Reconciliation & Lifecycle Controls",
+   "category": "S Premium SaaS Intelligence",
+   "tier": "elite",
+   "currentTier": "growth",
+   "tierApproved": false,
+   "kind": "platform",
+   "roles": {
+    "owner": "V",
+    "principal": "-",
+    "teacher": "-",
+    "parent": null,
+    "student": null
+   }
+  },
+  {
+   "id": 158,
+   "name": "School-Posted QR Teacher Check-in / Check-out",
+   "category": "O Smart Attendance & Workforce",
+   "tier": "elite",
+   "currentTier": "elite",
+   "tierApproved": true,
+   "kind": "school",
+   "roles": {
+    "owner": "M",
+    "principal": "M",
+    "teacher": "S",
+    "parent": null,
+    "student": null
+   }
+  }
+ ]
+}
