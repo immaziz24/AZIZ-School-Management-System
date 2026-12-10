@@ -1541,7 +1541,7 @@
    "tier": "elite",
    "currentTier": "starter",
    "tierApproved": false,
-   "kind": "mandatory",
+   "kind": "school",
    "roles": {
     "owner": "B",
     "principal": "B",

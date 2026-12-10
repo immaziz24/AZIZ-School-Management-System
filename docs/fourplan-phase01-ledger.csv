@@ -93,7 +93,7 @@ ID,Category,Feature,PDF_tier,Repo_tier,Tier_match,Kind,Owner,Principal,Teacher,P
 092,"L Reliability, Privacy & Support",Multi-school uptime and performance monitoring,Starter,Elite,NO,platform,V,-,-,-,-,Partial,strong,index.js ; quality-admin.mjs ; monitor-admin.mjs,quality.test.mjs ; monitor.test.mjs
 093,J Subscriptions & Commercial Controls,AZIZ revenue and subscription analytics,Starter,Elite,NO,platform,-,-,-,-,-,Partial,strong,index.js ; admin.mjs ; platform.mjs,billing.test.mjs ; revenue.test.mjs
 094,J Subscriptions & Commercial Controls,School privacy and consent center,Starter,Elite,NO,school,M,V,V,-,-,Partial,strong,index.js ; sign-in.mjs ; platform.mjs,platform.rules.test.mjs ; mark4.test.mjs
-095,J Subscriptions & Commercial Controls,Progressive Web App support,Elite,Starter,NO,mandatory,B,B,B,B,B,Partial,some,sign-in.mjs ; index.html,
+095,J Subscriptions & Commercial Controls,Progressive Web App support,Elite,Starter,NO,school,B,B,B,B,B,Partial,some,sign-in.mjs ; index.html,
 096,K School Experience Extensions,Multilingual English/Bengali/Hindi interface,Elite,Starter,NO,school,M,V,V,-,-,Partial,strong,index.html ; school.html ; profile-card.mjs,academic.test.mjs ; coaching.test.mjs
 097,K School Experience Extensions,Online school-fee payment gateway and reconciliation,Elite,Growth,NO,school,M,-,-,-,-,Partial,strong,index.js ; autopay.js ; platform.mjs,gapfix6.test.mjs ; upgrade.test.mjs
 098,K School Experience Extensions,AI-assisted school content drafting with approval,Growth,Growth,yes,school,M,-,-,-,-,Partial,strong,index.js ; onboarding.mjs ; sign-in.mjs,gapfix11.test.mjs ; academic.test.mjs

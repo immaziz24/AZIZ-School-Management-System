@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
-const mod = await import('../public/plan-registry-admin.mjs');
+const src = read('public/plan-registry-admin.mjs');
+const REG = JSON.parse(src.match(/const REG = (\[.*?\]);\n/s)[1]);
 const reg = JSON.parse(read('functions/plan-registry-v2.json'));
 test('screen data matches the registry file (158 rows, same tiers)', () => {
-  const rows = mod.registryRows();
-  assert.equal(rows.length, 158);
-  for (const f of reg.features) { const r = rows.find((x) => x.id === f.id); assert.equal(r.tier, f.tier); assert.equal(r.current, f.currentTier); }
-  assert.equal(rows.filter((r) => r.differs).length, 59);
+  assert.equal(REG.length, 158);
+  for (const f of reg.features) { const r = REG.find((x) => x[0] === f.id); assert.equal(r[3], f.tier); assert.equal(r[4], f.currentTier); assert.equal(r[5], f.kind); }
+  assert.equal(REG.filter((r) => r[3] !== r[4]).length, 59);
 });
-test('screen has no publish, deploy or server call', () => {
+test('screen only calls the two Feature Manager draft functions and never publishes', () => {
   const s = read('public/plan-registry-admin.mjs');
-  assert.ok(!/httpsCallable|getFunctions|fetch\(|publish\(/.test(s));
+  const names = [...s.matchAll(/call\('([A-Za-z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(names)].sort(), ['adminFeatureDraftGet', 'adminFeatureDraftSave']);
+  assert.ok(!/adminPlanConfigPublish|fetch\(|eval\(/.test(s));
 });
 test('screen is wired into Super Admin (after apply script)', () => {
   const a = read('public/admin.mjs');

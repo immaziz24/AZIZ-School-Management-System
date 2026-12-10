@@ -8713,6 +8713,10 @@ const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatfo
 exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
 exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
 exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// Four-plan Phase 04: Feature Manager draft (saves a draft only; nothing is published).
+const featureManagerApi = require('./featuremgr').makeFeatureManagerApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now(), HttpsError });
+exports.adminFeatureDraftGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => featureManagerApi.get(request));
+exports.adminFeatureDraftSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => featureManagerApi.save(request));
 // Pricing roadmap, Phase 04. publicPlans is open to everyone and returns published plans only; it is kept for a minute to limit reads.
 let publicPlansCache = null;
 exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () => {
