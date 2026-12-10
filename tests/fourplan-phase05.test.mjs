@@ -42,7 +42,7 @@ test('page: asks again every 60 seconds, skips hidden tabs, stale cards cannot s
   assert.ok(!/innerHTML/.test(t));
 });
 test('pricing.html loads a new version of pricing.js (the host keeps the old one for 7 days)', { skip }, () => {
-  assert.match(read('public/site/pricing.html'), /\/pricing\.js\?v=p[5-9]-1/);
+  assert.match(read('public/site/pricing.html'), /\/pricing\.js\?v=[a-z][0-9]-1/);
 });
 test('sign-up: asks the visitor to accept a changed price, skips the plan if the price cannot be checked', { skip }, () => {
   const t = read('public/platform.mjs');

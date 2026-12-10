@@ -3,50 +3,149 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pricing | AZIZ School Management System</title>
 <meta name="description" content="School software plans and prices, with a 30-day free trial.">
-<meta name="theme-color" content="#060a14">
+<meta name="theme-color" content="#080b12">
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="canonical" href="https://azizschoolmanagementsystem.com/pricing">
 <meta property="og:type" content="website"><meta property="og:site_name" content="AZIZ School Management System"><meta property="og:title" content="Pricing | AZIZ School Management System"><meta property="og:description" content="School software plans and prices, with a 30-day free trial."><meta property="og:url" content="https://azizschoolmanagementsystem.com/pricing"><meta property="og:image" content="https://azizschoolmanagementsystem.com/icon-512.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Pricing | AZIZ School Management System"><meta name="twitter:description" content="School software plans and prices, with a 30-day free trial.">
 <noscript><style>.reveal{opacity:1;transform:none}</style></noscript>
 <link rel="stylesheet" href="/site.css?v=m1-2">
-<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.cycles{border:1px solid var(--line);border-radius:99px;padding:.3rem;background:var(--glass);margin:1.4rem auto 0;display:inline-flex;flex-wrap:wrap;justify-content:center;gap:.2rem}.cycles label{cursor:pointer;position:relative}.cycles input{position:absolute;opacity:0}.cycles span{display:block;padding:.55rem 1.1rem;border-radius:99px;color:var(--mut)}.cycles input:checked+span{background:linear-gradient(120deg,#b88a2e,#f3dfa2);color:#120d02;font-weight:600}.cycles input:focus-visible+span{outline:2px solid #f3dfa2;outline-offset:2px}#plan-cards .price{position:relative}#plan-cards .price.feat{padding-top:3.4rem}#plan-cards .amt{font-size:2.1rem}#plan-cards .sub{margin:.2rem 0;font-size:.88rem}@media(max-width:620px){#plan-cards{grid-template-columns:1fr}.cycles{border-radius:18px}}</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.px{--bg:#080b12;--bg2:#0d111b;--card:#111725;--elev:#171d2a;--gold:#d4b46c;--gold2:#e7cb89;--gold3:#a68443;--tx:#f7f4ec;--mu:#a8afbe;--ln:#272e3b;color:var(--tx);font-family:Inter,system-ui,sans-serif}
+.px section{padding:clamp(2.6rem,5vw,4.5rem) 0}.px .w{width:min(1180px,92vw);margin:0 auto}
+.px h1,.px h2{font-family:'Cormorant Garamond',Georgia,serif;font-weight:600;letter-spacing:-.01em;line-height:1.08;margin:0}
+.px h1{font-size:clamp(2.3rem,5.2vw,4rem)}.px h2{font-size:clamp(1.9rem,3.6vw,2.7rem)}
+.px .gold{color:var(--gold2)}.px .eyebrow{display:inline-block;font-size:.74rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);margin-bottom:.9rem}
+.px p{color:var(--mu);line-height:1.65}.px .lead{font-size:clamp(1rem,1.5vw,1.15rem);max-width:640px;margin:1rem auto 0}
+.px .center{text-align:center}.px .note{font-size:.84rem;color:var(--mu)}
+.px .phero{padding-top:clamp(2rem,4vw,3.2rem);padding-bottom:1rem}
+.trust{display:flex;flex-wrap:wrap;gap:.5rem .6rem;justify-content:center;margin:1.4rem 0 0;padding:0;list-style:none}
+.trust li{font-size:.82rem;color:var(--tx);border:1px solid var(--ln);background:var(--bg2);padding:.4rem .8rem;border-radius:99px}
+.trust li:before{content:"\2713";color:var(--gold);margin-right:.45rem}
+.cycles{border:1px solid var(--ln);border-radius:99px;padding:.3rem;background:var(--bg2);margin:1.8rem auto 0;display:inline-flex;position:relative;max-width:100%}
+.cycles legend{position:absolute;width:1px;height:1px;overflow:hidden}
+.cycles label{position:relative;z-index:1;cursor:pointer}.cycles input{position:absolute;opacity:0;inset:0}
+.cycles span{display:block;padding:.6rem 1.15rem;border-radius:99px;color:var(--mu);font-size:.92rem;font-weight:500;transition:color .25s;white-space:nowrap}
+.cycles input:checked+span{color:#120d02;font-weight:600}.cycles input:focus-visible+span{outline:2px solid var(--gold2);outline-offset:2px}
+.cycles input:not(:checked)+span:hover{color:var(--tx)}
+#cycle-dot{position:absolute;z-index:0;top:.3rem;bottom:.3rem;left:0;border-radius:99px;background:linear-gradient(120deg,var(--gold3),var(--gold2));transition:transform .3s cubic-bezier(.4,0,.2,1),width .3s}
+#plan-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:1.1rem;align-items:stretch;margin-top:2rem}
+.pc{position:relative;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--ln);border-radius:18px;padding:1.6rem 1.4rem;transition:transform .25s,border-color .25s,box-shadow .25s}
+.pc:hover{transform:translateY(-3px);border-color:#3a4458;box-shadow:0 18px 40px -22px #000}
+.pc-best{background:var(--elev);border-color:var(--gold);box-shadow:0 0 0 1px rgba(212,180,108,.35),0 24px 50px -26px rgba(212,180,108,.35)}
+.pc-tag{position:absolute;top:-.7rem;left:1.4rem;background:var(--gold);color:#120d02;font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:.28rem .7rem;border-radius:99px}
+.pc h3{font-family:'Cormorant Garamond',serif;font-size:1.55rem;margin:0;color:var(--tx)}
+.pc-pos{font-size:.9rem;margin:.35rem 0 1.1rem;min-height:3.4em}
+.pc-price{display:flex;align-items:baseline;gap:.2rem}.pc-amt{font-size:2.6rem;font-weight:600;letter-spacing:-.02em;color:var(--tx)}.pc-per{color:var(--mu);font-size:.95rem}
+.pc-bill{font-size:.85rem;margin:.2rem 0 0}.pc-save{font-size:.82rem;margin:.15rem 0 1rem;color:var(--gold2);min-height:1.3em}
+.pc ul{list-style:none;margin:0;padding:0}.pc-cap{display:grid;gap:.4rem;border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);padding:.9rem 0;margin-bottom:.9rem;font-size:.92rem;color:var(--mu)}.pc-cap b{color:var(--tx);font-weight:600}
+.pc-feat{display:grid;gap:.5rem;font-size:.9rem;color:var(--tx);flex:1;margin-bottom:1.3rem}.pc-feat li{padding-left:1.4rem;position:relative}.pc-feat li:before{content:"\2713";position:absolute;left:0;color:var(--gold)}
+.pc-feat .pc-all{font-weight:600}.pc-feat .pc-total{color:var(--mu)}
+.px .btn{display:inline-flex;justify-content:center;align-items:center;min-height:46px;padding:.7rem 1.2rem;border-radius:12px;font-weight:600;font-size:.95rem;text-decoration:none;border:1px solid var(--ln);color:var(--tx);background:transparent;cursor:pointer}
+.px .btn:hover{border-color:var(--gold)}.px .gold-bg{background:linear-gradient(120deg,var(--gold3),var(--gold2));color:#120d02;border-color:transparent}.px .gold-bg:hover{filter:brightness(1.07)}
+.pc-cta{width:100%}.pc-more{text-align:center;margin-top:.8rem;font-size:.85rem;color:var(--mu);text-decoration:none}.pc-more:hover{color:var(--gold2)}
+.disc{margin-top:1.6rem}.disc a{color:var(--gold2)}.disc button{background:none;border:0;color:var(--gold2);text-decoration:underline;text-underline-offset:3px;font:inherit;cursor:pointer;padding:.3rem}
+.sales{margin-top:.4rem}.sales a{color:var(--gold2)}
+#onb{border:1px solid var(--gold3);background:var(--card);color:var(--tx);border-radius:18px;max-width:min(860px,94vw);width:100%;padding:0;max-height:88vh}
+#onb::backdrop{background:rgba(4,6,10,.75)}.onb-in{padding:1.6rem;overflow:auto;max-height:88vh}.onb-top{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.onb-top h2{font-size:1.7rem}#onb h3{font-family:'Cormorant Garamond',serif;font-size:1.25rem;margin:1.4rem 0 .5rem}.onb-list{padding-left:1.1rem;color:var(--mu);line-height:1.7}.onb-list b{color:var(--tx)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.cmp{width:100%;border-collapse:collapse;font-size:.92rem}.cmp th,.cmp td{padding:.75rem .9rem;border-bottom:1px solid var(--ln);text-align:left}.cmp td{color:var(--mu)}
+.cmp thead th{color:var(--tx);font-weight:600;background:var(--bg2)}.cmp .rec{background:rgba(212,180,108,.07)}.cmp thead th.rec{color:var(--gold2)}
+.cmp td:not(:first-child),.cmp thead th:not(:first-child){text-align:center}.cmp tbody th{font-weight:500;color:var(--tx)}
+.calc{display:grid;grid-template-columns:1.2fr 1fr;gap:1.4rem;margin-top:2rem}.calc-in,.calc-out{background:var(--card);border:1px solid var(--ln);border-radius:18px;padding:1.5rem}
+.calc-in{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.calc-in label{display:grid;gap:.35rem;font-size:.85rem;color:var(--mu)}.calc-in input[type=number]{min-height:46px;border-radius:10px;border:1px solid var(--ln);background:var(--bg2);color:var(--tx);padding:.5rem .8rem;font:inherit}
+.calc-in .chk{grid-column:1/-1;display:flex;align-items:center;gap:.6rem;color:var(--tx);min-height:44px}.calc-in .chk input{width:20px;height:20px;accent-color:#d4b46c}
+.calc-out{border-color:var(--gold3);background:var(--elev)}.calc-out h3{font-family:'Cormorant Garamond',serif;font-size:1.7rem;margin:0}.calc-price b{font-size:2.2rem;color:var(--tx)}.calc-out ul{padding-left:1.1rem;color:var(--mu);line-height:1.8}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:1.1rem;margin-top:2rem;counter-reset:s}.step{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:1.4rem}.step b{display:block;font-family:'Cormorant Garamond',serif;font-size:2rem;color:var(--gold)}.step h3{margin:.3rem 0 .4rem;font-size:1.05rem}.step p{margin:0;font-size:.9rem}
+.ent{background:linear-gradient(135deg,var(--card),var(--elev));border:1px solid var(--ln);border-radius:22px;padding:clamp(1.6rem,4vw,3rem);display:grid;grid-template-columns:1.2fr 1fr;gap:2rem;align-items:center}.ent ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:.6rem;color:var(--tx);font-size:.92rem}.ent li:before{content:"\2713";color:var(--gold);margin-right:.5rem}
+.px .faq details{border:0;border-bottom:1px solid var(--ln);border-radius:0;background:none;padding:.2rem 0;margin:0}.faq summary{cursor:pointer;list-style:none;padding:1rem 2rem 1rem 0;font-weight:500;color:var(--tx);position:relative;min-height:44px}.faq summary::-webkit-details-marker{display:none}.faq summary:after{content:"+";position:absolute;right:.2rem;top:.8rem;color:var(--gold);font-size:1.3rem;transition:transform .25s}.faq details[open] summary:after{transform:rotate(45deg)}.px .fc-title{font-weight:600}.faq details p{margin:0 0 1.1rem}
+.final{text-align:center;background:radial-gradient(60% 120% at 50% 0,rgba(212,180,108,.12),transparent 70%)}.final .row{display:flex;flex-wrap:wrap;gap:.8rem;justify-content:center;margin-top:1.8rem}
+.fc{margin-top:1.4rem}.fc-bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:1rem 0}.fc-bar input[type=search]{flex:1 1 240px;min-height:44px;padding:.5rem .9rem;border-radius:12px;border:1px solid var(--ln);background:var(--bg2);color:var(--tx);font:inherit}
+.fc-bar button{min-height:40px;padding:.4rem .9rem;border-radius:99px;border:1px solid var(--ln);background:transparent;color:var(--tx);font:inherit;font-size:.85rem;cursor:pointer}.fc-bar button:hover{border-color:var(--gold)}.fc-bar button[aria-pressed=true]{background:rgba(212,180,108,.16);border-color:var(--gold)}
+.fc-legend{font-size:.88rem;margin:0}.fc-pair{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.4rem 0 .8rem;color:var(--mu)}.fc-pair select{min-height:44px;border-radius:10px;background:var(--bg2);color:var(--tx);border:1px solid var(--ln);padding:.3rem .6rem;font:inherit}
+.fc-head,.fc-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--n,4),minmax(64px,92px));align-items:center;gap:.4rem}
+.fc-head{position:sticky;top:0;z-index:5;background:var(--bg);padding:.7rem .9rem;font-size:.82rem;font-weight:600;color:var(--mu);border-bottom:1px solid var(--gold3)}.fc-head span+span{text-align:center}.fc-head .rec{color:var(--gold2)}
+.fc-pair[hidden]{display:none}.px .fc-cat{padding:0;border:1px solid var(--ln);border-radius:14px;margin-top:.7rem;background:var(--card);overflow:clip}.fc-cat[hidden]{display:none}.px summary{font:500 1rem Inter,system-ui,sans-serif;float:none}.px summary::after{content:none!important}.px .faq details[open] summary::after,.px .faq summary::after{content:"+"!important;float:none}.fc-cat summary{display:flex;align-items:center;gap:.9rem;cursor:pointer;padding:.9rem 1rem;list-style:none;min-height:56px}.fc-cat summary::-webkit-details-marker{display:none}
+.fc-ico{width:38px;height:38px;flex:none;border-radius:10px;background:var(--elev);border:1px solid var(--ln);display:grid;place-items:center}.ic{width:20px;height:20px;fill:none;stroke:var(--gold);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.fc-title{flex:1;font-weight:600;color:var(--tx)}.fc-title small{display:block;font-weight:400;color:var(--mu);font-size:.8rem;margin-top:.15rem}.fc-n{font-size:.82rem;color:var(--mu);white-space:nowrap}.fc-chev{color:var(--gold);transition:transform .25s}.fc-cat[open] .fc-chev{transform:rotate(180deg)}
+.fc-body{animation:fcin .25s ease}@keyframes fcin{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.fc-row{padding:.65rem 1rem;border-top:1px solid var(--ln);font-size:.92rem}.fc-row:hover{background:rgba(255,255,255,.02)}.fc-name{color:var(--tx);min-width:0}.fc-name small{display:block;color:var(--mu);font-size:.74rem;margin-top:.15rem}
+.fc-row .yes{text-align:center;color:var(--gold2);font-weight:700}.fc-row .no{text-align:center;color:#4a5264}.fc-empty{text-align:center;padding:2rem 0}
+#sticky-cta{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;align-items:center;justify-content:space-between;gap:.8rem;padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));background:rgba(13,17,27,.96);border-top:1px solid var(--gold3);font-size:.9rem;color:var(--tx)}
+@media(max-width:1020px){#plan-cards{grid-template-columns:repeat(2,1fr)}.steps{grid-template-columns:repeat(2,1fr)}.calc,.ent{grid-template-columns:1fr}}
+@media(max-width:720px){#plan-cards{grid-template-columns:1fr}.cycles{display:grid;grid-template-columns:1fr 1fr;border-radius:20px;width:100%}.cycles span{text-align:center;padding:.7rem .4rem}#cycle-dot{display:none}.cycles input:checked+span{background:linear-gradient(120deg,var(--gold3),var(--gold2));border-radius:99px}
+.steps,.ent ul,.calc-in{grid-template-columns:1fr}#sticky-cta.show{display:flex}.px{padding-bottom:4rem}.pc-pos{min-height:0}.fc-head,.fc-row{padding-left:.6rem;padding-right:.6rem;grid-template-columns:minmax(0,1fr) repeat(var(--n,4),52px)}.fc-name small{display:none}}
+@media(prefers-reduced-motion:reduce){.px *{animation:none!important;transition:none!important}}
+</style>
 </head>
 <body data-scene="calm">
 <a class="skip" href="#main">Skip to content</a>
-<canvas id="bg3d" aria-hidden="true"></canvas>
 <header><nav class="top"><div class="wrap">
 <a class="logo" href="/"><i>A</i><span><b>AZIZ</b><small>School Management System</small></span></a>
 <div class="links" id="site-links"><a href="/features">Features</a><a href="/pricing" class=on>Pricing</a><a href="/security">Security</a><a href="/about">About</a><a href="/contact">Contact</a><a class="btn" href="/app">Sign in</a><a class="btn" href="/register">Registration</a><a class="btn gold-bg" href="/app#signup">Start free trial</a></div>
 <div class="quick"><a href="/features">Features</a><a href="/pricing" class=on>Pricing</a><a class="btn" href="/app">Sign in</a></div>
 <button class="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-links">☰</button>
 </div></nav></header>
-<main id="main">
+<main id="main" class="px">
 
-<section class="page-hero"><div class="wrap head"><span class="eyebrow">Pricing</span><h1>Simple, transparent <span class="gold">pricing.</span></h1><p class="lead">Start with a 30-day free trial. No card needed.</p>
-<fieldset class="cycles" id="cycles" hidden><legend class="sr">Billing cycle</legend>
+<section class="phero center"><div class="w"><span class="eyebrow">Pricing — built for every school</span>
+<h1>Exceptional education deserves <span class="gold">exceptional software.</span></h1>
+<p class="lead">One powerful platform to manage, connect and grow your school. Choose the plan that fits your institution.</p>
+<ul class="trust"><li>30-day free trial</li><li>No credit card required</li><li>Flexible subscription plans</li><li>Professional onboarding</li></ul>
+<fieldset class="cycles" id="cycles" hidden><legend>Billing cycle</legend><i id="cycle-dot" aria-hidden="true"></i>
 <label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
 <label><input type="radio" name="cycle" value="Quarterly"><span>Quarterly</span></label>
 <label><input type="radio" name="cycle" value="Half-yearly"><span>Half-yearly</span></label>
 <label><input type="radio" name="cycle" value="Yearly"><span>Yearly</span></label>
 </fieldset></div></section>
-<section style="padding-top:2rem"><div class="wrap">
-<p class="note" id="plan-status" role="status" style="text-align:center">Loading plans.</p>
-<div class="grid g4" id="plan-cards"></div>
-<p class="note" id="plan-note" style="text-align:center;margin-top:1.5rem" hidden>Prices are in Indian rupees. GST is not charged at present. The setup fee is paid once and is not part of renewals.</p>
-<p class="note" style="text-align:center">The setup fee is not refunded once setup work has started, and subscription already paid is not refunded. An upgrade is charged for the rest of the period; a downgrade gives no refund. A late payment has 7 days before the account becomes read-only. No data is deleted automatically.</p>
-<noscript><p class="note" style="text-align:center">Turn on JavaScript to see the plans, or <a href="/contact">contact us</a>.</p></noscript>
+
+<section style="padding-top:0"><div class="w">
+<p class="note center" id="plan-status" role="status">Loading plans.</p>
+<div id="plan-cards"></div>
+<p class="note center disc" id="plan-note" hidden>A separate one-time onboarding and implementation fee applies when activating a paid subscription. <button type="button" id="onb-open">View onboarding &amp; pricing details</button></p>
+<p class="note center sales">Prices are in Indian rupees. Need help choosing? <a href="/contact">Talk to our team</a>.</p>
+<noscript><p class="note center">Turn on JavaScript to see the plans, or <a href="/contact">contact us</a>.</p></noscript>
 </div></section>
-<section id="compare" hidden><div class="wrap"><div class="head"><h2>Compare <span class="gold">every plan</span></h2></div>
-<div class="scroll" tabindex="0" role="region" aria-label="Plan comparison"><table class="cmp" id="compare-table"></table></div>
-<details id="feature-box" hidden><summary>Full feature list</summary><div class="scroll" tabindex="0" role="region" aria-label="Feature list"><table class="cmp" id="feature-table"></table></div></details></div></section>
-<section><div class="wrap" style="max-width:860px"><div class="head reveal"><h2>Pricing <span class="gold">questions</span></h2></div>
-<details><summary>What happens after the free trial?</summary><p>Choose a plan to continue.</p></details>
-<details><summary>Can I change plans later?</summary><p>Yes. Contact us and we will move your school to another plan.</p></details>
-<details><summary>How do I pay?</summary><p>We send an invoice for each billing period.</p></details></div></section>
+
+<dialog id="onb" aria-labelledby="onb-h"><div class="onb-in"><div class="onb-top"><h2 id="onb-h">Professional Onboarding &amp; Implementation</h2><button type="button" class="btn" id="onb-close" aria-label="Close">Close</button></div><div id="onb-body"></div></div></dialog>
+
+<section id="calc" hidden><div class="w"><div class="center"><span class="eyebrow">Plan finder</span><h2>Find the right plan <span class="gold">for your school</span></h2><p class="lead">Tell us what you need and we will recommend the lowest-priced plan that fits.</p></div>
+<div class="calc"><div class="calc-in">
+<label>Students<input type="number" id="calc-students" min="0" value="300" inputmode="numeric"></label>
+<label>Teachers and staff<input type="number" id="calc-staff" min="0" value="30" inputmode="numeric"></label>
+<label>Cloud storage (GB)<input type="number" id="calc-gb" min="0" step="1" value="2" inputmode="numeric"></label><span></span>
+<label class="chk"><input type="checkbox" id="calc-portals"> I need student and parent portals</label>
+<label class="chk"><input type="checkbox" id="calc-adv"> I need advanced reporting</label>
+<label class="chk"><input type="checkbox" id="calc-dom"> I need my own domain name</label>
+</div><div class="calc-out" id="calc-out" aria-live="polite"></div></div></div></section>
+
+<section id="compare" hidden style="background:var(--bg2)"><div class="w"><div class="center"><span class="eyebrow">At a glance</span><h2>Compare <span class="gold">every plan</span></h2></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Plan comparison" style="margin-top:1.6rem"><table class="cmp" id="compare-table"></table></div></div></section>
+
+<section id="features" hidden><div class="w"><div class="center"><span class="eyebrow">Every feature</span><h2>All features, <span class="gold">by category</span></h2><p class="lead">Open a category to see exactly what each plan includes.</p></div>
+<div id="feature-box"></div></div></section>
+
+<section style="background:var(--bg2)"><div class="w"><div class="center"><span class="eyebrow">How it works</span><h2>From registration to a <span class="gold">fully digital school</span></h2></div>
+<div class="steps">
+<div class="step"><b>01</b><h3>School registration</h3><p>Collect school information, branding and implementation requirements.</p></div>
+<div class="step"><b>02</b><h3>Data migration</h3><p>Import eligible student, staff and academic records according to the selected plan.</p></div>
+<div class="step"><b>03</b><h3>Platform configuration</h3><p>Configure the school website, academic structure, fees, permissions and workflows.</p></div>
+<div class="step"><b>04</b><h3>Training and launch</h3><p>Train authorised school staff and prepare the institution for launch.</p></div></div>
+<p class="center note" style="margin-top:1.2rem">Plan-specific charges are in the <a href="#" onclick="document.getElementById('onb-open').click();return false" style="color:var(--gold2)">onboarding details</a>.</p></div></section>
+
+<section><div class="w"><div class="ent"><div><span class="eyebrow">Custom solutions</span><h2>Your institution. Your requirements. <span class="gold">Your solution.</span></h2>
+<p>For larger schools, educational groups and institutions with specialised requirements, AZIZ can prepare a tailored quotation.</p><p style="margin-top:1.4rem"><a class="btn gold-bg" href="/contact">Request a quotation</a></p></div>
+<ul><li>Additional student capacity</li><li>Additional staff accounts</li><li>Increased storage</li><li>Multi-campus requirements</li><li>Advanced customization</li><li>Dedicated implementation support</li></ul></div></div></section>
+
+<section class="faq"><div class="w" style="max-width:860px"><div class="center"><span class="eyebrow">Questions</span><h2>Pricing <span class="gold">questions</span></h2></div><div id="faq-list" style="margin-top:1.6rem"></div>
+<noscript><details><summary>What happens after the free trial?</summary><p>Choose a plan to continue.</p></details></noscript></div></section>
+
+<section class="final"><div class="w"><h2>The future of your school <span class="gold">starts here.</span></h2><p class="lead">Discover a smarter, simpler and more connected way to manage your institution with AZIZ.</p>
+<div class="row"><a class="btn gold-bg" href="/app#signup">Start your 30-day free trial</a><a class="btn" href="/contact">Book a personalized demo</a></div></div></section>
 </main>
+<div id="sticky-cta" role="region" aria-label="Start a free trial"></div>
 <footer class="site"><div class="wrap">
 <div class="cols">
 <div><a class="logo" href="/"><i>A</i><span><b>AZIZ</b><small>School Management System</small></span></a><p class="lead" style="font-size:.95rem;margin-top:1rem">The premium operating system for modern schools. One platform for admissions, academics, fees, communication and growth.</p></div>
@@ -57,5 +156,5 @@
 <div class="legal"><span>© 2026 AZIZ School Management System. All rights reserved.</span><span>Crafted with care in India</span></div>
 </div></footer>
 <script type="module" src="/site.js?v=m1-2"></script>
-<script type="module" src="/pricing.js?v=p6-1"></script>
+<script type="module" src="/pricing.js?v=r1-1"></script>
 </body></html>

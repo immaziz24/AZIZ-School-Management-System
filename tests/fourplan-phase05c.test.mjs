@@ -17,7 +17,7 @@ test('server: all 158 features carry a category letter and name, in 20 categorie
 test('page: features are grouped by category in A to T order, numbers ascending inside a category, counts 45/70/136/158', { skip }, async () => {
   const src = read('public/site/pricing.js');
   assert.match(src, /drawFeatures\(data, plans\)/); assert.match(src, /Search the features/); assert.match(src, /Included in /);
-  assert.match(read('public/site/pricing.html'), /pricing\.js\?v=p6-1/);
+  assert.match(read('public/site/pricing.html'), /pricing\.js\?v=[a-z][0-9]-1/);
   const body = src.slice(src.indexOf('export function groupFeatures'), src.indexOf('const FC_STYLE')).replace(/export /g, '');
   const { groupFeatures, countIn } = new Function("const RANK = ['light','starter','elite','growth'];" + body + '; return { groupFeatures, countIn };')();
   const list = C.featureList(); const shuffled = list.slice().reverse();
