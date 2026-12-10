@@ -31,10 +31,8 @@ function canUse({ billing, token, role, featureId, registry }) {
     const ok = f.tier === 'light' && (code === 'P' || code === 'B');
     return ok ? { allowed: true, reason: 'light-public-or-background' } : { allowed: false, reason: 'light-no-family-portal' };
   }
-  if (!family) {
-    const code = f.roles[role];
-    if (code === '-') return { allowed: false, reason: 'role-not-allowed' };
-  }
+  // Every plan: a "-" in the Rev 2 role matrix means that role never uses the feature (family roles included).
+  if (f.roles[role] === '-') return { allowed: false, reason: 'role-not-allowed' };
   return { allowed: true, reason: 'plan-includes-feature' };
 }
 

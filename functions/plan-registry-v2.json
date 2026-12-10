@@ -90,8 +90,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "P",
-    "parent": null,
-    "student": null
+    "parent": "P",
+    "student": "P"
    }
   },
   {
@@ -106,8 +106,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "P",
-    "parent": null,
-    "student": null
+    "parent": "P",
+    "student": "P"
    }
   },
   {
@@ -122,8 +122,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "P",
-    "parent": null,
-    "student": null
+    "parent": "P",
+    "student": "P"
    }
   },
   {
@@ -170,8 +170,8 @@
     "owner": "B",
     "principal": "B",
     "teacher": "B",
-    "parent": null,
-    "student": null
+    "parent": "B",
+    "student": "B"
    }
   },
   {
@@ -186,8 +186,8 @@
     "owner": "S",
     "principal": "S",
     "teacher": "S",
-    "parent": "-",
-    "student": "-"
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -234,8 +234,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -250,8 +250,8 @@
     "owner": "S",
     "principal": "S",
     "teacher": "S",
-    "parent": "-",
-    "student": "-"
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -282,8 +282,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -298,8 +298,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -378,8 +378,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -394,8 +394,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -410,8 +410,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -442,8 +442,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -458,8 +458,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -474,8 +474,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -522,8 +522,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -538,7 +538,7 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": "-",
+    "parent": "V",
     "student": "-"
    }
   },
@@ -570,8 +570,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -618,8 +618,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -634,8 +634,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -650,8 +650,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -762,8 +762,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -778,8 +778,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -794,8 +794,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -810,8 +810,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -826,8 +826,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -842,8 +842,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -858,7 +858,7 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": "-",
+    "parent": "V",
     "student": "-"
    }
   },
@@ -874,7 +874,7 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": "-",
+    "parent": "S",
     "student": "-"
    }
   },
@@ -890,7 +890,7 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": "-",
+    "parent": "S",
     "student": "-"
    }
   },
@@ -922,8 +922,8 @@
     "owner": "V",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "S"
    }
   },
   {
@@ -938,8 +938,8 @@
     "owner": "V",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -954,8 +954,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": "-",
-    "student": "-"
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -970,8 +970,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -986,8 +986,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -1002,8 +1002,8 @@
     "owner": "M",
     "principal": "S",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -1034,8 +1034,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1050,8 +1050,8 @@
     "owner": "-",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1082,8 +1082,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1098,8 +1098,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1114,8 +1114,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1130,8 +1130,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1178,8 +1178,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1210,8 +1210,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1226,8 +1226,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1242,8 +1242,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1258,8 +1258,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -1274,8 +1274,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1290,8 +1290,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1306,8 +1306,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1322,8 +1322,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "S"
    }
   },
   {
@@ -1338,8 +1338,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1354,8 +1354,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1386,8 +1386,8 @@
     "owner": "V",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1418,8 +1418,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1434,8 +1434,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1450,8 +1450,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1466,8 +1466,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1498,8 +1498,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1514,8 +1514,8 @@
     "owner": "-",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1530,8 +1530,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "V"
    }
   },
   {
@@ -1546,8 +1546,8 @@
     "owner": "B",
     "principal": "B",
     "teacher": "B",
-    "parent": null,
-    "student": null
+    "parent": "B",
+    "student": "B"
    }
   },
   {
@@ -1562,8 +1562,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1578,8 +1578,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -1594,8 +1594,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1610,8 +1610,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1626,8 +1626,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1642,8 +1642,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1658,8 +1658,8 @@
     "owner": "B",
     "principal": "B",
     "teacher": "B",
-    "parent": null,
-    "student": null
+    "parent": "B",
+    "student": "B"
    }
   },
   {
@@ -1674,8 +1674,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1690,8 +1690,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1706,8 +1706,8 @@
     "owner": "-",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1722,8 +1722,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1738,8 +1738,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1754,8 +1754,8 @@
     "owner": "B",
     "principal": "B",
     "teacher": "B",
-    "parent": null,
-    "student": null
+    "parent": "B",
+    "student": "B"
    }
   },
   {
@@ -1770,8 +1770,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1786,8 +1786,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1802,8 +1802,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "S"
    }
   },
   {
@@ -1818,8 +1818,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1834,8 +1834,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "-"
    }
   },
   {
@@ -1850,8 +1850,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "-"
    }
   },
   {
@@ -1866,8 +1866,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1882,8 +1882,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1898,8 +1898,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -1914,8 +1914,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1930,8 +1930,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1946,8 +1946,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1962,8 +1962,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -1978,8 +1978,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -1994,8 +1994,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2010,8 +2010,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2026,8 +2026,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -2042,8 +2042,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2058,8 +2058,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2074,8 +2074,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2090,8 +2090,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "S"
    }
   },
   {
@@ -2106,8 +2106,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2122,8 +2122,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2138,8 +2138,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2154,8 +2154,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2170,8 +2170,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2186,8 +2186,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2202,8 +2202,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -2218,8 +2218,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -2234,8 +2234,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "S"
    }
   },
   {
@@ -2250,8 +2250,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "S"
    }
   },
   {
@@ -2266,8 +2266,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "V"
    }
   },
   {
@@ -2282,8 +2282,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2298,8 +2298,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2314,8 +2314,8 @@
     "owner": "M",
     "principal": "S",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2330,8 +2330,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -2346,8 +2346,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -2362,8 +2362,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -2378,8 +2378,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "S"
    }
   },
   {
@@ -2394,8 +2394,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "-"
    }
   },
   {
@@ -2410,8 +2410,8 @@
     "owner": "M",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2426,8 +2426,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -2442,8 +2442,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -2458,8 +2458,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "S",
+    "student": "-"
    }
   },
   {
@@ -2474,8 +2474,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "V",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2490,8 +2490,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "M",
-    "parent": null,
-    "student": null
+    "parent": "V",
+    "student": "V"
    }
   },
   {
@@ -2506,8 +2506,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2522,8 +2522,8 @@
     "owner": "M",
     "principal": "V",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2538,8 +2538,8 @@
     "owner": "V",
     "principal": "-",
     "teacher": "-",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   },
   {
@@ -2554,8 +2554,8 @@
     "owner": "M",
     "principal": "M",
     "teacher": "S",
-    "parent": null,
-    "student": null
+    "parent": "-",
+    "student": "-"
    }
   }
  ]

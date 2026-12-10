@@ -39,11 +39,16 @@ service firebase.storage {
 
     // E-library (feature 136): one PDF of at most 20 MB per book. The owner adds and removes; owner, principal, teachers and
     // families with active access can read.
+    // Pricing PRC044 / four-plan Phase 03: the Light plan has no parent or student access. No billing record means no restriction.
+    function familyPlanOk(schoolId) {
+      let billing = /databases/(default)/documents/schools/$(schoolId)/billing/main;
+      return !firestore.exists(billing) || firestore.get(billing).data.get('plan', '') != 'light';
+    }
     function canReadLibrary(schoolId) {
-      return request.auth != null && (isViewer(schoolId)
-        || (hasMember(schoolId) && member(schoolId).active == true && member(schoolId).role == 'teacher')
-        || (firestore.exists(/databases/(default)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid))
-          && firestore.get(/databases/(default)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid)).data.active == true));
+      let link = /databases/(default)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid);
+      return request.auth != null && ((firestore.exists(link) && firestore.get(link).data.active == true && familyPlanOk(schoolId))
+        || isViewer(schoolId)
+        || (hasMember(schoolId) && member(schoolId).active == true && member(schoolId).role == 'teacher'));
     }
     match /schools/{schoolId}/ebooks/{docId} {
       allow read: if canReadLibrary(schoolId);

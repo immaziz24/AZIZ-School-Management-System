@@ -24,6 +24,6 @@ test('registry is not wired into index.js, rules or billing yet', () => {
     if (fs.existsSync(p)) assert.ok(!/plan-registry/.test(fs.readFileSync(p, 'utf8')), f);
   }
 });
-test('Light parent and student access only public or background', () => {
-  for (const f of r.registry.features.filter((x) => x.tier === 'light')) for (const k of ['parent', 'student']) assert.match(f.roles[k], /^(-|P|B)$/);
+test('every feature carries the Rev 2 role matrix for all five roles', () => {
+  for (const f of r.registry.features) for (const k of ['owner', 'principal', 'teacher', 'parent', 'student']) assert.match(f.roles[k], /^[MVSPB-]$/);
 });

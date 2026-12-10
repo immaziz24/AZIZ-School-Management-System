@@ -1001,6 +1001,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
   const studentId = text(request.data?.studentId, 20).toLowerCase();
   const relation = request.data?.relation === 'student' ? 'student' : 'parent';
+  await require('./school-entitlement').requireFamilyPortal(db, HttpsError, schoolId, relation); // Four-plan Phase 03: Light has no parent or student logins.
   if (!studentId) throw new HttpsError('invalid-argument', 'Enter the admission number.');
   const base = 'schools/' + schoolId;
   const links = await db.collection(base + '/familyAccess').where('relation', '==', relation).get();
