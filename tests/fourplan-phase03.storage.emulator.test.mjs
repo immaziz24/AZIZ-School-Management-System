@@ -18,21 +18,21 @@ const remove = async (who, name) => { const r = await fetch(stBase + '/' + encod
 const A = 'schools/school-a'; const B = 'schools/school-b'; const MB = 1024 * 1024;
 
 const members = [[A + '/members/own-a', { role: 'owner', active: true }], [A + '/members/prin-a', { role: 'principal', active: true }], [A + '/members/teach-a', { role: 'teacher', active: true }], [A + '/familyAccess/parent-a', { studentId: 's1', relation: 'parent', active: true }], [A + '/familyAccess/stud-a', { studentId: 's1', relation: 'student', active: true }]];
-const setup = async (plan) => {
+const setup = async (plan, name) => {
   assert.equal((await fetch(`http://${fsHost}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' })).status, 200);
   for (const [p, d] of members) await seed(p, d);
   if (plan) await seed(A + '/billing/main', { plan });
-  assert.equal(await put('own-a', A + '/ebooks/EB-1', 2000, 'application/pdf'), 200);
+  assert.equal(await put('own-a', A + '/ebooks/' + name, 2000, 'application/pdf'), 200);
 };
 test('Light: parent and student are refused the library PDF, staff still read it', { skip }, async () => {
-  await setup('light'); const f = A + '/ebooks/EB-1';
+  await setup('light', 'EB-P3L'); const f = A + '/ebooks/EB-P3L';
   for (const who of ['parent-a', 'stud-a']) assert.equal(await read(who, f), 403, who + ' refused on Light');
   for (const who of ['own-a', 'prin-a', 'teach-a']) assert.equal(await read(who, f), 200, who + ' can read');
 });
 test('Starter: parent and student still read the library PDF', { skip }, async () => {
-  await setup('starter'); const f = A + '/ebooks/EB-1';
+  await setup('starter', 'EB-P3S'); const f = A + '/ebooks/EB-P3S';
   for (const who of ['parent-a', 'stud-a', 'own-a', 'teach-a']) assert.equal(await read(who, f), 200, who);
 });
 test('No billing record: old schools keep their access', { skip }, async () => {
-  await setup(null); assert.equal(await read('parent-a', A + '/ebooks/EB-1'), 200);
+  await setup(null, 'EB-P3N'); assert.equal(await read('parent-a', A + '/ebooks/EB-P3N'), 200);
 });
