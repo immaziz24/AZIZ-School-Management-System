@@ -6,6 +6,8 @@
 const { PLAN_IDS } = require('./terms');
 const features = require('./plan-features.json');
 const { names: FEATURE_NAMES } = require('./feature-names.json');
+// feature-compare: category letter and name of each feature, from the one registry.
+const CATS = (() => { try { const m = {}; for (const r of require('./plan-registry-v2.json').features) { const s = String(r.category || ''); m[r.id] = [s.charAt(0), s.slice(2)]; } return m; } catch { return {}; } })();
 
 const NUMBERS = { monthlyPrice: 10000000, quarterlyPrice: 30000000, halfYearlyPrice: 60000000, yearlyPrice: 100000000, setupFee: 10000000, studentLimit: 1000000, staffLimit: 1000000, storageMb: 10000000 };
 const LABELS = { name: 'name', description: 'description', order: 'display order', monthlyPrice: 'monthly price', quarterlyPrice: 'quarterly price', halfYearlyPrice: 'half-yearly price', yearlyPrice: 'yearly price', setupFee: 'setup fee', studentLimit: 'student limit', staffLimit: 'staff limit', storageMb: 'storage (MB)', active: 'available to schools', supportTier: 'support tier', responseTime: 'first reply time', setupServices: 'setup includes', portals: 'student and parent logins' };
@@ -53,7 +55,7 @@ const numbersIn = (v) => [...new Set(String(v ?? '').match(/\d+/g) || [])].map(N
 function featureList(notReady = '', map = features) {
   const skip = new Set(numbersIn(notReady));
   const from = (id) => (map.light.includes(id) ? 'light' : map.starter.includes(id) ? 'starter' : map.growth.includes(id) ? 'growth' : 'elite');
-  return FEATURE_NAMES.map((name, i) => ({ id: i + 1, name, from: from(i + 1) })).filter((f) => !skip.has(f.id));
+  return FEATURE_NAMES.map((name, i) => ({ id: i + 1, name, from: from(i + 1), cat: (CATS[i + 1] || ['', ''])[0], category: (CATS[i + 1] || ['', ''])[1] })).filter((f) => !skip.has(f.id));
 }
 
 const whole = (v) => (typeof v === 'number' ? v : /^\d{1,10}$/.test(String(v ?? '').trim()) ? Number(v) : NaN);

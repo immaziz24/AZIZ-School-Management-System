@@ -492,13 +492,33 @@ const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000)
 // The agreed amount for one cycle (billing/price). It counts only while the school's plan, cycle and monthly price are still the ones it was agreed for.
 const billAgreed = (price, plan, months) => (price && price.planId === plan.plan && price.cycleMonths === months && price.monthlyPrice === Math.round(Number(plan.monthlyPrice)) && price.amount > 0 ? price.amount : null);
 
+// phase06-wired: four-plan lifecycle helpers
+const sub06 = require('./subscription');
+const snapshot06 = (planId, planVersion, price, limits) => { try { return sub06.makeSnapshot({ plan: planId, planVersion, price, limits, now: Date.now() }); } catch (e) { return null; } };
+// phase06-gaps: an upgrade is applied only after its invoice is paid.
+async function applyPendingUpgrade06(schoolId) {
+  const pendRef = db.doc('schools/' + schoolId + '/billing/pendingUpgrade'); const pend = await pendRef.get();
+  if (!pend.exists || pend.data().status !== 'waiting') return false;
+  const { plan, fields } = pend.data();
+  await db.doc('schools/' + schoolId + '/billing/main').update(fields);
+  const snap = snapshot06(plan, 'v1', fields.monthlyPrice, { students: fields.studentLimit, staff: fields.staffLimit, storageMb: fields.storageMb });
+  if (snap) await db.doc('schools/' + schoolId + '/billing/snapshot').set(snap);
+  await pendRef.update({ status: 'applied', appliedAt: Timestamp.now() });
+  try { await addonApi.reapply(schoolId, fields); } catch (error) { logger.warn('Add-on limits not re-applied', error); }
+  try { await entitlementsPublish([schoolId]); } catch (error) { logger.warn('Entitlements not refreshed', error); }
+  return true;
+}
 async function billSchool(schoolId, day) {
   const out = { invoices: 0, overdue: 0, renewed: 0, suspended: 0 };
   const billingRef = db.doc('schools/' + schoolId + '/billing/main');
   const billing = await billingRef.get();
   if (!billing.exists) return out;
   const plan = billing.data();
-  if (plan.autoBilling !== true || plan.status !== 'active' || !plan.renewsOn) return out;
+  try {
+    const pu = await db.doc('schools/' + schoolId + '/billing/pendingUpgrade').get();
+    if (pu.exists && pu.data().status === 'waiting' && pu.data().invoiceId) { const iv = await db.doc('schools/' + schoolId + '/invoices/' + pu.data().invoiceId).get(); if (iv.exists && iv.data().status === 'paid') await applyPendingUpgrade06(schoolId); }
+  } catch (error) { logger.error('Waiting upgrade check failed for ' + schoolId, error); }
+  if (plan.autoBilling !== true || !['active', 'past_due', 'grace'].includes(plan.status) || !plan.renewsOn) return out;
   const invoices = db.collection('schools/' + schoolId + '/invoices');
   let renewsOn = plan.renewsOn;
   const period = renewsOn.slice(0, 7);
@@ -532,9 +552,14 @@ async function billSchool(schoolId, day) {
   }
   // Owner's rule (9 Dec 2026): 7 grace days unless the school has its own number.
   const grace = Math.max(0, Math.round(plan.graceDays === undefined ? 7 : Number(plan.graceDays) || 0));
-  if (worst && day > addDaysText(worst, grace)) {
-    await billingRef.update({ status: 'suspended', note: ('Suspended automatically: invoice unpaid since ' + worst).slice(0, 200) });
-    out.suspended += 1;
+  if (!worst) {
+    if (plan.status !== 'active') await billingRef.update({ status: 'active', note: 'Back to active: no unpaid invoice.' });
+  } else {
+    const unpaidSinceMs = Date.parse(worst);
+    const want = sub06.nextStep({ state: plan.status, unpaidSinceMs, trialEndsMs: 0 }, { nowMs: Date.parse(day) + 86400000, graceDays: grace });
+    if (plan.status === 'active') await billingRef.update({ status: 'past_due', pastDueSince: worst, note: ('Payment late: invoice due ' + worst).slice(0, 200) });
+    else if (plan.status === 'past_due' && want === 'grace') await billingRef.update({ status: 'grace', note: ('Grace period: invoice unpaid since ' + worst).slice(0, 200) });
+    else if (plan.status === 'grace' && want === 'read_only') { await billingRef.update({ status: 'suspended', note: ('Suspended automatically: invoice unpaid since ' + worst).slice(0, 200) }); out.suspended += 1; }
   }
   return out;
 }
@@ -5326,12 +5351,21 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     const upgrade = d.billUpgrade === true && bill.exists && bill.data().plan !== 'trial' && bill.data().status === 'active' ? { renewsOn: bill.data().renewsOn || '', months, oldAmount: billAgreed(quotedSnap.exists ? quotedSnap.data() : null, bill.data(), months) ?? p.oldMonthly * months, newAmount: billAgreed(record, p.fields, months) ?? p.newMonthly * months } : null;
     const prorated = bill.exists && bill.data().plan !== 'trial' && p.oldMonthly > 0 ? prorate({ oldMonthly: p.oldMonthly, newMonthly: p.newMonthly, changeOn: today }) : null;
     const auditId = accessAudit(tx, uid, email, 'change-plan', schoolId, reason, { before: bill.exists ? bill.data().plan || null : null, after: plan.id, early: p.early, overLimit: p.overLimit, net: prorated && prorated.ok ? prorated.net : null });
-    if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
+    const defer06 = !!upgrade && p.newMonthly > p.oldMonthly;
+    if (defer06) tx.set(db.doc('schools/' + schoolId + '/billing/pendingUpgrade'), { plan: plan.id, fields: p.fields, requestedAt: Timestamp.now(), requestedBy: uid, status: 'waiting', invoiceId: '' });
+    else if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
+    if (!defer06) { const snap = snapshot06(plan.id, String(plan.data().version || plan.data().updatedAt || 'v1'), p.fields.monthlyPrice, { students: p.fields.studentLimit, staff: p.fields.staffLimit, storageMb: p.fields.storageMb }); if (snap) tx.set(db.doc('schools/' + schoolId + '/billing/snapshot'), snap); }
     if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
-    return { ok: true, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId, upgrade };
+    return { ok: true, deferred: defer06, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId, upgrade };
   });
   const { upgrade } = result; delete result.upgrade;
   if (upgrade) { try { result.upgradeInvoice = await lifecycleApi.billUpgrade(schoolId, result.plan, upgrade); } catch (error) { result.upgradeError = true; logger.error('Upgrade was not billed', error); } }
+  if (result.deferred) {
+    const pendRef = db.doc('schools/' + schoolId + '/billing/pendingUpgrade');
+    if (result.upgradeError) { await pendRef.delete(); throw new HttpsError('internal', 'The upgrade bill could not be made, so the plan was not changed. Try again.'); }
+    if (result.upgradeInvoice && result.upgradeInvoice.id) { await pendRef.update({ invoiceId: result.upgradeInvoice.id }); return { ...result, waitingForPayment: true, entitlementsUpdated: false }; }
+    await applyPendingUpgrade06(schoolId); return { ...result, entitlementsUpdated: true };
+  }
   // A plan change sets the plan's own limits; add the paid add-ons back on top.
   try { Object.assign(result.fields, await addonApi.reapply(schoolId, result.fields)); } catch (error) { logger.warn('Add-on limits were not re-applied after a plan change', error); }
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
@@ -8664,6 +8698,7 @@ exports.registerSchool = onCall({ memory: '256MiB', timeoutSeconds: 180 }, async
       ? { plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(Date.now() + quote.trialDays * 86400000), studentLimit: 50, staffLimit: 10 }
       : { plan: planId, status: 'active', startedOn: now.toDate().toISOString().slice(0, 10), studentLimit: quote.studentLimit, staffLimit: quote.staffLimit, storageMb: quote.storageMb, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), cycleMonths: quote.cycleMonths };
     tx.set(db.doc('schools/' + schoolId + '/billing/main'), billing);
+    if (!quote.trial) { const snap06 = snapshot06(planId, String(quote.planVersion || 'v1'), billing.monthlyPrice, { students: billing.studentLimit, staff: billing.staffLimit, storageMb: billing.storageMb }); if (snap06) tx.set(db.doc('schools/' + schoolId + '/billing/snapshot'), snap06); }
     // The itemised quote and the price version, kept as they were on the day of purchase.
     const agreed = { planId, cycleMonths: quote.cycleMonths, monthlyPrice: Math.round(quote.monthlyEquivalentMinor / 100), amount: quote.recurringMinor / 100, discountPercent: quote.discountPercent, planVersion: quote.planVersion, quote, setAt: now };
     for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), agreed);
