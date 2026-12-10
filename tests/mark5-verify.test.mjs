@@ -58,7 +58,7 @@ test('ECO262 all four plans and five school roles: only an active teacher may ch
     else if (!A.planAllows(plan, 128)) assert.equal(out, 'failed-precondition', plan + ' teacher: the plan does not include QR');
     else assert.notEqual(out, 'permission-denied', plan + ' teacher is let through the role check');
   }
-  assert.equal(table.length, 20, 'every plan with every role was tried'); assert.deepEqual(PLANS.map((p) => A.planAllows(p, 128)), [false, false, true, true], 'QR attendance starts at Elite'); assert.deepEqual(PLANS.map((p) => A.planAllows(p, 130)), [false, false, false, true], 'a Growth-only feature is closed below Growth');
+  assert.equal(table.length, 20, 'every plan with every role was tried'); assert.deepEqual(PLANS.map((p) => A.planAllows(p, 128)), [false, false, true, true], 'QR attendance starts at Elite'); assert.deepEqual(PLANS.map((p) => A.planAllows(p, 131)), [false, false, false, true], 'a Growth-only feature is closed below Growth');
 });
 
 test('ECO263 downgrade, expiry and stale sessions: access is decided from the records at every call, so a downgrade, a suspension or an ended membership takes effect at once', async () => {
