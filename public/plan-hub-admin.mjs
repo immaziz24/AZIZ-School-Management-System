@@ -20,21 +20,37 @@ export function barNode(h) {
   return h('nav', { class: 'ph-bar', 'aria-label': 'Plans and pricing sections', id: 'ph-bar' }, h('style', {}, STYLE),
     TABS.map(([label, href], i) => { const a = h('a', { href }, label); if (href === here && TABS.findIndex((t) => t[1] === here) === i) a.setAttribute('aria-current', 'page'); return a; }));
 }
-// Auto prices: type the monthly price and the other three cycles fill in by themselves (3 months about 3% off, 6 months 10% off, 12 months 2 months free).
-// Every price still ends in 49 or 99, and you can overwrite any of them afterwards.
+// Auto prices: change the monthly price and the other three cycles move by the same percentage (a 60% rise in the monthly price raises them 60%).
+// Each price is rounded so it ends in 49 or 99. You can still type over any of them afterwards.
 const snap = (x) => (x < 100 ? Math.max(1, Math.round(x)) : Math.max(1, Math.round(x / 50) * 50 - 1));
 export function autoPrices(monthly) {
   const m = Number(monthly); if (!Number.isFinite(m) || m <= 0) return null;
   return { quarterly: Math.min(snap(m * 2.9), Math.floor(m * 3)), halfYearly: Math.min(snap(m * 5.4), Math.floor(m * 6)), yearly: Math.min(snap(m * 10), Math.floor(m * 12)) };
 }
+export function scalePrices(base, monthly) {
+  const m = Number(monthly); if (!Number.isFinite(m) || m <= 0) return null;
+  const b = base || {}; const bm = Number(b.monthly);
+  if (!(bm > 0) || !(Number(b.quarterly) > 0) || !(Number(b.halfYearly) > 0) || !(Number(b.yearly) > 0)) return autoPrices(m);
+  const k = m / bm;
+  return { quarterly: Math.min(snap(b.quarterly * k), Math.floor(m * 3)), halfYearly: Math.min(snap(b.halfYearly * k), Math.floor(m * 6)), yearly: Math.min(snap(b.yearly * k), Math.floor(m * 12)) };
+}
 const labelOf = (input) => ((input.closest('label') || {}).innerText || '').trim();
 export function installAutoPrices() {
   if (installAutoPrices.done) return; installAutoPrices.done = true;
+  const boxOf = (t) => t.closest('details') || t.closest('form') || t.closest('section') || document;
+  const find = (box, re) => [...box.querySelectorAll('input[type=number]')].find((i) => re.test(labelOf(i)));
+  const isMonthly = (t) => t && t.tagName === 'INPUT' && t.type === 'number' && /^Monthly price/i.test(labelOf(t));
+  const bases = new WeakMap();
+  // The prices as they are when you click into the monthly box. Every key you type is worked out from these, so nothing drifts.
+  document.addEventListener('focusin', (e) => {
+    const t = e.target; if (!isMonthly(t)) return; const box = boxOf(t);
+    const v = (re) => { const el = find(box, re); return el ? Number(el.value) : 0; };
+    bases.set(t, { monthly: Number(t.value), quarterly: v(/^Quarterly price/i), halfYearly: v(/^Half-yearly price/i), yearly: v(/^Yearly price/i) });
+  }, true);
   document.addEventListener('input', (e) => {
-    const t = e.target; if (!t || t.tagName !== 'INPUT' || t.type !== 'number' || !/^Monthly price/i.test(labelOf(t))) return;
-    const box = t.closest('details') || t.closest('form') || t.closest('section') || document;
-    const prices = autoPrices(t.value); if (!prices) return;
-    const set = (re, v) => { const el = [...box.querySelectorAll('input[type=number]')].find((i) => re.test(labelOf(i))); if (el && el !== t) { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } };
+    const t = e.target; if (!isMonthly(t)) return; const box = boxOf(t);
+    const prices = scalePrices(bases.get(t), t.value); if (!prices) return;
+    const set = (re, v) => { const el = find(box, re); if (el && el !== t) { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } };
     set(/^Quarterly price/i, prices.quarterly); set(/^Half-yearly price/i, prices.halfYearly); set(/^Yearly price/i, prices.yearly);
   }, true);
 }
