@@ -8713,6 +8713,9 @@ const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatfo
 exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
 exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
 exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// Four-plan Phase 04: failed background jobs for the Plan overview (read only).
+const planOverviewApi = require('./planoverview').makePlanOverviewApi({ db, requirePlatformAdmin });
+exports.adminPlanOverviewJobs = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planOverviewApi.jobs(request));
 // Four-plan Phase 04: Feature Manager draft (saves a draft only; nothing is published).
 const featureManagerApi = require('./featuremgr').makeFeatureManagerApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now(), HttpsError });
 exports.adminFeatureDraftGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => featureManagerApi.get(request));
