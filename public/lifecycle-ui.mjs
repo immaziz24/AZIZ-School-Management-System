@@ -52,7 +52,7 @@ export function openLifecycle({ student, api, reload, preset }) {
     : [el('p', {}, 'Nothing can be changed for this student.')];
   const box = el('div', { id: 'lc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Student lifecycle', style: 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99990;display:flex;align-items:center;justify-content:center;padding:1rem' },
     el('div', { style: 'background:var(--card,#fff);color:var(--ink,#111);max-width:520px;width:100%;max-height:90vh;overflow:auto;border-radius:12px;padding:1rem 1.2rem' },
-      el('h3', { style: 'margin:.1rem 0' }, student.name), el('p', { style: 'margin:.2rem 0 .6rem' }, 'Now: ' + kind), ...form, msg,
+      el('h3', { style: 'margin:.1rem 0' }, student.name), el('p', { style: 'margin:.1rem 0;opacity:.85;font-size:.9em' }, [student.className, student.guardianName ? 'Guardian ' + student.guardianName : '', student.guardianMobile, student.id ? 'ID ' + student.id : ''].filter(Boolean).join(' · ')), el('p', { style: 'margin:.2rem 0 .6rem' }, 'Now: ' + kind), ...form, msg,
       sure, el('div', { class: 'actions', style: 'display:flex;gap:.5rem;justify-content:flex-end' }, el('button', { type: 'button', onclick: close }, 'Close'), options.length ? save : null), list));
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }); box.addEventListener('click', (e) => { if (e.target === box) close(); });
   document.body.append(box); if (preset && options.includes(preset)) what.value = preset; what.addEventListener('change', sync); if (options.length) sync(); (options.length ? what : box).focus(); loadHistory();

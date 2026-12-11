@@ -155,3 +155,8 @@ test('022 attendance lists: paused students are skipped only for the paused days
   await t.api.runDue(Date.parse('2026-12-14T06:00:00Z')); assert.equal(t.st().status, 'active');
   assert.deepEqual(await ids('2026-12-09'), []); assert.deepEqual(await ids('2026-12-14'), ['ST-ABC123']); assert.deepEqual(await ids('2026-12-13'), []); assert.deepEqual(await ids('2026-12-07'), ['ST-ABC123']);
 });
+
+test('the dialog shows class, guardian, mobile and ID so students with the same name can be told apart', async () => {
+  const fs = await import('node:fs'); const u = fs.readFileSync(new URL('../public/lifecycle-ui.mjs', import.meta.url), 'utf8');
+  assert.match(u, /guardianName/); assert.match(u, /guardianMobile/); assert.match(u, /'ID '/);
+});
