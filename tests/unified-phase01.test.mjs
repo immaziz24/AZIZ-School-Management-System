@@ -46,3 +46,7 @@ test('files: the four modules exist, are whitelisted, and the guard is off for i
   assert.ok(!/innerHTML/.test(g + b), 'no innerHTML');
   const ht = new URL('../.htaccess', import.meta.url); if (fs.existsSync(ht)) { const t = fs.readFileSync(ht, 'utf8'); for (const f of ['session-logic', 'session-core', 'auth-bridge', 'session-guard']) assert.match(t, new RegExp(f + '\\\\\\.mjs'), f + ' in .htaccess'); }
 });
+test('007: signed-in visitors do not see Registration or Start free trial in the top bar', () => {
+  const b = fs.readFileSync(new URL('../public/auth-bridge.mjs', import.meta.url), 'utf8');
+  assert.match(b, /\.links a\[href="\/register"\]/); assert.match(b, /azizHid/);
+});
