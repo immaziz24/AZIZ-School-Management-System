@@ -267,7 +267,7 @@ function closeOnboarding() {
 }
 async function openRegister(draftId) {
   if (!isAdmin()) { toast('Only a platform administrator can register schools.'); location.hash = '#/schools'; return; }
-  const mod = await import('./onboarding.mjs?v=batch-141');
+  const mod = await import('./onboarding.mjs?v=batch-141-t09');
   await mod.mountOnboarding({
     db, app, user: S.user, h, toast, friendly,
     plans: async () => {
@@ -2375,6 +2375,7 @@ async function route() {
     else if (name === 'access') { const m = await import('./entitlement-admin.mjs?v=acc-1'); await m.viewAccess({ h, show, toast }); }
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
     else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
+    else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-4'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
