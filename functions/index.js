@@ -478,22 +478,10 @@ exports.runHealthNow = onCall({ memory: '512MiB', timeoutSeconds: 240 }, async (
 // 3. moves the renewal date one month forward once that renewal's invoice is paid,
 // 4. makes the school read-only (status suspended) when an invoice is overdue by more than its grace days.
 // It never takes a payment. The result goes to platformJobs/billing-<date>.
-const addMonths = (text, count) => {
-  const [year, month, day] = text.split('-').map(Number);
-  const target = new Date(Date.UTC(year, month - 1 + count, 1));
-  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(day, last));
-  return target.toISOString().slice(0, 10);
-};
-const addMonth = (text) => addMonths(text, 1);
-// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly), 6 (half-yearly) or 12 (yearly).
-const billCycleMonths = (plan) => ([3, 6, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
-const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
-// The agreed amount for one cycle (billing/price). It counts only while the school's plan, cycle and monthly price are still the ones it was agreed for.
-const billAgreed = (price, plan, months) => (price && price.planId === plan.plan && price.cycleMonths === months && price.monthlyPrice === Math.round(Number(plan.monthlyPrice)) && price.amount > 0 ? price.amount : null);
-
 // phase06-wired: four-plan lifecycle helpers
 const sub06 = require('./subscription');
+// phase06-rules
+const sub06api = require('./subscription-api')({ db, Timestamp, logger, HttpsError, reapply: (id, f) => addonApi.reapply(id, f), publish: (ids) => entitlementsPublish(ids), audit: (uid, email, action, schoolId, detail) => db.runTransaction(async (tx) => { accessAudit(tx, uid, email, action, schoolId, '', detail); }) });
 const snapshot06 = (planId, planVersion, price, limits) => { try { return sub06.makeSnapshot({ plan: planId, planVersion, price, limits, now: Date.now() }); } catch (e) { return null; } };
 // phase06-gaps: an upgrade is applied only after its invoice is paid.
 async function applyPendingUpgrade06(schoolId) {
@@ -508,6 +496,20 @@ async function applyPendingUpgrade06(schoolId) {
   try { await entitlementsPublish([schoolId]); } catch (error) { logger.warn('Entitlements not refreshed', error); }
   return true;
 }
+const addMonths = (text, count) => {
+  const [year, month, day] = text.split('-').map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + count, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, last));
+  return target.toISOString().slice(0, 10);
+};
+const addMonth = (text) => addMonths(text, 1);
+// How many months one automatic invoice covers: 1 (monthly, the default), 3 (quarterly), 6 (half-yearly) or 12 (yearly).
+const billCycleMonths = (plan) => ([3, 6, 12].includes(Number(plan && plan.cycleMonths)) ? Number(plan.cycleMonths) : 1);
+const addDaysText = (text, days) => new Date(Date.parse(text) + days * 86400000).toISOString().slice(0, 10);
+// The agreed amount for one cycle (billing/price). It counts only while the school's plan, cycle and monthly price are still the ones it was agreed for.
+const billAgreed = (price, plan, months) => (price && price.planId === plan.plan && price.cycleMonths === months && price.monthlyPrice === Math.round(Number(plan.monthlyPrice)) && price.amount > 0 ? price.amount : null);
+
 async function billSchool(schoolId, day) {
   const out = { invoices: 0, overdue: 0, renewed: 0, suspended: 0 };
   const billingRef = db.doc('schools/' + schoolId + '/billing/main');
@@ -518,6 +520,7 @@ async function billSchool(schoolId, day) {
     const pu = await db.doc('schools/' + schoolId + '/billing/pendingUpgrade').get();
     if (pu.exists && pu.data().status === 'waiting' && pu.data().invoiceId) { const iv = await db.doc('schools/' + schoolId + '/invoices/' + pu.data().invoiceId).get(); if (iv.exists && iv.data().status === 'paid') await applyPendingUpgrade06(schoolId); }
   } catch (error) { logger.error('Waiting upgrade check failed for ' + schoolId, error); }
+  try { if ((plan.pendingDowngradeOn && plan.pendingDowngradeOn <= day) || (plan.pendingVersionOn && plan.pendingVersionOn <= day)) await sub06api.applyDue(schoolId, day); } catch (error) { logger.error('Scheduled plan change failed for ' + schoolId, error); }
   if (plan.autoBilling !== true || !['active', 'past_due', 'grace'].includes(plan.status) || !plan.renewsOn) return out;
   const invoices = db.collection('schools/' + schoolId + '/invoices');
   let renewsOn = plan.renewsOn;
@@ -5371,6 +5374,11 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
   let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
   return { ...result, entitlementsUpdated };
 });
+
+exports.adminMigrationPreview = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => { await requirePlatformAdmin(request, { sensitive: true }); return sub06api.previewMigration(request.data || {}); });
+exports.adminMigrationApply = onCall({ memory: '256MiB', timeoutSeconds: 300 }, async (request) => { const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); return sub06api.applyMigration(request.data || {}, { uid, email }); });
+exports.adminSchoolDowngradeSchedule = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; return sub06api.scheduleDowngrade({ schoolId: plnSchoolId(d.schoolId), plan: text(d.plan, 30), grandfather: d.grandfather === true }, { uid, email }, billIstDay(Date.now())); });
+exports.adminSchoolDowngradeCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); return sub06api.cancelDowngrade(plnSchoolId((request.data || {}).schoolId), { uid, email }); });
 
 exports.adminTrialExtend = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
