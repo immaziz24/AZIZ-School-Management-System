@@ -34,9 +34,9 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const NAV = {
-  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre'],
-  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre'],
-  teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'],
+  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre', 'Student 360'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre', 'Student 360'],
+  teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Student 360'],
 };
 const CHECKLIST = {
   tuition: ['Add your first student', 'Create a batch', 'Set monthly fees'],
@@ -169,13 +169,15 @@ function render(mode) {
     handled = true; import('./promotion-ui.mjs?v=pm-2').then((m) => m.mountPromotion(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Promotion could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Fee Centre' && !isTeacher) {
     handled = true; import('./fee-centre-ui.mjs?v=fc-1').then((m) => m.mountFeeCentre(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Fee Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
+  } else if (args.section === 'Student 360') {
+    handled = true; import('./student360-ui.mjs?v=s3-1').then((m) => m.mountStudent360(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (intel) {
     let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
     mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });
     const old = h('details', { class: 'iq-old', style: 'margin-top:1rem' }, h('summary', { style: 'cursor:pointer;color:var(--mut)' }, 'Classic dashboard (setup checklist and today)')); const box = h('div', {}); old.append(box); body.append(old);
     const a2 = { ...args, body: box }; handled = (mountCoaching(a2) || mountTuition(a2)); if (handled) coachingExtras(a2);
   } else handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
-  if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings' && args.section !== 'Sessions' && args.section !== 'Promotion' && args.section !== 'Fee Centre') coachingExtras(args);
+  if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings' && args.section !== 'Sessions' && args.section !== 'Promotion' && args.section !== 'Fee Centre' && args.section !== 'Student 360') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
   // On a phone the section menu of the tuition portal opens as a drawer from this button; the seven sections are the same.
   const shade = obs ? h('div', { class: 'ob-shade', onclick: () => toggleNav(false) }) : null;

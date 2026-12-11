@@ -10867,3 +10867,16 @@ feeCall05('tuitionFeeRelief', (c, d) => feeEngine05.relief(c, d));
 feeCall05('tuitionInstallmentSave', (c, d) => feeEngine05.installmentSave(c, d));
 feeCall05('tuitionInstallmentList', (c, d) => feeEngine05.installmentList(c, d));
 feeCall05('tuitionStatement', (c, d) => feeEngine05.statement(c, d), 90);
+
+// ---- Phase 06: Student 360 profile (timeline, notes, guardian log, documents register, certificates) ----
+const student360 = require('./student360');
+const s360canReach = async (c, st) => { if (c.role === 'owner') return true; if (!st || !st.batchId) return false; const b = await c.doc('batches/' + st.batchId).get(); return b.exists && canReachBatch(c, b.data()); };
+const s360Engine = student360.makeStudent360({ db, HttpsError, Timestamp, text, validDate, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID, statement: (c, d) => feeEngine05.statement(c, d), canReach: s360canReach });
+const s360Call = (name, roles, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireMember(request, data, roles); return fn(ctx, data); }); };
+s360Call('tuitionStudent360Get', ['owner', 'teacher'], (c, d) => s360Engine.profile(c, d), 120);
+s360Call('tuitionStudentFind', ['owner', 'teacher'], (c, d) => s360Engine.find(c, d));
+s360Call('tuitionStudentNoteAdd', ['owner', 'teacher'], (c, d) => s360Engine.noteAdd(c, d));
+s360Call('tuitionStudentNoteHide', ['owner', 'teacher'], (c, d) => s360Engine.noteHide(c, d));
+s360Call('tuitionStudentCommAdd', ['owner'], (c, d) => s360Engine.commAdd(c, d));
+s360Call('tuitionStudentDocSave', ['owner'], (c, d) => s360Engine.docSave(c, d));
+s360Call('tuitionCertificateIssue', ['owner'], (c, d) => s360Engine.certIssue(c, d));
