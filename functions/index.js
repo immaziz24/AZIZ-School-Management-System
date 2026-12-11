@@ -10889,3 +10889,29 @@ importCall07('tuitionImportPreview', (c, d) => migrationEngine07.preview(c, d), 
 importCall07('tuitionImportCommit', (c, d) => migrationEngine07.commit(c, d), 300);
 importCall07('tuitionImportReconcile', (c, d) => migrationEngine07.reconcile(c, d), 120);
 importCall07('tuitionImportList', (c, d) => migrationEngine07.list(c, d));
+
+// ---- Phase 08: Notifications worklist (reminders, confirmations, follow-ups) ----
+const notify08 = require('./notify');
+const notifyEngine08 = notify08.makeNotify({ db, HttpsError, Timestamp, text, validDate, todayIST, studentIdRe: STUDENT_ID });
+const notifyCall08 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+notifyCall08('tuitionNotifyList', (c, d) => notifyEngine08.list(c, d), 90);
+notifyCall08('tuitionNotifyRefresh', (c) => notifyEngine08.refresh(c), 120);
+notifyCall08('tuitionNotifyMark', (c, d) => notifyEngine08.mark(c, d));
+notifyCall08('tuitionNotifyPrefsGet', (c) => notifyEngine08.prefsGet(c));
+notifyCall08('tuitionNotifyPrefsSave', (c, d) => notifyEngine08.prefsSave(c, d));
+notifyCall08('tuitionNotifyConsent', (c, d) => notifyEngine08.consent(c, d));
+notifyCall08('tuitionNotifyOptedOut', (c) => notifyEngine08.optedOut(c));
+exports.notifyDaily08 = onSchedule({ schedule: '0 8 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  let last = null; let count = 0;
+  for (;;) {
+    let q = db.collection('institutions').where('status', '==', 'active').orderBy('__name__').limit(100); if (last) q = q.startAfter(last);
+    const page = await q.get(); if (page.empty) break;
+    for (const d of page.docs) {
+      if (d.data().type !== 'tuition' && d.data().type !== 'coaching') continue;
+      try { await notifyEngine08.refresh({ tenantId: d.id, inst: d.data(), ref: d.ref, col: (n) => db.collection('institutions/' + d.id + '/' + n), doc: (p) => db.doc('institutions/' + d.id + '/' + p) }); count += 1; }
+      catch (error) { logger.error('Could not build notifications for ' + d.id, error); }
+    }
+    last = page.docs[page.docs.length - 1];
+  }
+  logger.info('Notification worklists refreshed for ' + count + ' institutions');
+});
