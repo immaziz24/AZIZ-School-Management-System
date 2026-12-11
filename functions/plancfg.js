@@ -249,6 +249,34 @@ function makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, now, today, n
       return view(config, snaps);
     },
 
+    // Phase 09 item 21: copy an earlier published version back into the draft. Nothing goes live until it is previewed and published again.
+    async restore(request) {
+      const { uid, email } = await requirePlatformAdmin(request); const number = Number((request.data || {}).number);
+      const result = await db.runTransaction(async (tx) => {
+        const { config, snaps } = await readAll((r) => tx.get(r));
+        const v = (config.versions || []).find((x) => x.number === number);
+        if (!v || !Array.isArray(v.plans)) throw new HttpsError('not-found', 'That version is not kept any more.');
+        const next = { ...config, draft: { plans: v.plans, recommended: v.recommended || '', badge: v.badge || '', showFeatures: !!v.showFeatures, notReady: v.notReady || '', revision: ((config.draft && config.draft.revision) || 0) + 1, setBy: uid } };
+        tx.set(ref(), next);
+        return view(next, snaps);
+      });
+      await adminAudit(uid, email, 'plan-draft-restored', '', '', { fromVersion: number });
+      return result;
+    },
+
+    // Throws the draft away. The live plans do not change.
+    async discard(request) {
+      const { uid, email } = await requirePlatformAdmin(request);
+      const result = await db.runTransaction(async (tx) => {
+        const { config, snaps } = await readAll((r) => tx.get(r));
+        const next = { ...config }; delete next.draft; tx.set(ref(), next);
+        return view(next, snaps);
+      });
+      await adminAudit(uid, email, 'plan-draft-discarded', '', '', {});
+      return result;
+    },
+
+
     // Daily job: makes a scheduled version live on its start date.
     async applyDue() {
       const day = today();

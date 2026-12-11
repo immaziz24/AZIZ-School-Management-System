@@ -8765,6 +8765,13 @@ const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatfo
 exports.adminPlanConfigGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.get(request));
 exports.adminPlanConfigSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.save(request));
 exports.adminPlanConfigPublish = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.publish(request));
+// phase09-pricetools
+exports.adminPlanConfigRestore = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.restore(request));
+exports.adminPlanConfigDiscard = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planConfigApi.discard(request));
+const schoolPriceApi = require('./school-price').makeSchoolPriceApi({ db, Timestamp, requirePlatformAdmin, accessAudit, HttpsError });
+exports.adminSchoolPriceGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => schoolPriceApi.get(request));
+exports.adminSchoolPriceSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => schoolPriceApi.set(request));
+exports.adminSchoolPriceClear = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => schoolPriceApi.clear(request));
 // Four-plan Phase 04: failed background jobs for the Plan overview (read only).
 const planOverviewApi = require('./planoverview').makePlanOverviewApi({ db, requirePlatformAdmin });
 exports.adminPlanOverviewJobs = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => planOverviewApi.jobs(request));
