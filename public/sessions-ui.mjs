@@ -58,7 +58,7 @@ export function mountSessions({ body, inst, call }) {
     const kids = [el('p', { style: 'opacity:.85;margin:.2rem 0 .8rem;max-width:60ch' }, 'A session is the span of dates your institution works in, for example April to March. Students stay one permanent record; each session has its own list of enrolled students, fees and balances.')];
     if (!list || !list.items.length) {
       kids.push(el('p', { class: 'empty' }, 'No session yet. Create your first one to start tracking students, fees and balances by session.'), panel || el('button', { type: 'button', class: 'gold', onclick: () => { panel = sessionForm(null); draw(); } }, 'Create the first session'));
-      root.replaceChildren(...kids, note(msg.replace(/^!/, ''), !msg.startsWith('!'))); return;
+      root.replaceChildren(...kids.filter(Boolean), note(msg.replace(/^!/, ''), !msg.startsWith('!'))); return;
     }
     const pick = el('select', { id: 'ss-pick', 'aria-label': 'Session' }, list.items.map((s) => el('option', { value: s.id, ...(s.id === chosen ? { selected: 'selected' } : {}) }, s.name + ' (' + LABEL[labelOf(s)] + ')')));
     pick.addEventListener('change', () => { chosen = pick.value; panel = null; msg = ''; load(true); });
@@ -76,7 +76,7 @@ export function mountSessions({ body, inst, call }) {
       if (!s.isCurrent) acts.push(b('Close session', () => { panel = closeForm(s); draw(); }, 'danger'));
     } else acts.push(b('Reopen session', () => { panel = reopenForm(s); draw(); }));
     kids.push(el('div', { style: 'display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0' }, acts), panel, note(msg.replace(/^!/, ''), !msg.startsWith('!')));
-    root.replaceChildren(...kids);
+    root.replaceChildren(...kids.filter(Boolean));
   }
   load(false);
 }
