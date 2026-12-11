@@ -7,7 +7,9 @@
 //    and restores chosen lists. A restore never deletes anything, and a safety copy of today's records is saved first.
 // Deploy with: firebase deploy --only functions
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall: onCallRaw, HttpsError } = require('firebase-functions/v2/https');
+// phase08b: every signed-in callable that names a school or institution goes through the entitlement check first (watch-only until switched).
+const onCall = (a, b) => { const opts = typeof a === 'function' ? {} : a; const fn = typeof a === 'function' ? a : b; return onCallRaw(opts, async (request) => { if (typeof entWrap08 === 'function') await entWrap08(request); return fn(request); }); };
 const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
@@ -172,7 +174,7 @@ async function requireOwner(request, bucket = 'owner-actions') {
   if (!member.exists || member.data().active !== true || member.data().role !== 'owner') throw new HttpsError('permission-denied', 'Only the school owner can do this.');
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
-  await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
+  if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
   await rateGate(schoolId, bucket);
   return schoolId;
 }
@@ -496,7 +498,7 @@ async function applyPendingUpgrade06(schoolId) {
   if (snap) await db.doc('schools/' + schoolId + '/billing/snapshot').set(snap);
   await pendRef.update({ status: 'applied', appliedAt: Timestamp.now() });
   try { await addonApi.reapply(schoolId, fields); } catch (error) { logger.warn('Add-on limits not re-applied', error); }
-  try { await entitlementsPublish([schoolId]); } catch (error) { logger.warn('Entitlements not refreshed', error); }
+  try { await entitlementsPublish([schoolId]); } catch (error) { logger.warn('Entitlements not refreshed', error); if (typeof entAlert08 === 'function') await entAlert08('publish-failed', schoolId, error && error.message).catch(() => {}); }
   return true;
 }
 const addMonths = (text, count) => {
@@ -894,7 +896,7 @@ async function requireDesk(request, { ownerOnly = false } = {}) {
   }
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
-  await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
+  if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
   return { schoolId, role, uid: request.auth.uid };
 }
 
@@ -951,7 +953,8 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
   const billing = await db.doc(base + '/billing/main').get();
   if (billing.exists && typeof billing.data().studentLimit === 'number') {
     const count = (await db.collection(base + '/students').count().get()).data().count;
-    if (count >= billing.data().studentLimit) throw new HttpsError('resource-exhausted', 'Your plan allows ' + billing.data().studentLimit + ' students. Ask support to raise the limit.');
+    // phase08b: the slot is taken inside a transaction, so two admissions at the last place cannot both succeed.
+    try { await db.runTransaction((tx) => entApi08.reserve(tx, db.doc(base + '/usage/main'), 'students', 1, billing.data().studentLimit, count)); } catch (error) { if (error && error.code === 'quota') throw new HttpsError('resource-exhausted', 'Your plan allows ' + billing.data().studentLimit + ' students. Ask support to raise the limit.'); throw error; }
   }
   const settings = await db.doc(base + '/settings/academic').get();
   const yearId = settings.exists ? settings.data().activeYearId : '';
@@ -2917,7 +2920,7 @@ async function requireMember(request, data, roles, feature) {
   let teacherClasses = [];
   if (m.data().role === 'teacher' && m.data().teacherId) { const td = await db.doc('institutions/' + tenantId + '/teachers/' + m.data().teacherId).get(); if (td.exists && Array.isArray(td.data().classes)) teacherClasses = td.data().classes; }
   if (feature && (i.data().features || {})[feature] === false) throw new HttpsError('failed-precondition', 'This feature is switched off for your plan. Write to support@azizschoolmanagementsystem.com if you need it.');
-  await entGuard08.guard({ kind: 'institution', tenantId, uid, action: 'write' }, HttpsError); // phase08-entitlement
+  if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: 'institution', tenantId, uid, action: 'write' }, HttpsError); // phase08-entitlement
   return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
 }
 const requireInstitution = (request, data) => requireMember(request, data, ['owner']);
@@ -5377,7 +5380,7 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
   }
   // A plan change sets the plan's own limits; add the paid add-ons back on top.
   try { Object.assign(result.fields, await addonApi.reapply(schoolId, result.fields)); } catch (error) { logger.warn('Add-on limits were not re-applied after a plan change', error); }
-  let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); }
+  let entitlementsUpdated = true; try { await entitlementsPublish([schoolId]); } catch (error) { entitlementsUpdated = false; logger.warn('Entitlements were not refreshed after a plan change', error); await entAlert08('publish-failed', schoolId, error && error.message).catch(() => {}); }
   return { ...result, entitlementsUpdated };
 });
 
@@ -9074,7 +9077,7 @@ async function applyAutopayEvent(a) {
 // Razorpay posts here. Every call is checked against the webhook secret before anything is read or written.
 exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_WEBHOOK_SECRET] }, async (req, res) => {
   if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
-  if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); res.status(400).send('bad signature'); return; }
+  if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); await entAlert08('webhook-mismatch', 'platform', 'a webhook call had a wrong signature').catch(() => {}); res.status(400).send('bad signature'); return; }
   let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
   try { await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
   catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
@@ -9126,9 +9129,9 @@ exports.publicTaxInfo = onCall({ memory: '256MiB', timeoutSeconds: 30 }, () => g
 
 // phase08-entitlement: one access decision for every protected path. Mode lives in platformConfig/entitlementMode (off | shadow | enforce); default shadow.
 let entMode08 = { at: 0, mode: 'shadow' };
-const entGuard08 = require('./entitlement').makeGuard({ db, logger, ttlMs: 30000,
+const entGuard08 = require('./entitlement').makeGuard({ db, logger, ttlMs: 30000, isAdmin: async (uid) => (await db.doc('platformAdmins/' + uid).get()).exists,
   mode: async () => { if (Date.now() - entMode08.at > 60000) { try { const s = await db.doc('platformConfig/entitlementMode').get(); entMode08 = { at: Date.now(), mode: s.exists && ['off', 'shadow', 'enforce'].includes(s.data().mode) ? s.data().mode : 'shadow' }; } catch (e) { entMode08.at = Date.now(); } } return entMode08.mode; },
-  count: async (e) => { const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); await db.doc('platformEntitlementStats/' + day).set({ total: FieldValue.increment(1), ['code_' + String(e.code).replace(/[^a-z0-9_-]/gi, '')]: FieldValue.increment(1), ['mode_' + e.mode]: FieldValue.increment(1), at: Timestamp.now() }, { merge: true }); } });
+  count: async (e) => { await entProbe08(e); const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); await db.doc('platformEntitlementStats/' + day).set({ total: FieldValue.increment(1), ['code_' + String(e.code).replace(/[^a-z0-9_-]/gi, '')]: FieldValue.increment(1), ['mode_' + e.mode]: FieldValue.increment(1), at: Timestamp.now() }, { merge: true }); } });
 
 // ---- Phase 08: entitlement mode and report (phase08-entitlement) ----
 exports.adminEntitlementMode = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -9146,6 +9149,51 @@ exports.adminEntitlementReport = onCall({ memory: '256MiB', timeoutSeconds: 60 }
   const snap = await db.collection('platformEntitlementStats').orderBy('at', 'desc').limit(14).get();
   const cur = await db.doc('platformConfig/entitlementMode').get();
   return { mode: cur.exists ? cur.data().mode : 'shadow', days: snap.docs.map((x) => ({ day: x.id, ...Object.fromEntries(Object.entries(x.data()).filter(([k]) => k !== 'at')) })) };
+});
+
+
+// ---- Phase 08 batch 2: wrapper, alerts, quota check (phase08b) ----
+const entApi08 = require('./entitlement');
+async function entWrap08(request) {
+  if (!request.auth) return; const d = request.data || {};
+  const school = typeof d.schoolId === 'string' && SCHOOL_ID_PATTERN.test(d.schoolId) ? d.schoolId : '';
+  const inst = !school && typeof d.tenantId === 'string' && TENANT_ID.test(d.tenantId) ? d.tenantId : '';
+  if (!school && !inst) return;
+  if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: school ? 'school' : 'institution', tenantId: school || inst, uid: request.auth.uid, action: 'read' }, HttpsError);
+}
+async function entAlert08(kind, schoolId, detail) {
+  const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const sid = String(schoolId || 'platform').slice(0, 60); const k = String(kind).replace(/[^a-z0-9-]/gi, '').slice(0, 40);
+  await db.doc('platformAlerts/' + day + '_' + k + '_' + sid.replace(/[^A-Za-z0-9_-]/g, '')).set({ kind: k, schoolId: sid, detail: String(detail || '').replace(/[\r\n]+/g, ' ').slice(0, 300), open: true, count: FieldValue.increment(1), at: Timestamp.now() }, { merge: true });
+}
+async function entProbe08(e) {
+  if (e.code !== 'not-a-member' || !e.uid) return;
+  const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const ref = db.doc('platformAlertCounters/' + day + '_' + String(e.uid).replace(/[^A-Za-z0-9_-]/g, ''));
+  await ref.set({ n: FieldValue.increment(1), at: Timestamp.now() }, { merge: true });
+  const n = (await ref.get()).data().n; if (n === 5) await entAlert08('unauthorized-access', e.tenantId, 'one account was refused 5 times today (account ' + String(e.uid).slice(0, 8) + '...)');
+}
+async function quotaDrift08(max) {
+  const drift = require('./quota-drift'); let last = null; let checked = 0; let found = 0;
+  while (checked < max) {
+    let q = db.collection('schools').orderBy(FieldPath.documentId()).limit(100); if (last) q = q.startAfter(last);
+    const page = await q.get(); if (page.empty) break;
+    for (const d of page.docs) { try { found += (await drift.checkSchool({ db, Timestamp, schoolId: d.id, alert: entAlert08 })).length; } catch (error) { logger.warn('quota check failed for a school', error); } checked++; }
+    last = page.docs[page.docs.length - 1];
+  }
+  return { checked, found };
+}
+exports.quotaDriftCheck = onSchedule({ schedule: '30 3 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => { const r = await quotaDrift08(2000); logger.info('quota check', r); });
+exports.adminQuotaDriftRun = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => { await requirePlatformAdmin(request, { sensitive: true }); return quotaDrift08(300); });
+exports.adminEntitlementAlerts = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('platformAlerts').where('open', '==', true).limit(100).get();
+  return { items: snap.docs.map((x) => { const v = x.data(); return { id: x.id, kind: String(v.kind || ''), schoolId: String(v.schoolId || ''), detail: String(v.detail || ''), count: Number(v.count) || 1, at: v.at && v.at.toMillis ? v.at.toMillis() : 0 }; }).sort((a, b) => b.at - a.at) };
+});
+exports.adminEntitlementAlertClose = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const id = String((request.data || {}).id || '');
+  if (!/^[0-9-]{10}_[a-z0-9-]{1,40}_[A-Za-z0-9_-]{1,60}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown alert.');
+  await db.doc('platformAlerts/' + id).set({ open: false, closedBy: uid, closedAt: Timestamp.now() }, { merge: true });
+  await db.collection('platformAudit').add({ actor: uid, actorEmail: email, action: 'alert-close', schoolId: '', reason: '', detail: JSON.stringify({ id, correlationId: newEventId('C') }), at: Timestamp.now() });
+  return { ok: true };
 });
 
 // ---- Batch 8: bus location (feature 082) ----

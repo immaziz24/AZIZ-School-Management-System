@@ -40,19 +40,21 @@ function decide(i) {
 }
 
 // Atomic reservation. Call inside the transaction that also writes the record, so two requests at the last free slot cannot both win.
-async function reserve(tx, usageRef, key, delta, limit) {
-  const snap = await tx.get(usageRef); const used = snap.exists ? Number(snap.data()[key]) || 0 : 0; const d = Math.max(1, Math.round(delta || 1));
+// floor: the real count taken just before, so a missing or stale counter can never let extra records through.
+async function reserve(tx, usageRef, key, delta, limit, floor = 0) {
+  const snap = await tx.get(usageRef); const used = Math.max(snap.exists ? Number(snap.data()[key]) || 0 : 0, Number(floor) || 0); const d = Math.max(1, Math.round(delta || 1));
   if (limit > 0 && used + d > limit) { const e = new Error('You have reached the limit of your plan.'); e.code = 'quota'; throw e; }
   tx.set(usageRef, { [key]: used + d }, { merge: true }); return used + d;
 }
 
 // ttlMs: how long a loaded answer may be reused. Short on purpose: a plan change or a removed member shows up within this time,
 // and invalidate() clears it at once when the server itself makes the change.
-function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = async () => 'shadow', count = async () => {} }) {
+function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = async () => 'shadow', count = async () => {}, isAdmin = async () => false }) {
   const cache = new Map();
   const memo = async (key, load) => { const hit = cache.get(key); if (hit && now() - hit.at < ttlMs) return hit.v; const v = await load(); cache.set(key, { at: now(), v }); if (cache.size > 2000) cache.clear(); return v; };
   const invalidate = (tenantId) => { for (const k of [...cache.keys()]) if (!tenantId || k.includes('|' + tenantId + '|')) cache.delete(k); };
   async function check({ kind, tenantId, uid, featureId, action = 'write', usage, fresh }) {
+    if (await memo('a|' + tenantId + '|' + uid, () => isAdmin(uid))) return { allow: true, code: 'platform-admin', message: '', upgrade: false };
     const base = kind === 'institution' ? 'institutions/' + tenantId : 'schools/' + tenantId;
     if (fresh) invalidate(tenantId);
     const member = await memo('m|' + tenantId + '|' + uid, async () => { const s = await db.doc(kind === 'institution' ? 'memberships/' + uid + '_' + tenantId : base + '/members/' + uid).get(); const d = s.exists ? s.data() : null; return d ? { tenantId, uid: d.uid || uid, active: kind === 'institution' ? d.status === 'active' : d.active === true, role: d.role } : null; });
@@ -65,7 +67,7 @@ function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = a
     const m = await mode(); if (m === 'off') return { allow: true, mode: m };
     let r; try { r = await check(args); } catch (error) { if (logger) logger.warn('entitlement check failed', error); return { allow: true, mode: m, error: true }; }
     if (r.allow) return { ...r, mode: m };
-    try { await count({ code: r.code, featureId: args.featureId || 0, action: args.action || 'write', tenantId: args.tenantId, mode: m }); } catch (e) { /* counting must never break a request */ }
+    try { await count({ code: r.code, featureId: args.featureId || 0, action: args.action || 'write', tenantId: args.tenantId, uid: args.uid, mode: m }); } catch (e) { /* counting must never break a request */ }
     if (m === 'enforce') throw new HttpsError(r.code === 'quota' || r.code === 'not-in-plan' || r.code === 'feature-off' ? 'failed-precondition' : r.code.startsWith('state-') ? 'failed-precondition' : 'permission-denied', r.message);
     return { ...r, allow: true, wouldDeny: true, mode: m };
   }
