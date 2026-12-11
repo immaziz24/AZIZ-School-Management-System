@@ -172,6 +172,7 @@ async function requireOwner(request, bucket = 'owner-actions') {
   if (!member.exists || member.data().active !== true || member.data().role !== 'owner') throw new HttpsError('permission-denied', 'Only the school owner can do this.');
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
+  await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
   await rateGate(schoolId, bucket);
   return schoolId;
 }
@@ -893,6 +894,7 @@ async function requireDesk(request, { ownerOnly = false } = {}) {
   }
   const billing = await db.doc('schools/' + schoolId + '/billing/main').get();
   if (billing.exists && ['suspended', 'cancelled'].includes(billing.data().status)) throw new HttpsError('failed-precondition', 'This school is read-only.');
+  await entGuard08.guard({ kind: 'school', tenantId: schoolId, uid: request.auth.uid, action: 'write' }, HttpsError); // phase08-entitlement
   return { schoolId, role, uid: request.auth.uid };
 }
 
@@ -2915,6 +2917,7 @@ async function requireMember(request, data, roles, feature) {
   let teacherClasses = [];
   if (m.data().role === 'teacher' && m.data().teacherId) { const td = await db.doc('institutions/' + tenantId + '/teachers/' + m.data().teacherId).get(); if (td.exists && Array.isArray(td.data().classes)) teacherClasses = td.data().classes; }
   if (feature && (i.data().features || {})[feature] === false) throw new HttpsError('failed-precondition', 'This feature is switched off for your plan. Write to support@azizschoolmanagementsystem.com if you need it.');
+  await entGuard08.guard({ kind: 'institution', tenantId, uid, action: 'write' }, HttpsError); // phase08-entitlement
   return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
 }
 const requireInstitution = (request, data) => requireMember(request, data, ['owner']);
@@ -9120,6 +9123,30 @@ exports.adminGstPreview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (requ
 exports.adminGstDiscard = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.discard(request));
 exports.adminGstPublish = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.publish(request));
 exports.publicTaxInfo = onCall({ memory: '256MiB', timeoutSeconds: 30 }, () => gstApi.publicInfo());
+
+// phase08-entitlement: one access decision for every protected path. Mode lives in platformConfig/entitlementMode (off | shadow | enforce); default shadow.
+let entMode08 = { at: 0, mode: 'shadow' };
+const entGuard08 = require('./entitlement').makeGuard({ db, logger, ttlMs: 30000,
+  mode: async () => { if (Date.now() - entMode08.at > 60000) { try { const s = await db.doc('platformConfig/entitlementMode').get(); entMode08 = { at: Date.now(), mode: s.exists && ['off', 'shadow', 'enforce'].includes(s.data().mode) ? s.data().mode : 'shadow' }; } catch (e) { entMode08.at = Date.now(); } } return entMode08.mode; },
+  count: async (e) => { const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); await db.doc('platformEntitlementStats/' + day).set({ total: FieldValue.increment(1), ['code_' + String(e.code).replace(/[^a-z0-9_-]/gi, '')]: FieldValue.increment(1), ['mode_' + e.mode]: FieldValue.increment(1), at: Timestamp.now() }, { merge: true }); } });
+
+// ---- Phase 08: entitlement mode and report (phase08-entitlement) ----
+exports.adminEntitlementMode = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {};
+  const ref = db.doc('platformConfig/entitlementMode'); const cur = await ref.get(); const before = cur.exists ? cur.data().mode : 'shadow';
+  if (d.mode === undefined) return { mode: before };
+  if (!['off', 'shadow', 'enforce'].includes(d.mode)) throw new HttpsError('invalid-argument', 'Choose off, shadow or enforce.');
+  await ref.set({ mode: d.mode, by: uid, at: Timestamp.now() });
+  await db.collection('platformAudit').add({ actor: uid, actorEmail: email, action: 'entitlement-mode', schoolId: '', reason: '', detail: JSON.stringify({ before, after: d.mode, correlationId: newEventId() }), at: Timestamp.now() });
+  entMode08 = { at: 0, mode: d.mode }; entGuard08.invalidate();
+  return { mode: d.mode, before };
+});
+exports.adminEntitlementReport = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await requirePlatformAdmin(request);
+  const snap = await db.collection('platformEntitlementStats').orderBy('at', 'desc').limit(14).get();
+  const cur = await db.doc('platformConfig/entitlementMode').get();
+  return { mode: cur.exists ? cur.data().mode : 'shadow', days: snap.docs.map((x) => ({ day: x.id, ...Object.fromEntries(Object.entries(x.data()).filter(([k]) => k !== 'at')) })) };
+});
 
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
