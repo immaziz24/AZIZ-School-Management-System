@@ -18,8 +18,8 @@ test('live plan-features.json is untouched by the draft registry', () => {
   const live = JSON.parse(fs.readFileSync(new URL('../functions/plan-features.json', import.meta.url), 'utf8'));
   assert.ok(live.light.length === 45);
 });
-test('registry is not wired into index.js, rules or billing yet', () => {
-  for (const f of ['functions/index.js', 'functions/plancfg.js', 'firestore.rules']) {
+test('the registry is not wired into the browser rules (used by server code only)', () => {
+  for (const f of ['firestore.rules']) {
     const p = new URL('../' + f, import.meta.url);
     if (fs.existsSync(p)) assert.ok(!/plan-registry/.test(fs.readFileSync(p, 'utf8')), f);
   }

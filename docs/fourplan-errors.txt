@@ -1,0 +1,191 @@
+
+=== backuphealth.test.mjs
+not ok 14 - SA-089 to SA-108: only a platform administrator may call these; only the drill log asks for the recent-MFA check; the read-only ones canno
+     error: 'adminBackupHealth'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected:
+     actual: |-
+     exports.adminBackupHealth = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+     await requirePlatformAdmin(request); const nowMs = Date.now(); const only = text((request.data || {}).schoolId, 60); if (only && !BK_SCHOOL.test(only)) throw new HttpsErr
+
+=== batchd.screens.test.mjs
+not ok 1 - the support access and automation screens are routed, titled, linked, allowed through the web server whitelist and listed in the test runne
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[8-9]|40)/. Input:
+     
+     '<!doctype html>\n' +
+     '<html lang="en">\n' +
+     '<head>\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\n' +
+
+=== behaviour.screens.test.mjs
+not ok 1 - SA-196 to SA-200: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runn
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[6-9]|40)/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== billing3.screens.test.mjs
+not ok 2 - every field the server writes to the billing record is allowed by the billing rule, so no browser button can be refused by it
+     error: 'nightly job writes pastDueSince'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected: true
+     actual: false
+     operator: '=='
+     stack: |-
+
+=== executive.screens.test.mjs
+not ok 1 - SA-291 to SA-300: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runn
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[3-9]|40)/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== featureuse.screens.test.mjs
+not ok 1 - SA-206 to SA-210: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runn
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[7-9]|40)/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== fourplan-phase07b.test.mjs
+not ok 7 - the revenue screen is linked and shows movement and the refund check
+     error: |-
+     The input did not match the regular expression /name === 'pricingrevenue'/. Input:
+     
+     '// Super Admin page (Batch 76, Mark 1). Platform administrators only: the database rules decide who may read or write, not this file.\r\n' +
+     '// Every change writes a permanent entry to platformAudit in the same batch.\r\n' +
+     "import { app } from './firebase-client.mjs';\r\n" +
+     "import { getAuth, onAuthStateChanged, signOut, sendPasswordResetEmail, multiFactor, TotpMultiFactorGenerator } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-
+
+=== governance.test.mjs
+not ok 17 - SA-113 to SA-270: only a platform administrator may call these; the changing ones ask for the recent-MFA check and the read-only ones cann
+     error: 'adminLegalHoldList'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected:
+     actual: |-
+     exports.adminLegalHoldList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+     await requirePlatformAdmin(request); const snap = await db.collection('platformHolds').limit(300).get(); const names = snap.docs.length ? await db.getAll(...snap.docs.map
+
+=== growth.screens.test.mjs
+not ok 1 - SA-246 to SA-250: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runn
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[4-9]|40)/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== lifecycle.test.mjs
+not ok 3 - expiry: one invoice, overdue, read-only after the grace days, and nothing is deleted
+     error: |-
+     Expected values to be strictly equal:
+     + actual - expected
+     
+     + 'past_due'
+     - 'active'
+     
+
+=== mark5-security.test.mjs
+
+
+=== mark5.test.mjs
+not ok 11 - wiring: the new calls and screen are connected, the screen is allowed by the web server, and no browser rule reads the new settings
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-142/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== messaging.screens.test.mjs
+not ok 1 - SA-286 to SA-290: the screen is routed, titled, linked in the sidebar, allowed through the web server whitelist and listed in the test runn
+     error: |-
+     The input did not match the regular expression /admin\.mjs\?v=batch-1(3[5-9]|40)/. Input:
+     
+     '<!doctype html>\r\n' +
+     '<html lang="en">\r\n' +
+     '<head>\r\n' +
+     '  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">\r\n' +
+
+=== notify.test.mjs
+not ok 12 - SA-116 to SA-120: only a platform administrator may call these; sending and the policy ask for the recent-MFA check; the preview and stats
+     error: 'adminNotifyPreview'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected:
+     actual: |-
+     exports.adminNotifyPreview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+     await requirePlatformAdmin(request); const nowMs = Date.now(); const L = await nfLoad(nowMs); const plan = nfPlan(L.rows, L.ledger, L.policy, nowMs);
+
+=== platformaccess.test.mjs
+not ok 6 - exactly the sixty-two sensitive functions ask for the recent-MFA check; the read-only ones do not
+     error: |-
+     Expected values to be strictly equal:
+     
+     69 !== 62
+     
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+
+=== quality.test.mjs
+not ok 8 - SA-280: a rollback is only recorded (with a reason), once per release, and never touches anything else
+     error: |-
+     The input was expected to not match the regular expression /getStorage|exec\(|fetch\(/. Input:
+     
+     "exports.adminReleaseRollback = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\r\n" +
+     "  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const d = request.data || {}; const why = checkReason(d.reason); if (!why.ok) throw ne
+     "  return db.runTransaction(async (tx) => { const s = await tx.get(db.doc('platformReleases/' + id)); if (!s.exists) throw new HttpsError('not-found', 'Unknown release.')
+     "    const nowMs = Date.now(); tx.set(db.doc('platformReleases/' + id), { ...s.data(), status: 'rolled-back', rollbackNote: why.reason, rolledBackAtMs: nowMs }); accessAu
+not ok 11 - SA-271 to SA-280: only a platform administrator may call these; recording a release or rollback asks for the recent-MFA check and the over
+     error: |-
+     The input was expected to not match the regular expression /sensitive: true|\.set\(|\.update\(|\.delete\(|\.create\(|batch\(/. Input:
+     
+     "exports.adminQualityOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {\r\n" +
+     "  await requirePlatformAdmin(request); const nowMs = Date.now(); const [er, rel, hs] = await Promise.all([qlErrorRows(nowMs), db.collection('platformReleases').orderBy('
+     '  const errors = qlErrors(er.rows, nowMs); const releases = rel.docs.map((d) => ({ id: d.id, ...d.data() })); const cmp = qlSince(releases, er.rows.map((r) => r.atMs), n
+     "  return { errors, truncated: er.truncated, releases: releases.map((r, i) => ({ id: r.id, version: String(r.version || ''), title: String(r.title || ''), notes: String(r
+
+=== storagelimit.test.mjs
+not ok 3 - SA-037: both upload areas (staff documents and e-books) use the check on create
+     error: |-
+     Expected values to be strictly equal:
+     
+     0 !== 2
+     
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+
+=== storagemon.test.mjs
+not ok 19 - SA-081 to SA-088: only a platform administrator may call these; the two that change a school's allowance ask for the recent-MFA check and 
+     error: 'adminStorageOverview'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected:
+     actual: |-
+     exports.adminStorageOverview = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+     await requirePlatformAdmin(request); const nowMs = Date.now(); const { docs, bill, use, meas, truncated } = await smLoadSchools();
+
+=== thememarket.test.mjs
+not ok 18 - SA-067 to SA-072: only a platform administrator may call these; the four that change data ask for the recent-MFA check and the three that 
+     error: 'adminThemeList'
+     code: 'ERR_ASSERTION'
+     name: 'AssertionError'
+     expected:
+     actual: |-
+     exports.adminThemeList = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+     await requirePlatformAdmin(request); const { items, rows, truncated } = await tmLoad(); const use = tmUse(rows);

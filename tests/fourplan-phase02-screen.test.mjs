@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const src = read('public/plan-registry-admin.mjs');
-const REG = JSON.parse(src.match(/const REG = (\[.*?\]);\n/s)[1]);
+const REG = JSON.parse(src.match(/const REG = (\[.*?\]);\r?\n/s)[1]);
 const reg = JSON.parse(read('functions/plan-registry-v2.json'));
 test('screen data matches the registry file (158 rows, same tiers)', () => {
   assert.equal(REG.length, 158);

@@ -1,0 +1,20 @@
+Compared with commit a8e5374
+backuphealth.test.mjs | also failed before: OLD
+batchd.screens.test.mjs | also failed before: OLD
+behaviour.screens.test.mjs | also failed before: OLD
+billing3.screens.test.mjs | also failed before: OLD
+executive.screens.test.mjs | also failed before: OLD
+featureuse.screens.test.mjs | also failed before: OLD
+fourplan-phase07b.test.mjs | also failed before: OLD
+governance.test.mjs | also failed before: OLD
+growth.screens.test.mjs | also failed before: OLD
+lifecycle.test.mjs | also failed before: OLD
+mark5-security.test.mjs | PASSED before: NEW failure
+mark5.test.mjs | also failed before: OLD
+messaging.screens.test.mjs | also failed before: OLD
+notify.test.mjs | also failed before: OLD
+platformaccess.test.mjs | also failed before: OLD
+quality.test.mjs | also failed before: OLD
+storagelimit.test.mjs | also failed before: OLD
+storagemon.test.mjs | also failed before: OLD
+thememarket.test.mjs | also failed before: OLD

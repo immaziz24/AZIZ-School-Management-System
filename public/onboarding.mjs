@@ -2,6 +2,8 @@
 // functions decide who may do what, not this file. A full-screen, resumable form that replaces the old Register a school pop-up.
 // Mark 1 covers categories A to E (school, recognition, address, owner, principal). F to O are listed and arrive in Marks 2 to 4.
 // ---------- field registry: one declarative list drives the form, the validation, the progress and the review ----------
+const TRIAL_OPTIONS_09 = [['30', '30 days'], ['60', '60 days'], ['90', '90 days']]; // phase09-trial: refilled from the published trial lengths
+if (typeof window !== 'undefined' && typeof document !== 'undefined') { import(new URL('./firebase-client.mjs', import.meta.url).href).then(async ({ app }) => { try { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'adminTrialSettingsGet')({})).data; if (r && r.choices && r.choices.length) TRIAL_OPTIONS_09.splice(0, TRIAL_OPTIONS_09.length, ...r.choices.map((d) => [d, d + ' days'])); } catch (e) { /* keep 30, 60, 90 */ } }).catch(() => {}); }
 const INDIA_STATES = ['Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh',
   'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir', 'Jharkhand', 'Karnataka',
   'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab',

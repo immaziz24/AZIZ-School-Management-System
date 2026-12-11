@@ -565,7 +565,7 @@ async function billSchool(schoolId, day) {
     if (plan.status !== 'active') await billingRef.update({ status: 'active', note: 'Back to active: no unpaid invoice.' });
   } else {
     const unpaidSinceMs = Date.parse(worst);
-    const want = sub06.nextStep({ state: plan.status, unpaidSinceMs, trialEndsMs: 0 }, { nowMs: Date.parse(day) + 86400000, graceDays: grace });
+    const want = typeof sub06 === 'undefined' ? '' : sub06.nextStep({ state: plan.status, unpaidSinceMs, trialEndsMs: 0 }, { nowMs: Date.parse(day) + 86400000, graceDays: grace });
     if (plan.status === 'active') await billingRef.update({ status: 'past_due', pastDueSince: worst, note: ('Payment late: invoice due ' + worst).slice(0, 200) });
     else if (plan.status === 'past_due' && want === 'grace') await billingRef.update({ status: 'grace', note: ('Grace period: invoice unpaid since ' + worst).slice(0, 200) });
     else if (plan.status === 'grace' && want === 'read_only') { await billingRef.update({ status: 'suspended', note: ('Suspended automatically: invoice unpaid since ' + worst).slice(0, 200) }); out.suspended += 1; }
@@ -5368,7 +5368,7 @@ exports.adminSchoolPlanChange = onCall({ memory: '256MiB', timeoutSeconds: 120 }
     const defer06 = !!upgrade && p.newMonthly > p.oldMonthly;
     if (defer06) tx.set(db.doc('schools/' + schoolId + '/billing/pendingUpgrade'), { plan: plan.id, fields: p.fields, requestedAt: Timestamp.now(), requestedBy: uid, status: 'waiting', invoiceId: '' });
     else if (bill.exists) tx.update(bill.ref, p.fields); else tx.set(bill.ref, { ...p.fields, status: 'active' });
-    if (!defer06) { const snap = snapshot06(plan.id, String(plan.data().version || plan.data().updatedAt || 'v1'), p.fields.monthlyPrice, { students: p.fields.studentLimit, staff: p.fields.staffLimit, storageMb: p.fields.storageMb }); if (snap) tx.set(db.doc('schools/' + schoolId + '/billing/snapshot'), snap); }
+    if (!defer06 && typeof snapshot06 === 'function') { const snap = snapshot06(plan.id, String(plan.data().version || plan.data().updatedAt || 'v1'), p.fields.monthlyPrice, { students: p.fields.studentLimit, staff: p.fields.staffLimit, storageMb: p.fields.storageMb }); if (snap) tx.set(db.doc('schools/' + schoolId + '/billing/snapshot'), snap); }
     if (record) for (const name of ['price', 'quote-' + newEventId('Q')]) tx.set(db.doc('schools/' + schoolId + '/billing/' + name), { ...record, setAt: Timestamp.now() });
     return { ok: true, deferred: defer06, plan: plan.id, fields: p.fields, early: p.early, overLimit: p.overLimit, proration: prorated && prorated.ok ? prorated : null, auditId, upgrade };
   });
@@ -9234,8 +9234,8 @@ exports.cancellationsApplyDue = onSchedule({ schedule: '45 3 * * *', timeZone: '
 // ---- Phase 09 round 3: trial lengths, GST on every invoice, custom plans, feature approvals (phase09c) ----
 const trialApi09 = require('./trial-settings').makeTrialApi({ db, Timestamp, requirePlatformAdmin, accessAudit, newId: newEventId, today: () => billIstDay(Date.now()), HttpsError, target: TRIAL_CHOICES });
 async function refreshTrial09() { if (typeof trialApi09 !== 'undefined') await trialApi09.refresh(); }
-exports.adminTrialSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => trialApi09.get(request));
-exports.adminTrialSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => trialApi09.save(request));
+exports.adminTrialSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { await requirePlatformAdmin(request); return trialApi09.get(request); } /* phase09e */);
+exports.adminTrialSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { await requirePlatformAdmin(request); return trialApi09.save(request); } /* phase09e */);
 // A new invoice of any kind gets GST added once, while GST is on. While it is off nothing is written.
 exports.invoiceGstStamp = onDocumentCreated({ document: 'schools/{schoolId}/invoices/{invoiceId}', memory: '256MiB' }, async (event) => {
   const snap = event.data; if (!snap) return;
@@ -9247,8 +9247,8 @@ const customPlanApi = require('./custom-plans').makeCustomPlanApi({ db, Timestam
 exports.adminCustomPlanList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => customPlanApi.list(request));
 exports.adminCustomPlanSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => customPlanApi.save(request));
 const approvalApi09 = require('./feature-approvals').makeApprovalApi({ db, Timestamp, requirePlatformAdmin, accessAudit, newId: newEventId, today: () => billIstDay(Date.now()), HttpsError });
-exports.adminFeatureApprovalsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => approvalApi09.get(request));
-exports.adminFeatureApprovalsSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => approvalApi09.save(request));
+exports.adminFeatureApprovalsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { await requirePlatformAdmin(request); return approvalApi09.get(request); } /* phase09e */);
+exports.adminFeatureApprovalsSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { await requirePlatformAdmin(request); return approvalApi09.save(request); } /* phase09e */);
 
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.

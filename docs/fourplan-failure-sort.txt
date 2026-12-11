@@ -1,0 +1,118 @@
+Need emulator:
+academic.rules.test.mjs
+account.callables.test.mjs
+accountant.rules.test.mjs
+approval.rules.test.mjs
+attendance.rules.test.mjs
+attendance61.rules.test.mjs
+audit.rules.test.mjs
+batch52.rules.test.mjs
+batch62.rules.test.mjs
+batch63.rules.test.mjs
+batch64.rules.test.mjs
+batch65.rules.test.mjs
+batch65vault.rules.test.mjs
+batch67.rules.test.mjs
+batch68.rules.test.mjs
+batch69.rules.test.mjs
+batch70.rules.test.mjs
+batch71.rules.test.mjs
+batch72.rules.test.mjs
+batch75.rules.test.mjs
+batch76.rules.test.mjs
+batch77.rules.test.mjs
+batch78.rules.test.mjs
+batch79.rules.test.mjs
+batch80.rules.test.mjs
+batch90.rules.test.mjs
+batch91.rules.test.mjs
+batch96.rules.test.mjs
+batch98.rules.test.mjs
+billing.callables.test.mjs
+billing3.rules.test.mjs
+billing4.rules.test.mjs
+calendar.rules.test.mjs
+community.rules.test.mjs
+coursework.rules.test.mjs
+dashboard.callables.test.mjs
+directory.callables.test.mjs
+domain.rules.test.mjs
+exams.rules.test.mjs
+explorer.callables.test.mjs
+family.rules.test.mjs
+fees.rules.test.mjs
+gapfix10.rules.test.mjs
+gapfix11.rules.test.mjs
+gapfix13.rules.test.mjs
+gapfix2.rules.test.mjs
+gapfix3.rules.test.mjs
+gapfix4.rules.test.mjs
+gapfix5.rules.test.mjs
+gapfix6.rules.test.mjs
+gapfix7.rules.test.mjs
+gapfix8.rules.test.mjs
+gapfix9.rules.test.mjs
+geofence.rules.test.mjs
+grading.rules.test.mjs
+homework.rules.test.mjs
+hr.rules.test.mjs
+institution.callables.test.mjs
+institution.rules.test.mjs
+leave.rules.test.mjs
+library.rules.test.mjs
+lists.rules.test.mjs
+lists2.rules.test.mjs
+lists3.rules.test.mjs
+lists4.rules.test.mjs
+marks.rules.test.mjs
+marks2.rules.test.mjs
+materials.rules.test.mjs
+notices.rules.test.mjs
+office.rules.test.mjs
+people.rules.test.mjs
+placement.rules.test.mjs
+platform.rules.test.mjs
+portal.rules.test.mjs
+principal.rules.test.mjs
+privacy.callables.test.mjs
+reports.rules.test.mjs
+results.rules.test.mjs
+revenue.callables.test.mjs
+saas.rules.test.mjs
+schoollife.rules.test.mjs
+security.callables.test.mjs
+security.rules.test.mjs
+settings.rules.test.mjs
+siblings.rules.test.mjs
+staffattendance.rules.test.mjs
+staffcard.rules.test.mjs
+staffstatus.rules.test.mjs
+studentleave.rules.test.mjs
+students.rules.test.mjs
+students2.rules.test.mjs
+tenant360.callables.test.mjs
+themes.rules.test.mjs
+timetable.rules.test.mjs
+web.rules.test.mjs
+website.rules.test.mjs
+
+Real failures:
+backuphealth.test.mjs | 1 | adminBackupHealth'
+batchd.screens.test.mjs | 1 | |-
+behaviour.screens.test.mjs | 1 | |-
+billing3.screens.test.mjs | 1 | nightly job writes pastDueSince'
+executive.screens.test.mjs | 1 | |-
+featureuse.screens.test.mjs | 1 | |-
+fourplan-phase07b.test.mjs | 1 | |-
+governance.test.mjs | 1 | adminLegalHoldList'
+growth.screens.test.mjs | 1 | |-
+lifecycle.test.mjs | 1 | |-
+mark5-security.test.mjs | 1 | |-
+mark5.test.mjs | 1 | |-
+messaging.screens.test.mjs | 1 | |-
+notify.test.mjs | 1 | adminNotifyPreview'
+platformaccess.test.mjs | 1 | |-
+quality.test.mjs | 2 | |-
+storagelimit.test.mjs | 1 | |-
+storagemon.test.mjs | 1 | adminStorageOverview'
+thememarket.test.mjs | 1 | adminThemeList'

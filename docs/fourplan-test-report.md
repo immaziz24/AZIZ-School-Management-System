@@ -1,0 +1,285 @@
+# Four-plan commercial management: test report
+
+Generated 2026-12-11 04:55 UTC on the owner's computer by `node scripts\phase10-handover.mjs`.
+
+## Result
+
+- Test files run: 256. Tests passed: **1470**. Tests failed: **115**. Files with a problem: **114**.
+- Emulator test files (6) are NOT run by this script. They need `firebase emulators:exec` and are run separately: `tests/auid.emulator.test.mjs`, `tests/fourplan-phase03.storage.emulator.test.mjs`, `tests/fourplan-phase08.emulator.test.mjs`, `tests/mark5-rules.emulator.test.mjs`, `tests/mark5-storage.emulator.test.mjs`, `tests/migration.emulator.test.mjs`.
+
+## Checks
+
+| Check | Result | Note |
+|---|---|---|
+| Every JavaScript file has valid syntax (185 files) | PASS |  |
+| No leftover merge-conflict markers | PASS |  |
+| Firestore rules size under 256,000 bytes | PASS | 211004 bytes |
+| Git: branch main, 20 uncommitted file(s) | PASS | information only |
+
+## Test files
+
+| File | Passed | Failed | Result |
+|---|---|---|---|
+| tests/academic.rules.test.mjs | 0 | 1 | FAIL |
+| tests/academic.test.mjs | 16 | 0 | PASS |
+| tests/access.test.mjs | 12 | 0 | PASS |
+| tests/account.callables.test.mjs | 0 | 1 | FAIL |
+| tests/accountant.rules.test.mjs | 0 | 1 | FAIL |
+| tests/acct.screens.test.mjs | 3 | 0 | PASS |
+| tests/acct.test.mjs | 10 | 0 | PASS |
+| tests/activation.test.mjs | 3 | 0 | PASS |
+| tests/activity.screens.test.mjs | 3 | 0 | PASS |
+| tests/activity.test.mjs | 13 | 0 | PASS |
+| tests/addons.test.mjs | 5 | 0 | PASS |
+| tests/approval.rules.test.mjs | 0 | 1 | FAIL |
+| tests/attendance.rules.test.mjs | 0 | 1 | FAIL |
+| tests/attendance61.rules.test.mjs | 0 | 1 | FAIL |
+| tests/audit.rules.test.mjs | 0 | 1 | FAIL |
+| tests/auid.test.mjs | 8 | 0 | PASS |
+| tests/auidapi.test.mjs | 10 | 0 | PASS |
+| tests/automation.test.mjs | 19 | 0 | PASS |
+| tests/backup.test.mjs | 9 | 0 | PASS |
+| tests/backuphealth.test.mjs | 13 | 1 | FAIL |
+| tests/backuptools.screens.test.mjs | 3 | 0 | PASS |
+| tests/batch52.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch62.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch63.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch64.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch65.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch65vault.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch67.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch68.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch69.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch70.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch71.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch72.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch74.screens.test.mjs | 9 | 0 | PASS |
+| tests/batch75.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch76.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch77.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch78.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch79.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch80.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch90.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch91.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch96.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batch98.rules.test.mjs | 0 | 1 | FAIL |
+| tests/batchd.screens.test.mjs | 6 | 1 | FAIL |
+| tests/behaviour.screens.test.mjs | 2 | 1 | FAIL |
+| tests/behaviour.test.mjs | 10 | 0 | PASS |
+| tests/billing.callables.test.mjs | 0 | 1 | FAIL |
+| tests/billing.screens.test.mjs | 3 | 0 | PASS |
+| tests/billing.test.mjs | 18 | 0 | PASS |
+| tests/billing2.screens.test.mjs | 4 | 0 | PASS |
+| tests/billing2.test.mjs | 23 | 0 | PASS |
+| tests/billing3.rules.test.mjs | 0 | 1 | FAIL |
+| tests/billing3.screens.test.mjs | 3 | 1 | FAIL |
+| tests/billing4.rules.test.mjs | 0 | 1 | FAIL |
+| tests/calendar.rules.test.mjs | 0 | 1 | FAIL |
+| tests/calendar.test.mjs | 8 | 0 | PASS |
+| tests/coaching.test.mjs | 21 | 0 | PASS |
+| tests/comms.screens.test.mjs | 3 | 0 | PASS |
+| tests/comms.test.mjs | 19 | 0 | PASS |
+| tests/community.rules.test.mjs | 0 | 1 | FAIL |
+| tests/controls.test.mjs | 9 | 0 | PASS |
+| tests/cost.screens.test.mjs | 3 | 0 | PASS |
+| tests/cost.test.mjs | 8 | 0 | PASS |
+| tests/costforecast.test.mjs | 5 | 0 | PASS |
+| tests/coursework.rules.test.mjs | 0 | 1 | FAIL |
+| tests/crm.screens.test.mjs | 4 | 0 | PASS |
+| tests/crm.test.mjs | 17 | 0 | PASS |
+| tests/dashboard.callables.test.mjs | 0 | 1 | FAIL |
+| tests/dashboard.test.mjs | 9 | 0 | PASS |
+| tests/directory.callables.test.mjs | 0 | 1 | FAIL |
+| tests/directory.test.mjs | 8 | 0 | PASS |
+| tests/domain.rules.test.mjs | 0 | 1 | FAIL |
+| tests/domains.screens.test.mjs | 3 | 0 | PASS |
+| tests/domains.test.mjs | 13 | 0 | PASS |
+| tests/employment.test.mjs | 15 | 0 | PASS |
+| tests/errorreport.test.mjs | 4 | 0 | PASS |
+| tests/exams.rules.test.mjs | 0 | 1 | FAIL |
+| tests/executive.screens.test.mjs | 2 | 1 | FAIL |
+| tests/executive.test.mjs | 11 | 0 | PASS |
+| tests/expenses.screens.test.mjs | 5 | 0 | PASS |
+| tests/expenses.test.mjs | 11 | 0 | PASS |
+| tests/explorer.callables.test.mjs | 0 | 1 | FAIL |
+| tests/explorer.test.mjs | 12 | 0 | PASS |
+| tests/export.test.mjs | 9 | 0 | PASS |
+| tests/family.rules.test.mjs | 0 | 1 | FAIL |
+| tests/features.screens.test.mjs | 3 | 0 | PASS |
+| tests/features.test.mjs | 10 | 0 | PASS |
+| tests/featureuse.screens.test.mjs | 2 | 1 | FAIL |
+| tests/featureuse.test.mjs | 9 | 0 | PASS |
+| tests/fees.rules.test.mjs | 0 | 1 | FAIL |
+| tests/fees.test.mjs | 15 | 0 | PASS |
+| tests/finance.test.mjs | 10 | 0 | PASS |
+| tests/fourplan-autoprice.test.mjs | 7 | 0 | PASS |
+| tests/fourplan-gate05.local.test.mjs | 6 | 0 | PASS |
+| tests/fourplan-gst.test.mjs | 14 | 0 | PASS |
+| tests/fourplan-phase01.test.mjs | 5 | 0 | PASS |
+| tests/fourplan-phase02-screen.test.mjs | 3 | 0 | PASS |
+| tests/fourplan-phase02.test.mjs | 7 | 0 | PASS |
+| tests/fourplan-phase03.test.mjs | 12 | 0 | PASS |
+| tests/fourplan-phase04-overview.test.mjs | 7 | 0 | PASS |
+| tests/fourplan-phase04.test.mjs | 9 | 0 | PASS |
+| tests/fourplan-phase05.test.mjs | 10 | 0 | PASS |
+| tests/fourplan-phase05b.test.mjs | 4 | 0 | PASS |
+| tests/fourplan-phase05c.test.mjs | 3 | 0 | PASS |
+| tests/fourplan-phase06-gaps.test.mjs | 2 | 0 | PASS |
+| tests/fourplan-phase06-real.test.mjs | 11 | 0 | PASS |
+| tests/fourplan-phase06-wire.test.mjs | 1 | 0 | PASS |
+| tests/fourplan-phase06.test.mjs | 11 | 0 | PASS |
+| tests/fourplan-phase07.test.mjs | 14 | 0 | PASS |
+| tests/fourplan-phase07b.test.mjs | 6 | 1 | FAIL |
+| tests/fourplan-phase07c.test.mjs | 7 | 0 | PASS |
+| tests/fourplan-phase08.test.mjs | 12 | 0 | PASS |
+| tests/fourplan-phase08b.test.mjs | 6 | 0 | PASS |
+| tests/fourplan-phase09c.test.mjs | 6 | 0 | PASS |
+| tests/fourplan-pricetools.test.mjs | 6 | 0 | PASS |
+| tests/fourplan-refund-cancel.test.mjs | 14 | 0 | PASS |
+| tests/gapfix1.test.mjs | 6 | 0 | PASS |
+| tests/gapfix10.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix10.test.mjs | 10 | 0 | PASS |
+| tests/gapfix11.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix11.test.mjs | 11 | 0 | PASS |
+| tests/gapfix13.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix13.test.mjs | 7 | 0 | PASS |
+| tests/gapfix2.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix2.test.mjs | 12 | 0 | PASS |
+| tests/gapfix3.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix3.test.mjs | 12 | 0 | PASS |
+| tests/gapfix4.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix4.test.mjs | 9 | 0 | PASS |
+| tests/gapfix5.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix5.test.mjs | 7 | 0 | PASS |
+| tests/gapfix6.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix6.test.mjs | 12 | 0 | PASS |
+| tests/gapfix7.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix7.test.mjs | 14 | 0 | PASS |
+| tests/gapfix8.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix8.test.mjs | 10 | 0 | PASS |
+| tests/gapfix9.rules.test.mjs | 0 | 1 | FAIL |
+| tests/gapfix9.test.mjs | 7 | 0 | PASS |
+| tests/geofence.rules.test.mjs | 0 | 1 | FAIL |
+| tests/globalx.screens.test.mjs | 7 | 0 | PASS |
+| tests/globalx.test.mjs | 28 | 0 | PASS |
+| tests/governance.screens.test.mjs | 3 | 0 | PASS |
+| tests/governance.test.mjs | 16 | 1 | FAIL |
+| tests/grading.rules.test.mjs | 0 | 1 | FAIL |
+| tests/growth.screens.test.mjs | 2 | 1 | FAIL |
+| tests/growth.test.mjs | 10 | 0 | PASS |
+| tests/homework.rules.test.mjs | 0 | 1 | FAIL |
+| tests/hr.rules.test.mjs | 0 | 1 | FAIL |
+| tests/insight.test.mjs | 7 | 0 | PASS |
+| tests/insights.screens.test.mjs | 3 | 0 | PASS |
+| tests/insights.test.mjs | 9 | 0 | PASS |
+| tests/institution.callables.test.mjs | 0 | 1 | FAIL |
+| tests/institution.rules.test.mjs | 0 | 1 | FAIL |
+| tests/institution.test.mjs | 19 | 0 | PASS |
+| tests/institutionadmin.test.mjs | 18 | 0 | PASS |
+| tests/intelligence.test.mjs | 39 | 0 | PASS |
+| tests/invoicepdf.test.mjs | 8 | 0 | PASS |
+| tests/leave.rules.test.mjs | 0 | 1 | FAIL |
+| tests/library.rules.test.mjs | 0 | 1 | FAIL |
+| tests/lifecycle.test.mjs | 4 | 1 | FAIL |
+| tests/lists.rules.test.mjs | 0 | 1 | FAIL |
+| tests/lists2.rules.test.mjs | 0 | 1 | FAIL |
+| tests/lists3.rules.test.mjs | 0 | 1 | FAIL |
+| tests/lists4.rules.test.mjs | 0 | 1 | FAIL |
+| tests/mark4.test.mjs | 17 | 0 | PASS |
+| tests/mark5-footers.test.mjs | 2 | 0 | PASS |
+| tests/mark5-indexes.test.mjs | 7 | 0 | PASS |
+| tests/mark5-insights-order.test.mjs | 2 | 0 | PASS |
+| tests/mark5-perf.test.mjs | 4 | 0 | PASS |
+| tests/mark5-privacy.test.mjs | 5 | 0 | PASS |
+| tests/mark5-security.test.mjs | 8 | 0 | PASS |
+| tests/mark5-verify.test.mjs | 11 | 0 | PASS |
+| tests/mark5.test.mjs | 10 | 1 | FAIL |
+| tests/marketing.screens.test.mjs | 4 | 0 | PASS |
+| tests/marketing.test.mjs | 18 | 0 | PASS |
+| tests/marks.rules.test.mjs | 0 | 1 | FAIL |
+| tests/marks2.rules.test.mjs | 0 | 1 | FAIL |
+| tests/materials.rules.test.mjs | 0 | 1 | FAIL |
+| tests/membership.test.mjs | 14 | 0 | PASS |
+| tests/messaging.screens.test.mjs | 2 | 1 | FAIL |
+| tests/messaging.test.mjs | 9 | 0 | PASS |
+| tests/migration.test.mjs | 11 | 0 | PASS |
+| tests/mobile.test.mjs | 8 | 0 | PASS |
+| tests/monitor.screens.test.mjs | 4 | 0 | PASS |
+| tests/monitor.test.mjs | 16 | 0 | PASS |
+| tests/no-conflict-markers.test.mjs | 1 | 0 | PASS |
+| tests/notices.rules.test.mjs | 0 | 1 | FAIL |
+| tests/notify.screens.test.mjs | 3 | 0 | PASS |
+| tests/notify.test.mjs | 11 | 1 | FAIL |
+| tests/office.rules.test.mjs | 0 | 1 | FAIL |
+| tests/onboarding.server.test.mjs | 25 | 0 | PASS |
+| tests/onboarding.unit.test.mjs | 25 | 0 | PASS |
+| tests/people.rules.test.mjs | 0 | 1 | FAIL |
+| tests/placement.rules.test.mjs | 0 | 1 | FAIL |
+| tests/plancfg.test.mjs | 6 | 0 | PASS |
+| tests/plans.screens.test.mjs | 4 | 0 | PASS |
+| tests/plans.test.mjs | 14 | 0 | PASS |
+| tests/planterms.test.mjs | 3 | 0 | PASS |
+| tests/platform.rules.test.mjs | 0 | 1 | FAIL |
+| tests/platformaccess.test.mjs | 6 | 1 | FAIL |
+| tests/portal.rules.test.mjs | 0 | 1 | FAIL |
+| tests/pricing-redesign.test.mjs | 4 | 0 | PASS |
+| tests/pricing.test.mjs | 6 | 0 | PASS |
+| tests/pricingpage.test.mjs | 7 | 0 | PASS |
+| tests/pricingrev.test.mjs | 5 | 0 | PASS |
+| tests/pricingsecurity.test.mjs | 4 | 0 | PASS |
+| tests/principal.rules.test.mjs | 0 | 1 | FAIL |
+| tests/privacy.callables.test.mjs | 0 | 1 | FAIL |
+| tests/privacy.test.mjs | 8 | 0 | PASS |
+| tests/quality.screens.test.mjs | 3 | 0 | PASS |
+| tests/quality.test.mjs | 9 | 2 | FAIL |
+| tests/quota.test.mjs | 4 | 0 | PASS |
+| tests/reports.rules.test.mjs | 0 | 1 | FAIL |
+| tests/reports.test.mjs | 15 | 0 | PASS |
+| tests/results.rules.test.mjs | 0 | 1 | FAIL |
+| tests/revenue.callables.test.mjs | 0 | 1 | FAIL |
+| tests/revenue.test.mjs | 10 | 0 | PASS |
+| tests/rulesbudget.test.mjs | 2 | 0 | PASS |
+| tests/saas.rules.test.mjs | 0 | 1 | FAIL |
+| tests/schoollife.rules.test.mjs | 0 | 1 | FAIL |
+| tests/security.callables.test.mjs | 0 | 1 | FAIL |
+| tests/security.rules.test.mjs | 0 | 1 | FAIL |
+| tests/security.test.mjs | 8 | 0 | PASS |
+| tests/served.test.mjs | 2 | 0 | PASS |
+| tests/settings.rules.test.mjs | 0 | 1 | FAIL |
+| tests/setup.test.mjs | 6 | 0 | PASS |
+| tests/siblings.rules.test.mjs | 0 | 1 | FAIL |
+| tests/staffattendance.rules.test.mjs | 0 | 1 | FAIL |
+| tests/staffcard.rules.test.mjs | 0 | 1 | FAIL |
+| tests/staffstatus.rules.test.mjs | 0 | 1 | FAIL |
+| tests/storagelimit.test.mjs | 3 | 1 | FAIL |
+| tests/storagemon.screens.test.mjs | 4 | 0 | PASS |
+| tests/storagemon.test.mjs | 20 | 1 | FAIL |
+| tests/studentleave.rules.test.mjs | 0 | 1 | FAIL |
+| tests/students.rules.test.mjs | 0 | 1 | FAIL |
+| tests/students2.rules.test.mjs | 0 | 1 | FAIL |
+| tests/studio.test.mjs | 20 | 0 | PASS |
+| tests/supportaccess.test.mjs | 12 | 0 | PASS |
+| tests/teacherinvite.test.mjs | 13 | 0 | PASS |
+| tests/teacherreg.test.mjs | 18 | 0 | PASS |
+| tests/teachersearch.test.mjs | 9 | 0 | PASS |
+| tests/tenant360.callables.test.mjs | 0 | 1 | FAIL |
+| tests/tenant360.test.mjs | 10 | 0 | PASS |
+| tests/thememarket.screens.test.mjs | 4 | 0 | PASS |
+| tests/thememarket.test.mjs | 17 | 1 | FAIL |
+| tests/themes.rules.test.mjs | 0 | 1 | FAIL |
+| tests/timetable.rules.test.mjs | 0 | 1 | FAIL |
+| tests/titles.test.mjs | 2 | 0 | PASS |
+| tests/tuition.test.mjs | 40 | 0 | PASS |
+| tests/upgrade.test.mjs | 8 | 0 | PASS |
+| tests/usage.screens.test.mjs | 3 | 0 | PASS |
+| tests/usage.test.mjs | 18 | 0 | PASS |
+| tests/web.rules.test.mjs | 0 | 1 | FAIL |
+| tests/website.rules.test.mjs | 0 | 1 | FAIL |
+
+## Not tested by this report (be honest about it)
+
+- Browser end-to-end tests, screenshots at 360, 390, 768 and desktop widths, keyboard focus and contrast checks: not automated yet. Do them by hand on a staging copy (see docs/fourplan-release-checklist.md).
+- Razorpay refunds and autopay cancellation in test mode: not tried yet.
+- Production migration: not run and not approved.
+- Enforce mode of the access guard: never tried on real traffic.
