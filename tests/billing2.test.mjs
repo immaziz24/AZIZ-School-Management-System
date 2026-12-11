@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const SUB06 = createRequire(import.meta.url)('../functions/subscription.js');
 
 const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
@@ -193,7 +195,7 @@ test('the B6 collections have no rule of their own, so only the server can reach
 
 // ---------- SA-222: quarterly and yearly cycles in the real nightly job ----------
 const jobSrc = src.slice(src.indexOf('const addMonths = '), src.indexOf('async function billingRun'));
-function runJob(seedData, day) { const db = makeDb(seedData); const f = new Function('db', jobSrc + '\nreturn billSchool;')(db); return f('star-school', day).then((out) => ({ out, db })); }
+function runJob(seedData, day) { const db = makeDb(seedData); const f = new Function('db', 'sub06', 'applyPendingUpgrade06', jobSrc + '\nreturn billSchool;')(db, SUB06, async () => false); return f('star-school', day).then((out) => ({ out, db })); }
 const bseed = (billing, invoices = {}) => ({ 'schools/star-school/billing/main': { autoBilling: true, status: 'active', monthlyPrice: 1000, graceDays: 7, ...billing }, ...Object.fromEntries(Object.entries(invoices).map(([k, v]) => ['schools/star-school/invoices/' + k, v])) });
 test('SA-222: the date step handles several months and clamps to the last day', () => {
   assert.equal(S.schAddMonths('2026-11-30', 3), '2027-02-28'); assert.equal(S.schAddMonths('2027-03-15', 12), '2028-03-15'); assert.equal(S.schAddMonths('2027-11-15', 3), '2028-02-15'); assert.equal(S.schAddMonths('2026-12-31', 1), '2027-01-31');
@@ -210,7 +212,7 @@ test('SA-222: the real nightly job invoices a quarter or a year at once, and mon
   r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 3000);
   r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 12 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 12000);
   r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 5 }), day); assert.equal(r.db.store.get('schools/star-school/invoices/INV-AUTO-2026-12').amount, 1000, 'a bad stored value means monthly');
-  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }), day); const again = await new Function('db', jobSrc + '\nreturn billSchool;')(r.db)('star-school', day); assert.equal(again.invoices, 0, 'the same invoice is never made twice');
+  r = await runJob(bseed({ renewsOn: '2026-12-20', cycleMonths: 3 }), day); const again = await new Function('db', 'sub06', 'applyPendingUpgrade06', jobSrc + '\nreturn billSchool;')(r.db, SUB06, async () => false)('star-school', day); assert.equal(again.invoices, 0, 'the same invoice is never made twice');
 });
 test('SA-222: a paid quarterly or yearly invoice moves the renewal date on by the whole cycle, never twice in one night', async () => {
   const paid = { 'INV-AUTO-2026-12': { period: '2026-12', amount: 3000, dueOn: '2026-12-20', status: 'paid' } };
