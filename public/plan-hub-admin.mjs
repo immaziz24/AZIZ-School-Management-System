@@ -10,7 +10,7 @@ export const TABS = [
   ['Overview', '#/planhub'], ['Plans', '#/plans'], ['Feature Manager', '#/planregistry'], ['Limits', '#/plantools/limits'], ['Add-ons', '#/addons'], ['Discounts', '#/billing'],
   ['Trials', '#/trials'], ['School overrides', '#/features'], ['Subscriptions', '#/plantools/change'], ['History', '#/plans'], ['Publish', '#/plans'], ['Analytics', '#/analytics'],
 ];
-const ROUTES = new Set(['planhub', 'plans', 'planregistry', 'plantools', 'addons', 'billing', 'trials', 'features', 'analytics', 'pricingrevenue']);
+const ROUTES = new Set(['planhub', 'plans', 'planregistry', 'plantools', 'addons', 'billing', 'trials', 'features', 'analytics', 'pricingrev']);
 const STYLE = '.ph-bar{display:flex;gap:.35rem;flex-wrap:wrap;margin:0 0 1rem;padding:.5rem;border:1px solid var(--line);border-radius:8px}.ph-bar a{padding:.35rem .7rem;border-radius:6px;text-decoration:none;color:inherit;font-size:.9rem}.ph-bar a:focus-visible,.ph-bar a:hover{outline:2px solid var(--gold,#c9a227)}.ph-bar a[aria-current=page]{background:var(--navy,#0b2447);color:#fff}'
   + '.ph-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin:1rem 0}.ph-card{border:1px solid var(--line);border-radius:8px;padding:.8rem}.ph-card b{display:block;font-size:1.4rem}.ph-row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}';
 
@@ -19,7 +19,7 @@ export function barNode(h) {
   const here = currentKey();
   return h('nav', { class: 'ph-bar', 'aria-label': 'Plans and pricing sections', id: 'ph-bar' }, h('style', {}, STYLE),
     TABS.map(([label, href], i) => { const a = h('a', { href }, label); if (href === here && TABS.findIndex((t) => t[1] === here) === i) a.setAttribute('aria-current', 'page'); return a; }),
-    (() => { const a = h('a', { href: '#/pricingrevenue' }, 'Revenue report'); if (here === '#/pricingrevenue') a.setAttribute('aria-current', 'page'); return a; })());
+    (() => { const a = h('a', { href: '#/pricingrev' }, 'Revenue report'); if (here === '#/pricingrev') a.setAttribute('aria-current', 'page'); return a; })());
 }
 // Auto prices: change the monthly price and the other three cycles move by the same percentage (a 60% rise in the monthly price raises them 60%).
 // Each price is rounded so it ends in 49 or 99. You can still type over any of them afterwards.
