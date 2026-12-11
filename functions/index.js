@@ -10880,3 +10880,12 @@ s360Call('tuitionStudentNoteHide', ['owner', 'teacher'], (c, d) => s360Engine.no
 s360Call('tuitionStudentCommAdd', ['owner'], (c, d) => s360Engine.commAdd(c, d));
 s360Call('tuitionStudentDocSave', ['owner'], (c, d) => s360Engine.docSave(c, d));
 s360Call('tuitionCertificateIssue', ['owner'], (c, d) => s360Engine.certIssue(c, d));
+
+// ---- Phase 07: Import students and old dues (preview, commit, reconcile) ----
+const migration07 = require('./student-import');
+const migrationEngine07 = migration07.makeMigration({ db, HttpsError, Timestamp, FieldValue, text, validDate, todayIST, newId: newRecordId, checkStudent, studentFields, cycleOf, rupeesToPaise, openingAdd: (c, d) => feeEngine05.openingAdd(c, d), studentIdRe: STUDENT_ID });
+const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+importCall07('tuitionImportPreview', (c, d) => migrationEngine07.preview(c, d), 120);
+importCall07('tuitionImportCommit', (c, d) => migrationEngine07.commit(c, d), 300);
+importCall07('tuitionImportReconcile', (c, d) => migrationEngine07.reconcile(c, d), 120);
+importCall07('tuitionImportList', (c, d) => migrationEngine07.list(c, d));
