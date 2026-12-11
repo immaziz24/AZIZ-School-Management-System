@@ -22,17 +22,8 @@ export function barNode(h) {
     (() => { const g = h('a', { href: '#/gst' }, 'GST and tax'); if (here === '#/gst') g.setAttribute('aria-current', 'page'); return g; })(),
     (() => { const a = h('a', { href: '#/pricingrev' }, 'Revenue report'); if (here === '#/pricingrev') a.setAttribute('aria-current', 'page'); return a; })());
 }
-<<<<<<< HEAD
-<<<<<<< HEAD
-// Puts the bar above every plan screen. Called once when Super Admin opens.
-export function installPlanBar(h) {
-=======
-// Auto prices: type the monthly price and the other three cycles fill in by themselves (3 months about 3% off, 6 months 10% off, 12 months 2 months free).
-// Every price still ends in 49 or 99, and you can overwrite any of them afterwards.
-=======
 // Auto prices: change the monthly price and the other three cycles move by the same percentage (a 60% rise in the monthly price raises them 60%).
 // Each price is rounded so it ends in 49 or 99. You can still type over any of them afterwards.
->>>>>>> feat/aziz-one-mark1
 const snap = (x) => (x < 100 ? Math.max(1, Math.round(x)) : Math.max(1, Math.round(x / 50) * 50 - 1));
 export function autoPrices(monthly) {
   const m = Number(monthly); if (!Number.isFinite(m) || m <= 0) return null;
@@ -68,7 +59,6 @@ export function installAutoPrices() {
 // Puts the bar above every plan screen. Called once when Super Admin opens.
 export function installPlanBar(h) {
   installAutoPrices();
->>>>>>> feat/aziz-one-mark1
   const box = document.getElementById('view'); if (!box || box.dataset.phWatch) return; box.dataset.phWatch = '1';
   const put = () => {
     const key = location.hash.replace(/^#\//, '').split('/')[0];
