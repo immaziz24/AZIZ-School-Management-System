@@ -480,6 +480,8 @@ exports.runHealthNow = onCall({ memory: '512MiB', timeoutSeconds: 240 }, async (
 // It never takes a payment. The result goes to platformJobs/billing-<date>.
 // phase06-wired: four-plan lifecycle helpers
 const sub06 = require('./subscription');
+let gstApi06 = null; // phase08-gst: set further down
+const gstFor06 = async (amount, service, state) => (gstApi06 ? gstApi06.forLine({ amount, service, customerStateCode: state }) : null);
 // phase06-rules
 const sub06api = require('./subscription-api')({ db, Timestamp, logger, HttpsError, reapply: (id, f) => addonApi.reapply(id, f), publish: (ids) => entitlementsPublish(ids), audit: (uid, email, action, schoolId, detail) => db.runTransaction(async (tx) => { accessAudit(tx, uid, email, action, schoolId, '', detail); }) });
 const snapshot06 = (planId, planVersion, price, limits) => { try { return sub06.makeSnapshot({ plan: planId, planVersion, price, limits, now: Date.now() }); } catch (e) { return null; } };
@@ -540,7 +542,8 @@ async function billSchool(schoolId, day) {
     const months = billCycleMonths(plan);
     const price = months > 1 ? await db.doc('schools/' + schoolId + '/billing/price').get() : null;
     const amount = billAgreed(price && price.exists ? price.data() : null, plan, months) ?? Math.round(Number(plan.monthlyPrice)) * months;
-    await invoices.doc(nextId).create({ period: nextPeriod, amount, dueOn: renewsOn, status: 'due', note: 'Made automatically' })
+    const g06 = typeof gstFor06 === 'function' ? await gstFor06(amount, months === 12 ? 'yearly' : months === 6 ? 'halfyearly' : months === 3 ? 'quarterly' : 'monthly', '') : null; // phase08-gst: null while GST is off
+    await invoices.doc(nextId).create({ period: nextPeriod, amount: g06 ? g06.total : amount, ...(g06 ? { gst: g06 } : {}), dueOn: renewsOn, status: 'due', note: 'Made automatically' })
       .then(() => { out.invoices += 1; }).catch(() => {});
   }
   // 2 and 4. Overdue invoices, and suspension after the grace days.
@@ -9105,6 +9108,18 @@ exports.adminRefundReconcile = onCall({ memory: '512MiB', timeoutSeconds: 300, s
   const out = refundCheck.compare(entries, provider); out.limited = entries.length >= MAX;
   return out;
 });
+
+
+// ---- GST and Tax Settings (phase08-gst) ----
+// Off by default. Settings live in platform-only documents with no browser rules. See functions/gst.js and gst-api.js.
+const gstApi = require('./gst-api')({ db, Timestamp, requirePlatformAdmin, accessAudit, newEventId, today: () => billIstDay(Date.now()), HttpsError });
+gstApi06 = gstApi;
+exports.adminGstGet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.get(request));
+exports.adminGstSaveDraft = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.saveDraft(request));
+exports.adminGstPreview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.preview(request));
+exports.adminGstDiscard = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.discard(request));
+exports.adminGstPublish = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => gstApi.publish(request));
+exports.publicTaxInfo = onCall({ memory: '256MiB', timeoutSeconds: 30 }, () => gstApi.publicInfo());
 
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
