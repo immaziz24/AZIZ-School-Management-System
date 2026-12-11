@@ -2944,10 +2944,12 @@ const studentFields = (c, now) => ({ gender: c.gender || '', name: c.name, nameL
 
 const graceOf = (ctx) => { const g = Number(((ctx.inst || {}).profile || {}).feeGraceDays); return Number.isInteger(g) && g >= 0 && g <= 15 ? g : 0; };
 async function ensureCharges(ctx, cycle) {
-  const students = await ctx.col('students').where('status', '==', 'active').limit(600).get();
-  await Promise.all(students.docs.filter((d) => (d.data().feeStartCycle || d.data().joiningCycle) <= cycle && planFor(d.data().feePlan, cycle, d.data()).monthlyFeePaise > 0).map(async (d) => {
+  const policy05 = feeCentre05.normalizePolicy((ctx.inst || {}).feePolicy);
+  const students = policy05.pauseFee === 'keep' ? await ctx.col('students').where('status', 'in', ['active', 'inactive']).limit(600).get() : await ctx.col('students').where('status', '==', 'active').limit(600).get();
+  await Promise.all(students.docs.filter((d) => (d.data().status === 'active' || ['paused', 'leave'].includes(d.data().lifecycleKind)) && (d.data().feeStartCycle || d.data().joiningCycle) <= cycle && planFor(d.data().feePlan, cycle, d.data()).monthlyFeePaise > 0).map(async (d) => {
     const s = d.data(); const pl = planFor(s.feePlan, cycle, s);
-    const amt = monthlyChargeAmounts(pl.monthlyFeePaise, s.monthlyDiscountPaise);
+    const f05 = feeCentre05.monthFactor(policy05, s, cycle); if (f05.skip) return;
+    const amt = monthlyChargeAmounts(feeCentre05.scaled(pl.monthlyFeePaise, f05), feeCentre05.scaled(s.monthlyDiscountPaise || 0, f05));
     try { await ctx.doc('feeCharges/' + chargeIdFor(d.id, cycle)).create({ studentId: d.id, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, pl.dueDay), amountPaise: amt.amountPaise, originalAmountPaise: amt.originalAmountPaise, discountPaise: amt.discountPaise, paidPaise: 0, balancePaise: amt.amountPaise, createdAt: Timestamp.now() }); }
     catch (error) { if (error.code !== 6) throw error; return; }
     if ((s.advancePaise || 0) > 0) await useAdvance(ctx, d.id);
@@ -2992,7 +2994,7 @@ exports.tuitionStudentSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
     const base = { studentId, paidPaise: 0, createdAt: now };
     if (c.openingBalancePaise > 0) tx.create(ctx.doc('feeCharges/' + studentId + '_OPEN'), { ...base, cycle: cycleOf(c.joiningDate), kind: 'opening', dueDate: c.joiningDate, amountPaise: c.openingBalancePaise, balancePaise: c.openingBalancePaise });
     if (c.admissionFeePaise > 0) tx.create(ctx.doc('feeCharges/' + studentId + '_ADM'), { ...base, cycle: cycleOf(c.joiningDate), kind: 'admission', dueDate: c.joiningDate, amountPaise: c.admissionFeePaise, balancePaise: c.admissionFeePaise });
-    if (c.status === 'active' && c.monthlyFeePaise > 0 && (c.feeStartCycle || cycleOf(c.joiningDate)) <= cycle) { const amt = monthlyChargeAmounts(c.monthlyFeePaise, c.monthlyDiscountPaise); tx.create(ctx.doc('feeCharges/' + chargeIdFor(studentId, cycle)), { ...base, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, c.dueDay), amountPaise: amt.amountPaise, originalAmountPaise: amt.originalAmountPaise, discountPaise: amt.discountPaise, balancePaise: amt.amountPaise }); }
+    if (c.status === 'active' && c.monthlyFeePaise > 0 && (c.feeStartCycle || cycleOf(c.joiningDate)) <= cycle && !feeCentre05.monthFactor(feeCentre05.normalizePolicy((inst.data() || {}).feePolicy), { joiningDate: c.joiningDate, feeStartCycle: c.feeStartCycle }, cycle).skip) { const f05 = feeCentre05.monthFactor(feeCentre05.normalizePolicy((inst.data() || {}).feePolicy), { joiningDate: c.joiningDate, feeStartCycle: c.feeStartCycle }, cycle); const amt = monthlyChargeAmounts(feeCentre05.scaled(c.monthlyFeePaise, f05), feeCentre05.scaled(c.monthlyDiscountPaise || 0, f05)); tx.create(ctx.doc('feeCharges/' + chargeIdFor(studentId, cycle)), { ...base, cycle, kind: 'monthly', dueDate: dueDateFor(cycle, c.dueDay), amountPaise: amt.amountPaise, originalAmountPaise: amt.originalAmountPaise, discountPaise: amt.discountPaise, balancePaise: amt.amountPaise }); }
     if (c.status === 'active') tx.update(ctx.ref, { 'usage.activeStudents': FieldValue.increment(1) });
   });
   return { studentId };
@@ -3115,6 +3117,7 @@ exports.tuitionChargeAdjust = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
     if (amountPaise < c.data().paidPaise) throw new HttpsError('failed-precondition', 'The new amount is less than what is already paid. Reverse a payment first.');
     tx.update(ref, { amountPaise, balancePaise: amountPaise - c.data().paidPaise });
     tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'charge-adjusted', chargeId, from: c.data().amountPaise, to: amountPaise, reason, at: Timestamp.now() });
+    tx.create(ctx.doc('feeAdjustments/' + newEventId('FA')), { studentId: chargeId.split('_')[0], chargeId, kind: 'adjust', fromPaise: c.data().amountPaise, toPaise: amountPaise, reason, by: ctx.uid, at: Timestamp.now() });
   });
   return { ok: true };
 });
@@ -3131,7 +3134,7 @@ function liveBrand(instData, set, studioData) {
     email: set.email || pro.publicEmail || prof.email || prof.ownerEmail || '', website: set.website || c.website || '' };
 }
 function postTuitionPayment(tx, ctx, { inst, student, charges, p, target, batchName, now, fallback, rs, studio }) {
-  let alloc = allocatePayment(charges, p.amountPaise, target, true);
+  const how05 = p.allocation || feeCentre05.normalizePolicy((inst.data() || {}).feePolicy).allocation; let alloc = !target && how05 === 'current' ? feeCentre05.allocateCurrentFirst(charges, p.amountPaise, cycleOf(p.paidOn)) : allocatePayment(charges, p.amountPaise, target, true);
   if (alloc.error && fallback && target) alloc = allocatePayment(charges, p.amountPaise, '', true);
   if (alloc.error) throw new HttpsError('failed-precondition', alloc.error);
   const set = (rs && rs.exists ? rs.data() : null) || {}; const today = todayIST();
@@ -3198,7 +3201,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
       tx.update(ctx.ref, { 'counters.ack': n }); audit(tx, ctx, 'payment-pending', { paymentId, studentId, ackNo, amountPaise: p.amountPaise, method: p.method, pendingKind: p.pending });
       return { duplicate: false, paymentId, ackNo, receiptNo: '', status: 'pending', pendingKind: p.pending };
     }
-    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target, batchName, now, rs, studio });
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, allocation: ['oldest', 'current'].includes(data.allocation) ? data.allocation : '', paymentId }, target, batchName, now, rs, studio });
     tx.create(payRef, { ...base, advancePaise: r.advancePaise, allocations: r.allocations, receiptNo: r.receiptNo, status: 'posted' });
     audit(tx, ctx, 'payment-recorded', { paymentId, studentId, receiptNo: r.receiptNo, amountPaise: p.amountPaise, method: p.method });
     return { duplicate: false, paymentId, receiptNo: r.receiptNo, status: 'posted', advancePaise: r.advancePaise };
@@ -3523,6 +3526,7 @@ exports.coachingChargeRelief = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
     const r = applyRelief(c.data(), type, amountPaise); if (r.error) throw new HttpsError('failed-precondition', r.error);
     tx.update(ref, { amountPaise: r.amountPaise, balancePaise: r.balancePaise, originalAmountPaise: r.originalAmountPaise, discountPaise: r.discountPaise, waivedPaise: r.waivedPaise });
     tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'charge-' + type, chargeId, studentId: c.data().studentId, from: c.data().amountPaise, to: r.amountPaise, amountPaise: r.taken, reason, at: Timestamp.now() });
+    tx.create(ctx.doc('feeAdjustments/' + newEventId('FA')), { studentId: c.data().studentId, chargeId, kind: type, fromPaise: c.data().amountPaise, toPaise: r.amountPaise, reason, by: ctx.uid, at: Timestamp.now() });
   });
   return { ok: true };
 });
@@ -4093,7 +4097,7 @@ exports.generateInstitutionCharges = onSchedule({ schedule: '30 1 * * *', timeZo
     let q = db.collection('institutions').where('status', '==', 'active').orderBy('__name__').limit(100); if (last) q = q.startAfter(last);
     const page = await q.get(); if (page.empty) break;
     for (const d of page.docs) {
-      try { await ensureCharges({ col: (n) => db.collection('institutions/' + d.id + '/' + n), doc: (p) => db.doc('institutions/' + d.id + '/' + p) }, cycle); count += 1; }
+      try { await ensureCharges({ inst: d.data(), col: (n) => db.collection('institutions/' + d.id + '/' + n), doc: (p) => db.doc('institutions/' + d.id + '/' + p) }, cycle); count += 1; }
       catch (error) { logger.error('Could not create charges for ' + d.id, error); }
     }
     last = page.docs[page.docs.length - 1];
@@ -10849,3 +10853,17 @@ promotionCall04('tuitionTransferPreview', (c, d) => promotion04.transferPreview(
 promotionCall04('tuitionTransferApply', (c, d) => promotion04.transfer(c, d), 300);
 promotionCall04('tuitionPromotionReverse', (c, d) => promotion04.reverse(c, d));
 promotionCall04('tuitionPromotionHistory', (c, d) => promotion04.history(c, d));
+
+// ---- Phase 05: Fee Centre (policies, opening balances, previous dues, installments, relief, statement) ----
+const feeCentre05 = require('./fee-centre');
+const feeEngine05 = feeCentre05.makeFeeCentre({ db, HttpsError, Timestamp, text, validDate, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID, applyRelief, useAdvance, lockCheck: (c, cycle) => academicSessions03.assertOpenCycle(c, cycle) });
+const feeCall05 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+feeCall05('tuitionFeePolicyGet', (c, d) => feeEngine05.policyGet(c, d));
+feeCall05('tuitionFeePolicySave', (c, d) => feeEngine05.policySave(c, d));
+feeCall05('tuitionOpeningBalanceAdd', (c, d) => feeEngine05.openingAdd(c, d));
+feeCall05('tuitionPreviousDues', (c, d) => feeEngine05.previousDues(c, d), 120);
+feeCall05('tuitionDiscountSet', (c, d) => feeEngine05.discountSet(c, d));
+feeCall05('tuitionFeeRelief', (c, d) => feeEngine05.relief(c, d));
+feeCall05('tuitionInstallmentSave', (c, d) => feeEngine05.installmentSave(c, d));
+feeCall05('tuitionInstallmentList', (c, d) => feeEngine05.installmentList(c, d));
+feeCall05('tuitionStatement', (c, d) => feeEngine05.statement(c, d), 90);
