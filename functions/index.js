@@ -10838,3 +10838,14 @@ sessionCall03('tuitionSessionEnroll', (c, d) => academicSessions03.enroll(c, d),
 sessionCall03('tuitionSessionRollover', (c, d) => academicSessions03.rollover(c, d), 120);
 sessionCall03('tuitionSessionClose', (c, d) => academicSessions03.close(c, d));
 sessionCall03('tuitionSessionReopen', (c, d) => academicSessions03.reopen(c, d));
+
+// ---- Phase 04: promotion, transfer, graduation (tuition and coaching) ----
+const promotion04 = require('./promotion').makePromotion({ db, HttpsError, Timestamp, FieldValue, text, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID });
+const promotionCall04 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+promotionCall04('tuitionPromotionCentre', (c, d) => promotion04.centre(c, d));
+promotionCall04('tuitionPromotionPreview', (c, d) => promotion04.preview(c, d), 120);
+promotionCall04('tuitionPromotionApply', (c, d) => promotion04.apply(c, d), 300);
+promotionCall04('tuitionTransferPreview', (c, d) => promotion04.transferPreview(c, d), 120);
+promotionCall04('tuitionTransferApply', (c, d) => promotion04.transfer(c, d), 300);
+promotionCall04('tuitionPromotionReverse', (c, d) => promotion04.reverse(c, d));
+promotionCall04('tuitionPromotionHistory', (c, d) => promotion04.history(c, d));
