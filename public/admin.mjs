@@ -2370,7 +2370,7 @@ async function route() {
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
     else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=prc8-1'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'planregistry') { const m = await import('./plan-registry-admin.mjs?v=fp2-1'); await m.viewPlanRegistry({ h, show, toast }); }
-    else if (name === 'pricingrevenue') { const m = await import('./pricing-revenue-admin.mjs?v=p7b-1'); await m.viewPricingRevenue({ h, show, toast }); }
+    else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=p7b-1'); await m.viewPricingRevenue({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-2'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
