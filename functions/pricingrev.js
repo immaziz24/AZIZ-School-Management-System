@@ -2,6 +2,7 @@
 // Pricing roadmap, Phase 09: revenue report built from the invoices. Read only.
 // Projections (MRR, ARR, pipeline, scenarios) are kept apart from money collected.
 
+const { movement } = require('./revenue-movement'); // phase07-movement
 const PLAN_IDS = ['light', 'starter', 'elite', 'growth'];
 const CYCLES = [1, 3, 6, 12];
 const SOURCE = { light: { monthly: 999, yearly: 9999, setup: 3999, schools: 20 }, starter: { monthly: 1999, yearly: 19999, setup: 8999, schools: 30 }, elite: { monthly: 2499, yearly: 24999, setup: 19999, schools: 40 }, growth: { monthly: 3999, yearly: 39999, setup: 49999, schools: 10 } };
@@ -105,7 +106,8 @@ function makeRevenueApi({ db, requirePlatformAdmin, adminAudit, today, HttpsErro
       })));
     }
     const notes = await db.collection('platformBillingNotes').limit(5000).get();
-    return { schools, notes: notes.docs.map((d) => d.data()), truncated: list.docs.length > 500 };
+    const audit = await db.collection('platformAudit').where('action', '==', 'change-plan').limit(5000).get();
+    return { schools, notes: notes.docs.map((d) => d.data()), audits: audit.docs.map((d) => { const v = d.data(); return { action: v.action, schoolId: v.schoolId, detail: v.detail, atMs: v.at && v.at.toMillis ? v.at.toMillis() : 0 }; }), truncated: list.docs.length > 500 };
   };
   const period = (data) => {
     const day = today();
@@ -113,7 +115,7 @@ function makeRevenueApi({ db, requirePlatformAdmin, adminAudit, today, HttpsErro
     if (!isDay(from) || !isDay(to) || from > to) throw new HttpsError('invalid-argument', 'Choose a start date and an end date.');
     return { from, to, today: day };
   };
-  const build = async (data) => { const p = period(data); const loaded = await load(); return { ...report({ ...loaded, ...p }), truncated: loaded.truncated }; };
+  const build = async (data) => { const p = period(data); const loaded = await load(); return { ...report({ ...loaded, ...p }), movement: movement({ schools: loaded.schools, audits: loaded.audits || [], from: p.from, to: p.to }), truncated: loaded.truncated }; };
   return {
     async get(request) {
       await requirePlatformAdmin(request);
