@@ -232,7 +232,7 @@ export const FIELDS = [
   // ----- Mark 4: commercial, login and security, verification (F101 to F120). Prices come from the server; the form only shows them. -----
   { id: 'F101', key: 'planId', cat: 'M', label: 'Subscription plan', type: 'plan', req: true, help: 'From the plan catalog. Plan changes are made by a platform administrator only.' },
   { id: 'F102', key: 'trialEnabled', cat: 'M', label: 'Start with a free trial', type: 'select', def: 'Yes', redraw: true, options: [['Yes', 'Yes'], ['No', 'No']], help: 'A trial is a billing state, not a separate plan.' },
-  { id: 'F103', key: 'trialDays', cat: 'M', label: 'Trial duration', type: 'select', def: '30', showIf: (v) => v.trialEnabled !== 'No', options: [['30', '30 days'], ['60', '60 days'], ['90', '90 days']] },
+  { id: 'F103', key: 'trialDays', cat: 'M', label: 'Trial duration', type: 'select', def: '30', showIf: (v) => v.trialEnabled !== 'No', options: TRIAL_OPTIONS_09 },
   { id: 'F104', key: 'billingCycle', cat: 'M', label: 'Billing cycle', type: 'select', def: 'Monthly', options: opts(BILLING_CYCLES) },
   { id: 'F105', key: 'setupFee', cat: 'M', label: 'Setup fee', type: 'calc', help: 'Worked out by the server from the plan catalog.' },
   { id: 'F106', key: 'subscriptionPrice', cat: 'M', label: 'Subscription price', type: 'calc', wide: true },
