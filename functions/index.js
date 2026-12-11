@@ -10915,3 +10915,8 @@ exports.notifyDaily08 = onSchedule({ schedule: '0 8 * * *', timeZone: 'Asia/Kolk
   }
   logger.info('Notification worklists refreshed for ' + count + ' institutions');
 });
+
+// ---- Phase 09: Analytics (status, growth, retention, session fees, older dues, promotion progress, expected vs received) ----
+const analytics09 = require('./analytics');
+const analyticsEngine09 = analytics09.makeAnalytics({ HttpsError, text, validDate, todayIST });
+exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return analyticsEngine09.report(ctx, data); });
