@@ -3111,6 +3111,7 @@ exports.tuitionChargeAdjust = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   const ref = ctx.doc('feeCharges/' + chargeId);
   await db.runTransaction(async (tx) => {
     const c = await tx.get(ref); if (!c.exists) throw new HttpsError('not-found', 'Unknown charge.');
+    await academicSessions03.assertOpenCycle(ctx, c.data().cycle);
     if (amountPaise < c.data().paidPaise) throw new HttpsError('failed-precondition', 'The new amount is less than what is already paid. Reverse a payment first.');
     tx.update(ref, { amountPaise, balancePaise: amountPaise - c.data().paidPaise });
     tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'charge-adjusted', chargeId, from: c.data().amountPaise, to: amountPaise, reason, at: Timestamp.now() });
@@ -3419,6 +3420,7 @@ exports.tuitionAttendanceMark = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   if (!BATCH_ID.test(batchId)) throw new HttpsError('invalid-argument', 'Choose a batch.');
   const checked = checkAttendanceEntries(data.entries, data.date);
   if (checked.error) throw new HttpsError('invalid-argument', checked.error);
+  await academicSessions03.assertOpen(ctx, data.date);
   const batch = await ctx.doc('batches/' + batchId).get();
   if (!batch.exists || batch.data().status !== 'active') throw new HttpsError('not-found', 'Unknown batch.');
   if (!canReachBatch(ctx, batch.data())) throw new HttpsError('permission-denied', 'This batch is not assigned to you.');
@@ -3517,6 +3519,7 @@ exports.coachingChargeRelief = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   const ref = ctx.doc('feeCharges/' + chargeId);
   await db.runTransaction(async (tx) => {
     const c = await tx.get(ref); if (!c.exists) throw new HttpsError('not-found', 'Unknown charge.');
+    await academicSessions03.assertOpenCycle(ctx, c.data().cycle);
     const r = applyRelief(c.data(), type, amountPaise); if (r.error) throw new HttpsError('failed-precondition', r.error);
     tx.update(ref, { amountPaise: r.amountPaise, balancePaise: r.balancePaise, originalAmountPaise: r.originalAmountPaise, discountPaise: r.discountPaise, waivedPaise: r.waivedPaise });
     tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action: 'charge-' + type, chargeId, studentId: c.data().studentId, from: c.data().amountPaise, to: r.amountPaise, amountPaise: r.taken, reason, at: Timestamp.now() });
@@ -10823,3 +10826,15 @@ exports.tuitionStudentLifecycleChange = onCall({ memory: '256MiB', timeoutSecond
 exports.tuitionStudentLifecycleCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.cancel(ctx, data); });
 exports.tuitionStudentLifecycleHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.history(ctx, data); });
 exports.studentLifecycleDaily = onSchedule({ schedule: '20 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { await studentLifecycle02.runDue(Date.now()); });
+
+// ---- Phase 03: academic sessions (tuition and coaching) ----
+const academicSessions03 = require('./academic-sessions').makeAcademicSessions({ db, HttpsError, Timestamp, text, validDate, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID });
+const sessionCall03 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '256MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+sessionCall03('tuitionSessionList', (c, d) => academicSessions03.list(c, d));
+sessionCall03('tuitionSessionGet', (c, d) => academicSessions03.get(c, d));
+sessionCall03('tuitionSessionSave', (c, d) => academicSessions03.save(c, d));
+sessionCall03('tuitionSessionSetCurrent', (c, d) => academicSessions03.setCurrent(c, d));
+sessionCall03('tuitionSessionEnroll', (c, d) => academicSessions03.enroll(c, d), 120);
+sessionCall03('tuitionSessionRollover', (c, d) => academicSessions03.rollover(c, d), 120);
+sessionCall03('tuitionSessionClose', (c, d) => academicSessions03.close(c, d));
+sessionCall03('tuitionSessionReopen', (c, d) => academicSessions03.reopen(c, d));

@@ -34,8 +34,8 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const NAV = {
-  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings'],
-  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings'],
+  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Sessions'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Sessions'],
   teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'],
 };
 const CHECKLIST = {
@@ -163,13 +163,15 @@ function render(mode) {
   // The owner of a coaching centre sees AZIZ Intelligence on the Dashboard; the earlier dashboard stays below it, folded away.
   const intel = inst.type === 'coaching' && !isTeacher && args.section === 'Dashboard' && !mode;
   let handled;
-  if (intel) {
+  if (args.section === 'Sessions' && !isTeacher) {
+    handled = true; import('./sessions-ui.mjs?v=ss-1').then((m) => m.mountSessions(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Sessions could not open: ' + (e && e.message ? e.message : 'try again.'))));
+  } else if (intel) {
     let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
     mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });
     const old = h('details', { class: 'iq-old', style: 'margin-top:1rem' }, h('summary', { style: 'cursor:pointer;color:var(--mut)' }, 'Classic dashboard (setup checklist and today)')); const box = h('div', {}); old.append(box); body.append(old);
     const a2 = { ...args, body: box }; handled = (mountCoaching(a2) || mountTuition(a2)); if (handled) coachingExtras(a2);
   } else handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
-  if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings') coachingExtras(args);
+  if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings' && args.section !== 'Sessions') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
   // On a phone the section menu of the tuition portal opens as a drawer from this button; the seven sections are the same.
   const shade = obs ? h('div', { class: 'ob-shade', onclick: () => toggleNav(false) }) : null;
