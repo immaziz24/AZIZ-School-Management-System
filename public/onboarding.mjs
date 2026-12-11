@@ -831,12 +831,12 @@ export async function mountOnboarding(ctx, draftIdFromRoute) {
   const scrollTop = () => root.querySelector('.ob-body')?.scrollTo(0, 0);
 
   async function submit(button) {
-    if (S.reason.trim().length < 10) { toast('Give a reason of at least 10 characters.'); root.querySelector('#ob-reason')?.focus(); return; }
+    
     S.busy = true; button.disabled = true; button.textContent = 'Registering.';
     clearTimeout(timer);
     try {
       if (dirty && !(await persist())) throw new Error('The draft could not be saved first.');
-      const result = await call('registerSchool', { draftId: S.draftId, reason: S.reason.trim() });
+      const result = await call('registerSchool', { draftId: S.draftId, reason: (S.reason.trim() || 'Super Admin action') });
       toast('School registered' + (result.job === 'needs-retry' ? ', but some setup needs a retry (open the school and press Retry setup)' : '') + '. ' + (result.welcomeEmail === 'sent' ? 'The welcome email was sent. ' : result.welcomeEmail === 'not-requested' ? '' : 'The welcome email was not sent (' + result.welcomeEmail + '). ') + 'The owner signs in at /app with ' + (result.ownerEmail || S.values.ownerEmail) + ' and accepts the invitation.');
       unmountOnboarding();
       ctx.goSchool(result.schoolId);

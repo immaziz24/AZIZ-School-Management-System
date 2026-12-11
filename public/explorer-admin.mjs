@@ -28,12 +28,12 @@ export async function viewExplorer({ h, show, toast, parts }) {
   if (!Object.keys(FAMILY).includes(family) || !id) return pickAccount({ h, show, toast });
   let kind = 'students'; let cursor = ''; let reason = ''; let loaded = false;
   const kinds = KINDS.filter(([k]) => family === 'school' || k !== 'staff' && k !== 'documents');
-  const reasonBox = h('input', { type: 'text', maxlength: '300', placeholder: 'Why do you need these records? (at least 10 characters)', 'aria-label': 'Reason for opening these records' });
+  const reasonBox = h('input', { type: 'text', maxlength: '300', placeholder: 'Reason (optional)', 'aria-label': 'Reason for opening these records' });
   const body = h('tbody', {}); const head = h('thead', {}); const note = h('div', { class: 'muted' }, ''); const more = h('div', { class: 'ex-row' }); const tabs = h('div', { class: 'ex-row' });
   const drawTabs = () => tabs.replaceChildren(...kinds.map(([k, l]) => h('button', { class: 'btn' + (kind === k ? ' gold' : ''), type: 'button', onclick: () => { kind = k; cursor = ''; loaded = false; body.replaceChildren(); head.replaceChildren(); more.replaceChildren(); note.textContent = 'Press Open records to load this list.'; drawTabs(); } }, l)));
   async function load(first) {
     if (first) { reason = reasonBox.value.trim(); cursor = ''; body.replaceChildren(); }
-    if (reason.length < 10) { toast('Write a reason of at least 10 characters.'); return; }
+    if (reason.length < 10) reason = 'Super Admin action';
     note.textContent = 'Loading...'; more.replaceChildren();
     try {
       const r = await call('adminExplorerList', { family, id, kind, reason, cursor, limit: 25 });

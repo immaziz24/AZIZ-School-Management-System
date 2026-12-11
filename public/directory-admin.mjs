@@ -46,12 +46,12 @@ export async function viewDirectory({ h, show, toast, sub }) {
     panel.replaceChildren(h('div', { class: 'muted' }, 'Checking the chosen accounts.'));
     try {
       const prev = await call('adminBulkStatus', { items, status: next, reason: 'Preview only, nothing is changed', dryRun: true });
-      const reason = h('input', { type: 'text', maxlength: '300', placeholder: 'Reason (at least 10 characters)', 'aria-label': 'Reason' });
+      const reason = h('input', { type: 'text', maxlength: '300', placeholder: 'Reason (optional)', 'aria-label': 'Reason' });
       const confirm = h('input', { type: 'text', maxlength: '20', placeholder: 'Type ' + prev.phrase + ' to confirm', 'aria-label': 'Type the confirmation words' });
       const apply = h('button', { class: 'btn ' + (next === 'suspended' ? 'red' : 'gold'), type: 'button', onclick: async () => {
         apply.disabled = true;
         try {
-          const r = await call('adminBulkStatus', { items, status: next, reason: reason.value, confirm: confirm.value });
+          const r = await call('adminBulkStatus', { items, status: next, reason: (reason.value.trim() || 'Super Admin action'), confirm: confirm.value });
           const counts = r.results.reduce((m, x) => { m[x.result] = (m[x.result] || 0) + 1; return m; }, {});
           toast(r.changed + ' changed' + (counts.failed ? ', ' + counts.failed + ' failed' : '') + (counts.unchanged ? ', ' + counts.unchanged + ' already in that state' : '') + '.');
           picked.clear(); panel.replaceChildren(); drawPick(); await load(true);

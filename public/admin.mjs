@@ -267,7 +267,7 @@ function closeOnboarding() {
 }
 async function openRegister(draftId) {
   if (!isAdmin()) { toast('Only a platform administrator can register schools.'); location.hash = '#/schools'; return; }
-  const mod = await import('./onboarding.mjs?v=batch-141-t09');
+  const mod = await import('./onboarding.mjs?v=batch-141-t10');
   await mod.mountOnboarding({
     db, app, user: S.user, h, toast, friendly,
     plans: async () => {
@@ -2339,9 +2339,9 @@ async function route() {
     if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
     else if (name === 'schools') await viewSchools();
     else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-2'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
-    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-1'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
-    else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-1'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
-    else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-1'); await m.viewExplorer({ h, show, toast, parts }); }
+    else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-2'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-2'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-2'); await m.viewExplorer({ h, show, toast, parts }); }
     else if (name === 'insights') { location.replace('#/institutions/insights'); }
     else if (name === 'reconcile') { const m = await import('./reconcile-admin.mjs?v=m2b9-2'); await m.viewReconcile({ h, show, toast, parts }); }
     else if (name === 'sales') { const m = await import('./sales-admin.mjs?v=m3b9-2'); await m.viewSales({ h, show, toast, parts }); }
@@ -2378,7 +2378,7 @@ async function route() {
     else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-4'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
-    else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
+    else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
     else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
