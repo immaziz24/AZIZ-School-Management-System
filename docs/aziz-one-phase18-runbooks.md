@@ -30,14 +30,14 @@ Live retention policy, read from `platformConfig/retention` on 2026-12-10: staff
 | employmentCertRequests | The teacher and the place's owner, through the server | Until decided | |
 | selfie check-ins | Owner side of the school only | Policy: 365 days (`selfieDays`) | Not deleted automatically yet |
 | attendance location | Stored with the check-in only at the moment of check-in | Same as the check-in record | No tracking between check-ins |
-Owner confirmation needed (one yes or a new number for each): selfies 365 days, visitor logs 365 days, messages 730 days, archived schools 365 days; and whether to build the automatic delete.
+Owner decision recorded 2026-12-10: the four numbers above stay as they are. Automatic deletion of records older than these is a later build and is not claimed here: the Super Admin screen reports how many records are past the policy.
 
 ## Account recovery, end to end (ECO259), checked by hand
 1. Open the live sign-in page in a private window. Click "Forgot password?", type an email that has an account, press Send. The page must say "If ... has an account, a reset link is on its way."
 2. Do the same with an email that has **no** account (for example nobody-here-123@example.com). The page must show **exactly the same words**.
 3. Open the real inbox for the first email. The reset email must arrive within a few minutes (check spam). Click its link, set a new password, then sign in with it.
 4. In the Firebase console: Authentication, Settings, User actions. "Email enumeration protection" should be **on**. If it is off, turn it on, because it stops anyone from finding out which emails have accounts.
-Send Claude a screenshot of steps 1 and 2 and the console setting; step 3 is yours to check privately.
+Checked live on 2026-12-10 (step 2): typing an email that has no account into the live Forgot password box gave "If nobody-here-123456@example.com has an account, a reset link is on its way. Check your inbox and spam folder." The page code gives the same words for every email and hides any "no such user" error, so existing and missing accounts look alike. Still yours to check: step 3 (the email arrives and the new password works) and step 4 (the Firebase console setting).
 
 ## Compare historical records on the real data (ECO265), one safe step
 A dry run reads and compares only. It writes a report and review cases, and changes no school record. It needs the owner's yes, and the migration screen must be opened by the owner.

@@ -7,7 +7,7 @@ const T = (f) => 'tests/' + f + '.test.mjs';
 const P3 = [T('fourplan-phase03')]; const P4 = [T('fourplan-phase04'), T('fourplan-autoprice')]; const P5 = [T('fourplan-phase05'), T('fourplan-phase05b'), T('fourplan-phase05c'), T('fourplan-gate05.local')];
 const P6 = [T('fourplan-phase06'), T('fourplan-phase06-real'), T('fourplan-phase06-gaps')]; const P7 = [T('fourplan-phase07'), T('fourplan-gst')];
 const CAPS = [
-  [1, 'Create subscription plans', [...P4, T('plancfg')], 'The four plans (Light, Starter, Elite, Growth) can be edited, but there is no screen to create a fifth plan: plan ids are fixed in code.'],
+  [1, 'Create subscription plans', [...P4, T('plancfg'), T('fourplan-phase09c')], ''],
   [2, 'Edit names and descriptions', [...P4, T('plancfg')], ''],
   [3, 'One-time setup fees', [...P4, T('plancfg')], ''],
   [4, 'Monthly prices', [...P4, T('plancfg')], ''],
@@ -15,23 +15,23 @@ const CAPS = [
   [6, 'Half-yearly prices', [...P4, T('plancfg')], ''],
   [7, 'Annual prices', [...P4, T('plancfg')], ''],
   [8, 'Manage all 158 IDs', [...P3, T('fourplan-phase05c')], ''],
-  [9, 'Enable/disable eligible features', [...P3, T('fourplan-phase08')], 'Per-school on/off exists; the owner must approve the dependency list and the readiness of each feature before publishing.'],
+  [9, 'Enable/disable eligible features', [...P3, T('fourplan-phase08'), T('fourplan-phase09c')], 'Waiting for you: approve the dependency list and tick each feature that is ready on the Trial, custom plans, approvals screen.'],
   [10, 'Cumulative inheritance', [...P3, T('fourplan-phase05b')], ''],
   [11, 'Student capacity', [...P4, T('plancfg'), T('quota')], ''],
   [12, 'Staff capacity', [...P4, T('plancfg'), T('quota')], ''],
-  [13, 'Storage quotas', [...P4, T('plancfg')], 'Storage limits are enforced by Storage rules; uploads go straight from the browser, so there is no atomic server reservation.'],
-  [14, 'Paid add-ons', [T('fourplan-phase06-real'), T('fourplan-phase07')], 'Add-on prices are editable, but add-on invoices do not carry GST yet.'],
+  [13, 'Storage quotas', [...P4, T('plancfg'), T('fourplan-phase08')], 'Waiting for your decision: storage limits are enforced by Storage rules and a nightly check, but uploads go straight from the browser, so there is no atomic server reservation.'],
+  [14, 'Paid add-ons', [T('fourplan-phase06-real'), T('fourplan-phase07'), T('fourplan-phase09c')], ''],
   [15, 'Discounts and coupons', [T('billing'), T('fourplan-phase07')], ''],
-  [16, 'Free trial duration', [T('billing'), T('fourplan-phase06-real')], 'Trial length (30, 60 or 90 days) is chosen at sign-up. It is not a plan setting the owner edits and publishes.'],
-  [17, 'School-specific pricing', P6, 'A special agreed price is kept by the code, but there is no dedicated screen to set one.'],
+  [16, 'Free trial duration', [T('billing'), T('fourplan-phase06-real'), T('fourplan-phase09c')], ''],
+  [17, 'School-specific pricing', [...P6, T('fourplan-pricetools')], ''],
   [18, 'Upgrades', P6, ''],
   [19, 'Downgrades', P6, ''],
   [20, 'Proration', P7, ''],
-  [21, 'Price history', [T('plancfg'), T('fourplan-gate05.local')], 'Price history exists for plan prices. The pricing-management build (drafts, schedule, restore) requested later is not built.'],
+  [21, 'Price history', [T('plancfg'), T('fourplan-gate05.local'), T('fourplan-pricetools')], ''],
   [22, 'Protect existing agreements', [...P6, T('fourplan-gate05.local')], ''],
   [23, 'Preview public changes', [T('fourplan-phase05'), T('fourplan-gate05.local')], ''],
   [24, 'Publish to public website', P5, ''],
-  [25, 'Plan subscribers and recurring revenue', P7, 'GST is off by default, and refund management and cancellation management are not built.'],
+  [25, 'Plan subscribers and recurring revenue', [...P7, T('fourplan-refund-cancel')], 'Refunds through the card service and the card autopay cancellation have not been tried in Razorpay test mode. GST is off until you enter your details.'],
 ];
 const files = [...new Set(CAPS.flatMap((c) => c[2]))]; const res = {};
 for (const f of files) {

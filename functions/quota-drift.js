@@ -19,6 +19,7 @@ async function checkSchool({ db, Timestamp, schoolId, alert, fix = true }) {
   for (const [k, limit] of [['students', Number(b.studentLimit) || 0], ['staff', Number(b.staffLimit) || 0]]) {
     for (const f of judge({ recorded: u[k], real: counts[k], limit })) { found.push({ ...f, what: k }); if (alert) await alert(f.kind + '-' + k, schoolId, f.detail); }
   }
+  if (Number(b.storageMb) > 0 && Number(u.storageMb) > Number(b.storageMb)) { const f = { kind: 'quota-exceeded', what: 'storage', detail: 'used ' + Math.round(Number(u.storageMb)) + ' MB, limit ' + Number(b.storageMb) + ' MB' }; found.push(f); if (alert) await alert('quota-exceeded-storage', schoolId, f.detail); }
   if (fix && use.exists && (Number(u.students) !== counts.students || Number(u.staff) !== counts.staff)) await db.doc(base + '/usage/main').set({ students: counts.students, staff: counts.staff, updatedAt: Timestamp.now() }, { merge: true });
   return found;
 }

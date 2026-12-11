@@ -58,7 +58,7 @@ function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = a
     const base = kind === 'institution' ? 'institutions/' + tenantId : 'schools/' + tenantId;
     if (fresh) invalidate(tenantId);
     const member = await memo('m|' + tenantId + '|' + uid, async () => { const s = await db.doc(kind === 'institution' ? 'memberships/' + uid + '_' + tenantId : base + '/members/' + uid).get(); const d = s.exists ? s.data() : null; return d ? { tenantId, uid: d.uid || uid, active: kind === 'institution' ? d.status === 'active' : d.active === true, role: d.role } : null; });
-    const billing = await memo('b|' + tenantId + '|', async () => { const s = await db.doc(kind === 'institution' ? base : base + '/billing/main').get(); const d = s.exists ? s.data() : null; return d ? { status: kind === 'institution' ? (d.status === 'active' ? 'active' : 'suspended') : d.status, plan: d.plan } : null; });
+    const billing = await memo('b|' + tenantId + '|', async () => { const s = await db.doc(kind === 'institution' ? base : base + '/billing/main').get(); const d = s.exists ? s.data() : null; if (!d) return null; let plan = d.plan; if (kind !== 'institution' && plan && !reg.ORDER.includes(plan)) { const p = await db.doc('plans/' + plan).get(); if (p.exists && reg.ORDER.includes(p.data().basedOn)) plan = p.data().basedOn; } return { status: kind === 'institution' ? (d.status === 'active' ? 'active' : 'suspended') : d.status, plan }; });
     const entitlements = kind === 'institution' ? null : await memo('e|' + tenantId + '|', async () => { const s = await db.doc(base + '/entitlements/main').get(); return s.exists ? s.data() : null; });
     return decide({ tenantId, uid, member, billing, featureId, action, entitlements, usage });
   }

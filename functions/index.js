@@ -1254,7 +1254,7 @@ function buildQuote(plan, planId, v) {
   const discountMinor = listMinor - recurringMinor;
   const setupMinor = toMinor(plan.setupFee);
   const trial = v.trialEnabled !== 'No';
-  const trialDays = trial ? Number(TRIAL_CHOICES.includes(v.trialDays) ? v.trialDays : '30') : 0;
+  const trialDays = trial ? Number(TRIAL_CHOICES.includes(v.trialDays) ? v.trialDays : TRIAL_CHOICES[0]) : 0; // phase09c
   return {
     planId, planName: String(plan.name || planId), planVersion: String(plan.historyId || ''), cycle, discountPercent: pct,
     monthlyMinor, yearlyMinor, setupMinor, listMinor, discountMinor, recurringMinor,
@@ -1425,7 +1425,7 @@ function checkRegistration(v) {
   // Mark 4: commercial, login and security, verification.
   if (v.planId && !/^[A-Za-z0-9_-]{1,40}$/.test(v.planId)) problems.push('planId is not valid');
   if (v.trialEnabled && !YES_NO.includes(v.trialEnabled)) problems.push('trialEnabled must be Yes or No');
-  if (v.trialDays && !TRIAL_CHOICES.includes(v.trialDays)) problems.push('trialDays must be 30, 60 or 90');
+  if (v.trialDays && !TRIAL_CHOICES.includes(v.trialDays)) problems.push('trialDays must be one of ' + TRIAL_CHOICES.join(', '));
   if (v.billingCycle && !BILLING_CYCLES.includes(v.billingCycle)) problems.push('billingCycle is not a listed option');
   if (v.discountPercent && (!/^[0-9]{1,3}$/.test(v.discountPercent) || Number(v.discountPercent) > 100)) problems.push('discountPercent must be 0 to 100');
   if (v.invitationMethod && !INVITATION_METHODS.includes(v.invitationMethod)) problems.push('invitationMethod is not a listed option');
@@ -2722,6 +2722,7 @@ exports.deleteOnboardingDraft = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 
 // ----- Mark 4: price quote, owner consent and activation (all checked on the server) -----
 exports.quoteSubscription = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await refreshTrial09();
   await requirePlatformAdmin(request);
   const d = request.data || {};
   const catalog = await db.collection('plans').get();
@@ -5337,7 +5338,8 @@ async function entitlementsPublish(schoolIds) {
       const id = schoolIds[next++];
       const [bill, ovs] = await Promise.all([db.doc('schools/' + id + '/billing/main').get(), db.collection('schools/' + id + '/featureOverrides').limit(200).get()]);
       const overrides = {}; for (const d of ovs.docs) overrides[d.id] = d.data().mode;
-      const e = entitlementsOf({ schoolId: id, plan: bill.exists ? String(bill.data().plan || '') : '', features: catalogue, overrides });
+      let tier = bill.exists ? String(bill.data().plan || '') : ''; if (tier && !['light', 'starter', 'elite', 'growth'].includes(tier)) { const pd = await db.doc('plans/' + tier).get(); if (pd.exists && pd.data().basedOn) tier = String(pd.data().basedOn); } // custom plans use the features of the plan they are based on
+      const e = entitlementsOf({ schoolId: id, plan: tier, features: catalogue, overrides });
       await db.doc('schools/' + id + '/entitlements/main').set({ ...e, at: Timestamp.now() }); done++;
     }
   };
@@ -8650,6 +8652,7 @@ async function provisionAcademic(schoolId, v) {
 }
 
 exports.registerSchool = onCall({ memory: '256MiB', timeoutSeconds: 180 }, async (request) => {
+  await refreshTrial09();
   const { uid, email } = await requirePlatformAdmin(request);
   const d = request.data || {};
   const draftId = text(d.draftId, 40);
@@ -9226,6 +9229,26 @@ exports.adminSchoolReactivate = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 exports.adminCancelDateSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.setDate(request));
 exports.adminCancelList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.list(request));
 exports.cancellationsApplyDue = onSchedule({ schedule: '45 3 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { const n = await cancelApi.applyDue(); logger.info('scheduled cancellations applied', { n }); });
+
+
+// ---- Phase 09 round 3: trial lengths, GST on every invoice, custom plans, feature approvals (phase09c) ----
+const trialApi09 = require('./trial-settings').makeTrialApi({ db, Timestamp, requirePlatformAdmin, accessAudit, newId: newEventId, today: () => billIstDay(Date.now()), HttpsError, target: TRIAL_CHOICES });
+async function refreshTrial09() { if (typeof trialApi09 !== 'undefined') await trialApi09.refresh(); }
+exports.adminTrialSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => trialApi09.get(request));
+exports.adminTrialSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => trialApi09.save(request));
+// A new invoice of any kind gets GST added once, while GST is on. While it is off nothing is written.
+exports.invoiceGstStamp = onDocumentCreated({ document: 'schools/{schoolId}/invoices/{invoiceId}', memory: '256MiB' }, async (event) => {
+  const snap = event.data; if (!snap) return;
+  const upd = await require('./gst-invoice').stampOf({ invoice: snap.data(), id: event.params.invoiceId, forLine: (a) => (typeof gstApi06 !== 'undefined' && gstApi06 ? gstApi06.forLine(a) : null) });
+  if (!upd) return;
+  await db.runTransaction(async (tx) => { const cur = await tx.get(snap.ref); if (!cur.exists || cur.data().gst || cur.data().gstChecked || cur.data().status !== 'due') return; tx.update(snap.ref, upd); });
+});
+const customPlanApi = require('./custom-plans').makeCustomPlanApi({ db, Timestamp, requirePlatformAdmin, accessAudit, newId: newEventId, HttpsError });
+exports.adminCustomPlanList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => customPlanApi.list(request));
+exports.adminCustomPlanSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => customPlanApi.save(request));
+const approvalApi09 = require('./feature-approvals').makeApprovalApi({ db, Timestamp, requirePlatformAdmin, accessAudit, newId: newEventId, today: () => billIstDay(Date.now()), HttpsError });
+exports.adminFeatureApprovalsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => approvalApi09.get(request));
+exports.adminFeatureApprovalsSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => approvalApi09.save(request));
 
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
