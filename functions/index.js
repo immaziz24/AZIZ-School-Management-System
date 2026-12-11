@@ -8141,7 +8141,7 @@ exports.adminInstitutionDetail = onCall({ memory: '256MiB', timeoutSeconds: 60 }
   const [own, plat, ent] = await Promise.all([ref.collection('audit').orderBy('at', 'desc').limit(30).get(), db.collection('platformAudit').where('tenantId', '==', tenantId).limit(60).get(), ref.collection('config').doc('entitlements').get()]);
   const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
   const row = instRow(tenantId, inst);
-  return { ...row, ownerUid: inst.ownerUid, owner, statusReason: inst.statusReason || '', features: inst.features || {}, featureKeys: ADMIN_FEATURE_KEYS[inst.type] || [], conversionNote: inst.conversionNote || '', plan: inst.plan === 'paid' ? 'paid' : 'free', paidPlan: inst.plan === 'paid' && inst.paidPlan ? { monthlyInr: Number(inst.paidPlan.monthlyInr) || 0, paymentNote: String(inst.paidPlan.paymentNote || ''), sinceMs: inst.paidPlan.since && inst.paidPlan.since.toMillis ? inst.paidPlan.since.toMillis() : 0 } : null, estimate: estimateRecords(inst.usage), entitlements: ent.exists ? { version: ent.data().version, planId: ent.data().planId } : null,
+  return { ...row, ownerUid: inst.ownerUid, owner, statusReason: inst.statusReason || '', features: inst.features || {}, optional10: inst.optional10 || {}, featureKeys: ADMIN_FEATURE_KEYS[inst.type] || [], conversionNote: inst.conversionNote || '', plan: inst.plan === 'paid' ? 'paid' : 'free', paidPlan: inst.plan === 'paid' && inst.paidPlan ? { monthlyInr: Number(inst.paidPlan.monthlyInr) || 0, paymentNote: String(inst.paidPlan.paymentNote || ''), sinceMs: inst.paidPlan.since && inst.paidPlan.since.toMillis ? inst.paidPlan.since.toMillis() : 0 } : null, estimate: estimateRecords(inst.usage), entitlements: ent.exists ? { version: ent.data().version, planId: ent.data().planId } : null,
     activityState: activityState(row.lastSeenMs, Date.now()),
     history: [...own.docs.map((d) => ({ at: ms(d.data().at), who: 'Account', action: d.data().action })), ...plat.docs.map((d) => ({ at: ms(d.data().at), who: d.data().actorEmail || 'Super Admin', action: d.data().action, reason: d.data().reason || '' }))].sort((a, b) => b.at - a.at).slice(0, 60) };
 });
@@ -10873,9 +10873,9 @@ const student360 = require('./student360');
 const s360canReach = async (c, st) => { if (c.role === 'owner') return true; if (!st || !st.batchId) return false; const b = await c.doc('batches/' + st.batchId).get(); return b.exists && canReachBatch(c, b.data()); };
 const s360Engine = student360.makeStudent360({ db, HttpsError, Timestamp, text, validDate, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID, statement: (c, d) => feeEngine05.statement(c, d), canReach: s360canReach });
 const s360Call = (name, roles, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireMember(request, data, roles); return fn(ctx, data); }); };
-s360Call('tuitionStudent360Get', ['owner', 'teacher'], (c, d) => s360Engine.profile(c, d), 120);
+s360Call('tuitionStudent360Get', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'viewProfile'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.profile(c, d); }, 120);
 s360Call('tuitionStudentFind', ['owner', 'teacher'], (c, d) => s360Engine.find(c, d));
-s360Call('tuitionStudentNoteAdd', ['owner', 'teacher'], (c, d) => s360Engine.noteAdd(c, d));
+s360Call('tuitionStudentNoteAdd', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'addNotes'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.noteAdd(c, d); });
 s360Call('tuitionStudentNoteHide', ['owner', 'teacher'], (c, d) => s360Engine.noteHide(c, d));
 s360Call('tuitionStudentCommAdd', ['owner'], (c, d) => s360Engine.commAdd(c, d));
 s360Call('tuitionStudentDocSave', ['owner'], (c, d) => s360Engine.docSave(c, d));
@@ -10885,8 +10885,8 @@ s360Call('tuitionCertificateIssue', ['owner'], (c, d) => s360Engine.certIssue(c,
 const migration07 = require('./student-import');
 const migrationEngine07 = migration07.makeMigration({ db, HttpsError, Timestamp, FieldValue, text, validDate, todayIST, newId: newRecordId, checkStudent, studentFields, cycleOf, rupeesToPaise, openingAdd: (c, d) => feeEngine05.openingAdd(c, d), studentIdRe: STUDENT_ID });
 const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
-importCall07('tuitionImportPreview', (c, d) => migrationEngine07.preview(c, d), 120);
-importCall07('tuitionImportCommit', (c, d) => migrationEngine07.commit(c, d), 300);
+importCall07('tuitionImportPreview', (c, d) => { control10.gate(c, 'import'); return migrationEngine07.preview(c, d); }, 120);
+importCall07('tuitionImportCommit', (c, d) => { control10.gate(c, 'import'); return migrationEngine07.commit(c, d); }, 300);
 importCall07('tuitionImportReconcile', (c, d) => migrationEngine07.reconcile(c, d), 120);
 importCall07('tuitionImportList', (c, d) => migrationEngine07.list(c, d));
 
@@ -10895,7 +10895,7 @@ const notify08 = require('./notify');
 const notifyEngine08 = notify08.makeNotify({ db, HttpsError, Timestamp, text, validDate, todayIST, studentIdRe: STUDENT_ID });
 const notifyCall08 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 notifyCall08('tuitionNotifyList', (c, d) => notifyEngine08.list(c, d), 90);
-notifyCall08('tuitionNotifyRefresh', (c) => notifyEngine08.refresh(c), 120);
+notifyCall08('tuitionNotifyRefresh', (c) => { control10.gate(c, 'notifications'); return notifyEngine08.refresh(c); }, 120);
 notifyCall08('tuitionNotifyMark', (c, d) => notifyEngine08.mark(c, d));
 notifyCall08('tuitionNotifyPrefsGet', (c) => notifyEngine08.prefsGet(c));
 notifyCall08('tuitionNotifyPrefsSave', (c, d) => notifyEngine08.prefsSave(c, d));
@@ -10919,4 +10919,19 @@ exports.notifyDaily08 = onSchedule({ schedule: '0 8 * * *', timeZone: 'Asia/Kolk
 // ---- Phase 09: Analytics (status, growth, retention, session fees, older dues, promotion progress, expected vs received) ----
 const analytics09 = require('./analytics');
 const analyticsEngine09 = analytics09.makeAnalytics({ HttpsError, text, validDate, todayIST });
-exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return analyticsEngine09.report(ctx, data); });
+exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); control10.gate(ctx, 'analytics'); return analyticsEngine09.report(ctx, data); });
+
+// ---- Phase 10: Control Centre (money health check, audit log, teacher permissions, optional features) ----
+const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });
+const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+ctrlCall10('tuitionIntegrityCheck', (c) => control10.integrityCheck(c), 120);
+ctrlCall10('tuitionAuditList', (c, d) => control10.auditList(c, d));
+ctrlCall10('tuitionPermsGet', (c) => control10.permsGet(c));
+ctrlCall10('tuitionPermsSave', (c, d) => control10.permsSave(c, d));
+exports.adminInstitutionOptionalSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data); const d = request.data || {};
+  const why = checkReasonOptional(d.reason); if (!why.ok) throw new HttpsError('invalid-argument', why.error);
+  const next = {}; for (const k of ['analytics', 'import', 'notifications']) next[k] = !d.optional || d.optional[k] !== false;
+  await adminAudit(uid, email, 'institution-optional-features-changed', tenantId, why.reason, { before: inst.optional10 || {}, after: next });
+  await ref.update({ optional10: next }); return { ok: true, optional10: next };
+});
