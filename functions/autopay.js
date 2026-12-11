@@ -64,7 +64,7 @@ function eventAction(event) {
   const base = { schoolId, subscriptionId };
   if (e === 'subscription.charged') {
     const paise = Number(pay && pay.amount);
-    if (!pay || typeof pay.id !== 'string' || !/^[A-Za-z0-9_]{4,40}$/.test(pay.id) || !(paise > 0) || pay.status === 'failed') return { type: 'ignore' };
+    if (!pay || typeof pay.id !== 'string' || !/^[A-Za-z0-9_]{4,40}$/.test(pay.id) || !(paise > 0) || pay.status === 'failed' || (pay.currency && String(pay.currency).toUpperCase() !== 'INR')) return { type: 'ignore' }; // phase07-currency
     return { ...base, type: 'charged', paymentId: pay.id, amountInr: Math.round(paise) / 100, createdAt: Number(pay.created_at) || 0 };
   }
   if (e === 'payment.failed') return { ...base, type: 'failed', reason: String((pay && (pay.error_description || pay.error_reason)) || 'The payment failed.').slice(0, 200) };
