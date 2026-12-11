@@ -9074,6 +9074,38 @@ exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secr
   catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
 });
 
+
+// ---- Phase 07 follow-up (phase07b) ----
+const refundCheck = require('./refund-check');
+// Stamps the day a school's billing turned cancelled, so churn can be counted by date. Nothing else is changed.
+exports.billingCancelStamp = onDocumentWritten({ document: 'schools/{schoolId}/billing/main', memory: '256MiB' }, async (event) => {
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null; const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  if (!after || after.status !== 'cancelled' || (before && before.status === 'cancelled') || after.cancelledOn) return;
+  await event.data.after.ref.update({ cancelledOn: billIstDay(Date.now()) });
+});
+// Read only. Asks Razorpay about the card payments the books hold and lists every difference. It never refunds or edits anything.
+exports.adminRefundReconcile = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  await requirePlatformAdmin(request);
+  const list = await db.collection('schools').limit(501).get(); const entries = []; const MAX = 100;
+  for (const s of list.docs.slice(0, 500)) {
+    if (entries.length >= MAX) break;
+    const auto = await db.doc('schools/' + s.id + '/billing/autopay').get(); const ids = auto.exists ? (auto.data().appliedPaymentIds || []) : []; if (!ids.length) continue;
+    const invs = await db.collection('schools/' + s.id + '/invoices').limit(200).get();
+    for (const inv of invs.docs) {
+      const pays = await inv.ref.collection('payments').where('method', '==', 'gateway').get();
+      for (const p of pays.docs) { const v = p.data(); if (v.status === 'verified' && ids.includes(v.reference) && entries.length < MAX) entries.push({ schoolId: s.id, schoolName: String(s.data().name || s.id), invoiceId: inv.id, paymentId: String(v.reference), recorded: Number(v.amount) || 0, invoiceRefunded: Number(inv.data().refunded) || 0 }); }
+    }
+  }
+  const provider = {};
+  for (const e of entries) {
+    if (provider[e.paymentId] !== undefined) continue;
+    try { provider[e.paymentId] = await rzpCall('GET', '/payments/' + encodeURIComponent(e.paymentId)); }
+    catch (error) { provider[e.paymentId] = /not exist|not found/i.test(String(error && error.message)) ? null : undefined; }
+  }
+  const out = refundCheck.compare(entries, provider); out.limited = entries.length >= MAX;
+  return out;
+});
+
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
 // The driver has no login: the link holds a private key, and only a hash of it is stored (schools/<id>/busKeys/<route>, server only).
