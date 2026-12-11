@@ -2372,7 +2372,7 @@ async function route() {
     else if (name === 'planregistry') { const m = await import('./plan-registry-admin.mjs?v=fp2-1'); await m.viewPlanRegistry({ h, show, toast }); }
     else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=p7b-1'); await m.viewPricingRevenue({ h, show, toast }); }
     else if (name === 'gst') { const m = await import('./gst-admin.mjs?v=gst-1'); await m.viewGst({ h, show, toast }); }
-    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-3'); await m.viewPlanHub({ h, show, toast }); }
+    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-4'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
@@ -2423,7 +2423,7 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./plan-hub-admin.mjs?v=fp4-3').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
+  import('./plan-hub-admin.mjs?v=fp4-4').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
 async function recordAttempt(user) {
