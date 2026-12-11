@@ -10819,7 +10819,7 @@ exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
 
 // unified-phase02: dated student lifecycle (pause, leave, resume, discontinue). Owner only. Never touches fee charges.
 const studentLifecycle02 = require('./student-lifecycle').makeStudentLifecycle({ db, HttpsError, Timestamp, FieldValue, text, validDate, todayIST, studentIdRe: STUDENT_ID });
-exports.studentLifecycleChange = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.change(ctx, data); });
-exports.studentLifecycleCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.cancel(ctx, data); });
-exports.studentLifecycleHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.history(ctx, data); });
+exports.tuitionStudentLifecycleChange = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.change(ctx, data); });
+exports.tuitionStudentLifecycleCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.cancel(ctx, data); });
+exports.tuitionStudentLifecycleHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.history(ctx, data); });
 exports.studentLifecycleDaily = onSchedule({ schedule: '20 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { await studentLifecycle02.runDue(Date.now()); });

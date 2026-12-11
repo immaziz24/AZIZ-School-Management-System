@@ -20,33 +20,32 @@ export function openLifecycle({ student, api, reload, preset }) {
   const list = el('div', { style: 'margin-top:.8rem' });
   const what = el('select', { id: 'lc-what', 'aria-label': 'What do you want to do' }, options.map((o) => el('option', { value: o }, WHAT[o])));
   const from = el('input', { type: 'date', id: 'lc-from', value: today() }); const to = el('input', { type: 'date', id: 'lc-to' });
-  const reason = el('input', { id: 'lc-reason', maxlength: '200', placeholder: 'Reason (needed)', style: 'width:100%' });
-  const note = el('textarea', { id: 'lc-note', maxlength: '500', rows: '2', placeholder: 'Private note (only you can see it)', style: 'width:100%' });
+  const reason = el('input', { id: 'lc-reason', maxlength: '200', placeholder: 'Reason (optional)', style: 'width:100%' });
+  const note = el('textarea', { id: 'lc-note', maxlength: '500', rows: '2', placeholder: 'Private note (optional, only you can see it)', style: 'width:100%' });
   const fromBox = el('label', {}, el('span', { id: 'lc-from-l' }, 'Starts on '), from); const toBox = el('label', {}, 'Ends on ', to); const reasonBox = el('label', { style: 'display:block;margin-top:.4rem' }, reason);
-  const sync = () => { const t = what.value; document.getElementById('lc-from-l').textContent = t === 'resume' ? 'Resumes on ' : t === 'restore' ? 'Rejoins on ' : 'Starts on '; toBox.style.display = t === 'leave' || t === 'pause' ? '' : 'none'; toBox.firstChild.textContent = t === 'leave' ? 'Leave ends on (needed) ' : 'Ends on (optional) '; reasonBox.style.display = t === 'resume' ? 'none' : 'block'; reason.placeholder = t === 'restore' ? 'Reason (optional)' : 'Reason (needed)'; };
+  const sync = () => { const t = what.value; document.getElementById('lc-from-l').textContent = t === 'resume' ? 'Resumes on ' : t === 'restore' ? 'Rejoins on ' : 'Starts on '; toBox.style.display = t === 'leave' || t === 'pause' ? '' : 'none'; toBox.firstChild.textContent = t === 'leave' ? 'Leave ends on (needed) ' : 'Ends on (optional) '; reasonBox.style.display = t === 'resume' ? 'none' : 'block';  };
   const close = () => box.remove();
   // Confirmation lives inside the dialog. Browser pop-up boxes (confirm, prompt) can be blocked and then a click does nothing at all.
   const sure = el('div', { style: 'display:none;margin:.5rem 0;padding:.5rem;border:1px solid #b8892b;border-radius:8px' });
   const ask = (question, yes) => { const go = el('button', { type: 'button', class: 'gold', onclick: () => { sure.style.display = 'none'; yes(); } }, 'Yes, do it'); const no = el('button', { type: 'button', onclick: () => { sure.style.display = 'none'; save.disabled = false; } }, 'Go back'); sure.replaceChildren(el('div', { style: 'margin-bottom:.4rem' }, question), el('div', { style: 'display:flex;gap:.5rem' }, go, no)); sure.style.display = 'block'; };
   const run = async () => {
     save.disabled = true;
-    try { await api('studentLifecycleChange', { studentId: student.id, type: what.value, effectiveDate: from.value, endDate: to.value || '', reason: reason.value, note: note.value, clientKey: key }); close(); if (reload) reload(); }
+    try { await api('tuitionStudentLifecycleChange', { studentId: student.id, type: what.value, effectiveDate: from.value, endDate: to.value || '', reason: reason.value, note: note.value, clientKey: key }); close(); if (reload) reload(); }
     catch (e) { msg.textContent = say(e); save.disabled = false; }
   };
   const save = el('button', { type: 'button', class: 'gold', id: 'lc-save', onclick: () => {
-    msg.textContent = ''; const t = what.value; if (t !== 'resume' && t !== 'restore' && reason.value.trim().length < 3) { msg.textContent = 'Write a short reason.'; reason.focus(); return; }
-    if (t === 'leave' && !to.value) { msg.textContent = 'Choose the date the leave ends.'; to.focus(); return; }
+    msg.textContent = ''; const t = what.value; if (t === 'leave' && !to.value) { msg.textContent = 'Choose the date the leave ends.'; to.focus(); return; }
     save.disabled = true;
     ask(t === 'discontinue' ? 'Discontinue ' + student.name + ' permanently? Earlier dues stay on record.' : WHAT[t] + ' ' + student.name + ' from ' + from.value + (to.value ? ' to ' + to.value : '') + '?', run);
   } }, 'Save');
   async function loadHistory() {
     list.replaceChildren(el('small', {}, 'Loading history.'));
     try {
-      const r = await api('studentLifecycleHistory', { studentId: student.id }); const items = (r && r.items) || [];
+      const r = await api('tuitionStudentLifecycleHistory', { studentId: student.id }); const items = (r && r.items) || [];
       if (!items.length) { list.replaceChildren(el('small', {}, 'No lifecycle changes yet.')); return; }
       list.replaceChildren(el('b', {}, 'History'), ...items.map((x) => el('div', { style: 'border-top:1px solid #8884;padding:.35rem 0;font-size:.9em' },
         el('b', {}, (WHAT[x.type] || x.type) + (x.auto ? ' (automatic)' : '')), ' · ' + x.effectiveDate + ' · ', el('i', {}, x.status), x.reason ? ' · ' + x.reason : '', x.note ? el('div', { style: 'opacity:.8' }, 'Note: ' + x.note) : null, x.result ? el('div', { style: 'opacity:.8' }, x.result) : null,
-        x.status === 'scheduled' ? el('button', { type: 'button', style: 'margin-left:.5rem', onclick: (ev) => { const b = ev.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to cancel'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Cancel'; }, 5000); return; } api('studentLifecycleCancel', { studentId: student.id, eventId: x.id }).then(() => { loadHistory(); if (reload) reload(); }).catch((e) => { msg.textContent = say(e); }); } }, 'Cancel') : null)));
+        x.status === 'scheduled' ? el('button', { type: 'button', style: 'margin-left:.5rem', onclick: (ev) => { const b = ev.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to cancel'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Cancel'; }, 5000); return; } api('tuitionStudentLifecycleCancel', { studentId: student.id, eventId: x.id }).then(() => { loadHistory(); if (reload) reload(); }).catch((e) => { msg.textContent = say(e); }); } }, 'Cancel') : null)));
     } catch (e) { list.replaceChildren(el('small', {}, 'Could not load the history. ' + say(e))); }
   }
   const form = options.length ? [el('label', {}, 'Action ', what), el('div', { style: 'display:flex;gap:1rem;flex-wrap:wrap;margin:.4rem 0' }, fromBox, toBox), reasonBox, el('label', { style: 'display:block;margin-top:.4rem' }, note)]

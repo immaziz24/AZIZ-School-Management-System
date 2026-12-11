@@ -17,7 +17,6 @@ function planEvent(input, today, validDate, text) {
   else if (dayNum(date) < dayNum(today) - MAX_PAST_DAYS) errors.effectiveDate = 'The date cannot be more than ' + MAX_PAST_DAYS + ' days in the past.';
   else if (dayNum(date) > dayNum(today) + MAX_FUTURE_DAYS) errors.effectiveDate = 'The date is too far ahead.';
   const reason = text(i.reason, 200); const note = text(i.note, 500);
-  if (type !== 'resume' && type !== 'restore' && reason.length < 3) errors.reason = 'Write a short reason.';
   const events = [{ type, effectiveDate: date, reason, note }];
   const end = i.endDate ? String(i.endDate) : '';
   if (type === 'leave' && !end) errors.endDate = 'Choose the date the leave ends.';

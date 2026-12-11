@@ -230,7 +230,7 @@ export function mountTuition(args) {
             h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { class: 'ob-count', style: 'color:var(--mut)' }, plural(r.total, 'student')));
       } catch (e) { list.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
-    const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-2').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
+    const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-3').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
       let reason = '';
       if (to === 'archived') { reason = window.prompt('Why are you archiving ' + s.name + '? (required)') || ''; if (reason.trim().length < 3) return; }
       else if (!window.confirm((to === 'active' ? 'Activate ' : 'Pause ') + s.name + '?')) return;

@@ -39,7 +39,7 @@ function setup(student = {}, inst = {}) {
 
 test('012 plan: effective date defaults to today, is limited, and a reason is needed', () => {
   assert.equal(planEvent({ type: 'pause', reason: 'Exams' }, TODAY, validDate, text).events[0].effectiveDate, TODAY);
-  assert.equal(planEvent({ type: 'pause', reason: 'x' }, TODAY, validDate, text).ok, false);
+  assert.equal(planEvent({ type: 'pause' }, TODAY, validDate, text).ok, true); // reason is optional
   assert.ok(planEvent({ type: 'pause', reason: 'Exams', effectiveDate: '2026-01-01' }, TODAY, validDate, text).errors.effectiveDate);
   assert.ok(planEvent({ type: 'pause', reason: 'Exams', effectiveDate: '2029-01-01' }, TODAY, validDate, text).errors.effectiveDate);
   assert.equal(planEvent({ type: 'resume' }, TODAY, validDate, text).ok, true);
@@ -113,13 +113,13 @@ test('a scheduled resume that cannot run is recorded as skipped, not lost', asyn
 });
 test('bad input is refused with a message', async () => {
   const t = setup(); await assert.rejects(() => t.api.change(t.ctx, { studentId: 'nope', type: 'pause', reason: 'abc' }), /Check the student/);
-  await assert.rejects(() => t.api.change(t.ctx, { studentId: 'ST-ABC123', type: 'pause' }), /reason/);
+  const ok = await t.api.change(t.ctx, { studentId: 'ST-ABC123', type: 'pause', clientKey: 'noreason' }); assert.equal(ok.events[0].status, 'applied'); // no reason needed
 });
 
 // ---- part B: archive, restore, rejoin, attendance periods ----
 const { nextPeriods, expectedOn, studentsExpectedOn } = require('../functions/student-lifecycle.js');
-test('013 archive needs a reason and keeps the note; restore does not need one', () => {
-  assert.equal(planEvent({ type: 'archive' }, TODAY, validDate, text).ok, false);
+test('013 reason and note are optional for every change', () => {
+  assert.equal(planEvent({ type: 'archive' }, TODAY, validDate, text).ok, true);
   assert.equal(planEvent({ type: 'archive', reason: 'Finished course' }, TODAY, validDate, text).ok, true);
   assert.equal(planEvent({ type: 'restore' }, TODAY, validDate, text).ok, true);
 });
