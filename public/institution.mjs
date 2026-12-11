@@ -164,9 +164,9 @@ function render(mode) {
   const intel = inst.type === 'coaching' && !isTeacher && args.section === 'Dashboard' && !mode;
   let handled;
   if (args.section === 'Sessions' && !isTeacher) {
-    handled = true; import('./sessions-ui.mjs?v=ss-1').then((m) => m.mountSessions(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Sessions could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./sessions-ui.mjs?v=ss-2').then((m) => m.mountSessions(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Sessions could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Promotion' && !isTeacher) {
-    handled = true; import('./promotion-ui.mjs?v=pm-1').then((m) => m.mountPromotion(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Promotion could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./promotion-ui.mjs?v=pm-2').then((m) => m.mountPromotion(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Promotion could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (intel) {
     let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
     mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });

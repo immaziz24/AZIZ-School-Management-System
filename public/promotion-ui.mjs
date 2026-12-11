@@ -10,6 +10,8 @@ const rupees = (p) => '₹' + ((p || 0) / 100).toLocaleString('en-IN', { maximum
 const say = (e) => String((e && (e.message || (e.details && e.details.message))) || 'Something went wrong. Please try again.').replace(/^functions\//, '');
 const KIND = { promote: 'Promote to next class', repeat: 'Repeat the same class', graduate: 'Graduate (course completed)', 'not-continuing': 'Not continuing' };
 const WORD = { promote: 'Promoted', repeat: 'Repeating', graduate: 'Graduated', 'not-continuing': 'Not continuing', transfer: 'Transferred' };
+// Class 5 -> Class 6, Class 10 -> Class 11. Anything without a number is left for the owner to type.
+const nextClass = (n) => (/\d+(?!.*\d)/.test(n) ? n.replace(/(\d+)(?!.*\d)/, (m) => String(Number(m) + 1)) : '');
 const cell = 'padding:.35rem .5rem;border-bottom:1px solid #8883;text-align:left;vertical-align:top';
 
 export function mountPromotion({ body, inst, call }) {
@@ -36,7 +38,7 @@ export function mountPromotion({ body, inst, call }) {
     const out = []; for (let p = 1; p <= 20; p++) { const r = await api('tuitionStudentList', { status: 'all', className, page: p }); out.push(...r.items.filter((s) => s.status === 'active' || s.status === 'inactive')); if (p >= r.pages) break; }
     return out;
   }
-  async function chooseClass(name) { S.cls = name; S.preview = null; S.ask = ''; S.students = name ? await loadStudents(name) : []; S.picked = new Set(S.students.map((s) => s.id)); if (!S.toClass) S.toClass = name; draw(); }
+  async function chooseClass(name) { S.cls = name; S.preview = null; S.ask = ''; S.students = name ? await loadStudents(name) : []; S.picked = new Set(S.students.map((s) => s.id)); S.toClass = nextClass(name); draw(); }
 
   const sel = (opts, value, onchange, id) => { const s = el('select', { ...(id ? { id } : {}) }, opts.map(([v, t]) => el('option', { value: v, ...(v === value ? { selected: 'selected' } : {}) }, t))); s.addEventListener('change', () => onchange(s.value)); return s; };
   const field = (label, input) => el('label', { style: 'display:block;margin:.4rem 0' }, el('span', { style: 'display:block;font-size:.9em;opacity:.85' }, label), input);
@@ -121,10 +123,10 @@ export function mountPromotion({ body, inst, call }) {
 
   function draw() {
     const kids = [el('p', { style: 'opacity:.85;margin:.2rem 0 .8rem;max-width:62ch' }, 'The Promotion Centre moves students to the next class and session. Old enrollments, fees and dues are kept. You always see a preview first, and any step can be reversed with a reason.')];
-    if (!S.sessions.length) { kids.push(el('p', { class: 'empty' }, 'Create your academic sessions first (menu: Sessions). Promotion moves students from one session into the next.')); root.replaceChildren(...kids); return; }
+    if (!S.sessions.length) { kids.push(el('p', { class: 'empty' }, 'Create your academic sessions first (menu: Sessions). Promotion moves students from one session into the next.')); root.replaceChildren(...kids.filter(Boolean)); return; }
     kids.push(el('div', { style: 'display:flex;gap:.4rem;margin:.4rem 0 .8rem' }, [['centre', 'Promotion Centre'], ['transfer', 'Transfer'], ['history', 'History']].map(([k, t]) => el('button', { type: 'button', class: S.tab === k ? 'gold' : '', onclick: () => { S.tab = k; S.preview = null; S.msg = ''; S.hist = null; draw(); if (k === 'history') loadHist(); } }, t))));
     kids.push(...(S.tab === 'centre' ? centreTab() : S.tab === 'transfer' ? transferTab() : historyTab()), note(S.msg, S.bad));
-    root.replaceChildren(...kids);
+    root.replaceChildren(...kids.filter(Boolean));
   }
   boot();
 }
