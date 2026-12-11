@@ -11,6 +11,10 @@ function relabel(signedIn) {
     if (signedIn && /^sign in$/i.test(text)) { a.dataset.azizDash = '1'; a.textContent = 'Open dashboard'; }
     if (a.dataset.azizDash) { if (signedIn) a.setAttribute('href', target()); else { a.textContent = 'Sign in'; a.setAttribute('href', '/app'); delete a.dataset.azizDash; } }
   }
+  // A signed-in person does not need the sign-up buttons in the top bar.
+  for (const a of document.querySelectorAll('.links a[href="/register"], .links a[href="/app#signup"]')) {
+    if (signedIn) { a.dataset.azizHid = '1'; a.style.display = 'none'; } else if (a.dataset.azizHid) { a.style.display = ''; delete a.dataset.azizHid; }
+  }
   const out = document.querySelector('a[data-aziz-out]');
   if (signedIn && !out) { const first = document.querySelector('a[data-aziz-dash]'); if (first && first.parentNode) { const b = document.createElement('a'); b.className = first.className; b.href = '#'; b.dataset.azizOut = '1'; b.textContent = 'Sign out'; b.addEventListener('click', async (e) => { e.preventDefault(); try { const { auth, m } = await loadAuth(); await m.signOut(auth); } catch { /* the page re-checks below */ } forgetWorkspace(); await check(); }); first.parentNode.insertBefore(b, first.nextSibling); } }
   if (!signedIn && out) out.remove();
