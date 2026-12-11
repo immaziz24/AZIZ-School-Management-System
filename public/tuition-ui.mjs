@@ -223,14 +223,14 @@ export function mountTuition(args) {
         const r = await api('tuitionStudentList', state); const bname = Object.fromEntries(bl.map((b) => [b.id, b.name]));
         list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
           h('td', {}, bname[s.batchId] || '–'), h('td', {}, money(s.monthlyFeePaise)), h('td', {}, h('span', { class: 'pill ' + s.status }, s.status)),
-          h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => ledger(s) }, 'History'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null, s.status === 'active' ? h('button', { type: 'button', onclick: () => change(s, 'inactive') }, 'Pause') : null,
-            s.status !== 'active' ? h('button', { type: 'button', onclick: () => change(s, 'active') }, 'Activate') : null, s.status !== 'archived' ? h('button', { type: 'button', class: 'danger', onclick: () => change(s, 'archived') }, 'Archive') : null))),
+          h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => ledger(s) }, 'History'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null, s.status === 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s) }, 'Pause') : null, s.status !== 'archived' ? h('button', { type: 'button', onclick: () => openLifecycle(s) }, 'Leave / schedule') : null,
+            s.status !== 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s, s.status === 'archived' ? 'restore' : 'resume') }, s.status === 'archived' ? 'Restore' : 'Resume') : null, s.status !== 'archived' ? h('button', { type: 'button', class: 'danger', onclick: () => openLifecycle(s, 'archive') }, 'Archive') : null))),
           'No students match. Try another search or add a student.'),
           r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + plural(r.total, 'student')),
             h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { class: 'ob-count', style: 'color:var(--mut)' }, plural(r.total, 'student')));
       } catch (e) { list.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
-    const change = (s, to) => {
+    const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-2').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
       let reason = '';
       if (to === 'archived') { reason = window.prompt('Why are you archiving ' + s.name + '? (required)') || ''; if (reason.trim().length < 3) return; }
       else if (!window.confirm((to === 'active' ? 'Activate ' : 'Pause ') + s.name + '?')) return;

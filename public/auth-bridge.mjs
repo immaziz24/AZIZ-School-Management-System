@@ -1,0 +1,34 @@
+// Public pages (home, pricing, features and others). Anonymous visitors download nothing extra:
+// Firebase loads only when a saved sign-in exists in this browser.
+// 001 shared session check, 002 home to dashboard, 004 back button, 005 other-tab sign-in and sign-out, 007 signed-in navigation.
+import { decideRedirect, workspaceTarget } from './session-logic.mjs';
+import { savedUserExists, loadAuth, readWorkspace, forgetWorkspace } from './session-core.mjs';
+let state = 'unknown'; let running = false;
+const target = () => workspaceTarget(readWorkspace());
+function relabel(signedIn) {
+  for (const a of document.querySelectorAll('a[href="/app"], a[data-aziz-dash]')) {
+    const text = (a.textContent || '').trim();
+    if (signedIn && /^sign in$/i.test(text)) { a.dataset.azizDash = '1'; a.textContent = 'Open dashboard'; }
+    if (a.dataset.azizDash) { if (signedIn) a.setAttribute('href', target()); else { a.textContent = 'Sign in'; a.setAttribute('href', '/app'); delete a.dataset.azizDash; } }
+  }
+  const out = document.querySelector('a[data-aziz-out]');
+  if (signedIn && !out) { const first = document.querySelector('a[data-aziz-dash]'); if (first && first.parentNode) { const b = document.createElement('a'); b.className = first.className; b.href = '#'; b.dataset.azizOut = '1'; b.textContent = 'Sign out'; b.addEventListener('click', async (e) => { e.preventDefault(); try { const { auth, m } = await loadAuth(); await m.signOut(auth); } catch { /* the page re-checks below */ } forgetWorkspace(); await check(); }); first.parentNode.insertBefore(b, first.nextSibling); } }
+  if (!signedIn && out) out.remove();
+}
+async function check() {
+  if (running) return; running = true;
+  try {
+    const saved = await savedUserExists(); let user = false;
+    if (saved) { try { const { auth } = await loadAuth(); user = !!auth.currentUser; } catch { user = false; } }
+    const was = state; state = user ? 'in' : 'out';
+    if (!user && was !== 'out') forgetWorkspace();
+    relabel(user);
+    const d = decideRedirect({ path: location.pathname, search: location.search, hash: location.hash, referrer: document.referrer, origin: location.origin, signedIn: user, saved: readWorkspace() });
+    if (d.go) location.replace(d.to); // replace, so the back button does not return to this page and loop
+  } finally { running = false; }
+}
+check();
+addEventListener('pageshow', (e) => { if (e.persisted) { state = 'unknown'; check(); } }); // back button restored an old copy of the page
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+addEventListener('focus', () => check());
+setInterval(async () => { if (document.visibilityState !== 'visible') return; const has = await savedUserExists(); if (has !== (state === 'in')) check(); }, 20000); // another tab signed in or out

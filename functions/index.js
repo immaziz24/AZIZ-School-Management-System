@@ -3032,7 +3032,7 @@ exports.tuitionStudentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
   const size = 25; const total = rows.length; const pages = Math.max(1, Math.ceil(total / size)); const page = Math.min(Math.max(1, Math.floor(Number(data.page)) || 1), pages);
   rows = rows.slice((page - 1) * size, page * size).map((s) => ({ id: s.id, gender: s.gender || '', name: s.name, className: s.className, schoolName: s.schoolName, guardianName: s.guardianName, guardianMobile: s.guardianMobile, studentMobile: s.studentMobile,
     address: s.address, subject: s.subject, subjects: s.subjects || [], batchId: s.batchId, joiningDate: s.joiningDate, joiningTime: s.joiningTime, monthlyFeePaise: s.monthlyFeePaise, dueDay: s.dueDay, admissionFeePaise: s.admissionFeePaise,
-    openingBalancePaise: s.openingBalancePaise, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, feePlan: s.feePlan || [], status: s.status, notes: s.notes }));
+    openingBalancePaise: s.openingBalancePaise, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, feePlan: s.feePlan || [], status: s.status, lifecycleKind: s.lifecycleKind || '', notes: s.notes }));
   return { items: rows, total, page, pages };
 });
 
@@ -3407,7 +3407,7 @@ exports.tuitionAttendanceGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
   const batchId = text(data.batchId, 30); const date = data.date;
   if (!BATCH_ID.test(batchId) || !validDate(date)) throw new HttpsError('invalid-argument', 'Choose a batch and a date.');
   const theBatch = await ctx.doc('batches/' + batchId).get(); if (!theBatch.exists || !canReachBatch(ctx, theBatch.data())) throw new HttpsError('permission-denied', 'This batch is not assigned to you.');
-  const students = await ctx.col('students').where('status', '==', 'active').limit(600).get();
+  const students = { docs: await require('./student-lifecycle').studentsExpectedOn(ctx, date) }; // unified-phase02: paused periods are not absences
   const mine = students.docs.filter((d) => d.data().batchId === batchId).sort((a, b) => (a.data().nameLower < b.data().nameLower ? -1 : 1));
   const marks = mine.length ? await db.getAll(...mine.map((d) => ctx.doc('attendance/' + date + '_' + batchId + '_' + d.id))) : [];
   return { items: mine.map((d, i) => ({ studentId: d.id, name: d.data().name, status: marks[i].exists ? marks[i].data().status : '' })) };
@@ -3424,7 +3424,7 @@ exports.tuitionAttendanceMark = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   if (!canReachBatch(ctx, batch.data())) throw new HttpsError('permission-denied', 'This batch is not assigned to you.');
   const ids = checked.entries.map((e) => e.studentId);
   const studs = await db.getAll(...ids.map((id) => ctx.doc('students/' + id)));
-  for (const s of studs) if (!s.exists || s.data().status !== 'active' || s.data().batchId !== batchId) throw new HttpsError('failed-precondition', 'Every student must be active and assigned to this batch.');
+  for (const s of studs) if (!s.exists || !require('./student-lifecycle').expectedOn(s.data(), data.date) || s.data().batchId !== batchId) throw new HttpsError('failed-precondition', 'Every student must be active on that date and assigned to this batch.');
   const refs = checked.entries.map((e) => ctx.doc('attendance/' + data.date + '_' + batchId + '_' + e.studentId));
   const old = await db.getAll(...refs); const now = Timestamp.now(); const write = db.batch(); const changes = [];
   checked.entries.forEach((e, i) => {
@@ -10816,3 +10816,10 @@ exports.adminInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
   const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, i, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
   return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', bytes: buf.length, base64: buf.toString('base64') };
 });
+
+// unified-phase02: dated student lifecycle (pause, leave, resume, discontinue). Owner only. Never touches fee charges.
+const studentLifecycle02 = require('./student-lifecycle').makeStudentLifecycle({ db, HttpsError, Timestamp, FieldValue, text, validDate, todayIST, studentIdRe: STUDENT_ID });
+exports.studentLifecycleChange = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.change(ctx, data); });
+exports.studentLifecycleCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.cancel(ctx, data); });
+exports.studentLifecycleHistory = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return studentLifecycle02.history(ctx, data); });
+exports.studentLifecycleDaily = onSchedule({ schedule: '20 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { await studentLifecycle02.runDue(Date.now()); });
