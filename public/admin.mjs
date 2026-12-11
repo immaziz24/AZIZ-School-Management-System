@@ -2374,6 +2374,7 @@ async function route() {
     else if (name === 'gst') { const m = await import('./gst-admin.mjs?v=gst-1'); await m.viewGst({ h, show, toast }); }
     else if (name === 'access') { const m = await import('./entitlement-admin.mjs?v=acc-1'); await m.viewAccess({ h, show, toast }); }
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
+    else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-4'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-1'); await m.viewBilling2({ h, show, toast, parts }); }

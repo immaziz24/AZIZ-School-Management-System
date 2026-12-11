@@ -9203,6 +9203,30 @@ exports.adminEntitlementAlertClose = onCall({ memory: '256MiB', timeoutSeconds: 
   return { ok: true };
 });
 
+
+// ---- Phase 09: refund management and cancellation management (phase09-refunds) ----
+// Server-only collections: platformRefunds, platformCancellations, platformReactivations (no browser rules). Nothing here refunds or cancels by itself.
+const refundApi = require('./refunds').makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today: () => billIstDay(Date.now()), newId: newEventId, HttpsError,
+  rzpRefund: (paymentId, paise, refundId) => rzpCall('POST', '/payments/' + encodeURIComponent(paymentId) + '/refund', { amount: paise, receipt: refundId, notes: { refundId } }) });
+exports.adminRefundSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => refundApi.settings(request));
+exports.adminRefundSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => refundApi.saveSettings(request));
+exports.adminRefundCreate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.create(request));
+exports.adminRefundApprove = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.approve(request));
+exports.adminRefundReject = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.reject(request));
+exports.adminRefundCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.cancel(request));
+exports.adminRefundComplete = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.complete(request));
+exports.adminRefundProcess = onCall({ memory: '256MiB', timeoutSeconds: 120, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, (request) => refundApi.process(request));
+exports.adminRefundList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.list(request));
+const cancelApi = require('./cancellations').makeCancelApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today: () => billIstDay(Date.now()), newId: newEventId, HttpsError });
+exports.adminCancelSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => cancelApi.settings(request));
+exports.adminCancelSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => cancelApi.saveSettings(request));
+exports.adminSchoolCancel = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.cancel(request));
+exports.adminSchoolCancelWithdraw = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.withdraw(request));
+exports.adminSchoolReactivate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.reactivate(request));
+exports.adminCancelDateSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.setDate(request));
+exports.adminCancelList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => cancelApi.list(request));
+exports.cancellationsApplyDue = onSchedule({ schedule: '45 3 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { const n = await cancelApi.applyDue(); logger.info('scheduled cancellations applied', { n }); });
+
 // ---- Batch 8: bus location (feature 082) ----
 // A driver opens a private link on a phone and shares the position. Parents of children on that route and the school staff see where the bus is.
 // The driver has no login: the link holds a private key, and only a hash of it is stored (schools/<id>/busKeys/<route>, server only).
