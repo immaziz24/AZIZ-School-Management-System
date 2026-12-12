@@ -1,6 +1,6 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS, requestSettingsView } from './academic-ui.mjs?v=ac-16';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS, requestSettingsView } from './academic-ui.mjs?v=ac-17';
 import { mountSetupChecklist, SETUP_TARGETS } from './setup-checklist.mjs?v=sc-1';
 import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-2';
 import { icon } from './obsidian-icons.mjs?v=ob-4';

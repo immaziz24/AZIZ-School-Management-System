@@ -56,7 +56,7 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
   const view = { sec: 'profile', sub: 'overview', cls: null };
   if (pendingJump) { Object.assign(view, pendingJump); pendingJump = null; }
   // Keep the place in Settings across a refresh (the address carries it, for example #Settings/academic/mapping).
-  const SECS = ['profile', 'academic', 'fees', 'branding', 'account', 'privacy']; const SUBS = ['overview', 'classes', 'library', 'mapping', 'templates', 'prefs'];
+  const SECS = ['profile', 'academic', 'fees', 'branding', 'account', 'privacy', 'sessions', 'promotion', 'feecentre', 'import', 'analytics', 'control']; const SUBS = ['overview', 'classes', 'library', 'mapping', 'templates', 'prefs'];
   try { const parts = String((globalThis.location && globalThis.location.hash) || '').slice(1).split('/'); if (parts[0] === 'Settings') { if (SECS.includes(parts[1])) view.sec = parts[1]; if (view.sec === 'academic' && SUBS.includes(parts[2])) view.sub = parts[2]; if (view.sec === 'fees' && ['class', 'students', 'more', 'receipt'].includes(parts[2])) view.fsub = parts[2]; } } catch { /* start at the top */ }
   const remember = () => { try { if (globalThis.history && globalThis.location) globalThis.history.replaceState(null, '', '#Settings/' + view.sec + (view.sec === 'academic' && view.sub !== 'overview' ? '/' + view.sub : '') + (view.sec === 'fees' && view.fsub ? '/' + view.fsub : '')); } catch { /* the address stays as it is */ } };
   let dirty = false;
@@ -73,11 +73,16 @@ export function mountSettings({ inst, profile, api, h, body, go, say, failText, 
 
   const root = h('div', { class: 'setwrap' }); const nav = h('nav', { class: 'snav', 'aria-label': 'Settings sections' }); const pane = h('div', { class: 'spane' });
   root.append(nav, pane); body.append(root);
-  const SECTIONS = [['profile', 'Centre Profile', 'user'], ['academic', 'Academic Setup', 'cap'], ['fees', 'Fee Settings', 'wallet'], ['branding', 'Branding & Logo', 'image'], ['account', 'Account & Security', 'lock'], ['privacy', 'Data & Privacy', 'shield']];
+  const SECTIONS = [['profile', 'Centre Profile', 'user'], ['academic', 'Academic Setup', 'cap'], ['fees', 'Fee Settings', 'wallet'], ['branding', 'Branding & Logo', 'image'], ['account', 'Account & Security', 'lock'], ['privacy', 'Data & Privacy', 'shield'], ['sessions', 'Sessions', 'layers'], ['promotion', 'Promotion', 'user'], ['feecentre', 'Fee Centre', 'wallet'], ['import', 'Import', 'layers'], ['analytics', 'Analytics', 'arrow'], ['control', 'Control', 'shield']];
+  // Phase 10b: these screens live inside Settings now. Each one is its own file, opened only when its tab is chosen.
+  const embed = (load, fn, name) => () => { const host = h('div', { class: 'spane-embed' }); host.append(h('p', { class: 'hint', role: 'status' }, 'Loading.'));
+    load().then((m) => { host.replaceChildren(); return m[fn]({ inst, call: api, h, body: host, go }); }).catch((e) => host.replaceChildren(h('p', { class: 'empty' }, name + ' could not open: ' + (e && e.message ? e.message : 'try again.')))); return host; };
+  const EMBEDS = { sessions: embed(() => import('./sessions-ui.mjs?v=ss-2'), 'mountSessions', 'Sessions'), promotion: embed(() => import('./promotion-ui.mjs?v=pm-2'), 'mountPromotion', 'Promotion'), feecentre: embed(() => import('./fee-centre-ui.mjs?v=fc-1'), 'mountFeeCentre', 'Fee Centre'),
+    import: embed(() => import('./import-ui.mjs?v=im-1'), 'mountImport', 'Import'), analytics: embed(() => import('./analytics-ui.mjs?v=an-1'), 'mountAnalytics', 'Analytics'), control: embed(() => import('./control-ui.mjs?v=ct-1'), 'mountControl', 'Control Centre') };
   const draw = () => {
     nav.replaceChildren(...SECTIONS.map(([k, label, ic]) => h('button', { type: 'button', ...(view.sec === k ? { 'aria-current': 'page' } : {}), onclick: () => guard(() => { view.sec = k; view.sub = 'overview'; draw(); }) }, icon(ic), h('span', {}, label))));
     remember();
-    const secs = { profile: profileSec, academic: academicSec, fees: feesSec, branding: brandingSec, account: accountSec, privacy: privacySec };
+    const secs = { profile: profileSec, academic: academicSec, fees: feesSec, branding: brandingSec, account: accountSec, privacy: privacySec, ...EMBEDS };
     pane.replaceChildren(secs[view.sec]());
   };
   const head = (title, sub) => h('div', { class: 'shead' }, h('h2', {}, title), sub ? h('p', { class: 'hint' }, sub) : null);

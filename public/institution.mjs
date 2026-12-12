@@ -2,8 +2,8 @@
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { mountTuition } from './tuition-ui.mjs?v=tc-35';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-25';
+import { mountTuition } from './tuition-ui.mjs?v=tc-36';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-26';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
@@ -34,8 +34,8 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const NAV = {
-  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre', 'Student 360', 'Import', 'Notifications', 'Analytics', 'Control'],
-  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Sessions', 'Promotion', 'Fee Centre', 'Student 360', 'Import', 'Notifications', 'Analytics', 'Control'],
+  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Student 360', 'Notifications'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Student 360', 'Notifications'],
   teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Student 360'],
 };
 const CHECKLIST = {
@@ -47,6 +47,9 @@ const pathType = location.pathname.replace(/^\/|\/$/g, '');
 obsidianOn(pathType === 'tuition');
 // The section is kept in the address (for example #Settings), so refreshing the page stays where you were instead of jumping to the dashboard.
 let current = (() => { try { return decodeURIComponent(location.hash.slice(1).split('/')[0]) || 'Dashboard'; } catch { return 'Dashboard'; } })();
+// Old links such as #Sessions now open the same screen inside Settings.
+const MOVED10 = { Sessions: 'sessions', Promotion: 'promotion', 'Fee Centre': 'feecentre', Import: 'import', Analytics: 'analytics', Control: 'control' };
+if (MOVED10[current]) { try { history.replaceState(null, '', '#Settings/' + MOVED10[current]); } catch { /* the address stays */ } current = 'Settings'; }
 let list = [];
 let chosen = 0;
 let joining = false;
