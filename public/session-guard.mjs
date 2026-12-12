@@ -48,6 +48,12 @@ function install() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus(); } });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   document.body.append(btn, menu);
+  // Phase 10c: on the tuition and coaching dashboards the button lives in the top bar, between Home and Sign out (the bar is redrawn on every page change, so it is put back each time).
+  if (/^\/(tuition|coaching)\/?$/.test(location.pathname)) {
+    const floating = btn.style.cssText; menu.style.left = 'auto'; menu.style.bottom = 'auto'; menu.style.right = '12px'; menu.style.top = '72px';
+    const dock = () => { const bar = document.querySelector('.bar-actions'); if (bar && bar.lastElementChild && btn.parentNode !== bar) { btn.style.cssText = ''; bar.insertBefore(btn, bar.lastElementChild); } else if (!bar && btn.parentNode !== document.body && !btn.isConnected) { btn.style.cssText = floating; document.body.append(btn); } };
+    new MutationObserver(dock).observe(document.body, { childList: true, subtree: true }); dock();
+  }
 }
 const start = () => savedUserExists().then((has) => { if (has) install(); }); // the button shows only when someone is signed in
 if (document.body) start(); else addEventListener('DOMContentLoaded', start);
