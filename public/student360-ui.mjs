@@ -17,7 +17,7 @@ const TEACHER_TABS = ['Overview', 'Academics', 'Attendance', 'History', 'Notes',
 const STATUS = { present: 'Present', absent: 'Absent', late: 'Late', excused: 'Excused' };
 const CHANNEL = [['call', 'Phone call'], ['whatsapp', 'WhatsApp'], ['sms', 'SMS'], ['email', 'Email'], ['visit', 'Visit'], ['other', 'Other']];
 
-export function mountStudent360({ body, inst, call }) {
+export function mountStudent360({ body, inst, call, studentId, back }) {
   const tenantId = inst.tenantId; const api = (n, d) => call(n, { tenantId, ...(d || {}) });
   const root = el('div', { class: 'student360' }); body.append(root);
   const S = { q: '', found: null, p: null, tab: 'Overview', msg: '', bad: false, busy: false, form: '', cert: null };
@@ -149,10 +149,11 @@ export function mountStudent360({ body, inst, call }) {
   function draw() {
     const st = document.getElementById('s360-style') || document.head.appendChild(el('style', { id: 's360-style' }, '@media print{body.s360-printing *{visibility:hidden!important}body.s360-printing .s360-print,body.s360-printing .s360-print *{visibility:visible!important}body.s360-printing .s360-print{position:absolute;left:0;top:0;width:100%;border:0!important}}'));
     void st;
-    const kids = [el('h2', {}, 'Student 360'), S.busy ? el('p', {}, 'Please wait…') : null, note(S.msg, S.bad)];
+    const kids = [back ? el('button', { type: 'button', onclick: back }, '← Back to students') : null, el('h2', {}, 'Student 360'), S.busy ? el('p', {}, 'Please wait…') : null, note(S.msg, S.bad)];
     if (!S.p) kids.push(finder());
     else { const tabs = S.p.restricted ? TEACHER_TABS : TABS; kids.push(header(), el('div', { role: 'tablist', style: 'display:flex;gap:.3rem;flex-wrap:wrap;margin:.6rem 0' }, tabs.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === t), class: S.tab === t ? 'gold' : '', onclick: () => { S.tab = t; S.form = ''; S.cert = null; draw(); } }, t))), (BODY[S.tab] || overview)()); }
     root.replaceChildren(...kids.filter(Boolean));
   }
   draw();
+  if (studentId) guard(() => open(studentId));
 }
