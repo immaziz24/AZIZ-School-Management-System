@@ -157,6 +157,7 @@ function render(mode) {
     if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
   }
   const go = (to, mode) => { current = to; render(mode === 'add' ? 'Students+add' : undefined); };
+  window.__azizAccount = { inst, go }; // read by the Account menu (session-guard.mjs)
   // AZIZ ID (AZIZ One): owners see it at the top of Settings, coaching teachers on their Dashboard.
   if (!mode && current === (isTeacher ? 'Dashboard' : 'Settings')) mountAuidCard({ inst, call, h, body });
   const args = { section: mode || current, inst, call, h, body, go };

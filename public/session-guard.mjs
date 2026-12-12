@@ -22,8 +22,42 @@ if (IDLE_MINUTES > 0) {
     if (plan === 'sign-out') { try { const { auth, m } = await loadAuth(); await m.signOut(auth); } catch { /* ignore */ } forgetWorkspace(); location.replace('/app'); }
   }, 15000);
 }
+// ---- Phase 10e: account details that fit each kind of user ----
+const sigNow = () => String((((typeof window !== 'undefined' && window.__azizAccount) || {}).inst || {}).tenantId || '');
+const plainNote = (t) => { const e = document.createElement('div'); e.textContent = t; e.style.cssText = 'padding:6px 10px;opacity:.75;font-size:12px'; return e; };
+const plainRow = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.style.cssText = 'display:block;width:100%;text-align:left;margin:4px 0'; b.textContent = label; b.addEventListener('click', fn); return b; };
+function accountDetails(user, row, note, close) {
+  const A = (typeof window !== 'undefined' && window.__azizAccount) || {}; const inst = A.inst || null; const goTo = A.go; const out = [];
+  const line = (k, v) => { if (v === '' || v == null || v === false) return null; const e = document.createElement('div'); e.style.cssText = 'display:flex;justify-content:space-between;gap:12px;padding:4px 10px;font-size:13px'; const a = document.createElement('span'); a.style.opacity = '.7'; a.textContent = k; const b = document.createElement('span'); b.style.cssText = 'text-align:right;word-break:break-word'; b.textContent = String(v); e.append(a, b); return e; };
+  const head = (t, sub) => { const e = document.createElement('div'); e.style.cssText = 'padding:8px 10px 4px'; const b = document.createElement('div'); b.style.cssText = 'font-weight:700;font-size:15px'; b.textContent = t; e.append(b); if (sub) { const s = document.createElement('div'); s.style.cssText = 'font-size:12px;opacity:.75'; s.textContent = sub; e.append(s); } return e; };
+  const when = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  const meta = user.metadata || {}; const pid = ((user.providerData || [])[0] || {}).providerId || ''; const how = pid === 'password' ? 'Email and password' : pid === 'google.com' ? 'Google' : pid;
+  const personal = () => [line('Email', user.email || ''), line('Email verified', user.emailVerified ? 'Yes' : 'No'), line('Signs in with', how), line('Account created', when(meta.creationTime)), line('Last sign-in', when(meta.lastSignInTime))];
+  const sep = () => { const e = document.createElement('div'); e.style.cssText = 'height:1px;background:#8884;margin:6px 0'; return e; };
+  const go = (label, fn) => row(label, () => { try { close(); } catch { /* menu closes itself */ } fn(); });
+  const nameOf = user.displayName || String(user.email || '').split('@')[0];
+  if (location.pathname.replace(/\/+$/, '') === '/admin') {
+    out.push(head(nameOf, 'Super Admin · platform owner'), line('Access', 'All schools, tuition and coaching accounts'), ...personal(), sep(), go('Dashboard', () => { location.hash = '#/dashboard'; }), go('Security alerts', () => { location.hash = '#/alerts'; }), go('Platform settings', () => { location.hash = '#/settings'; }));
+  } else if (inst && inst.role === 'teacher') {
+    out.push(head(nameOf, 'Teacher · ' + (inst.name || 'your centre')), line('Centre', inst.name), line('Role', 'Teacher (sees only your own batches and students)'), ...personal());
+    if (goTo) out.push(sep(), go('My batches', () => goTo('Batches')), go('Attendance', () => goTo('Attendance')));
+  } else if (inst) {
+    const p = inst.profile || {}; const lim = inst.limits || {}; const use = inst.usage || {}; const kind = inst.type === 'coaching' ? 'Coaching centre' : 'Tuition';
+    const used = use.activeStudents ?? use.students; const stu = typeof lim.activeStudents === 'number' ? (typeof used === 'number' ? used + ' of ' + lim.activeStudents : 'up to ' + lim.activeStudents) : '';
+    out.push(head(inst.name || kind, kind + ' · Owner'), line('Owner', p.ownerName || p.fullName || nameOf), line('Mobile', p.mobile), line('Place', p.address || p.locality), line('Plan', /free/i.test(inst.planId || '') || !inst.planId ? 'Free plan' : inst.planId), line('Students', stu), inst.type === 'coaching' && typeof lim.extraTeachers === 'number' ? line('Teachers allowed', lim.extraTeachers) : null, line('Batches allowed', typeof lim.batches === 'number' ? lim.batches : ''), sep(), ...personal());
+    if (goTo) { const to = (label, sub) => go(label, () => { try { history.replaceState(null, '', '#Settings/' + sub); } catch { /* the address stays */ } goTo('Settings'); }); out.push(sep(), to('Centre profile', 'profile'), to('Fee settings', 'fees'), to('Account and security', 'account'), to('Data and privacy', 'privacy')); }
+  } else out.push(head(nameOf), ...personal());
+  return out.filter(Boolean);
+}
+async function enrichAdmin() {
+  const pop = document.querySelector('#menu .pop'); if (!pop || document.getElementById('acct-details')) return;
+  try { const { auth } = await loadAuth(); if (auth.authStateReady) await auth.authStateReady(); const user = auth.currentUser; if (!user) return;
+    const box = document.createElement('div'); box.id = 'acct-details'; box.style.cssText = 'margin:6px 0'; box.append(...accountDetails(user, plainRow, plainNote, () => {}));
+    const who = document.getElementById('who'); if (who && who.parentNode === pop) pop.insertBefore(box, who.nextSibling); else pop.prepend(box); } catch { /* the menu keeps its simple form */ }
+}
 // Workspace and account menu: a small button at the bottom left.
 function install() {
+  if (path === '/admin') { enrichAdmin(); return; }
   const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Account'; btn.setAttribute('aria-haspopup', 'true'); btn.setAttribute('aria-expanded', 'false');
   btn.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9998;background:#0b1f3a;color:#f3d98b;border:1px solid #b8892b;border-radius:999px;padding:8px 14px;font:600 13px system-ui;cursor:pointer';
   const menu = document.createElement('div'); menu.hidden = true; menu.setAttribute('role', 'menu');
@@ -38,13 +72,14 @@ function install() {
       const items = [];
       try { const { getFirestore, doc, getDocFromServer } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'); const s = await getDocFromServer(doc(getFirestore(app), 'platformAdmins', user.uid)); if (s.exists()) items.push(['Super Admin', '/admin']); } catch { /* not a platform administrator */ }
       try { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'resolveMyInstitutions')({})).data; for (const i of (r && r.institutions) || []) if (i.type === 'tuition' || i.type === 'coaching') items.push([(i.name || 'My') + ' (' + i.type + ')', '/' + i.type]); } catch { /* none */ }
-      const kids = [note('Signed in as ' + (user.email || 'this account'))];
+      menu.style.minWidth = '300px'; menu.style.maxHeight = '75vh'; menu.style.overflowY = 'auto'; menu.dataset.sig = sigNow();
+      const kids = [...accountDetails(user, row, note, () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })];
       if (items.length > 1) { kids.push(note('Switch workspace')); for (const [label, href] of items) kids.push(row(label + (href === path ? '  (here)' : ''), null, href)); }
       kids.push(row('Use another account (sign out)', async () => { try { await auth.signOut(); } catch { /* ignore */ } forgetWorkspace(); location.replace('/app'); }));
       menu.replaceChildren(...kids); loaded = true;
     } catch { menu.replaceChildren(note('Could not load. Check the internet.'), row('Close', () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })); loaded = false; }
   }
-  btn.addEventListener('click', () => { const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open && !loaded) fill(); });
+  btn.addEventListener('click', () => { const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open && (!loaded || menu.dataset.sig !== sigNow())) fill(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus(); } });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   document.body.append(btn, menu);
