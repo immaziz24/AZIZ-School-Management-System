@@ -43,7 +43,7 @@ export function mountStudent360({ body, inst, call, studentId, back }) {
 
   function header() {
     const p = S.p, s = p.student;
-    return el('div', { style: 'margin:.6rem 0' }, el('div', { style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' }, el('button', { type: 'button', onclick: () => { S.p = null; draw(); } }, '← Find another student'), el('h2', { style: 'margin:0' }, s.name), el('span', { style: 'opacity:.8' }, s.id + ' · ' + (s.className || '') + (s.batch !== 'No batch' ? ' · ' + s.batch : '') + ' · ' + s.status + (s.lifecycleKind ? ' (' + s.lifecycleKind + ')' : ''))),
+    return el('div', { style: 'margin:.6rem 0' }, el('div', { style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' }, back ? null : el('button', { type: 'button', onclick: () => { S.p = null; draw(); } }, '← Find another student'), el('h2', { style: 'margin:0' }, s.name), el('span', { style: 'opacity:.8' }, s.id + ' · ' + (s.className || '') + (s.batch !== 'No batch' ? ' · ' + s.batch : '') + ' · ' + s.status + (s.lifecycleKind ? ' (' + s.lifecycleKind + ')' : ''))),
       p.duplicates.length ? el('p', { style: 'color:#8a5a00;margin:.4rem 0' }, 'Another student with the same name and guardian phone exists: ' + p.duplicates.map((d) => d.name + ' (' + d.id + ', ' + d.className + ')').join(', ') + '. Check that this is not a double entry.') : null);
   }
 
