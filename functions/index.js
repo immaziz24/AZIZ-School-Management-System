@@ -10958,3 +10958,28 @@ exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d
 exports.authSessionsList = onCall(authSessionOpts02, async (request) => authSessions02.list({ auth: request.auth }));
 exports.authSessionRevoke = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; return authSessions02.revoke({ auth: request.auth, deviceId: d.deviceId }); });
 exports.authSignOutEverywhere = onCall(authSessionOpts02, async (request) => authSessions02.everywhere({ auth: request.auth }));
+
+// ---- Authentication Phase 03: passkeys (WebAuthn) and the optional email sign-in code. See passkeys.js and emailcode.js ----
+// The passkey library is loaded only when a passkey is used, so a missing library can never stop the other functions from loading.
+const webauthn03 = { generateRegistrationOptions: (...a) => require('@simplewebauthn/server').generateRegistrationOptions(...a), verifyRegistrationResponse: (...a) => require('@simplewebauthn/server').verifyRegistrationResponse(...a), generateAuthenticationOptions: (...a) => require('@simplewebauthn/server').generateAuthenticationOptions(...a), verifyAuthenticationResponse: (...a) => require('@simplewebauthn/server').verifyAuthenticationResponse(...a) };
+const authFlags03 = async () => { const s = await db.doc('platformConfig/authOptions').get(); return s.exists ? s.data() : {}; };
+const customToken03 = async (uid) => { try { return await getAuth().createCustomToken(uid); } catch (error) { logger.error('Could not create a sign-in token. The function account may need the Service Account Token Creator role.', error); throw new HttpsError('failed-precondition', 'This sign-in method is not ready yet. Use your password.'); } };
+const isPlatformAdmin03 = async (uid) => (await db.doc('platformAdmins/' + uid).get()).exists;
+const passkeys03 = require('./passkeys').makePasskeys({ db, HttpsError, nodeCrypto, webauthn: webauthn03, createToken: customToken03, blockedReason: async (uid) => ((await isPlatformAdmin03(uid)) ? 'Super Admin accounts must sign in with the password and the authenticator app.' : '') });
+const emailCode03 = require('./emailcode').makeEmailCode({ db, HttpsError, nodeCrypto, sendEmail, createToken: customToken03, enabled: async () => (await authFlags03()).emailCode === true,
+  lookup: async (email) => { try { const u = await getAuth().getUserByEmail(email); const enrolled = ((u.multiFactor && u.multiFactor.enrolledFactors) || []).length; return { uid: u.uid, eligible: u.emailVerified === true && !u.disabled && !enrolled && !(await isPlatformAdmin03(u.uid)) }; } catch (error) { if (error && error.code === 'auth/user-not-found') return null; throw error; } } });
+const authOpts03 = { memory: '256MiB', timeoutSeconds: 30 };
+const ipOf03 = (request) => String((request.rawRequest && request.rawRequest.ip) || '');
+async function guarded03(request, scope, identifier, fn) { // the same wrong-try lock as the password sign-in
+  const ip = ipOf03(request); const c = await loginLock01.attempt({ outcome: 'check', identifier, scope, ip }); if (c && c.locked) throw new HttpsError('resource-exhausted', 'Too many tries. Wait ' + (c.seconds || 60) + ' seconds and try again.');
+  try { return await fn(); } catch (error) { if (error && error.code !== 'resource-exhausted') { try { await loginLock01.attempt({ outcome: 'fail', identifier, scope, ip }); } catch { /* the lock is fail-open */ } } throw error; }
+}
+exports.authOptions = onCall(authOpts03, async () => { const f = await authFlags03(); return { passkeys: f.passkeys !== false, emailCode: f.emailCode === true }; });
+exports.authPasskeyRegisterOptions = onCall(authOpts03, async (request) => { requireRecentSignIn(request); return passkeys03.registerOptions({ auth: request.auth, email: request.auth && request.auth.token && request.auth.token.email }); });
+exports.authPasskeyRegisterVerify = onCall(authOpts03, async (request) => { requireRecentSignIn(request); const d = request.data || {}; return passkeys03.registerVerify({ auth: request.auth, challengeId: d.challengeId, response: d.response, label: d.label }); });
+exports.authPasskeyLoginOptions = onCall(authOpts03, async () => passkeys03.loginOptions({}));
+exports.authPasskeyLoginVerify = onCall(authOpts03, async (request) => { const d = request.data || {}; return guarded03(request, 'passkey', 'passkey', () => passkeys03.loginVerify({ challengeId: d.challengeId, response: d.response })); });
+exports.authPasskeyList = onCall(authOpts03, async (request) => passkeys03.list({ auth: request.auth }));
+exports.authPasskeyRemove = onCall(authOpts03, async (request) => { requireRecentSignIn(request); return passkeys03.remove({ auth: request.auth, id: (request.data || {}).id }); });
+exports.authEmailCodeSend = onCall(authOpts03, async (request) => { const d = request.data || {}; const email = String(d.email || '').trim().toLowerCase(); try { return await guarded03(request, 'emailsend', email, () => emailCode03.send({ email })); } catch (error) { if (error && error.code === 'resource-exhausted') return { status: 'sent', seconds: 60 }; throw error; } });
+exports.authEmailCodeVerify = onCall(authOpts03, async (request) => { const d = request.data || {}; const email = String(d.email || '').trim().toLowerCase(); return guarded03(request, 'emailcode', email, () => emailCode03.verify({ email, code: d.code })); });

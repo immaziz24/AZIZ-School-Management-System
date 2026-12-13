@@ -36,7 +36,7 @@ function confirmIdentity() {
         await finish(user, () => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw)));
       } else if (ids.includes('google.com')) {
         await finish(user, () => reauthenticateWithPopup(user, new GoogleAuthProvider()));
-      } else return false;
+      } else { const m = await import('./passwordless-ui.mjs?v=pk-1'); return await m.reauthPasswordless(auth.app); }
       return true;
     } catch { return false; }
   })().finally(() => { open = null; });
