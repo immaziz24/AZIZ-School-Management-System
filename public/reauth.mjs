@@ -1,0 +1,54 @@
+// Drop-in for Firebase's httpsCallable. When the server says a sensitive action needs a fresh sign-in, it asks the person to confirm
+// (password, Google, or the authenticator code), then repeats the action once. No password is kept anywhere.
+import { getFunctions, httpsCallable as plainCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+import { getAuth, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, getMultiFactorResolver, TotpMultiFactorGenerator } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+export { getFunctions };
+const NEED = /^RECENT_LOGIN_REQUIRED/;
+const el = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text != null) n.textContent = text; return n; };
+let open = null;
+async function finish(user, step) {
+  try { await step(); } catch (error) {
+    if (error && error.code === 'auth/multi-factor-auth-required') {
+      const resolver = getMultiFactorResolver(getAuth(), error); const hint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID); if (!hint) throw error;
+      const code = await ask('Enter the code from your authenticator app.', 'text'); if (!code) throw error;
+      await resolver.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code));
+    } else throw error;
+  }
+  await getAuth().currentUser.getIdToken(true);
+}
+function ask(message, type) {
+  return new Promise((resolve) => {
+    const box = el('dialog', 'max-width:420px;width:92vw;border-radius:10px;padding:18px'); const input = el('input', 'display:block;width:100%;margin:10px 0;padding:8px'); input.type = type === 'password' ? 'password' : 'text'; if (type !== 'password') { input.inputMode = 'numeric'; input.maxLength = 8; } input.autocomplete = type === 'password' ? 'current-password' : 'one-time-code';
+    const ok = el('button', '', 'Confirm'); const no = el('button', 'margin-left:8px', 'Cancel'); ok.type = no.type = 'button';
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    ok.addEventListener('click', () => done(input.value)); no.addEventListener('click', () => done('')); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); });
+    box.append(el('p', '', message), input, ok, no); document.body.append(box); box.showModal(); input.focus();
+  });
+}
+function confirmIdentity() {
+  if (open) return open;
+  open = (async () => {
+    const auth = getAuth(); const user = auth.currentUser; if (!user) return false;
+    const ids = (user.providerData || []).map((p) => p.providerId); const note = 'For your safety, confirm it is you before this action.';
+    try {
+      if (ids.includes('password') && user.email) {
+        const pw = await ask(note + ' Type your password.', 'password'); if (!pw) return false;
+        await finish(user, () => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw)));
+      } else if (ids.includes('google.com')) {
+        await finish(user, () => reauthenticateWithPopup(user, new GoogleAuthProvider()));
+      } else return false;
+      return true;
+    } catch { return false; }
+  })().finally(() => { open = null; });
+  return open;
+}
+export function httpsCallable(fns, name, options) {
+  const fn = plainCallable(fns, name, options);
+  return async (data) => {
+    try { return await fn(data); } catch (error) {
+      if (!(error && error.code === 'functions/failed-precondition' && NEED.test(String(error.message || '')))) throw error;
+      if (!(await confirmIdentity())) { const e = new Error('Not confirmed. Nothing was changed.'); e.code = 'functions/cancelled'; throw e; }
+      return fn(data);
+    }
+  };
+}

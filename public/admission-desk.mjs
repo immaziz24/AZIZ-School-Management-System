@@ -1,7 +1,7 @@
 // Batch 91: the Admission desk (owner, admission/office staff, principal with admissions access).
 // Enquiries, admit a student with class placement and logins, reset a family password, and yearly promotion (owner only).
 import { collection, doc, getDocsFromServer, getFirestore, updateDoc } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+import { getFunctions, httpsCallable } from './reauth.mjs?v=ra-1';
 
 const STAGES = ['new', 'contacted', 'interview', 'offered', 'admitted', 'rejected'];
 const DOCS = [['birth', 'Birth certificate'], ['tc', 'Transfer certificate'], ['marksheet', 'Marksheet'], ['aadhaar', 'Aadhaar'], ['photos', 'Photos'], ['address', 'Address proof'], ['medical', 'Medical'], ['other', 'Other']];
