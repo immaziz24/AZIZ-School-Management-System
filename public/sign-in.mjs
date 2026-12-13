@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { googleButton } from './google-signin.mjs?v=gs-1';
+import { startSessionPolicy, rememberBox, reasonText } from './session-policy.mjs?v=sp-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
 import { serverLock } from './login-lock-server.mjs?v=ls-1';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
@@ -19,6 +20,7 @@ import { payRunSummary, lockPayRun, unlockPayRun, budgetStatus, parseBankLines, 
   HOSTEL_SESSIONS, rollSummary, unmarkedBoarders, dietIssues, stockState, walletBalances, balanceOf } from './gapfix2.mjs?v=gf-3';
 
 const auth = getAuth(app);
+startSessionPolicy({ app, auth, kindFn: () => 'standard' });
 // The school comes from the page address (?school=green-valley); without it the original school is used.
 // Which school is this? ?school=<id> wins. AZIZ's own address opens the demo school. Any other address (a school's own domain or
 // a subdomain the platform assigned) is looked up in domainMap, which the platform administrator fills when a domain is verified.
@@ -12019,7 +12021,7 @@ async function forcePasswordChange(user, memberRef, update) {
     });
   });
 }
-form.append(googleButton(auth, (t) => { status.textContent = t; }));
+form.append(rememberBox(), googleButton(auth, (t) => { status.textContent = t; })); { const why = reasonText(); if (why) status.textContent = why; }
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const lock = loginLock.check(); if (lock.locked) { status.textContent = waitText(lock.seconds); return; }
