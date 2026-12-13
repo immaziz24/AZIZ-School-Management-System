@@ -1,0 +1,41 @@
+// Authentication Phase 02 (WA007): sensitive actions ask for a fresh sign-in. Safe to run twice. Run after apply-unified-auth02.mjs.
+import fs from 'node:fs'; import path from 'node:path';
+const stop = (m) => { console.error('STOP: ' + m + ' Nothing was written.'); process.exit(1); };
+var jobs = [];
+const read = (f) => { const prev = [...jobs].reverse().find((j) => j.f === f); if (prev) return { f, crlf: prev.crlf, s: prev.out }; if (!fs.existsSync(f)) stop('could not find ' + f + '.'); const raw = fs.readFileSync(f, 'utf8'); return { f, crlf: raw.includes('\r\n'), s: raw.replace(/\r\n/g, '\n') }; };
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === 'node_modules' || e.name.startsWith('.git') ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]);
+function patch(file, steps) {
+  const r = read(file); let s = r.s; let changed = false;
+  for (const [mark, a, b, what] of steps) { if (s.includes(b)) continue; const n = s.split(a).length - 1; if (n !== 1) stop('could not find ' + what + ' in ' + file + ' (found ' + n + ').'); s = s.replace(a, () => b); changed = true; }
+  if (changed) jobs.push({ ...r, out: s });
+}
+for (const f of ['functions/recentsignin.js', 'public/reauth.mjs']) if (!fs.existsSync(f)) stop(f + ' is missing.');
+const G = (name) => "requireRecentSignIn(request);\n";
+patch('functions/index.js', [
+  ['const RECENT_SIGNIN_NAMES', "const requireInstitution = (request, data) => requireMember(request, data, ['owner']);", "const requireInstitution = (request, data) => requireMember(request, data, ['owner']);\n// Authentication Phase 02 (WA007): sensitive actions need a sign-in from the last 10 minutes (see recentsignin.js).\nconst requireRecentSignIn = (request) => require('./recentsignin').requireRecentSignIn(request, HttpsError);\nconst RECENT_SIGNIN_NAMES = new Set(['tuitionImportCommit', 'tuitionPermsSave']);", 'requireInstitution'],
+  ['tuitionPaymentUpdate guard', "exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  const data = request.data || {};\n", "exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  requireRecentSignIn(request);\n  const data = request.data || {};\n", 'tuitionPaymentUpdate'],
+  ['tuitionPaymentReverse guard', "exports.tuitionPaymentReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  const data = request.data || {};\n", "exports.tuitionPaymentReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  requireRecentSignIn(request);\n  const data = request.data || {};\n", 'tuitionPaymentReverse'],
+  ['coachingTeacherSave guard', "exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  const data = request.data || {};", "exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  requireRecentSignIn(request);\n  const data = request.data || {};", 'coachingTeacherSave'],
+  ['resetFamilyPassword guard', "exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n", "exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {\n  requireRecentSignIn(request);\n", 'resetFamilyPassword'],
+  ['promoteStudents guard', "exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {\n", "exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {\n  requireRecentSignIn(request);\n", 'promoteStudents'],
+  ['importCall07 guard', "const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {};", "const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {};", 'importCall07'],
+  ['ctrlCall10 guard', "const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {};", "const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {};", 'ctrlCall10'],
+  ['requireRecentSignIn(request); return teacherInviteApi.institutionInvite', '(request) => teacherInviteApi.institutionInvite(request));', '(request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInvite(request); });', 'institutionTeacherInvite'],
+  ['requireRecentSignIn(request); return teacherInviteApi.institutionInviteCancel', '(request) => teacherInviteApi.institutionInviteCancel(request));', '(request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInviteCancel(request); });', 'institutionInviteCancel'],
+  ['requireRecentSignIn(request); return teacherInviteApi.schoolInvite(', '(request) => teacherInviteApi.schoolInvite(request));', '(request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInvite(request); });', 'schoolTeacherInvite'],
+  ['requireRecentSignIn(request); return teacherInviteApi.schoolInviteCancel', '(request) => teacherInviteApi.schoolInviteCancel(request));', '(request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInviteCancel(request); });', 'schoolInviteCancel'],
+  ['requireRecentSignIn(request); return membershipApi.institutionRevoke', '(request) => membershipApi.institutionRevoke(request));', '(request) => { requireRecentSignIn(request); return membershipApi.institutionRevoke(request); });', 'institutionMembershipRevoke'],
+  ['requireRecentSignIn(request); return membershipApi.schoolRevoke', '(request) => membershipApi.schoolRevoke(request));', '(request) => { requireRecentSignIn(request); return membershipApi.schoolRevoke(request); });', 'schoolMembershipRevoke'],
+]);
+const FN = "'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'";
+patch('public/institution.mjs', [['./reauth.mjs', "import { getFunctions, httpsCallable } from " + FN + ";", "import { getFunctions, httpsCallable } from './reauth.mjs?v=ra-1';", 'the functions import']]);
+patch('public/admission-desk.mjs', [['./reauth.mjs', "import { getFunctions, httpsCallable } from " + FN + ";", "import { getFunctions, httpsCallable } from './reauth.mjs?v=ra-1';", 'the functions import']]);
+let a = 0, b = 0, c = 0;
+for (const f of walk('public')) { if (!/\.(html|mjs)$/.test(f)) continue; const h = read(f); const o = h.s; let s = o;
+  s = s.replace(/institution\.mjs\?v=tc-69/g, () => { a++; return 'institution.mjs?v=tc-70'; }); s = s.replace(/admission-desk\.mjs\?v=batch-91/g, () => { b++; return 'admission-desk.mjs?v=batch-92'; }); s = s.replace(/sign-in\.mjs\?v=batch-146/g, () => { c++; return 'sign-in.mjs?v=batch-147'; }); if (s !== o) jobs.push({ ...h, out: s }); }
+const has = (x) => walk('public').some((f) => /\.(html|mjs)$/.test(f) && fs.readFileSync(f, 'utf8').includes(x));
+if (!a && !has('institution.mjs?v=tc-70')) stop('could not find a page that loads institution.mjs?v=tc-69.'); if (!b && !has('admission-desk.mjs?v=batch-92')) stop('could not find a page that loads admission-desk.mjs?v=batch-91.'); if (!c && !has('sign-in.mjs?v=batch-147')) stop('could not find a page that loads sign-in.mjs?v=batch-146.');
+for (const f of ['.htaccess', 'public/.htaccess']) { if (!fs.existsSync(f)) continue; const h = read(f); if (!h.s.includes('reauth\\.mjs')) { const k = 'session-policy-logic\\.mjs'; if (!h.s.includes(k)) stop('could not find the file whitelist in ' + f + '.'); jobs.push({ ...h, out: h.s.replace(k, k + '|reauth\\.mjs') }); } }
+const merged = new Map(); for (const j of jobs) merged.set(j.f, j);
+for (const j of merged.values()) fs.writeFileSync(j.f, j.crlf ? j.out.replace(/\n/g, '\r\n') : j.out);
+console.log('files updated: ' + merged.size); console.log('Done.');

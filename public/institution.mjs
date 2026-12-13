@@ -12,7 +12,7 @@ import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
 import { serverLock } from './login-lock-server.mjs?v=ls-1';
-import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+import { getFunctions, httpsCallable } from './reauth.mjs?v=ra-1';
 
 const auth = getAuth(app);
 const fns = getFunctions(app, 'asia-south1');

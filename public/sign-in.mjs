@@ -11603,7 +11603,7 @@ onAuthStateChanged(auth, async (user) => {
       schoolStatus.textContent = 'Admission desk';
       let schoolName = 'School';
       try { schoolName = (await getDocFromServer(schoolRef)).data()?.name ?? schoolName; } catch { /* name is only used on the slip */ }
-      try { (await import('./admission-desk.mjs?v=batch-91')).mountAdmissionDesk({ app, schoolId: SCHOOL_ID, role: 'office', schoolName, root: document.querySelector('#admission-desk') }); } catch { schoolStatus.textContent = 'The admission desk could not be loaded.'; }
+      try { (await import('./admission-desk.mjs?v=batch-92')).mountAdmissionDesk({ app, schoolId: SCHOOL_ID, role: 'office', schoolName, root: document.querySelector('#admission-desk') }); } catch { schoolStatus.textContent = 'The admission desk could not be loaded.'; }
       return;
     }
     // Non-teaching staff (clerk, peon, driver): they have an account and a place on the school's staff list, but no school records to open.
@@ -11811,7 +11811,7 @@ onAuthStateChanged(auth, async (user) => {
       import('./consent.mjs?v=batch-101').then((m) => m.mountConsent({ app, schoolId: SCHOOL_ID })).catch(() => {});
     }
     if (!superView && !feeOffice && ['owner', 'principal'].includes(membership.data()?.role)) {
-      import('./admission-desk.mjs?v=batch-91').then((m) => m.mountAdmissionDesk({ app, schoolId: SCHOOL_ID, role: membership.data().role, schoolName: school.data().name, root: document.querySelector('#admission-desk') })).catch(() => {});
+      import('./admission-desk.mjs?v=batch-92').then((m) => m.mountAdmissionDesk({ app, schoolId: SCHOOL_ID, role: membership.data().role, schoolName: school.data().name, root: document.querySelector('#admission-desk') })).catch(() => {});
     }
     const staff = collection(schoolRef, 'staff');
     staffDirectory = {

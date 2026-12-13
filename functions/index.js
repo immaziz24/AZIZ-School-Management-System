@@ -1032,6 +1032,7 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
 
 // Give a student or parent login a new password (shown once, changed at first sign-in).
 exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  requireRecentSignIn(request);
   const { schoolId, uid, role } = await requireDesk(request);
   await rateGate(schoolId, 'password-reset');
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
@@ -1053,6 +1054,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 
 // Yearly promotion. Preview first (apply false), then apply. Owner only. Students in the last class are left alone.
 exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
+  requireRecentSignIn(request);
   const { schoolId, uid } = await requireDesk(request, { ownerOnly: true });
   await rateGate(schoolId, 'promote');
   const d = request.data || {};
@@ -2925,6 +2927,9 @@ async function requireMember(request, data, roles, feature) {
   return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
 }
 const requireInstitution = (request, data) => requireMember(request, data, ['owner']);
+// Authentication Phase 02 (WA007): sensitive actions need a sign-in from the last 10 minutes (see recentsignin.js).
+const requireRecentSignIn = (request) => require('./recentsignin').requireRecentSignIn(request, HttpsError);
+const RECENT_SIGNIN_NAMES = new Set(['tuitionImportCommit', 'tuitionPermsSave']);
 // Coaching only: the owner, or a teacher where the function allows it.
 async function requireCoaching(request, data, roles = ['owner'], feature) {
   const ctx = await requireMember(request, data, roles, feature);
@@ -3212,6 +3217,7 @@ exports.tuitionPaymentRecord = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 // Only a verified payment or a cleared cheque reduces the dues and gets a receipt. Every step is kept in the audit trail with old and new status.
 const PAY_ACTIONS = ['verify', 'deposit', 'clear', 'bounce', 'fail', 'cancel'];
 exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  requireRecentSignIn(request);
   const data = request.data || {};
   const ctx = await requireInstitution(request, data);
   const paymentId = text(data.paymentId, 40); const action = String(data.action || ''); const reason = text(data.reason, 200);
@@ -3261,6 +3267,7 @@ exports.tuitionPaymentUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 });
 
 exports.tuitionPaymentReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  requireRecentSignIn(request);
   const data = request.data || {};
   const ctx = await requireInstitution(request, data);
   const paymentId = text(data.paymentId, 40); const reason = text(data.reason, 200);
@@ -4113,6 +4120,7 @@ const weekdayOf = (date) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ne
 const audit = (tx, ctx, action, extra) => tx.create(ctx.doc('audit/' + newEventId('A')), { actor: ctx.uid, action, ...(extra || {}), at: Timestamp.now() });
 
 exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  requireRecentSignIn(request);
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const editing = text(data.teacherId, 30); if (editing && !TEACHER_ID.test(editing)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
   const values = { ...(data.values || {}) };
@@ -8901,12 +8909,12 @@ async function sendTeacherPush(teacherUid, data) {
 }
 const membershipLimits = require('./membership').makeLimits({ db });
 const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, gate, requireMember, eligibility: teacherInviteEligibility, push: sendTeacherPush, limits: membershipLimits, HttpsError, logger, newEventId });
-exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.institutionInvite(request));
+exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInvite(request); });
 exports.institutionInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteList(request));
-exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteCancel(request));
-exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.schoolInvite(request));
+exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInviteCancel(request); });
+exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInvite(request); });
 exports.schoolInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteList(request));
-exports.schoolInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteCancel(request));
+exports.schoolInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInviteCancel(request); });
 exports.teacherInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteList(request));
 exports.teacherInviteGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteGet(request));
 exports.teacherInviteRespond = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherInviteApi.inviteRespond(request));
@@ -8923,9 +8931,9 @@ const membershipApi = require('./membership').makeMembershipApi({ db, limits: me
 exports.teacherWorkspaceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.workspaceOpen(request));
 exports.teacherMembershipLimits = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.limitsGet(request));
 exports.institutionMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRoles(request));
-exports.institutionMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.institutionRevoke(request));
+exports.institutionMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return membershipApi.institutionRevoke(request); });
 exports.schoolMembershipRoles = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRoles(request));
-exports.schoolMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.schoolRevoke(request));
+exports.schoolMembershipRevoke = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return membershipApi.schoolRevoke(request); });
 exports.adminMembershipLimitsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsGet(request));
 exports.adminMembershipLimitsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminLimitsSet(request));
 exports.adminLimitExceptionSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => membershipApi.adminExceptionSet(request));
@@ -10884,7 +10892,7 @@ s360Call('tuitionCertificateIssue', ['owner'], (c, d) => s360Engine.certIssue(c,
 // ---- Phase 07: Import students and old dues (preview, commit, reconcile) ----
 const migration07 = require('./student-import');
 const migrationEngine07 = migration07.makeMigration({ db, HttpsError, Timestamp, FieldValue, text, validDate, todayIST, newId: newRecordId, checkStudent, studentFields, cycleOf, rupeesToPaise, openingAdd: (c, d) => feeEngine05.openingAdd(c, d), studentIdRe: STUDENT_ID });
-const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+const importCall07 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 importCall07('tuitionImportPreview', (c, d) => { control10.gate(c, 'import'); return migrationEngine07.preview(c, d); }, 120);
 importCall07('tuitionImportCommit', (c, d) => { control10.gate(c, 'import'); return migrationEngine07.commit(c, d); }, 300);
 importCall07('tuitionImportReconcile', (c, d) => migrationEngine07.reconcile(c, d), 120);
@@ -10923,7 +10931,7 @@ exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async
 
 // ---- Phase 10: Control Centre (money health check, audit log, teacher permissions, optional features) ----
 const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });
-const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
+const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 ctrlCall10('tuitionIntegrityCheck', (c) => control10.integrityCheck(c), 120);
 ctrlCall10('tuitionAuditList', (c, d) => control10.auditList(c, d));
 ctrlCall10('tuitionPermsGet', (c) => control10.permsGet(c));
