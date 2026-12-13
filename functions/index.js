@@ -10948,16 +10948,16 @@ exports.adminInstitutionOptionalSet = onCall({ memory: '256MiB', timeoutSeconds:
 const loginLock01 = require('./loginlock').makeLoginLock({ db, HttpsError, nodeCrypto, Timestamp });
 exports.authLoginAttempt = onCall({ memory: '256MiB', timeoutSeconds: 15 }, async (request) => {
   const d = request.data || {}; const ip = String((request.rawRequest && request.rawRequest.ip) || '');
-  return loginLock01.attempt({ outcome: d.outcome, identifier: d.identifier, scope: d.scope, ip, authEmail: request.auth && request.auth.token && request.auth.token.email });
+  const out = await loginLock01.attempt({ outcome: d.outcome, identifier: d.identifier, scope: d.scope, ip, authEmail: request.auth && request.auth.token && request.auth.token.email }); if (d.outcome === 'fail') await record04(request, 'login-failed', String(d.scope || '').slice(0, 12)); return out;
 });
 
 // ---- Authentication Phase 02: device list and session revocation (records are read and written by these functions only) ----
 const authSessions02 = require('./authsessions').makeAuthSessions({ db, HttpsError, revokeTokens: (uid) => require('firebase-admin/auth').getAuth().revokeRefreshTokens(uid) });
 const authSessionOpts02 = { memory: '256MiB', timeoutSeconds: 20 };
-exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; return authSessions02.ping({ auth: request.auth, deviceId: d.deviceId, label: d.label }); });
+exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; const r = await authSessions02.ping({ auth: request.auth, deviceId: d.deviceId, label: d.label }); if (r && r.started === true) await record04(request, 'session-start', ''); return r; });
 exports.authSessionsList = onCall(authSessionOpts02, async (request) => authSessions02.list({ auth: request.auth }));
-exports.authSessionRevoke = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; return authSessions02.revoke({ auth: request.auth, deviceId: d.deviceId }); });
-exports.authSignOutEverywhere = onCall(authSessionOpts02, async (request) => authSessions02.everywhere({ auth: request.auth }));
+exports.authSessionRevoke = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; const r = await authSessions02.revoke({ auth: request.auth, deviceId: d.deviceId }); await record04(request, 'device-revoked', ''); return r; });
+exports.authSignOutEverywhere = onCall(authSessionOpts02, async (request) => { const r = await authSessions02.everywhere({ auth: request.auth }); await record04(request, 'signed-out-everywhere', ''); return r; });
 
 // ---- Authentication Phase 03: passkeys (WebAuthn) and the optional email sign-in code. See passkeys.js and emailcode.js ----
 // The passkey library is loaded only when a passkey is used, so a missing library can never stop the other functions from loading.
@@ -10972,14 +10972,46 @@ const authOpts03 = { memory: '256MiB', timeoutSeconds: 30 };
 const ipOf03 = (request) => String((request.rawRequest && request.rawRequest.ip) || '');
 async function guarded03(request, scope, identifier, fn) { // the same wrong-try lock as the password sign-in
   const ip = ipOf03(request); const c = await loginLock01.attempt({ outcome: 'check', identifier, scope, ip }); if (c && c.locked) throw new HttpsError('resource-exhausted', 'Too many tries. Wait ' + (c.seconds || 60) + ' seconds and try again.');
-  try { return await fn(); } catch (error) { if (error && error.code !== 'resource-exhausted') { try { await loginLock01.attempt({ outcome: 'fail', identifier, scope, ip }); } catch { /* the lock is fail-open */ } } throw error; }
+  try { const out = await fn(); await recordLogin04(request, scope, out); return out; } catch (error) { if (error && error.code !== 'resource-exhausted') { if (scope === 'passkey' || scope === 'emailcode') await record04(request, 'login-failed', scope); try { await loginLock01.attempt({ outcome: 'fail', identifier, scope, ip }); } catch { /* the lock is fail-open */ } } throw error; }
 }
 exports.authOptions = onCall(authOpts03, async () => { const f = await authFlags03(); return { passkeys: f.passkeys !== false, emailCode: f.emailCode === true }; });
 exports.authPasskeyRegisterOptions = onCall(authOpts03, async (request) => { requireRecentSignIn(request); return passkeys03.registerOptions({ auth: request.auth, email: request.auth && request.auth.token && request.auth.token.email }); });
-exports.authPasskeyRegisterVerify = onCall(authOpts03, async (request) => { requireRecentSignIn(request); const d = request.data || {}; return passkeys03.registerVerify({ auth: request.auth, challengeId: d.challengeId, response: d.response, label: d.label }); });
+exports.authPasskeyRegisterVerify = onCall(authOpts03, async (request) => { requireRecentSignIn(request); const d = request.data || {}; const r = await passkeys03.registerVerify({ auth: request.auth, challengeId: d.challengeId, response: d.response, label: d.label }); await record04(request, 'passkey-added', 'passkey'); return r; });
 exports.authPasskeyLoginOptions = onCall(authOpts03, async () => passkeys03.loginOptions({}));
 exports.authPasskeyLoginVerify = onCall(authOpts03, async (request) => { const d = request.data || {}; return guarded03(request, 'passkey', 'passkey', () => passkeys03.loginVerify({ challengeId: d.challengeId, response: d.response })); });
 exports.authPasskeyList = onCall(authOpts03, async (request) => passkeys03.list({ auth: request.auth }));
-exports.authPasskeyRemove = onCall(authOpts03, async (request) => { requireRecentSignIn(request); return passkeys03.remove({ auth: request.auth, id: (request.data || {}).id }); });
+exports.authPasskeyRemove = onCall(authOpts03, async (request) => { requireRecentSignIn(request); const r = await passkeys03.remove({ auth: request.auth, id: (request.data || {}).id }); await record04(request, 'passkey-removed', 'passkey'); return r; });
 exports.authEmailCodeSend = onCall(authOpts03, async (request) => { const d = request.data || {}; const email = String(d.email || '').trim().toLowerCase(); try { return await guarded03(request, 'emailsend', email, () => emailCode03.send({ email })); } catch (error) { if (error && error.code === 'resource-exhausted') return { status: 'sent', seconds: 60 }; throw error; } });
 exports.authEmailCodeVerify = onCall(authOpts03, async (request) => { const d = request.data || {}; const email = String(d.email || '').trim().toLowerCase(); return guarded03(request, 'emailcode', email, () => emailCode03.verify({ email, code: d.code })); });
+
+// ---- Authentication Phase 04: sign-in history and a permission-scoped audit view. See authaudit.js ----
+const emailsFor04 = async (uids) => { const out = {}; const ids = (uids || []).filter(Boolean).slice(0, 100); if (!ids.length) return out; try { const r = await getAuth().getUsers(ids.map((uid) => ({ uid }))); for (const u of r.users) out[u.uid] = u.email || ''; } catch (error) { logger.warn('Could not look up names for the audit view', error); } return out; };
+const authAudit04 = require('./authaudit').makeAuthAudit({ db, HttpsError, Timestamp,
+  emailsFor: emailsFor04,
+  adminReport: async ({ uid }) => {
+    if (!(await db.doc('platformAdmins/' + uid).get()).exists) throw new HttpsError('permission-denied', 'Only a platform administrator can see this.');
+    const cfg = await db.doc('platformConfig/security').get(); const snap = await db.collection('platformAdmins').limit(50).get(); let admins = [];
+    try { const r = await getAuth().getUsers(snap.docs.map((d) => ({ uid: d.id }))); admins = r.users.map((u) => ({ email: u.email || '', factors: ((u.multiFactor && u.multiFactor.enrolledFactors) || []).length })); } catch (error) { logger.warn('Could not read the administrator accounts', error); }
+    return { mfaRequired: cfg.exists && cfg.data().requireMfa === true, admins };
+  },
+  scopeUids: async ({ uid, scope, id }) => {
+    const deny = () => new HttpsError('permission-denied', 'Only the owner can see this.'); let uids = [];
+    if (scope === 'school') {
+      if (typeof id !== 'string' || !SCHOOL_ID_PATTERN.test(id)) throw new HttpsError('invalid-argument', 'Unknown school.');
+      const me = await db.doc('schools/' + id + '/members/' + uid).get(); if (!me.exists || me.data().active !== true || me.data().role !== 'owner') throw deny();
+      uids = (await db.collection('schools/' + id + '/members').where('active', '==', true).limit(150).get()).docs.map((m) => m.id);
+    } else {
+      if (typeof id !== 'string' || !TENANT_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown institution.');
+      const me = await db.doc('memberships/' + uid + '_' + id).get(); if (!me.exists || me.data().status !== 'active' || me.data().role !== 'owner') throw deny();
+      uids = (await db.collection('memberships').where('tenantId', '==', id).limit(150).get()).docs.filter((m) => m.data().status === 'active').map((m) => String(m.data().uid || ''));
+    }
+    const names = await emailsFor04(uids); return uids.filter(Boolean).map((u) => ({ uid: u, name: names[u] || '' }));
+  } });
+async function record04(request, kind, method, uidOverride) {
+  try { const h = (request.rawRequest && request.rawRequest.headers) || {}; await authAudit04.record({ uid: uidOverride || (request.auth && request.auth.uid) || '', kind, method, ip: String((request.rawRequest && request.rawRequest.ip) || ''), ua: String(h['user-agent'] || '') }); } catch (error) { logger.warn('Could not write a sign-in event', error); }
+}
+async function recordLogin04(request, scope, out) { // a passkey or email-code sign-in that handed out a token: the token names the account
+  try { const kind = scope === 'passkey' ? 'passkey-login' : scope === 'emailcode' ? 'email-code-login' : ''; if (!kind || !out || typeof out.token !== 'string') return; const uid = JSON.parse(Buffer.from(out.token.split('.')[1], 'base64url').toString('utf8')).uid; if (uid) await record04(request, kind, scope, String(uid)); } catch { /* the history is best effort */ }
+}
+exports.authHistoryMine = onCall(authOpts03, async (request) => authAudit04.mine({ auth: request.auth }));
+exports.authAuditReport = onCall(authOpts03, async (request) => { const d = request.data || {}; if (d.scope === 'platform') await requirePlatformAdmin(request); return authAudit04.report({ auth: request.auth, scope: d.scope, schoolId: d.schoolId, tenantId: d.tenantId, days: d.days }); });

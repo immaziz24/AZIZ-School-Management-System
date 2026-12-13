@@ -9,10 +9,10 @@ function makeAuthSessions({ db, HttpsError, revokeTokens }) {
   return {
     async ping({ auth, deviceId, label, now = Date.now() }) {
       const uid = uidOf(auth); const id = devId(deviceId); const ref = refOf(uid, id); const snap = await ref.get();
-      if (!snap.exists) { await ref.set({ uid, deviceId: id, label: clean(label), first: now, last: now, revoked: false }); return { revoked: false }; }
+      if (!snap.exists) { await ref.set({ uid, deviceId: id, label: clean(label), first: now, last: now, revoked: false }); return { revoked: false, started: true }; }
       const d = snap.data(); if (d.revoked) return { revoked: true };
-      if (now - Number(d.last || 0) > 60000) await ref.update({ last: now, label: clean(label) });
-      return { revoked: false };
+      const gap = now - Number(d.last || 0); if (gap > 60000) await ref.update({ last: now, label: clean(label) });
+      return { revoked: false, started: gap > 1800000 };
     },
     async list({ auth }) {
       const uid = uidOf(auth); const r = await db.collection('authDevices').where('uid', '==', uid).get();
