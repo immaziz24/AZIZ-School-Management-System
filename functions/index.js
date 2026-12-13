@@ -10935,3 +10935,10 @@ exports.adminInstitutionOptionalSet = onCall({ memory: '256MiB', timeoutSeconds:
   await adminAudit(uid, email, 'institution-optional-features-changed', tenantId, why.reason, { before: inst.optional10 || {}, after: next });
   await ref.update({ optional10: next }); return { ok: true, optional10: next };
 });
+
+// ---- Authentication Phase 01: server-side login lock (counts wrong tries by account and address; the sign-in pages ask it first) ----
+const loginLock01 = require('./loginlock').makeLoginLock({ db, HttpsError, nodeCrypto, Timestamp });
+exports.authLoginAttempt = onCall({ memory: '256MiB', timeoutSeconds: 15 }, async (request) => {
+  const d = request.data || {}; const ip = String((request.rawRequest && request.rawRequest.ip) || '');
+  return loginLock01.attempt({ outcome: d.outcome, identifier: d.identifier, scope: d.scope, ip, authEmail: request.auth && request.auth.token && request.auth.token.email });
+});
