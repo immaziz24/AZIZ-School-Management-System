@@ -7,6 +7,7 @@ import {
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { startSessionPolicy, rememberBox, reasonText } from './session-policy.mjs?v=sp-1';
+import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
 import { serverLock } from './login-lock-server.mjs?v=ls-1';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
@@ -12021,7 +12022,7 @@ async function forcePasswordChange(user, memberRef, update) {
     });
   });
 }
-form.append(rememberBox(), googleButton(auth, (t) => { status.textContent = t; })); { const why = reasonText(); if (why) status.textContent = why; }
+form.append(rememberBox(), googleButton(auth, (t) => { status.textContent = t; }), passwordlessButtons(app, auth, (t) => { status.textContent = t; })); { const why = reasonText(); if (why) status.textContent = why; }
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const lock = loginLock.check(); if (lock.locked) { status.textContent = waitText(lock.seconds); return; }
