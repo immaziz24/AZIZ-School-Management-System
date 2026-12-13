@@ -2,6 +2,7 @@
 // 008 optional idle sign-out, 010 workspace and account switch menu. No page content is changed except one small button.
 import { restoreHash, signOutSeen, idlePlan } from './session-logic.mjs';
 import { savedUserExists, loadAuth, readWorkspace, rememberWorkspace, forgetWorkspace } from './session-core.mjs';
+import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-1';
 const IDLE_MINUTES = 0; // 0 = never sign out automatically (the owner's current choice for the school app). Set minutes to switch it on.
 const path = location.pathname.replace(/\/+$/, '');
 const back = restoreHash({ path, hash: location.hash, saved: readWorkspace() });
@@ -12,6 +13,8 @@ let had; (async () => { had = await savedUserExists(); })();
 async function watch() { const now = await savedUserExists(); if (signOutSeen(had, now)) { forgetWorkspace(); location.replace('/app'); return; } if (now) had = true; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') watch(); }); addEventListener('focus', watch); setInterval(() => { if (document.visibilityState === 'visible') watch(); }, 20000);
 // Idle sign-out with a warning two minutes early.
+// Phase 02: Remember Me, browser-restart check, enforced idle and absolute expiry, device list.
+(async () => { try { const { app, auth } = await loadAuth(); startSessionPolicy({ app, auth, kindFn: () => (path === '/admin' ? 'superadmin' : ['owner', 'admin', 'principal'].includes(String((((window.__azizAccount || {}).inst) || {}).role || '')) ? 'privileged' : 'standard') }); } catch { /* the page still works */ } })();
 if (IDLE_MINUTES > 0) {
   let last = Date.now(); let bar;
   const bump = () => { last = Date.now(); if (bar) { bar.remove(); bar = null; } };
@@ -32,7 +35,7 @@ function accountDetails(user, row, note, close) {
   const head = (t, sub) => { const e = document.createElement('div'); e.style.cssText = 'padding:8px 10px 4px'; const b = document.createElement('div'); b.style.cssText = 'font-weight:700;font-size:15px'; b.textContent = t; e.append(b); if (sub) { const s = document.createElement('div'); s.style.cssText = 'font-size:12px;opacity:.75'; s.textContent = sub; e.append(s); } return e; };
   const when = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
   const meta = user.metadata || {}; const pid = ((user.providerData || [])[0] || {}).providerId || ''; const how = pid === 'password' ? 'Email and password' : pid === 'google.com' ? 'Google' : pid;
-  const personal = () => [line('Email', user.email || ''), line('Email verified', user.emailVerified ? 'Yes' : 'No'), line('Signs in with', how), line('Account created', when(meta.creationTime)), line('Last sign-in', when(meta.lastSignInTime))];
+  const personal = () => [line('Email', user.email || ''), line('Email verified', user.emailVerified ? 'Yes' : 'No'), line('Signs in with', how), line('Account created', when(meta.creationTime)), line('Last sign-in', when(meta.lastSignInTime)), go('Devices and sessions', () => { openDevices(); })];
   const sep = () => { const e = document.createElement('div'); e.style.cssText = 'height:1px;background:#8884;margin:6px 0'; return e; };
   const go = (label, fn) => row(label, () => { try { close(); } catch { /* menu closes itself */ } fn(); });
   const nameOf = user.displayName || String(user.email || '').split('@')[0];

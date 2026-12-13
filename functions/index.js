@@ -10942,3 +10942,11 @@ exports.authLoginAttempt = onCall({ memory: '256MiB', timeoutSeconds: 15 }, asyn
   const d = request.data || {}; const ip = String((request.rawRequest && request.rawRequest.ip) || '');
   return loginLock01.attempt({ outcome: d.outcome, identifier: d.identifier, scope: d.scope, ip, authEmail: request.auth && request.auth.token && request.auth.token.email });
 });
+
+// ---- Authentication Phase 02: device list and session revocation (records are read and written by these functions only) ----
+const authSessions02 = require('./authsessions').makeAuthSessions({ db, HttpsError, revokeTokens: (uid) => require('firebase-admin/auth').getAuth().revokeRefreshTokens(uid) });
+const authSessionOpts02 = { memory: '256MiB', timeoutSeconds: 20 };
+exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; return authSessions02.ping({ auth: request.auth, deviceId: d.deviceId, label: d.label }); });
+exports.authSessionsList = onCall(authSessionOpts02, async (request) => authSessions02.list({ auth: request.auth }));
+exports.authSessionRevoke = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; return authSessions02.revoke({ auth: request.auth, deviceId: d.deviceId }); });
+exports.authSignOutEverywhere = onCall(authSessionOpts02, async (request) => authSessions02.everywhere({ auth: request.auth }));

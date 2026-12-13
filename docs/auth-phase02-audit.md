@@ -1,0 +1,13 @@
+# Authentication Phase 02 (WA005-WA009): browser sessions
+Audit first: sign-in is kept by Firebase in the browser (IndexedDB), forever by default; no Remember Me; the idle sign-out in session-guard.mjs was switched off (IDLE_MINUTES = 0); /app had no session guard; no device list.
+
+| ID | Status | Evidence |
+|---|---|---|
+| WA005 Remember Me | Completed | "Keep me signed in on this device" tick box, off every time the page opens. Not ticked: signed out when the browser is closed (browser-session marker cookie, not a credential). Ticked: kept up to 30 days (privileged roles 7 days, Super Admin none). Tests in tests/auth-phase02.test.mjs. |
+| WA006 Persistence model | Completed | Design: keep Firebase's own browser storage for the sign-in itself. No server-managed cookies, so no CSRF layer and no mixed models. The only cookie is a host-only session marker `aziz_live` (no secret). |
+| WA007 Idle lock, absolute expiry, re-authentication | Partial | Idle sign-out 15 min (owners, admins, principals, Super Admin) and 30 min (everyone else) with a 2-minute warning, shared across tabs, checked again when a sleeping laptop wakes. Absolute limit 12 h (privileged 8 h) when not remembered. Enforced by signing out, not just hiding. Re-authentication for sensitive actions already exists on /admin (recent second factor); the other sensitive actions are not yet covered. Role comes from the account type and token claims; confirm the claim names on real accounts. |
+| WA008 Logout, revocation, device list | Completed, with a limit | New functions authSessionPing, authSessionsList, authSessionRevoke, authSignOutEverywhere. Account menu > "Devices and sessions": see devices, sign one out, or sign out everywhere (refresh tokens revoked). A signed-out device leaves within 10 minutes. Limit: Firebase keeps an already issued ID token valid up to 1 hour after revocation; existing callables do not check revocation. Logout clears the saved workspace, device id and session data. Network errors never sign anyone out. |
+| WA009 Custom domain isolation | Completed (audit) | Each domain keeps its own browser storage; no cookie is shared across domains. All redirects in sign-in, institution, session-guard and admin go to fixed AZIZ paths; no return-URL parameter exists, so there is no open redirect. No cross-domain single sign-on is offered. |
+
+Changes for people: on a shared or restarted browser, tuition and coaching owners now sign in again unless they tick the box. People already signed in when this goes live keep their session until the browser closes or 12 h.
+Rollback: revert the commit; delete the four functions.
