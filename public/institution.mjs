@@ -9,6 +9,7 @@ import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
+import { serverLock } from './login-lock-server.mjs?v=ls-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -58,9 +59,10 @@ let joining = false;
 function signInPanel(note = '') {
   root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Sign in'), h('p', { style: 'color:var(--mut)' }, 'Use the email and password you registered with.'),
     h('form', { onsubmit: async (e) => {
-      e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); const lock = loginLock.check(); if (lock.locked) { msg.textContent = waitText(lock.seconds); return; } msg.textContent = 'Signing in.';
-      try { await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password'))); loginLock.success(); }
-      catch (er) { const after = loginLock.fail(); msg.textContent = er && er.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.' : after.locked ? waitText(after.seconds) : 'That email or password is not right.'; } } },
+      e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); const lock = loginLock.check(); if (lock.locked) { msg.textContent = waitText(lock.seconds); return; }
+      const ident = String(f.get('email')).trim().toLowerCase(); const where = 'path:' + pathType; const remote = await serverLock(app, 'check', ident, where); if (remote && remote.locked) { msg.textContent = waitText(remote.seconds); return; } msg.textContent = 'Signing in.';
+      try { await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password'))); loginLock.success(); serverLock(app, 'ok', ident, where); }
+      catch (er) { const after = loginLock.fail(); const rem = await serverLock(app, 'fail', ident, where); const lockedFor = Math.max(after.locked ? after.seconds : 0, rem && rem.locked ? rem.seconds : 0); msg.textContent = er && er.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.' : lockedFor ? waitText(lockedFor) : 'That email or password is not right.'; } } },
       h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
       h('label', {}, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
       h('p', { class: 'err', role: 'alert' }, note), h('button', { class: 'gold', type: 'submit' }, 'Sign in')),

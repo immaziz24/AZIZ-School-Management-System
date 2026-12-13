@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
+import { serverLock } from './login-lock-server.mjs?v=ls-1';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
 import { visitorLine, stillInside, incidentLine, incidentSummary, incidentOrder, deliveryLine, deliverySummary } from './gapfix13.mjs?v=gf13-1';
 import { AI_KINDS, AI_NOT_CONFIGURED, aiErrorText, benchmarkLine, benchmarkErrorText } from './gapfix11.mjs?v=gf11-1';
@@ -12020,6 +12021,8 @@ async function forcePasswordChange(user, memberRef, update) {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const lock = loginLock.check(); if (lock.locked) { status.textContent = waitText(lock.seconds); return; }
+  const typedName = String(new FormData(form).get('email') || '').trim().toLowerCase(); const ident = typedName.includes('@') ? typedName : typedName + '@' + SCHOOL_ID.toLowerCase() + '.login.aziz.school'; const where = 'school:' + SCHOOL_ID.toLowerCase();
+  const remote = await serverLock(app, 'check', ident, where); if (remote && remote.locked) { status.textContent = waitText(remote.seconds); return; }
   signInButton.disabled = true;
   status.textContent = 'Signing in.';
   const fields = new FormData(form);
@@ -12028,7 +12031,7 @@ form.addEventListener('submit', async (event) => {
     let loginName = fields.get('email').trim();
     if (!loginName.includes('@')) loginName = loginName.toLowerCase() + '@' + SCHOOL_ID.toLowerCase() + '.login.aziz.school';
     await signInWithEmailAndPassword(auth, loginName, fields.get('password'));
-    loginLock.success();
+    loginLock.success(); serverLock(app, 'ok', ident, where);
     form.reset();
   } catch (error) {
     if (error.code === 'auth/multi-factor-auth-required') {
@@ -12047,10 +12050,11 @@ form.addEventListener('submit', async (event) => {
       return;
     }
     const after = error.code === 'auth/operation-not-allowed' ? null : loginLock.fail();
+    const rem = error.code === 'auth/operation-not-allowed' ? null : await serverLock(app, 'fail', ident, where); const lockedFor = Math.max(after && after.locked ? after.seconds : 0, rem && rem.locked ? rem.seconds : 0);
     status.textContent = error.code === 'auth/operation-not-allowed'
       ? 'Email/password sign-in is unavailable. Contact your administrator.'
       : error.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.'
-      : after && after.locked ? waitText(after.seconds)
+      : lockedFor ? waitText(lockedFor)
       : 'Could not sign in. Check your email and password and try again.';
   } finally {
     signInButton.disabled = false;
