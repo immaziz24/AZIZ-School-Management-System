@@ -2,6 +2,7 @@
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { googleButton } from './google-signin.mjs?v=gs-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-38';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-26';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
@@ -65,7 +66,7 @@ function signInPanel(note = '') {
       catch (er) { const after = loginLock.fail(); const rem = await serverLock(app, 'fail', ident, where); const lockedFor = Math.max(after.locked ? after.seconds : 0, rem && rem.locked ? rem.seconds : 0); msg.textContent = er && er.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.' : lockedFor ? waitText(lockedFor) : 'That email or password is not right.'; } } },
       h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
       h('label', {}, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
-      h('p', { class: 'err', role: 'alert' }, note), h('button', { class: 'gold', type: 'submit' }, 'Sign in')),
+      h('p', { class: 'err', role: 'alert' }, note), h('button', { class: 'gold', type: 'submit' }, 'Sign in'), googleButton(auth, (t) => { const m = root.querySelector('.panel form .err'); if (m) m.textContent = t; })),
     h('p', { style: 'color:var(--mut)' }, h('a', { href: '#', id: 'forgot-password', onclick: async (e) => {
       e.preventDefault(); const form = e.target.closest('.panel').querySelector('form'); const msg = form.querySelector('.err');
       const typed = String(new FormData(form).get('email') || '').trim();

@@ -5,6 +5,7 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
+import { googleButton } from './google-signin.mjs?v=gs-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
 import { serverLock } from './login-lock-server.mjs?v=ls-1';
 import { MOTION_FRAMES, motionScore, livenessVerdict, greyFrame, livenessNote } from './gapfix5.mjs?v=gf5-1';
@@ -12018,6 +12019,7 @@ async function forcePasswordChange(user, memberRef, update) {
     });
   });
 }
+form.append(googleButton(auth, (t) => { status.textContent = t; }));
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const lock = loginLock.check(); if (lock.locked) { status.textContent = waitText(lock.seconds); return; }
