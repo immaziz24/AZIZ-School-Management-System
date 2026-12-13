@@ -8,6 +8,7 @@ import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v
 import { mountFees } from './fees-ui.mjs?v=fx-8';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-1';
+import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const auth = getAuth(app);
@@ -57,9 +58,9 @@ let joining = false;
 function signInPanel(note = '') {
   root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Sign in'), h('p', { style: 'color:var(--mut)' }, 'Use the email and password you registered with.'),
     h('form', { onsubmit: async (e) => {
-      e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); msg.textContent = 'Signing in.';
-      try { await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password'))); }
-      catch { msg.textContent = 'That email or password is not right.'; } } },
+      e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); const lock = loginLock.check(); if (lock.locked) { msg.textContent = waitText(lock.seconds); return; } msg.textContent = 'Signing in.';
+      try { await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password'))); loginLock.success(); }
+      catch (er) { const after = loginLock.fail(); msg.textContent = er && er.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.' : after.locked ? waitText(after.seconds) : 'That email or password is not right.'; } } },
       h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
       h('label', {}, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
       h('p', { class: 'err', role: 'alert' }, note), h('button', { class: 'gold', type: 'submit' }, 'Sign in')),
@@ -77,7 +78,7 @@ function signInPanel(note = '') {
 
 // A teacher the coaching owner invited creates a login here: account, email code, then the invite is accepted.
 function joinPanel(note = '', view = 'form', email = '') {
-  joining = true; const msgFor = (e) => (e?.code === 'auth/weak-password' ? 'Choose a password of at least 6 characters.' : e?.code === 'auth/wrong-password' || e?.code === 'auth/invalid-credential' ? 'That email already has a login, and the password is not the same.' : e?.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
+  joining = true; const msgFor = (e) => (e?.code === 'auth/weak-password' ? 'Choose a password of at least 6 characters.' : e?.code === 'auth/wrong-password' || e?.code === 'auth/invalid-credential' ? 'Could not sign you in with those details. If you already have a login, use the same password, or go back and use Forgot password.' : e?.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
   const back = h('p', {}, h('a', { href: '#', onclick: async (e) => { e.preventDefault(); joining = false; if (auth.currentUser) await signOut(auth); signInPanel(); } }, '← Back to sign in'));
   if (view === 'form') {
     root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Teacher login'), h('p', { style: 'color:var(--mut)' }, 'Use the same email address your centre added for you. Choose a password for yourself.'),
