@@ -40,8 +40,8 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const NAV = {
-  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Attendance', 'Reports', 'Settings', 'Notifications'],
-  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Notifications'],
+  tuition: ['Dashboard', 'Students', 'Batches', 'Fees', 'Online Payments', 'Attendance', 'Reports', 'Settings', 'Notifications'],
+  coaching: ['Dashboard', 'Students', 'Teachers', 'Subjects', 'Batches', 'Fees', 'Online Payments', 'Expenses', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Reports', 'Settings', 'Notifications'],
   teacher: ['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements', 'Student 360'],
 };
 const CHECKLIST = {
@@ -178,6 +178,8 @@ function render(mode) {
     handled = true; import('./sessions-ui.mjs?v=ss-2').then((m) => m.mountSessions(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Sessions could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Promotion' && !isTeacher) {
     handled = true; import('./promotion-ui.mjs?v=pm-2').then((m) => m.mountPromotion(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Promotion could not open: ' + (e && e.message ? e.message : 'try again.'))));
+  } else if (args.section === 'Online Payments' && !isTeacher) {
+    handled = true; import('./fee-online.mjs?v=fo-1').then((m) => m.mountInstitutionOnline(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Online Payments could not open: ' + (e && e.message ? e.message : 'try again'))));
   } else if (args.section === 'Fee Centre' && !isTeacher) {
     handled = true; import('./fee-centre-ui.mjs?v=fc-1').then((m) => m.mountFeeCentre(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Fee Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Analytics' && !isTeacher) {
