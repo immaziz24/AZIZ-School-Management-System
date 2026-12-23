@@ -11211,6 +11211,7 @@ for (const eventName of ['click', 'keydown', 'pointerdown', 'touchstart', 'scrol
 
 onAuthStateChanged(auth, async (user) => {
   const request = ++schoolRequest;
+  document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
   teacherMarks = undefined;
   teacherAttendance = undefined;
   attToken += 1;
@@ -11578,11 +11579,11 @@ onAuthStateChanged(auth, async (user) => {
 
   schoolStatus.textContent = 'Checking school access.';
   try {
-    const { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
+    const { addDoc, onSnapshot, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } = await import(
       'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'
     );
     if (request !== schoolRequest) return;
-    firestoreTools = { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where };
+    firestoreTools = { onSnapshot, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where };
     const schoolRef = doc(getFirestore(app), 'schools', SCHOOL_ID);
     const membership = await getDocFromServer(doc(schoolRef, 'members', user.uid));
     viewerRole = membership.data()?.role ?? '';
@@ -11591,6 +11592,13 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && membership.data().mustChange === true) {
       const changed = await forcePasswordChange(user, doc(schoolRef, 'members', user.uid), updateDoc);
       if (!changed) { status.hidden = true; schoolStatus.textContent = 'You must choose a new password to continue. Sign in again.'; return; }
+    }
+    if (membership.data()?.active && ['owner','principal','teacher'].includes(viewerRole)) {
+      const target = document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;
+      const current = () => request === schoolRequest;
+      if (target) import('./custom-workflows.mjs').then(({mount}) => {
+        if (current()) mount(target,firestoreTools,schoolRef,user,viewerRole,current);
+      }).catch(() => { if (current()) schoolStatus.textContent = 'Custom workflows unavailable.'; });
     }
     // AZIZ One: the school's ID for the owner, a teacher's own ID for a teacher (ECO019, ECO025).
     for (const slot of document.querySelectorAll('.school-auid')) { slot.dataset.token = ''; slot.replaceChildren(); }

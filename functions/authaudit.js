@@ -3,7 +3,13 @@
 // An event holds: who (uid, or nothing for a failed try), what (kind, method), a masked network address, a short device label and the time. Never a password, code, token or full address.
 // Who sees what: every account sees its own events; a school or institution owner sees only the people in that school or institution; the platform administrator sees all.
 const KINDS = ['session-start', 'passkey-login', 'email-code-login', 'login-failed', 'passkey-added', 'passkey-removed', 'device-revoked', 'signed-out-everywhere'];
-const KEEP_MS = 90 * 86400000;
+// Two retention classes, each configurable (platformConfig/authOptions: routineDays, securityDays). Routine sign-ins are kept 90 days by default;
+// security events (wrong tries, passkey changes, devices signed out) are kept 365 days by default, because an investigation needs them longer.
+const ROUTINE_KINDS = ['session-start', 'passkey-login', 'email-code-login'];
+const DEFAULT_DAYS = { routineDays: 90, securityDays: 365 };
+const LIMITS = { routineDays: [7, 365], securityDays: [30, 1825] };
+const clampDays = (v) => { const out = {}; for (const k of Object.keys(DEFAULT_DAYS)) { const n = Math.round(Number(v && v[k])); out[k] = Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, LIMITS[k][0]), LIMITS[k][1]) : DEFAULT_DAYS[k]; } if (out.securityDays < out.routineDays) out.securityDays = out.routineDays; return out; };
+const KEEP_MS = DEFAULT_DAYS.routineDays * 86400000;
 const maskIp = (ip) => { const s = String(ip || '').replace(/^::ffff:/, ''); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) return s.split('.').slice(0, 2).join('.') + '.x.x'; if (s.includes(':')) return s.split(':').slice(0, 3).join(':') + ':x'; return ''; };
 function deviceLabel(ua) {
   const s = String(ua || ''); const br = /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /Firefox\//.test(s) ? 'Firefox' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : 'Browser';
@@ -15,11 +21,16 @@ function makeAuthAudit({ db, HttpsError, Timestamp, scopeUids, adminReport, emai
   const shape = (d) => ({ kind: d.kind, method: d.method || '', ip: d.ip || '', device: d.device || '', at: Number(d.at) || 0, uid: d.uid || '' });
   const byTime = (a, b) => b.at - a.at;
   return {
-    KINDS, maskIp, deviceLabel,
-    async record({ uid, kind, method, ip, ua, now = Date.now() }) {
+    KINDS, maskIp, deviceLabel, clampDays, DEFAULT_DAYS,
+    async purge({ now = Date.now(), limit = 400 } = {}) { // deletes events whose own expiry has passed; called once a day
+      const r = await db.collection('authEvents').where('expireAt', '<=', Timestamp.fromMillis(now)).limit(limit).get(); if (r.empty) return { deleted: 0 };
+      const batch = db.batch(); for (const d of r.docs) batch.delete(d.ref); await batch.commit(); return { deleted: r.docs.length };
+    },
+    async record({ uid, kind, method, ip, ua, now = Date.now(), retention }) {
       if (!KINDS.includes(kind)) return false;
       const doc = { kind, method: String(method || '').slice(0, 20), ip: maskIp(ip), device: deviceLabel(ua), at: now };
-      if (uid) doc.uid = String(uid); if (Timestamp && Timestamp.fromMillis) doc.expireAt = Timestamp.fromMillis(now + KEEP_MS);
+      const days = clampDays(retention); doc.class = ROUTINE_KINDS.includes(kind) ? 'routine' : 'security';
+      if (uid) doc.uid = String(uid); if (Timestamp && Timestamp.fromMillis) doc.expireAt = Timestamp.fromMillis(now + (doc.class === 'routine' ? days.routineDays : days.securityDays) * 86400000);
       await db.collection('authEvents').add(doc); return true;
     },
     async mine({ auth }) {
@@ -44,4 +55,4 @@ function makeAuthAudit({ db, HttpsError, Timestamp, scopeUids, adminReport, emai
     },
   };
 }
-module.exports = { makeAuthAudit, maskIp, deviceLabel, KINDS, KEEP_MS };
+module.exports = { makeAuthAudit, maskIp, deviceLabel, clampDays, DEFAULT_DAYS, ROUTINE_KINDS, KINDS, KEEP_MS };

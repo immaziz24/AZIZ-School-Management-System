@@ -2223,6 +2223,44 @@ service cloud.firestore {
       // Approval requests (feature 156). approvalRequests/{id}: a teacher or the principal asks the owner to approve a purchase, an expense, a
       // repair, an event or something else. The requester creates it as pending, reads their own, and may withdraw it while pending.
       // The owner and principal read all; only the owner decides, once, with an optional note.
+      // #156. Route and label are frozen when a teacher submits.
+      match /customFlows/{flow} {
+        allow read: if !schoolSuspended(schoolId) && (isStaffViewer(schoolId) || isActiveTeacher());
+        allow create, update: if isSchoolOwner(schoolId) && id30(flow)
+          && nd().keys().hasOnly(['label','route','enabled','threshold','hours'])
+          && textLen(nd().label, 1, 60) && nd().enabled is bool
+          && nd().route in ['owner','principal','both']
+          && nd().threshold is int && nd().threshold >= 0 && nd().threshold <= 100000000
+          && nd().hours is int && nd().hours >= 0 && nd().hours <= 720
+          && (nd().route == 'principal' || (nd().threshold == 0 && nd().hours == 0));
+      }
+      match /flowTickets/{ticket} {
+        function validStart(d) {
+          let config = sg('customFlows', d.flow).data;
+          return d.keys().hasOnly(['flow','label','route','details','author','name','stage','created','amount','hours'])
+            && config.enabled == true && d.label == config.label && d.amount is int && d.amount >= 0 && d.amount <= 100000000
+            && d.route == (config.threshold > 0 && d.amount >= config.threshold ? 'both' : config.route)
+            && d.hours == (d.route == 'principal' ? config.hours : 0)
+            && d.author == me() && textLen(d.name,1,60) && textLen(d.details,1,300)
+            && d.created == request.time && d.stage == (d.route == 'owner' ? 'owner' : 'principal');
+        }
+        function decision(role, next, who, when, note) {
+          return (od().stage == role || (role == 'owner' && od().stage == 'principal'
+              && od().route == 'principal' && od().hours > 0
+              && request.time >= od().created + duration.value(od().hours, 'h')))
+            && od().author != me()
+            && nd().diff(od()).affectedKeys().hasOnly(['stage',who,when,note])
+            && nd()[who] == me() && nd()[when] == request.time
+            && nd().stage in [next,'rejected']
+            && textLen(nd()[note],1,200);
+        }
+        allow read: if !schoolSuspended(schoolId) && (isStaffViewer(schoolId) || (isActiveTeacher() && od().author == me()));
+        allow create: if isActiveTeacher() && !schoolSuspended(schoolId) && id30(ticket)
+          && id30(nd().flow) && validStart(nd());
+        allow update: if (isActivePrincipal(schoolId) && decision('principal', od().route == 'both' ? 'owner' : 'approved','principalBy','principalAt','principalNote'))
+          || (isSchoolOwner(schoolId) && od().get('principalBy','') != me()
+            && decision('owner','approved','ownerBy','ownerAt','ownerNote'));
+      }
       match /approvalRequests/{docId} {
         allow get, list: if (isStaffViewer(schoolId) || od().requestedBy == me());
         allow create: if (isActiveTeacher() || isActivePrincipal(schoolId))

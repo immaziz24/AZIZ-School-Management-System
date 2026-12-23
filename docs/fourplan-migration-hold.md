@@ -1,0 +1,2 @@
+# Production migration (stays blocked)
+The production migration switch (`platformConfig/migration.productionApproved`) is OFF and must stay OFF until the owner approves in writing. Steps before approval: (1) run the migration preview (dry run, read only) and read the result; (2) take and test-restore a Firestore backup; (3) staging dummy-school test passed; (4) owner decision recorded. Claude will not switch it on.
