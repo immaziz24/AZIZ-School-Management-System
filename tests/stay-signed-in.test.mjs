@@ -1,0 +1,20 @@
+// Owner's rule (23 Dec 2026): nobody is signed out automatically. Only the person (or "Sign out everywhere" / a device sign-out) ends a session.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { AUTO_SIGN_OUT } from '../public/session-policy-logic.mjs';
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+test('no automatic sign-out: switch off, check() stops before any timer rule, no idle timers anywhere', () => {
+  assert.equal(AUTO_SIGN_OUT, false);
+  const policy = read('public/session-policy.mjs');
+  assert.match(policy, /function check\(\) \{\n\s+if \(!AUTO_SIGN_OUT\) \{[^\n]*return; \}/, 'the idle / time-limit / browser-closed check returns at once');
+  assert.match(policy, /export function rememberBox\(\) \{\n\s+if \(!AUTO_SIGN_OUT\)/, 'no "keep me signed in" box: everyone stays signed in');
+  assert.ok(policy.includes("session-policy-logic.mjs?v=sp-2"));
+  assert.match(read('public/sign-in.mjs'), /const IDLE_MINUTES = 0;/);
+  assert.match(read('public/session-guard.mjs'), /const IDLE_MINUTES = 0;/);
+  for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.ok(read(p).includes('session-policy.mjs?v=sp-2'), p);
+  assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-150-stay/g) || []).length, 2);
+  for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-7-stay'), p);
+  // Manual and remote sign-out still work.
+  assert.ok(policy.includes("callable('authSignOutEverywhere')") && policy.includes("out('revoked')"));
+});
