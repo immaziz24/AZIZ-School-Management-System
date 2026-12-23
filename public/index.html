@@ -15,6 +15,34 @@
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
   <link rel="modulepreload" href="./ui.mjs?v=batch-96"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-148"><link rel="modulepreload" href="./platform.mjs?v=batch-111"><link rel="modulepreload" href="./firebase-client.mjs">
+<style>
+/* School sign-in shares the coaching layout. Keep all dashboard styles intact. */
+body:not(.signed-in){background:#080b15;color:#a5b1c6}
+body:not(.signed-in)::before,body:not(.signed-in)::after{display:none}
+body:not(.signed-in) main{width:min(428px,calc(100% - 40px));margin:0 auto;padding:clamp(40px,10vh,88px) 0 70px;border:0;background:none;box-shadow:none;border-radius:0;display:flex;flex-direction:column}
+body:not(.signed-in) main>h1{display:none}
+body:not(.signed-in) main>p{text-align:left;line-height:1.6}
+.login-heading,.login-return{display:none}
+body:not(.signed-in) .login-heading{display:block;font:700 2rem/1.25 Georgia,serif;margin:0 0 22px;color:#f6f1e4}
+body:not(.signed-in) #firebase-status{margin:0 0 18px;color:#a5b1c6}
+body:not(.signed-in) main>p:not([role]){order:3;margin:16px 0 0}
+body:not(.signed-in) main>p.login-return{display:block;order:4}
+body:not(.signed-in) main>p a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+body:not(.signed-in) #lang-select{width:auto;display:inline-block;margin-left:8px}
+#sign-in label{font:400 .9rem/1.55 Inter,system-ui,sans-serif;color:#a5b1c6}
+#sign-in input:not([type=checkbox]){width:100%;min-height:47px;margin-top:6px;border:1px solid #323329;background:#080b15;border-radius:12px;color:#f6f1e4;font-size:1rem}
+#sign-in .pw-wrap{margin-top:6px}
+#sign-in .pw-wrap input:not([type=checkbox]){margin-top:0}
+#sign-in #keep-signed-in{width:15px;height:15px;min-height:0;flex:none;margin:0;accent-color:#e6c36a}
+#sign-in button:not(.pw-eye){font:400 1rem/1.4 Inter,system-ui,sans-serif;min-height:44px;padding:10px 17px;border-radius:999px;box-shadow:none;background:transparent;color:#f6f1e4;border:1px solid #36362d;transform:none}
+#sign-in button[type=submit]{display:block;width:auto;margin:27px 0 0;background:linear-gradient(115deg,#c99b3c,#f7e2a0 52%,#caa447);color:#100f0b;font-weight:600;border:0}
+#sign-in button:not(.pw-eye):hover{border-color:#e7c676;background-color:#211e18}
+#sign-in #forgot-password{width:auto;padding:0;min-height:40px;text-decoration:underline;color:#a5b1c6;background:none;border:0;text-underline-offset:3px}
+#sign-in p:has(#forgot-password){margin:10px 0 0}
+#sign-in :is(input,button):focus-visible{outline:2px solid #e7c676;outline-offset:3px}
+body:not(.signed-in) #signup{margin:12px 0 0;background:none;border:0;box-shadow:none;padding:0}
+body:not(.signed-in) #signup>summary{font:400 1rem/1.6 Inter,system-ui,sans-serif;color:#a5b1c6;text-decoration:underline;padding:0}
+</style>
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite"><i></i><span>Loading your school.</span></div>
@@ -23,6 +51,8 @@
     <p><a href="./school.html">View the public school website</a></p>
     <p id="all-accounts-note" style="font-size:.9rem;opacity:.85">Tuition teachers and coaching centres sign in here. Schools sign in on their own school website. New tuition teacher or coaching centre? <a href="/register">Register free</a>.</p>
     <p><label>Language <select id="lang-select"><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label></p>
+    <h2 class="login-heading">Sign in</h2>
+    <p class="login-return"><a href="/">&#8592; Back to home</a></p>
     <p id="firebase-status" role="status">Loading sign-in.</p>
     <form id="sign-in" hidden>
       <p><label>Email or login ID <input name="email" type="text" inputmode="email" autocapitalize="none" autocomplete="username" required></label></p>
@@ -2422,6 +2452,11 @@
     }
     try {
       await import('./sign-in.mjs?v=batch-148');
+      const loginForm = document.getElementById('sign-in');
+      const keep = loginForm.querySelector('#keep-signed-in')?.closest('label');
+      if (keep) loginForm.querySelector('button[type=submit]').before(keep);
+      const recovery = loginForm.querySelector('#forgot-password')?.closest('p');
+      if (recovery) loginForm.append(recovery);
       await import('./platform.mjs?v=batch-111');
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
