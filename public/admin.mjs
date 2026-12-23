@@ -1,3 +1,4 @@
+import { confirmWorkspace } from './session-core.mjs?v=ws3';
 // Super Admin page (Batch 76, Mark 1). Platform administrators only: the database rules decide who may read or write, not this file.
 // Every change writes a permanent entry to platformAudit in the same batch.
 import { app } from './firebase-client.mjs';
@@ -2476,6 +2477,8 @@ onAuthStateChanged(auth, async (user) => {
     $('gate').replaceChildren(h('div', { style: 'text-align:center' }, h('h2', {}, revoked ? 'Access revoked' : 'Super admin only'), h('p', { class: 'muted' }, revoked ? 'Your staff access has been revoked.' : 'This account is not a platform administrator or staff member. If you were invited, sign in with the email address that received the invitation (it must be verified).'), h('a', { href: '/app' }, 'Go to the school app')));
     return;
   }
+  if (auth.currentUser?.uid !== user.uid) return;
+  confirmWorkspace(user.uid, '/admin');
   S.user = user; S.role = role; S.staff = staffData;
   try { const lc = localeDoc; if (lc && lc.exists()) LOCALE = { ...LOCALE, ...Object.fromEntries(['currency', 'timezone', 'dateFormat'].filter((k) => typeof lc.data()[k] === 'string').map((k) => [k, lc.data()[k]])) }; } catch { /* keep the defaults */ }
   $('who').textContent = user.email || user.uid;

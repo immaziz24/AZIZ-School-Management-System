@@ -1,3 +1,4 @@
+import { confirmWorkspace } from './session-core.mjs?v=ws3';
 import {
   getAuth,
   onAuthStateChanged,
@@ -11592,6 +11593,9 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && membership.data().mustChange === true) {
       const changed = await forcePasswordChange(user, doc(schoolRef, 'members', user.uid), updateDoc);
       if (!changed) { status.hidden = true; schoolStatus.textContent = 'You must choose a new password to continue. Sign in again.'; return; }
+    }
+    if (request === schoolRequest && auth.currentUser?.uid === user.uid && membership.data()?.active === true) {
+      confirmWorkspace(user.uid, '/app', new URLSearchParams(location.search).get('school') || '');
     }
     if (membership.data()?.active && ['owner','principal','teacher'].includes(viewerRole)) {
       const target = document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;

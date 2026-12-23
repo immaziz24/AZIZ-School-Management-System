@@ -1,3 +1,4 @@
+import { confirmWorkspace } from './session-core.mjs?v=ws3';
 // Tuition and coaching dashboard shell (Phase 1). It finds which institution this account may open, shows the right portal and
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
@@ -221,8 +222,10 @@ onAuthStateChanged(auth, async (user) => {
     if (!list.length) { root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'No account found'), h('p', {}, 'This email has no tuition or coaching account yet.'), h('a', { class: 'btn', href: '/register' }, 'Register free'), ' ', h('button', { onclick: () => signOut(auth) }, 'Sign out'), h('p', {}, h('a', { href: '/' }, '← Back to home')))); return; }
     const match = list.findIndex((x) => x.type === pathType);
     if (match < 0) { location.replace('/' + list[0].type); return; }
+    if (auth.currentUser?.uid !== user.uid) return;
     chosen = match;
     if (list[chosen].status !== 'active') { restricted(list[chosen]); return; }
+    confirmWorkspace(user.uid, '/' + pathType);
     render();
   } catch { root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Could not load'), h('p', {}, 'Check the internet and try again.'), h('button', { onclick: () => location.reload() }, 'Reload'))); }
 });

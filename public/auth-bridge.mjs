@@ -1,10 +1,11 @@
 // Public pages (home, pricing, features and others). Anonymous visitors download nothing extra:
 // Firebase loads only when a saved sign-in exists in this browser.
 // 001 shared session check, 002 home to dashboard, 004 back button, 005 other-tab sign-in and sign-out, 007 signed-in navigation.
-import { decideRedirect, workspaceTarget } from './session-logic.mjs';
-import { savedUserExists, loadAuth, readWorkspace, forgetWorkspace } from './session-core.mjs';
+import { decideRedirect, workspaceTarget } from './session-logic.mjs?v=ws3';
+import { savedUserExists, loadAuth, readWorkspace, forgetWorkspace } from './session-core.mjs?v=ws3';
 let state = 'unknown'; let running = false;
-const target = () => workspaceTarget(readWorkspace());
+let account = null;
+const target = () => workspaceTarget(readWorkspace(account?.uid));
 function relabel(signedIn) {
   for (const a of document.querySelectorAll('a[href="/app"], a[data-aziz-dash]')) {
     const text = (a.textContent || '').trim();
@@ -23,11 +24,11 @@ async function check() {
   if (running) return; running = true;
   try {
     const saved = await savedUserExists(); let user = false;
-    if (saved) { try { const { auth } = await loadAuth(); user = !!auth.currentUser; } catch { user = false; } }
-    const was = state; state = user ? 'in' : 'out';
-    if (!user && was !== 'out') forgetWorkspace();
+    if (saved) { try { const { auth } = await loadAuth(); account = auth.currentUser; user = !!account; } catch { user = false; } }
+    state = user ? 'in' : 'out';
+    if (!user) account = null;
     relabel(user);
-    const d = decideRedirect({ path: location.pathname, search: location.search, hash: location.hash, referrer: document.referrer, origin: location.origin, signedIn: user, saved: readWorkspace() });
+    const d = decideRedirect({ path: location.pathname, search: location.search, hash: location.hash, referrer: document.referrer, origin: location.origin, signedIn: user, saved: readWorkspace(account?.uid) });
     if (d.go) location.replace(d.to); // replace, so the back button does not return to this page and loop
   } finally { running = false; }
 }
