@@ -31,7 +31,7 @@ export function reminder(rows,role,uid,now) {
   return pending ? pending+' awaiting your decision'+(late?' | '+late+' overdue':'') : '';
 }
 
-export function mount(root,db,school,user,role,current) {
+export function mount(root,db,school,user,role,current,rulesRoot=null) {
   const {collection,doc,getDocsFromServer,query,where,setDoc,updateDoc,serverTimestamp}=db;
   const flows=collection(school,'customFlows'), tickets=collection(school,'flowTickets');
   const add=(parent,tag,label='')=>{
@@ -48,7 +48,7 @@ export function mount(root,db,school,user,role,current) {
       busy=true;
       b.disabled=true;
       try { if(await fn()!==false) await refresh(); }
-      catch { status.textContent='Could not save. Refresh to check the current approval stage.'; }
+      catch { status.textContent='Could not save. Refresh to check the current approval stage.'; if(rulesBox) rulesStatus.textContent=status.textContent; }
       finally { busy=false; b.disabled=false; }
     };
   };
@@ -81,6 +81,12 @@ export function mount(root,db,school,user,role,current) {
     box.stopReminders=()=>{stopped=true;clearTimeout(timer);unsubscribe();};
   }
   const status=add(box,'p'), body=add(box,'div');
+  const rulesBox=role==='owner' && rulesRoot ? add(rulesRoot,'section') : null;
+  if(rulesBox) { add(rulesBox,'h3','Configure approval workflows'); }
+  const rulesStatus=rulesBox?add(rulesBox,'p'):status;
+  rulesStatus.setAttribute('role','status');
+  const rulesBody=rulesBox?add(rulesBox,'div'):body;
+  if(rulesBox) button(rulesBox,'Refresh rules',()=>true);
   status.setAttribute('role','status');
   button(box,'Refresh',()=>true);
   function input(parent,label,max) {
@@ -88,33 +94,34 @@ export function mount(root,db,school,user,role,current) {
     field.maxLength=max;
     return field;
   }
-  function number(label,max) {
-    const el=input(body,label,10);
+  function number(label,max,parent=body) {
+    const el=input(parent,label,10);
     Object.assign(el,{type:'number',min:'0',max:String(max),step:'1',value:'0',required:true});
     return el;
   }
   async function refresh(){
     status.textContent='Loading approvals…';
     body.replaceChildren();
+    if(rulesBox) { rulesBody.replaceChildren(); rulesStatus.textContent='Loading rules…'; }
     try {
       const [configs,rows]=await Promise.all([getDocsFromServer(flows),
         getDocsFromServer(role==='teacher'?query(tickets,where('author','==',user.uid)):tickets)]);
       if(!current()) return;
       if(role==='owner'){
-        const type=add(add(body,'label','Workflow type'),'select');
+        const type=add(add(rulesBody,'label','Workflow type'),'select');
         for(const label of workflowTypes) add(type,'option',label).value=label;
         type.value='Custom approval request';
-        const title=input(body,'Workflow name',60);
+        const title=input(rulesBody,'Workflow name',60);
         type.onchange=()=>{title.value=type.value==='Custom approval request'?'':type.value;};
-        add(body,'p','These workflows route staff-submitted requests for review. Approval does not automatically change fees, marks, attendance or other source records. Use financial Approval Rules for automatic expense and purchase-order holds.');
-        const route=add(add(body,'label','Approval order'),'select');
+        add(rulesBody,'p','These workflows route staff-submitted requests for review. Approval does not automatically change fees, marks, attendance or other source records. Use financial Approval Rules for automatic expense and purchase-order holds.');
+        const route=add(add(rulesBody,'label','Approval order'),'select');
         for(const [key,name] of routes) add(route,'option',name).value=key;
-        const limit=number('Require both from INR (0 disables)',100000000);
-        const delay=number('Allow owner review after hours (0 disables)',720);
+        const limit=number('Require both from INR (0 disables)',100000000,rulesBody);
+        const delay=number('Allow owner review after hours (0 disables)',720,rulesBody);
         route.onchange=()=>{for(const field of [limit,delay]) field.parentElement.hidden=route.value!=='principal';};
         route.onchange();
-        button(body,'Create workflow',()=>{
-          if(!title.value.trim()){status.textContent='Enter a workflow name.';return false;}
+        button(rulesBody,'Create workflow',()=>{
+          if(!title.value.trim()){rulesStatus.textContent='Enter a workflow name.';return false;}
           const conditional=route.value==='principal';
           if(conditional && (!limit.reportValidity() || !delay.reportValidity())) return false;
           return setDoc(doc(flows),{label:title.value.trim(),route:route.value,enabled:true,
@@ -123,7 +130,7 @@ export function mount(root,db,school,user,role,current) {
       }
       const enabled=configs.docs.filter(d=>d.data().enabled);
       if(role==='owner') for(const d of configs.docs){
-        const f=d.data(), line=add(body,'p',f.label+' · '+describe(f)+' ');
+        const f=d.data(), line=add(rulesBody,'p',f.label+' · '+describe(f)+' ');
         button(line,f.enabled?'Pause':'Resume',()=>updateDoc(d.ref,{enabled:!f.enabled}));
       }
       if(role==='teacher' && enabled.length){
@@ -163,7 +170,9 @@ export function mount(root,db,school,user,role,current) {
         });
       }
       status.textContent=enabled.length+' active workflows · '+rows.size+' requests';
-    } catch {status.textContent='Could not load approvals. Try Refresh.';}
+      if(rulesBox) rulesStatus.textContent=workflowTypes.length+' available types · '+enabled.length+' active rules · '+(configs.size-enabled.length)+' paused rules';
+    } catch {status.textContent='Could not load approvals. Try Refresh.'; if(rulesBox) rulesStatus.textContent=status.textContent;}
   }
+  if(rulesBox) { busy=true; refresh().finally(()=>{busy=false;}); }
   box.ontoggle=()=>{if(box.open && !busy){busy=true;refresh().finally(()=>{busy=false;});}};
 }
