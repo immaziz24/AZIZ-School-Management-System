@@ -11015,3 +11015,12 @@ async function recordLogin04(request, scope, out) { // a passkey or email-code s
 }
 exports.authHistoryMine = onCall(authOpts03, async (request) => authAudit04.mine({ auth: request.auth }));
 exports.authAuditReport = onCall(authOpts03, async (request) => { const d = request.data || {}; if (d.scope === 'platform') await requirePlatformAdmin(request); return authAudit04.report({ auth: request.auth, scope: d.scope, schoolId: d.schoolId, tenantId: d.tenantId, days: d.days }); });
+
+// Feature 156: email the next approver when a custom workflow request moves to their step, and the sender when it is decided.
+const flowNotify156 = require('./flow-notify').makeFlowNotifier({ db, getAuth, sendEmail, logger });
+exports.emailOnFlowTicket = onDocumentWritten({ document: 'schools/{schoolId}/flowTickets/{ticketId}', memory: '256MiB', timeoutSeconds: 60 }, async (event) => {
+  const before = event.data?.before?.exists ? event.data.before.data() : null;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  const result = await flowNotify156(event.params.schoolId, before, after);
+  if (result.sent) logger.info('Workflow emails', { school: event.params.schoolId, ...result });
+});

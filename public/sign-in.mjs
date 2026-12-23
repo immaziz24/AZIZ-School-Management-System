@@ -11213,6 +11213,7 @@ for (const eventName of ['click', 'keydown', 'pointerdown', 'touchstart', 'scrol
 onAuthStateChanged(auth, async (user) => {
   const request = ++schoolRequest;
   document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
+  { const flowHome = document.getElementById('custom-workflows-home'); if (flowHome) flowHome.hidden = true; }
   teacherMarks = undefined;
   teacherAttendance = undefined;
   attToken += 1;
@@ -11597,11 +11598,18 @@ onAuthStateChanged(auth, async (user) => {
     if (request === schoolRequest && auth.currentUser?.uid === user.uid && membership.data()?.active === true) {
       confirmWorkspace(user.uid, '/app', new URLSearchParams(location.search).get('school') || '');
     }
-    if (membership.data()?.active && ['owner','principal','teacher'].includes(viewerRole)) {
-      const target = document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;
+    // Feature 156: custom approval workflows. Owner, principal and teacher use their Approvals/Requests screens;
+    // the fee office, office staff and non-teaching staff get their own box at the top of the page.
+    const flowHome = document.getElementById('custom-workflows-home');
+    if (flowHome) flowHome.hidden = true;
+    if (membership.data()?.active && ['owner','principal','teacher','accountant','office','staff'].includes(viewerRole)) {
+      const homeRole = ['accountant','office','staff'].includes(viewerRole);
+      const target = homeRole ? flowHome : document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;
       const current = () => request === schoolRequest;
-      if (target) import('./custom-workflows.mjs?v=rules-split-1').then(({mount}) => {
-        if (current()) mount(target,firestoreTools,schoolRef,user,viewerRole,current,document.getElementById('workflowrules'));
+      if (target) import('./custom-workflows.mjs?v=flow-builder-2').then(({mount}) => {
+        if (!current()) return;
+        if (homeRole) target.hidden = false;
+        mount(target,firestoreTools,schoolRef,user,viewerRole,current,document.getElementById('workflowrules'));
       }).catch(() => { if (current()) schoolStatus.textContent = 'Custom workflows unavailable.'; });
     }
     // AZIZ One: the school's ID for the owner, a teacher's own ID for a teacher (ECO019, ECO025).
