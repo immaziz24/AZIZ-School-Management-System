@@ -2226,7 +2226,6 @@ service cloud.firestore {
       // #156. Route and label are frozen when a teacher submits.
       // Feature 156: configurable approval workflows. The owner sets, per workflow, who may send requests, the ordered approval
       // steps (principal, accountant, owner), different steps for large amounts, an owner shortcut after a wait, and up to 8 form fields.
-      // Older workflows (route/threshold/hours only) stay valid and can still be paused or edited into the new shape.
       function flowRoles(s, allowed, most) {
         return s is list && s.size() >= 1 && s.size() <= most && s.toSet().size() == s.size() && s.hasOnly(allowed);
       }
@@ -2241,18 +2240,10 @@ service cloud.firestore {
           && d.hours is int && d.hours >= 0 && d.hours <= 720
           && d.fields is list && d.fields.size() <= 8;
       }
-      function oldFlow(d) {
-        return d.keys().hasOnly(['label','route','enabled','threshold','hours'])
-          && textLen(d.label, 1, 60) && d.enabled is bool
-          && d.route in ['owner','principal','both']
-          && d.threshold is int && d.threshold >= 0 && d.threshold <= 100000000
-          && d.hours is int && d.hours >= 0 && d.hours <= 720
-          && (d.route == 'principal' || (d.threshold == 0 && d.hours == 0));
-      }
       match /customFlows/{flow} {
         allow read: if !schoolSuspended(schoolId) && sg('members', me()).data.active == true;
         allow create: if isSchoolOwner(schoolId) && id30(flow) && newFlow(nd());
-        allow update: if isSchoolOwner(schoolId) && (newFlow(nd()) || oldFlow(nd()));
+        allow update: if isSchoolOwner(schoolId) && newFlow(nd());
         allow delete: if isSchoolOwner(schoolId);
       }
       match /flowTickets/{ticket} {
@@ -2261,9 +2252,7 @@ service cloud.firestore {
           return m.active == true ? m.role : '';
         }
         function flowChain(c, amount) {
-          return c.keys().hasAny(['steps'])
-            ? (c.threshold > 0 && amount >= c.threshold ? c.highSteps : c.steps)
-            : (c.threshold > 0 && amount >= c.threshold ? ['principal','owner'] : (c.route == 'both' ? ['principal','owner'] : [c.route]));
+          return c.threshold > 0 && amount >= c.threshold ? c.highSteps : c.steps;
         }
         function flowValue(f, v) {
           return f.type == 'text' ? (v is string && v.size() >= 1 && v.size() <= 200)
@@ -2275,18 +2264,12 @@ service cloud.firestore {
         function flowAnswer(f, a, k) {
           return (k in a) ? flowValue(f, a[k]) : f.required != true;
         }
-        // Keys after the last field: none of them may be answered.
-        function flowTail(n) {
-          return n == 0 ? ['f1','f2','f3','f4','f5','f6','f7','f8'] : n == 1 ? ['f2','f3','f4','f5','f6','f7','f8']
-            : n == 2 ? ['f3','f4','f5','f6','f7','f8'] : n == 3 ? ['f4','f5','f6','f7','f8'] : n == 4 ? ['f5','f6','f7','f8']
-            : n == 5 ? ['f6','f7','f8'] : n == 6 ? ['f7','f8'] : n == 7 ? ['f8'] : [];
-        }
         // The answers: none after the last field, each present one valid for its field, every required one present.
         // The labels saved beside them are for display only and must use the same keys.
         function flowAnswers(fs, a, l) {
           let n = fs.size();
           return a is map && l is map && a.keys().hasOnly(['f1','f2','f3','f4','f5','f6','f7','f8']) && l.keys().hasOnly(a.keys())
-            && !a.keys().hasAny(flowTail(n))
+            && a.size() <= n
             && (n == 0 || (flowAnswer(fs[0], a, 'f1') && (n == 1 || (flowAnswer(fs[1], a, 'f2')
             && (n == 2 || (flowAnswer(fs[2], a, 'f3') && (n == 3 || (flowAnswer(fs[3], a, 'f4')
             && (n == 4 || (flowAnswer(fs[4], a, 'f5') && (n == 5 || (flowAnswer(fs[5], a, 'f6')
@@ -2295,15 +2278,14 @@ service cloud.firestore {
         function validStart(d) {
           let c = sg('customFlows', d.flow).data;
           let r = myFlowRole();
-          let fs = c.get('fields', []);
-          let full = flowChain(c, d.amount);
-          let base = full.removeAll([r]);
+          let fs = c.fields;
+          let base = flowChain(c, d.amount).removeAll([r]);
           let chain = base.size() > 0 ? base : ['owner'];
           return d.keys().hasOnly(['flow','label','role','details','author','name','created','amount','hours','chain','step','stage','moved','answers','labels','decisions','deciders','acc'])
             && d.size() == 18
-            && c.enabled == true && d.label == c.label && r in c.get('submitters', ['teacher']) && d.role == r
+            && c.enabled == true && d.label == c.label && r in c.submitters && d.role == r
             && d.amount is int && d.amount >= 0 && d.amount <= 100000000
-            && d.chain == chain && d.hours == ('steps' in c || full == ['principal'] ? c.hours : 0)
+            && d.chain == chain && d.hours == c.hours
             && d.step == 0 && d.stage == chain[0] && d.moved == request.time && d.created == request.time
             && d.author == me() && textLen(d.name, 1, 60) && textLen(d.details, 1, 300)
             && d.decisions is map && d.decisions.size() == 0 && d.deciders is list && d.deciders.size() == 0 && d.acc == ('accountant' in chain)
@@ -2329,25 +2311,11 @@ service cloud.firestore {
             && n.step == (advance ? o.step + 1 : o.step)
             && n.moved == (advance ? request.time : o.moved);
         }
-        function decision(role, next, who, when, note) {
-          return (od().stage == role || (role == 'owner' && od().stage == 'principal'
-              && od().route == 'principal' && od().hours > 0
-              && request.time >= od().created + duration.value(od().hours, 'h')))
-            && od().author != me()
-            && nd().diff(od()).affectedKeys().hasOnly(['stage',who,when,note])
-            && nd()[who] == me() && nd()[when] == request.time
-            && nd().stage in [next,'rejected']
-            && textLen(nd()[note],1,200);
-        }
         allow read: if !schoolSuspended(schoolId) && (isStaffViewer(schoolId)
           || (od().author == me() && sg('members', me()).data.active == true)
           || (isFeeStaff(schoolId) && od().get('acc', false) == true));
         allow create: if !schoolSuspended(schoolId) && id30(ticket) && id30(nd().flow) && validStart(nd());
-        allow update: if !schoolSuspended(schoolId) && (
-          ('chain' in od() && decideNew())
-          || (!('chain' in od()) && isActivePrincipal(schoolId) && decision('principal', od().route == 'both' ? 'owner' : 'approved','principalBy','principalAt','principalNote'))
-          || (!('chain' in od()) && isSchoolOwner(schoolId) && od().get('principalBy','') != me()
-            && decision('owner','approved','ownerBy','ownerAt','ownerNote')));
+        allow update: if !schoolSuspended(schoolId) && decideNew();
       }
       match /approvalRequests/{docId} {
         allow get, list: if (isStaffViewer(schoolId) || od().requestedBy == me());

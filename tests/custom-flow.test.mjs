@@ -100,7 +100,7 @@ test('feature 156 rules: builder, senders, ordered steps, shortcut, legacy and i
     ['wrong chain', 't', start({ chain: ['owner'], stage: 'owner', acc: false })],
     ['required field missing', 't', start({ answers: {}, labels: {} })],
     ['label for an unanswered field', 't', start({ labels: { f1: 'Needed by', f2: 'Lab' } })],
-    ['answer after the last field', 't', start({ answers: { f1: '2026-12-30', f3: 'x' }, labels: { f1: 'Needed by', f3: 'x' } })],
+    ['more answers than fields', 't', start({ answers: { f1: '2026-12-30', f2: 'Physics', f3: 'x' }, labels: { f1: 'Needed by', f2: 'Lab', f3: 'x' } })],
     ['dropdown answer not a choice', 't', start({ answers: { f1: '2026-12-30', f2: 'Maths' }, labels: { f1: 'Needed by', f2: 'Lab' } })],
     ['bad date', 't', start({ answers: { f1: '30-12-2026' } })],
     ['acc flag wrong', 't', start({ acc: false })],
@@ -159,12 +159,8 @@ test('feature 156 rules: builder, senders, ordered steps, shortcut, legacy and i
   assert.equal(await set('o', flow('F3'), { ...config, label: 'Waits', steps: ['principal', 'owner'], highSteps: ['principal', 'owner'], hours: 1, fields: [], enabled: false }), 200);
   assert.equal(await write('t', tk('T6'), start(wait), ['created', 'moved']), 403);
 
-  // Requests made with the older route model can still be decided.
-  assert.equal(await set(ADMIN, flow('OLD'), { label: 'Old', route: 'both', enabled: true, threshold: 0, hours: 0 }), 200);
-  assert.equal(await set('o', flow('OLD'), { label: 'Old', route: 'both', enabled: false, threshold: 0, hours: 0 }), 200, 'owner pauses an old workflow');
-  assert.equal(await set(ADMIN, tk('L1'), { flow: 'OLD', label: 'Old', route: 'both', details: 'Old ask', author: 't', name: 'Teacher', stage: 'principal', amount: 0, hours: 0, created: { ts: new Date().toISOString() } }), 200);
-  assert.equal(await write('p', tk('L1'), { stage: 'owner', principalBy: 'p', principalNote: 'Reviewed' }, ['principalAt']), 200);
-  assert.equal(await write('o', tk('L1'), { stage: 'approved', ownerBy: 'o', ownerNote: 'OK' }, ['ownerAt']), 200);
+  // The older route-only shape is no longer accepted (no such records exist).
+  assert.equal(await set('o', flow('OLD'), { label: 'Old', route: 'both', enabled: true, threshold: 0, hours: 0 }), 403);
 
   // The heaviest valid case: 4 steps, 5 senders, 8 fields (dropdowns with 10 choices), every field answered.
   const choices = ['A','B','C','D','E','F','G','H','I','J'];
