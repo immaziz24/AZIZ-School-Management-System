@@ -11046,3 +11046,58 @@ exports.planInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (reque
 exports.planPaySweep = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async () => {
   const r = await planPay.sweep(Date.now()); if (r.paid || r.expired) logger.info('Invoice order sweep', r);
 });
+
+// Feature 097 part 2: each school / coaching centre / tuition teacher collects student fees in its OWN Razorpay account. See fee-gateway.js.
+// Keys live encrypted in payGateways (server only). FEE_GATEWAY_KEY (Secret Manager) is the 64-hex-character key that encrypts them.
+const FEE_GATEWAY_KEY = defineSecret('FEE_GATEWAY_KEY');
+// A coaching / tuition fee paid online: posted exactly like a payment the owner records, with the usual receipt and its QR check.
+// The payment id is made from the Razorpay payment id, so the same money can never post twice.
+async function postOnlineInstitutionPayment({ tenantId, studentId, amountPaise, razorpayPaymentId, orderId }) {
+  const ref = db.doc('institutions/' + tenantId);
+  const ctx = { uid: 'online', tenantId, ref, col: (n) => db.collection('institutions/' + tenantId + '/' + n), doc: (p) => db.doc('institutions/' + tenantId + '/' + p) };
+  const paymentId = 'P-' + nodeCrypto.createHash('sha256').update(tenantId + ':rzp:' + razorpayPaymentId).digest('hex').slice(0, 20).toUpperCase();
+  const payRef = ctx.doc('payments/' + paymentId); const batchName = await batchNameOf(ctx, studentId); const day = todayIST();
+  const details = { description: 'Paid online (Razorpay)', reference: razorpayPaymentId };
+  const p = { amountPaise, method: 'other', paidOn: day, note: 'Paid online by the parent', reference: razorpayPaymentId, details, refKey: 'rzp:' + razorpayPaymentId };
+  const out = await db.runTransaction(async (tx) => {
+    const [inst, pay, student, chargesSnap, rs, studio] = await Promise.all([tx.get(ref), tx.get(payRef), tx.get(ctx.doc('students/' + studentId)), tx.get(ctx.col('feeCharges').where('studentId', '==', studentId).limit(200)),
+      tx.get(ctx.doc('config/receiptSettings')), tx.get(ctx.doc('config/studio'))]);
+    if (pay.exists) return { receiptNo: pay.data().receiptNo || '' };
+    if (!student.exists) throw new HttpsError('not-found', 'Unknown student.');
+    const charges = chargesSnap.docs.map((d) => ({ id: d.id, ...d.data() })); const now = Timestamp.now();
+    const r = postTuitionPayment(tx, ctx, { inst, student, charges, p: { ...p, paymentId }, target: '', batchName, now, rs, studio });
+    tx.create(payRef, { studentId, amountPaise, method: 'other', paidOn: day, receivedOn: day, note: p.note, reference: razorpayPaymentId, details, refKey: p.refKey, target: '', recordedBy: 'online', createdAt: now,
+      advancePaise: r.advancePaise, allocations: r.allocations, receiptNo: r.receiptNo, status: 'posted', gateway: { orderId, paymentId: razorpayPaymentId } });
+    audit(tx, ctx, 'payment-online', { paymentId, studentId, receiptNo: r.receiptNo, amountPaise, method: 'online' });
+    return { receiptNo: r.receiptNo };
+  });
+  let verifyToken = '';
+  try { if (out.receiptNo) verifyToken = String(((await ctx.doc('receipts/' + out.receiptNo).get()).data() || {}).verifyToken || ''); } catch { /* the receipt still stands */ }
+  return { ...out, verifyToken };
+}
+const feeGw = require('./fee-gateway').makeFeeGateway({
+  db, Timestamp, HttpsError, logger, masterKey: () => FEE_GATEWAY_KEY.value(), fetchFn: (...a) => fetch(...a), today: todayIST, newId: newEventId,
+  requireSchoolOwner: (request) => requireOwner(request), requireInstOwner: (request, data) => requireInstitution(request, data), postInstitutionPayment: postOnlineInstitutionPayment,
+});
+const gwOpts = { memory: '256MiB', timeoutSeconds: 60, secrets: [FEE_GATEWAY_KEY] };
+// School owner settings, and the same for coaching / tuition owners (their names start with "institution" so the fast gateway can reach them).
+exports.schoolFeeGatewayGet = onCall(gwOpts, (request) => feeGw.get(request));
+exports.schoolFeeGatewaySave = onCall(gwOpts, (request) => feeGw.save(request));
+exports.schoolFeeGatewayRemove = onCall(gwOpts, (request) => feeGw.remove(request));
+exports.schoolFeeGatewayReport = onCall(gwOpts, (request) => feeGw.report(request));
+exports.institutionFeeGatewayGet = onCall(gwOpts, (request) => feeGw.get(request));
+exports.institutionFeeGatewaySave = onCall(gwOpts, (request) => feeGw.save(request));
+exports.institutionFeeGatewayRemove = onCall(gwOpts, (request) => feeGw.remove(request));
+exports.institutionFeeGatewayReport = onCall(gwOpts, (request) => feeGw.report(request));
+exports.institutionFeeLinkCreate = onCall(gwOpts, (request) => feeGw.linkCreate(request));
+// Parent portal (schools).
+exports.schoolFeePayInfo = onCall(gwOpts, (request) => feeGw.schoolInfo(request));
+exports.schoolFeePayBegin = onCall(gwOpts, (request) => feeGw.schoolBegin(request));
+exports.schoolFeePayConfirm = onCall(gwOpts, (request) => feeGw.schoolConfirm(request));
+// Public payment link page /pay (coaching and tuition). No sign-in: the link's 192-bit code is the key.
+exports.feeLinkInfo = onCall(gwOpts, (request) => feeGw.linkInfo(request));
+exports.feeLinkBegin = onCall(gwOpts, (request) => feeGw.linkBegin(request));
+exports.feeLinkConfirm = onCall(gwOpts, (request) => feeGw.linkConfirm(request));
+exports.feeOrderSweep = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300, secrets: [FEE_GATEWAY_KEY] }, async () => {
+  const r = await feeGw.sweep(Date.now()); if (r.paid || r.expired) logger.info('Fee order sweep', r);
+});

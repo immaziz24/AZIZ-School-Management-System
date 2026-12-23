@@ -3719,7 +3719,7 @@ leaveRequestForm.addEventListener('submit', async (event) => {
 // Fees. The owner sets fee amounts per class for the active year and records payments. Payments
 // are never edited or deleted; a mistake is voided once. Whole rupees only.
 const rupees = (amount) => 'Rs ' + Number(amount).toLocaleString('en-IN');
-const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque' };
+const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)' };
 const feesSection = document.querySelector('#fees');
 const feesStatus = document.querySelector('#fees-status');
 const feeStructureList = document.querySelector('#fee-structure-list');
@@ -3819,7 +3819,9 @@ function renderFeeBalance() {
       tr.append(td);
     }
     const action = document.createElement('td');
-    if (payment.voided !== true) {
+    if (payment.method === 'online' && payment.voided !== true) {
+      action.textContent = 'Paid online - refund it in your Razorpay dashboard if needed';
+    } else if (payment.voided !== true) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = 'Void';
@@ -4018,6 +4020,9 @@ async function loadPortalFees(tools, request, studentId) {
         payment.voided === true ? 'Voided' : 'Paid']);
     }
     portalFeesStatus.textContent = placements.empty && payments.empty ? 'No fee records yet.' : '';
+    // Feature 097 part 2: pay online into the school's own Razorpay account (shown only when the school switched it on and something is due).
+    const payBox = document.querySelector('#portal-fee-pay');
+    if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-1').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
     renderPortalHome();
   } catch {
@@ -11214,6 +11219,7 @@ onAuthStateChanged(auth, async (user) => {
   const request = ++schoolRequest;
   document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
   { const flowHome = document.getElementById('custom-workflows-home'); if (flowHome) flowHome.hidden = true; }
+  for (const id of ['fee-online-settings', 'portal-fee-pay']) document.getElementById(id)?.replaceChildren();
   teacherMarks = undefined;
   teacherAttendance = undefined;
   attToken += 1;
@@ -11602,6 +11608,11 @@ onAuthStateChanged(auth, async (user) => {
     // the fee office, office staff and non-teaching staff get their own box at the top of the page.
     const flowHome = document.getElementById('custom-workflows-home');
     if (flowHome) flowHome.hidden = true;
+    // Feature 097 part 2: the owner connects the school's own Razorpay account on the Fees page.
+    if (membership.data()?.active === true && viewerRole === 'owner') {
+      const feeBox = document.getElementById('fee-online-settings');
+      if (feeBox) import('./fee-online.mjs?v=fo-1').then((m) => { if (request === schoolRequest) { feeBox.replaceChildren(); m.mountSchoolGateway(feeBox, { schoolId: SCHOOL_ID }); } }).catch(() => {});
+    }
     if (membership.data()?.active && ['owner','principal','teacher','accountant','office','staff'].includes(viewerRole)) {
       const homeRole = ['accountant','office','staff'].includes(viewerRole);
       const target = homeRole ? flowHome : document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;
