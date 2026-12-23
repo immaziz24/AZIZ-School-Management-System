@@ -9104,7 +9104,7 @@ exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secr
   if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
   if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); await entAlert08('webhook-mismatch', 'platform', 'a webhook call had a wrong signature').catch(() => {}); res.status(400).send('bad signature'); return; }
   let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
-  try { await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
+  try { if (!(await planPay.webhook(event))) await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
   catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
 });
 
@@ -11023,4 +11023,26 @@ exports.emailOnFlowTicket = onDocumentWritten({ document: 'schools/{schoolId}/fl
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const result = await flowNotify156(event.params.schoolId, before, after);
   if (result.sent) logger.info('Workflow emails', { school: event.params.schoolId, ...result });
+});
+
+// Feature 071/097 part 1: schools pay AZIZ online (setup fee + first cycle, and any due invoice) through AZIZ's Razorpay. See plan-pay.js.
+// Orders live in platformPayOrders (no browser rules). The page, the webhook and a 30-minute sweep all record a payment the same way.
+const planPay = require('./plan-pay').makePlanPayApi({
+  db, FieldValue, Timestamp, HttpsError, logger, rzp: rzpCall, keyId: () => RZP_KEY_ID.value(), keySecret: () => RZP_KEY_SECRET.value(),
+  today, addMonths, settle: ap.settle, entryId: ap.paymentEntryId, sendEmail,
+  afterStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); },
+  invoicePdf: async (schoolId, invoiceId) => {
+    const [school, inv, pay] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/invoices/' + invoiceId).get(), db.doc('platformConfig/payment').get()]);
+    if (!school.exists || !inv.exists) throw new HttpsError('not-found', 'Unknown invoice.');
+    const s = school.data(); const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, { id: inv.id, ...inv.data() }, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
+    return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', base64: buf.toString('base64') };
+  },
+});
+const payOpts = { memory: '256MiB', timeoutSeconds: 60, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] };
+exports.planPayInfo = onCall(payOpts, (request) => planPay.info(request));
+exports.planPayBegin = onCall(payOpts, (request) => planPay.begin(request));
+exports.planPayConfirm = onCall(payOpts, (request) => planPay.confirm(request));
+exports.planInvoicePdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => planPay.pdf(request));
+exports.planPaySweep = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async () => {
+  const r = await planPay.sweep(Date.now()); if (r.paid || r.expired) logger.info('Invoice order sweep', r);
 });
