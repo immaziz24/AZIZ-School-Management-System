@@ -10,6 +10,7 @@ export function workspaceTarget(saved, now = Date.now()) {
   const p = cleanPath(saved.p); if (!PORTALS.includes(p)) return '/app';
   if (!(now - Number(saved.at) <= MEMORY_DAYS * 86400000)) return '/app';
   const h = HASH_PORTALS.includes(p) && SAFE_HASH.test(String(saved.h || '')) ? String(saved.h) : '';
+  if (p === '/app' && typeof saved.school === 'string' && /^[a-z][a-z0-9-]{2,29}$/.test(saved.school)) return '/app?school=' + saved.school;
   return p + h;
 }
 // A signed-in visitor who opens the home page or the sign-in address goes to their workspace.

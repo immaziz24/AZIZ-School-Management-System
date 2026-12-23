@@ -1,5 +1,5 @@
 // Browser helpers shared by auth-bridge.mjs (public pages) and session-guard.mjs (dashboards).
-import { memoryRecord } from './session-logic.mjs';
+import { memoryRecord } from './session-logic.mjs?v=ws3';
 export const WS_KEY = 'aziz.lastWorkspace';
 // Is a signed-in person saved in this browser? Reads the same place Firebase saves it, without loading Firebase.
 export function savedUserExists() {
@@ -27,6 +27,24 @@ export async function loadAuth() {
   const auth = m.getAuth(app); if (auth.authStateReady) await auth.authStateReady();
   return { app, auth, m };
 }
-export const readWorkspace = () => { try { return JSON.parse(localStorage.getItem(WS_KEY) || 'null'); } catch { return null; } };
-export const forgetWorkspace = () => { try { localStorage.removeItem(WS_KEY); } catch { /* ignore */ } };
-export const rememberWorkspace = () => { try { const r = memoryRecord(location.pathname, location.hash); if (r) localStorage.setItem(WS_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
+
+const VERIFIED = 'aziz.verifiedWorkspace.v3';
+export function readWorkspace(uid) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VERIFIED));
+    if (!uid || saved?.uid !== uid || !Number.isFinite(saved.at) || saved.at > Date.now()) return null;
+    return saved;
+  } catch { return null; }
+}
+export function forgetWorkspace() {
+  try { localStorage.removeItem(VERIFIED); localStorage.removeItem(WS_KEY); } catch {}
+}
+// Call only after the portal has checked membership. This is a navigation hint only.
+export function confirmWorkspace(uid, path, school = '') {
+  try {
+    const record = memoryRecord(path, location.hash);
+    if (!uid || !record) return;
+    if (record.p === '/app' && /^[a-z][a-z0-9-]{2,29}$/.test(school)) record.school = school;
+    localStorage.setItem(VERIFIED, JSON.stringify({ ...record, uid }));
+  } catch {}
+}

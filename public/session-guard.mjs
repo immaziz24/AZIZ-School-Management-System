@@ -1,13 +1,19 @@
 // Dashboards (/admin, /tuition, /coaching). 009 remember and restore the last page, 005 follow a sign-out from another tab,
 // 008 optional idle sign-out, 010 workspace and account switch menu. No page content is changed except one small button.
-import { restoreHash, signOutSeen, idlePlan } from './session-logic.mjs';
-import { savedUserExists, loadAuth, readWorkspace, rememberWorkspace, forgetWorkspace } from './session-core.mjs';
+import { restoreHash, signOutSeen, idlePlan } from './session-logic.mjs?v=ws3';
+import { savedUserExists, loadAuth, readWorkspace, confirmWorkspace, forgetWorkspace } from './session-core.mjs?v=ws3';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-1';
 const IDLE_MINUTES = 0; // 0 = never sign out automatically (the owner's current choice for the school app). Set minutes to switch it on.
 const path = location.pathname.replace(/\/+$/, '');
-const back = restoreHash({ path, hash: location.hash, saved: readWorkspace() });
-if (back) location.replace(path + back);
-rememberWorkspace(); addEventListener('hashchange', rememberWorkspace); addEventListener('pagehide', rememberWorkspace);
+// Restore only a confirmed workspace belonging to this account.
+loadAuth().then(({ auth }) => {
+  const uid = auth.currentUser?.uid;
+  const back = restoreHash({ path, hash: location.hash, saved: readWorkspace(uid) });
+  if (back) location.replace(path + back);
+  addEventListener('hashchange', () => {
+    if (uid && auth.currentUser?.uid === uid && readWorkspace(uid)?.p === path) confirmWorkspace(uid, path);
+  });
+}).catch(() => {});
 // Another tab signed out: leave this one too. Only a change from signed in to signed out counts.
 let had; (async () => { had = await savedUserExists(); })();
 async function watch() { const now = await savedUserExists(); if (signOutSeen(had, now)) { forgetWorkspace(); location.replace('/app'); return; } if (now) had = true; }
