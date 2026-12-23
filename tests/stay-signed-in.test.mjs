@@ -7,8 +7,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 test('no automatic sign-out: switch off, check() stops before any timer rule, no idle timers anywhere', () => {
   assert.equal(AUTO_SIGN_OUT, false);
   const policy = read('public/session-policy.mjs');
-  assert.match(policy, /function check\(\) \{\n\s+if \(!AUTO_SIGN_OUT\) \{[^\n]*return; \}/, 'the idle / time-limit / browser-closed check returns at once');
-  assert.match(policy, /export function rememberBox\(\) \{\n\s+if \(!AUTO_SIGN_OUT\)/, 'no "keep me signed in" box: everyone stays signed in');
+  assert.match(policy, /function check\(\) \{\r?\n\s+if \(!AUTO_SIGN_OUT\) \{[^\r\n]*return; \}/, 'the idle / time-limit / browser-closed check returns at once');
+  assert.match(policy, /export function rememberBox\(\) \{\r?\n\s+if \(!AUTO_SIGN_OUT\)/, 'no "keep me signed in" box: everyone stays signed in');
   assert.ok(policy.includes("session-policy-logic.mjs?v=sp-2"));
   assert.match(read('public/sign-in.mjs'), /const IDLE_MINUTES = 0;/);
   assert.match(read('public/session-guard.mjs'), /const IDLE_MINUTES = 0;/);
