@@ -5,6 +5,10 @@ export const POLICY = {
   superadmin: { idleMin: 15, absoluteHours: 8, rememberDays: 0 },
 };
 export const WARN_MS = 2 * 60000;
+// The owner's rule (23 Dec 2026): nobody is signed out automatically - not when the page is idle, not after a fixed time, not when the
+// browser is closed. People sign out themselves (Sign out, Sign out everywhere, or signing out a lost device from Devices and sessions).
+// The rules below are kept so the timeouts can be switched back on by setting this to true.
+export const AUTO_SIGN_OUT = false;
 export const REASONS = {
   idle: 'You were signed out because the page was not used for a while. Sign in again.',
   expired: 'Your sign-in time ran out. Sign in again.',

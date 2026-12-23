@@ -1,6 +1,6 @@
 // Browser session rules (Authentication Phase 02). Sign-in stays in Firebase's own browser storage (no server cookies are mixed in).
 // This file adds: Remember Me, a browser-restart check, idle and absolute expiry that really sign the person out, a device list, and a clean-up on sign-out.
-import { WARN_MS, REASONS, sessionState, rememberUntil, kindFromClaims, stricter } from './session-policy-logic.mjs?v=sp-1';
+import { WARN_MS, REASONS, sessionState, rememberUntil, kindFromClaims, stricter, AUTO_SIGN_OUT } from './session-policy-logic.mjs?v=sp-2';
 const K = { want: 'aziz.rememberWant', rem: 'aziz.remember', start: 'aziz.sessionStart', active: 'aziz.lastActive', dev: 'aziz.deviceId', reason: 'aziz.signedOutReason' };
 const WIPE = ['aziz.lastWorkspace', K.rem, K.start, K.active, K.dev];
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } }, del: (k) => { try { localStorage.removeItem(k); } catch { /* storage blocked */ } } };
@@ -10,6 +10,7 @@ const liveOff = () => { try { document.cookie = 'aziz_live=; path=/; max-age=0';
 export const reasonText = () => { const r = ls.get(K.reason); ls.del(K.reason); return REASONS[r] || ''; };
 // The "Keep me signed in" tick box. Off every time the page opens, so a shared computer is safe by default.
 export function rememberBox() {
+  if (!AUTO_SIGN_OUT) { ls.set(K.want, '1'); const none = document.createElement('span'); none.hidden = true; return none; } // everyone stays signed in until they sign out
   ls.set(K.want, '0');
   const box = document.createElement('input'); box.type = 'checkbox'; box.id = 'keep-signed-in';
   box.addEventListener('change', () => ls.set(K.want, box.checked ? '1' : '0'));
@@ -29,6 +30,7 @@ export async function startSessionPolicy({ app, auth, kindFn }) {
   for (const ev of ['click', 'keydown', 'pointerdown', 'touchstart', 'scroll']) document.addEventListener(ev, bump, { passive: true });
   async function ping() { try { const r = await callable('authSessionPing', { deviceId: deviceId(), label: deviceLabel() }); if (r.revoked) out('revoked'); } catch (e) { if (e && (e.code === 'functions/unauthenticated' || e.code === 'auth/user-token-expired')) out('expired'); /* a network error never signs anyone out */ } }
   function check() {
+    if (!AUTO_SIGN_OUT) { if (bar) { bar.remove(); bar = null; } return; } // no idle, time-limit or browser-closed sign-out
     const start = Number(ls.get(K.start) || 0); if (!start) return;
     let remember = null; try { remember = JSON.parse(ls.get(K.rem) || 'null'); } catch { remember = null; }
     const st = sessionState({ now: Date.now(), kind: kind(), remember, live: liveYes(), start, lastActive: Number(ls.get(K.active) || 0) });
