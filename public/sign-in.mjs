@@ -11600,8 +11600,8 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active && ['owner','principal','teacher'].includes(viewerRole)) {
       const target = document.getElementById(viewerRole === 'teacher' ? 'teacher-requests-form' : 'approvals-form')?.parentElement;
       const current = () => request === schoolRequest;
-      if (target) import('./custom-workflows.mjs').then(({mount}) => {
-        if (current()) mount(target,firestoreTools,schoolRef,user,viewerRole,current);
+      if (target) import('./custom-workflows.mjs?v=rules-split-1').then(({mount}) => {
+        if (current()) mount(target,firestoreTools,schoolRef,user,viewerRole,current,document.getElementById('workflowrules'));
       }).catch(() => { if (current()) schoolStatus.textContent = 'Custom workflows unavailable.'; });
     }
     // AZIZ One: the school's ID for the owner, a teacher's own ID for a teacher (ECO019, ECO025).
