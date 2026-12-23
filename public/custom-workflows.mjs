@@ -1,3 +1,4 @@
+export const workflowTypes = Object.freeze(["Expense approval","Purchase order approval","Staff leave approval","Student leave approval","Admission approval","Fee concession approval","Fee refund approval","Attendance correction","Marks correction","Salary advance approval","Student transfer approval","Staff recruitment approval","Inventory request approval","Certificate issuance approval","Custom approval request"]);
 const routes = new Map([['owner','Owner'],['principal','Principal'],['both','Principal → Owner']]);
 export function nextStage(route,stage,role,approve) {
   if (!routes.has(route) || stage !== role || (route !== role && route !== 'both')
@@ -54,7 +55,7 @@ export function mount(root,db,school,user,role,current) {
   let busy=false;
   const box=add(root,'details');
   box.dataset.customFlow='true';
-  const summary=add(box,'summary','Custom approval workflows');
+  const summary=add(box,'summary','Workflow Automation — custom approval workflows');
   const alert=add(summary,'span');
   alert.setAttribute('role','status');
   if (role!=='teacher' && db.onSnapshot) {
@@ -100,7 +101,12 @@ export function mount(root,db,school,user,role,current) {
         getDocsFromServer(role==='teacher'?query(tickets,where('author','==',user.uid)):tickets)]);
       if(!current()) return;
       if(role==='owner'){
+        const type=add(add(body,'label','Workflow type'),'select');
+        for(const label of workflowTypes) add(type,'option',label).value=label;
+        type.value='Custom approval request';
         const title=input(body,'Workflow name',60);
+        type.onchange=()=>{title.value=type.value==='Custom approval request'?'':type.value;};
+        add(body,'p','These workflows route staff-submitted requests for review. Approval does not automatically change fees, marks, attendance or other source records. Use financial Approval Rules for automatic expense and purchase-order holds.');
         const route=add(add(body,'label','Approval order'),'select');
         for(const [key,name] of routes) add(route,'option',name).value=key;
         const limit=number('Require both from INR (0 disables)',100000000);
