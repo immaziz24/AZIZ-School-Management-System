@@ -269,9 +269,87 @@ function loadCheckout() {
   if (window.Razorpay) return Promise.resolve();
   return new Promise((resolve, reject) => { const tag = document.createElement('script'); tag.src = 'https://checkout.razorpay.com/v1/checkout.js'; tag.onload = resolve; tag.onerror = () => reject(new Error('checkout')); document.head.append(tag); });
 }
-async function callPlan(name) {
+async function callPlan(name, extra = {}) {
   const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-  return (await httpsCallable(getFunctions(app, 'asia-south1'), name)({ schoolId: SCHOOL_ID })).data;
+  return (await httpsCallable(getFunctions(app, 'asia-south1'), name)({ schoolId: SCHOOL_ID, ...extra })).data;
+}
+// Online payment to AZIZ (features 071/097 part 1). The server makes the invoice and the Razorpay order and checks every payment;
+// this page only opens Razorpay Checkout and passes back what Razorpay returned.
+const payLine = () => $('#plan-pay-status');
+const payError = (error, fallback) => (['functions/failed-precondition', 'functions/invalid-argument', 'functions/permission-denied', 'functions/not-found'].includes(error?.code) ? error.message : fallback);
+async function payOnline(args) {
+  const line = payLine(); line.style.color = ''; line.textContent = 'Opening the secure Razorpay payment window.';
+  try {
+    const r = await callPlan('planPayBegin', args); await loadCheckout();
+    const box = new window.Razorpay({
+      key: r.keyId, order_id: r.orderId, amount: r.amountInr * 100, currency: 'INR', name: 'AZIZ School Management System',
+      description: r.description, prefill: { email: r.email }, notes: { invoiceId: r.invoiceId }, theme: { color: '#1a4fa0' },
+      handler: async (resp) => {
+        line.textContent = 'Payment done. Confirming with Razorpay.';
+        try {
+          await callPlan('planPayConfirm', { orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature });
+          line.textContent = 'Paid. Thank you. Invoice ' + r.invoiceId + ' is marked paid and a receipt was emailed to the school.';
+        } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'The payment was made but could not be confirmed yet. It will show as paid within 30 minutes.'); }
+        await loadPlan();
+      },
+      modal: { ondismiss: () => { if (/Opening/.test(line.textContent)) line.textContent = 'Payment window closed. Nothing was charged.'; } },
+    });
+    box.on?.('payment.failed', (resp) => { line.style.color = '#b00020'; line.textContent = 'The payment failed: ' + (resp?.error?.description || 'try another method') + '. Nothing was charged.'; });
+    box.open();
+  } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not open the payment. Try again in a minute.'); }
+}
+async function downloadInvoice(invoiceId) {
+  const line = payLine(); line.style.color = ''; line.textContent = 'Preparing the PDF.';
+  try {
+    const r = await callPlan('planInvoicePdf', { invoiceId });
+    const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = r.fileName; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000); line.textContent = '';
+  } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not make the PDF. Try again.'); }
+}
+// A trial owner chooses (or changes) the plan here; the server records it at the published price (schoolPlanChoose).
+async function planPicker(box, none) {
+  let plans = [];
+  try {
+    const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+    plans = ((await httpsCallable(getFunctions(app, 'asia-south1'), 'publicPlans')({})).data.plans || []);
+  } catch { /* shown below */ }
+  const wrap = document.createElement('p');
+  if (!plans.length) { wrap.textContent = none ? 'No plans are published yet. Contact support.' : ''; box.append(wrap); return; }
+  const label = document.createElement('label'); label.textContent = (none ? 'Choose your plan ' : 'Change plan ');
+  const pick = document.createElement('select');
+  for (const pl of plans) for (const c of pl.cycles || []) if (Number(c.price) > 0) {
+    const o = document.createElement('option'); o.value = pl.id + '|' + c.cycle;
+    o.textContent = pl.name + ' - ' + c.cycle + ': ' + rupees(c.price) + (Number(pl.setupFee) > 0 ? ' + setup ' + rupees(pl.setupFee) : '');
+    pick.append(o);
+  }
+  label.append(' ', pick); wrap.append(label, ' ', button(none ? 'Choose this plan' : 'Use this plan', async () => {
+    const [planId, cycle] = pick.value.split('|'); const line = payLine(); line.style.color = ''; line.textContent = 'Saving your plan.';
+    try {
+      const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+      const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose')({ schoolId: SCHOOL_ID, planId, cycle })).data;
+      line.textContent = 'Plan chosen: ' + r.planName + ' (' + r.cycle + ').'; await showStartPlan();
+    } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not save the plan. Try again.'); }
+  }));
+  box.append(wrap);
+}
+async function showStartPlan() {
+  const box = $('#plan-start'); if (!box) return;
+  box.replaceChildren(); box.hidden = true;
+  if (myRole !== 'owner' || !billing || billing.status !== 'trial') return;
+  let info;
+  try { info = await callPlan('planPayInfo'); } catch { return; }
+  const p = (text) => { const el = document.createElement('p'); el.textContent = text; box.append(el); return el; };
+  box.hidden = false;
+  const h = document.createElement('h3'); h.textContent = 'Start your paid plan'; box.append(h);
+  await planPicker(box, info.choosePlan);
+  if (info.choosePlan) return;
+  if (!info.start || info.start.error) { p(info.start?.error || 'Your plan could not be loaded. Contact support.'); return; }
+  const s = info.start; const per = { 1: 'month', 3: 'quarter', 6: 'half-year', 12: 'year' }[s.cycleMonths];
+  p(s.planName + ', billed every ' + per + ': ' + rupees(s.recurring) + (s.setup ? ' + one-time setup fee ' + rupees(s.setup) : '') + '. Pay now: ' + rupees(s.total) + '.');
+  p('Paying ends the free trial today and starts the plan at once. The next bill comes one ' + per + ' from today.');
+  if (!info.online) { p('Online payment is not switched on yet. Pay by bank transfer or contact support.'); return; }
+  box.append(button('Pay ' + rupees(s.total) + ' and start the plan', () => payOnline({ start: true })));
 }
 $('#autopay-start')?.addEventListener('click', async () => {
   const line = $('#autopay-status'); line.style.color = ''; line.textContent = 'Getting ready.';
@@ -304,11 +382,14 @@ async function loadPlan() {
   plan.status.textContent = '';
   try { const b = await getDoc(doc(schoolRef, 'billing', 'main')); billing = b.exists() ? b.data() : null; } catch { billing = null; }
   document.dispatchEvent(new Event('plan-loaded'));
-  showBanner(); showPlan(); await showUsage(); await showAutopay();
+  showBanner(); showPlan(); await showUsage(); await showAutopay(); await showStartPlan();
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
-    fillList(plan.invoices, inv.docs.map((d) => d.data()).sort((a, b) => b.period.localeCompare(a.period))
-      .map((i) => [i.period + ': ' + rupees(i.amount) + ', due ' + i.dueOn + ', ' + i.status + (i.paidOn ? ' (paid ' + i.paidOn + ')' : '')]), 'No invoices yet.');
+    const owing = (i) => (i.status === 'paid' ? 0 : Math.max(0, Math.round(Number(i.amount) || 0) - Math.round(Number(i.amountPaid) || 0)));
+    fillList(plan.invoices, inv.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.period.localeCompare(a.period))
+      .map((i) => [i.period + ': ' + rupees(i.amount) + ', due ' + i.dueOn + ', ' + i.status + (i.paidOn ? ' (paid ' + i.paidOn + ')' : '') + (i.status !== 'paid' && i.amountPaid ? ', ' + rupees(owing(i)) + ' left' : '') + (i.note ? ' - ' + i.note : ''),
+        ...(myRole === 'owner' && owing(i) > 0 ? [button('Pay ' + rupees(owing(i)) + ' online', () => payOnline({ invoiceId: i.id }))] : []),
+        ...(myRole === 'owner' ? [button(i.status === 'paid' ? 'Download receipt' : 'Download invoice', () => downloadInvoice(i.id))] : [])]), 'No invoices yet.');
   } catch { fillList(plan.invoices, [], 'Invoices could not be loaded.'); }
   await Promise.all([loadTickets(), loadInvites(), loadMembers(), loadDomains(), loadData(), loadConsent()]);
 }
