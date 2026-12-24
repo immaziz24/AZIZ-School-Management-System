@@ -82,8 +82,43 @@ if (toggle) {
   });
 }
 
-// Contact form: opens the visitor's email app with the message filled in (no server needed).
-document.querySelector('form.contact')?.addEventListener('submit', (e) => {
+// Contact form (Legal & Compliance LC-004/005): sent to the server, which checks it, gives a support reference and emails a receipt.
+// The reference is shown only after the server has saved the message. A retry with the same key returns the same reference.
+const enquiry = document.querySelector('form#enquiry');
+if (enquiry) {
+  const status = document.querySelector('#contact-status'); const send = enquiry.querySelector('button[type=submit]');
+  const started = Date.now(); const key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, '');
+  const field = (n) => enquiry.elements.namedItem(n);
+  const topic = new URLSearchParams(location.search).get('topic'); if (topic && field('category').querySelector('option[value="' + CSS.escape(topic) + '"]')) field('category').value = topic;
+  const mark = (name, msg) => { const el = field(name); if (!el || !el.closest) return; const lab = el.closest('label'); lab.querySelector('.err')?.remove();
+    if (msg) { el.setAttribute('aria-invalid', 'true'); const e = document.createElement('span'); e.className = 'err'; e.textContent = msg; lab.append(e); } else el.removeAttribute('aria-invalid'); };
+  const readFile = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(r.error); r.readAsDataURL(file); });
+  enquiry.addEventListener('submit', async (e) => {
+    e.preventDefault(); if (send.disabled) return;
+    ['name', 'email', 'mobile', 'role', 'category', 'subject', 'message', 'attachment', 'privacyAck'].forEach((n) => mark(n, ''));
+    const v = (n) => field(n).value; const file = field('attachment').files && field('attachment').files[0];
+    if (file && file.size > 2 * 1024 * 1024) { mark('attachment', 'The file is larger than 2 MB.'); return; }
+    send.disabled = true; status.textContent = 'Sending…';
+    try {
+      const body = { key, startedMs: started, website: v('website'), name: v('name'), email: v('email'), mobile: v('mobile'), institution: v('institution'),
+        role: v('role'), category: v('category'), subject: v('subject'), message: v('message'), privacyAck: field('privacyAck').checked,
+        attachment: file ? { name: file.name, type: file.type === 'image/jpg' ? 'image/jpeg' : file.type, data: await readFile(file) } : null };
+      const res = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicEnquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out.ok && /^AZ-[0-9]{6}-[A-Z0-9]{5}$/.test(out.ref)) {
+        const box = document.createElement('div'); box.className = 'okref'; box.setAttribute('role', 'status'); box.tabIndex = -1;
+        const b = document.createElement('b'); b.textContent = out.ref;
+        box.append('Thank you. Your message is saved. Your support reference is ', b, '. We have emailed it to you; please quote it if you write or call.');
+        enquiry.replaceChildren(box); box.focus(); return;
+      }
+      Object.entries(out.fields || {}).forEach(([k, m]) => mark(k, String(m)));
+      status.textContent = out.error || 'We could not send your message. Please email support@azizschoolmanagementsystem.com or call +91 9242298694.'; send.disabled = false;
+    } catch { status.textContent = 'No connection. Your message was not sent. Please try again, or email support@azizschoolmanagementsystem.com or call +91 9242298694.'; send.disabled = false; }
+  });
+}
+
+// The older contact page (until the new pages are published) has a form without id="enquiry": it keeps opening the email app.
+document.querySelector('form.contact:not(#enquiry)')?.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   const body = `Name: ${f.get('name')}\nSchool: ${f.get('school')}\nPhone: ${f.get('phone')}\nStudents: ${f.get('size')}\n\n${f.get('message')}`;

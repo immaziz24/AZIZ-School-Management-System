@@ -4,11 +4,14 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
-const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'adminBusinessIdentity')(data || {})).data;
+const callFn = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
+const call = (data) => callFn('adminBusinessIdentity', data);
+const desk = (data) => callFn('adminEnquiries', data);
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-');
 const STYLE = '.lc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.8rem}.lc-grid label{display:flex;flex-direction:column;gap:.3rem;font-size:.9rem}'
   + '.lc-card{border:1px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:.7rem 0}.lc-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}'
+  + '.lc-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem}.lc-item{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem;margin:.45rem 0;cursor:pointer}.lc-item:hover,.lc-item:focus{border-color:var(--gold,#c9a227);outline:0}.lc-msg{white-space:pre-wrap;background:rgba(255,255,255,.03);border-radius:8px;padding:.7rem;margin:.5rem 0}.lc-ev{border-left:2px solid var(--line);padding:.2rem .7rem;margin:.35rem 0}.lc-ev.pub{border-color:#5ec27a}.lc-pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.05rem .55rem;font-size:.8rem;margin-left:.3rem}textarea.lc-text{width:100%;min-height:90px}'
   + '.lc-ok{color:#5ec27a}.lc-bad{color:#e0a040}.lc-check{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px solid var(--line)}.lc-check:last-child{border-bottom:0}';
 
 export const FORM = [
@@ -20,10 +23,15 @@ export const FORM = [
 ];
 const APP = [['coming-soon', 'Coming soon'], ['beta', 'Beta testing'], ['available', 'Available on Play Store']];
 
-export async function viewLegal({ h, show, toast }) {
+const TABS = [['identity', 'Business identity'], ['enquiries', 'Enquiries'], ['targets', 'Response targets']];
+export async function viewLegal({ h, show, toast, parts = [] }) {
+  const tab = TABS.some((t) => t[0] === parts[1]) ? parts[1] : 'identity';
   const box = h('div', {});
   show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Legal & Compliance'),
-    h('p', { class: 'muted' }, 'One place for the business details and policies the public website shows. Changes go live as a new version; older versions are kept.'), box));
+    h('p', { class: 'muted' }, 'Business details, website enquiries and policies in one place. Every change is recorded.'),
+    h('div', { class: 'lc-tabs' }, ...TABS.map(([k, l]) => h('a', { class: 'btn' + (k === tab ? ' gold' : ''), href: '#/legal/' + k }, l))), box));
+  if (tab === 'enquiries') return enquiriesTab({ h, box, toast });
+  if (tab === 'targets') return targetsTab({ h, box, toast });
   let s;
   try { box.replaceChildren(h('div', { class: 'muted' }, 'Loading...')); s = await call({ action: 'get' }); } catch (e) { box.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); return; }
   draw();
@@ -77,4 +85,77 @@ export async function viewLegal({ h, show, toast }) {
       h('p', { class: 'muted' }, pub ? 'Live: version ' + pub.version + ' since ' + when(pub.publishedAt) + '.' : 'Not published yet.'),
       h('div', { class: 'lc-grid' }, ...fields), h('div', { class: 'lc-row' }, publishBtn)), checks, history);
   }
+}
+
+const STATUS_LABEL = { open: 'Open', assigned: 'Assigned', waiting: 'Waiting for customer', resolved: 'Resolved', closed: 'Closed' };
+const MOVE_LABEL = { open: 'Reopen', assigned: 'Mark assigned', waiting: 'Waiting for customer', resolved: 'Mark resolved', closed: 'Close' };
+
+async function enquiriesTab({ h, box, toast }) {
+  let status = ''; let category = ''; let words = ''; let people = [];
+  const list = h('div', {}); const detail = h('div', {}); const counts = h('div', { class: 'lc-tabs' });
+  const catSel = h('select', { 'aria-label': 'Topic' }, h('option', { value: '' }, 'All topics'));
+  const search = h('input', { type: 'search', placeholder: 'Search reference, name, subject', maxlength: '60', 'aria-label': 'Search enquiries' });
+  const from = h('input', { type: 'date', 'aria-label': 'Export from' }); const to = h('input', { type: 'date', 'aria-label': 'Export to' });
+  const exportBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try { const r = await desk({ action: 'export', fromMs: from.value ? Date.parse(from.value + 'T00:00:00+05:30') : 0, toMs: to.value ? Date.parse(to.value + 'T23:59:59+05:30') : Date.now() });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + r.csv], { type: 'text/csv' })); a.download = 'aziz-enquiries-redacted.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(r.count + ' enquiries exported without messages or full emails.'); } catch (e) { toast(failText(e)); } } }, 'Download redacted CSV');
+  let timer = 0; search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { words = search.value.trim(); load(); }, 350); });
+  catSel.addEventListener('change', () => { category = catSel.value; load(); });
+  box.replaceChildren(h('div', { class: 'lc-card' }, h('h3', {}, 'Website enquiries'), counts, h('div', { class: 'lc-row' }, catSel, search),
+    h('div', { class: 'lc-row' }, h('span', { class: 'muted' }, 'Export:'), from, to, exportBtn), list), detail);
+  try { people = (await desk({ action: 'staff' })).people; } catch { people = []; }
+  async function load() {
+    list.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
+    try {
+      const r = await desk({ action: 'list', status, category, q: words });
+      if (catSel.options.length === 1) r.categories.forEach(([k, l]) => catSel.append(h('option', { value: k }, l)));
+      counts.replaceChildren(...[['', 'All'], ...r.statuses.map((x) => [x, STATUS_LABEL[x]])].map(([k, l]) => h('button', { class: 'btn' + (k === status ? ' gold' : ''), type: 'button', onclick: () => { status = k; load(); } }, l + (k ? ' (' + (r.counts[k] || 0) + ')' : ''))));
+      list.replaceChildren(...(r.items.length ? r.items.map((it) => h('div', { class: 'lc-item', tabindex: '0', role: 'button', onclick: () => open(it.ref), onkeydown: (e) => { if (e.key === 'Enter') open(it.ref); } },
+        h('div', {}, h('b', {}, it.ref), h('span', { class: 'lc-pill' }, STATUS_LABEL[it.status]), h('span', { class: 'lc-pill' }, it.categoryLabel), ...(it.overdue ? [h('span', { class: 'lc-pill lc-bad' }, 'Overdue')] : []), ...(it.hasAttachment ? [h('span', { class: 'lc-pill' }, 'File')] : [])),
+        h('div', {}, it.subject), h('div', { class: 'muted' }, it.name + (it.institution ? ' · ' + it.institution : '') + ' · ' + when(it.createdAtMs) + (it.assignedEmail ? ' · ' + it.assignedEmail : ''))))
+        : [h('div', { class: 'muted' }, 'No enquiries here.')]));
+    } catch (e) { list.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); }
+  }
+  async function open(ref, data) {
+    let e = data;
+    if (!e) { detail.replaceChildren(h('div', { class: 'muted' }, 'Opening ' + ref + '...')); try { e = await desk({ action: 'get', ref }); } catch (err) { detail.replaceChildren(h('div', { class: 'lc-bad' }, failText(err))); return; } }
+    const act = async (payload, done) => { try { const r = await desk({ ref, ...payload }); toast(done); open(ref, r); load(); return r; } catch (err) { toast(failText(err)); return null; } };
+    const who = h('select', { 'aria-label': 'Assign to' }, h('option', { value: '' }, 'Nobody'), ...people.map((p) => h('option', { value: p.uid }, p.email)));
+    const cur = people.find((p) => p.email === e.assignedEmail); if (cur) who.value = cur.uid;
+    const note = h('textarea', { class: 'lc-text', maxlength: '2000', placeholder: 'Internal note (the customer never sees this)', 'aria-label': 'Internal note' });
+    const reply = h('textarea', { class: 'lc-text', maxlength: '4000', placeholder: 'Reply to the customer (emailed to ' + e.email + ')', 'aria-label': 'Reply to the customer' });
+    const then = h('select', { 'aria-label': 'After replying' }, h('option', { value: 'waiting' }, 'then wait for the customer'), h('option', { value: 'resolved' }, 'then mark resolved'));
+    const fileBtn = e.attachment ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+      try { const f = await desk({ action: 'attachment', ref }); const bin = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bin], { type: f.type })); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); } catch (err) { toast(failText(err)); } } }, 'Download ' + e.attachment.name + ' (' + Math.ceil(e.attachment.size / 1024) + ' KB)') : null;
+    detail.replaceChildren(h('div', { class: 'lc-card' },
+      h('h3', {}, e.ref + ' · ' + e.subject), h('div', {}, h('span', { class: 'lc-pill' }, STATUS_LABEL[e.status]), h('span', { class: 'lc-pill' }, e.categoryLabel), ...(e.overdue ? [h('span', { class: 'lc-pill lc-bad' }, 'Overdue')] : [])),
+      h('div', { class: 'muted' }, e.name + ' · ' + e.email + (e.mobile ? ' · ' + e.mobile : '') + ' · ' + e.role + (e.institution ? ' · ' + e.institution : '')),
+      h('div', { class: 'muted' }, 'Received ' + when(e.createdAtMs) + ' · first reply target ' + when(e.dueFirstAtMs) + ' · resolve target ' + when(e.dueResolveAtMs)),
+      h('div', { class: 'lc-msg' }, e.message), ...(fileBtn ? [h('div', { class: 'lc-row' }, fileBtn, h('span', { class: 'muted' }, e.attachment.screen))] : []),
+      h('div', { class: 'lc-row' }, h('span', {}, 'Assigned to'), who, h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'assign', to: who.value }, 'Assignment saved.') }, 'Save')),
+      h('div', { class: 'lc-row' }, ...e.next.map((n) => h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'status', to: n }, STATUS_LABEL[n] + '.') }, MOVE_LABEL[n]))),
+      h('h4', {}, 'Reply to the customer'), reply, h('div', { class: 'lc-row' }, then, h('button', { class: 'btn gold', type: 'button', onclick: async () => {
+        const r = await act({ action: 'reply', text: reply.value, then: then.value }, 'Reply saved.'); if (r && r.mailStatus && r.mailStatus !== 'sent') toast('Reply saved, but the email did not go yet. It will be retried automatically.'); } }, 'Send reply')),
+      h('h4', {}, 'Internal note'), note, h('div', { class: 'lc-row' }, h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'note', text: note.value }, 'Note added.') }, 'Add note')),
+      h('h4', {}, 'Timeline'), ...e.events.map((ev) => h('div', { class: 'lc-ev' + (ev.internal ? '' : ' pub') }, h('div', { class: 'muted' }, when(ev.atMs) + ' · ' + ev.by + ' · ' + (ev.internal ? 'internal' : 'customer sees this')), h('div', { style: 'white-space:pre-wrap' }, ev.text)))));
+    detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  load();
+}
+
+async function targetsTab({ h, box, toast }) {
+  let s; try { s = await desk({ action: 'slaGet' }); } catch (e) { box.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); return; }
+  const num = (v, lab) => { const el = h('input', { type: 'number', min: '1', max: '2160', step: '1', value: v ? String(v) : '', style: 'max-width:110px', 'aria-label': lab }); return el; };
+  const f1 = num(s.firstResponseHours, 'First reply hours'); const r1 = num(s.resolveHours, 'Resolve hours');
+  const rows = s.categories.map(([k, l]) => { const c = s.byCategory[k] || {}; return { k, l, f: num(c.firstResponseHours, l + ' first reply hours'), r: num(c.resolveHours, l + ' resolve hours') }; });
+  box.replaceChildren(h('div', { class: 'lc-card' }, h('h3', {}, 'Internal response targets'),
+    h('p', { class: 'muted' }, 'These set the due times and the Overdue marks in Enquiries. They are for the team only and are not promised on the website.'),
+    h('div', { class: 'lc-row' }, 'Default: first reply within', f1, 'hours, resolved within', r1, 'hours'),
+    h('h4', {}, 'Different targets for a topic (leave empty to use the default)'),
+    ...rows.map((x) => h('div', { class: 'lc-row' }, h('span', { style: 'min-width:210px' }, x.l), x.f, 'h first reply', x.r, 'h resolved')),
+    h('div', { class: 'lc-row' }, h('button', { class: 'btn gold', type: 'button', onclick: async () => {
+      const byCategory = {}; rows.forEach((x) => { if (x.f.value && x.r.value) byCategory[x.k] = { firstResponseHours: Number(x.f.value), resolveHours: Number(x.r.value) }; });
+      try { s = await desk({ action: 'slaSave', firstResponseHours: Number(f1.value), resolveHours: Number(r1.value), byCategory }); toast('Targets saved. New enquiries use them.'); } catch (e) { toast(failText(e)); } } }, 'Save targets'))));
 }

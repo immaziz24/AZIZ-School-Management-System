@@ -8786,6 +8786,22 @@ exports.publicBusiness = require('firebase-functions/v2/https').onRequest({ memo
   try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await businessApi.publicGet()); }
   catch (error) { logger.error('publicBusiness failed', error); res.status(503).json({ error: 'unavailable' }); }
 });
+// Legal & Compliance Phase 02: website enquiries (support reference, throttling, private attachment) and the platform team's ticket work.
+const supportApi = require('./support-enquiry').makeSupport({ db, getBucket: () => getStorage().bucket(), HttpsError, Timestamp, sendEmail, logger, privacyVersion: LEGAL_VERSIONS.privacy });
+const ENQUIRY_ORIGINS = ['https://azizschoolmanagementsystem.com', 'https://www.azizschoolmanagementsystem.com'];
+exports.publicEnquiry = require('firebase-functions/v2/https').onRequest({ memory: '512MiB', timeoutSeconds: 60, cors: ENQUIRY_ORIGINS }, async (req, res) => {
+  if (req.method !== 'POST') { res.status(405).set('Allow', 'POST').json({ error: 'POST only' }); return; }
+  const origin = String(req.get('origin') || ''); if (origin && !ENQUIRY_ORIGINS.includes(origin)) { res.status(403).json({ error: 'Use the form on azizschoolmanagementsystem.com.' }); return; }
+  const ip = String(req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim();
+  try { res.status(200).json({ ok: true, ...(await supportApi.submit(req.body && typeof req.body === 'object' ? req.body : {}, ip)) }); }
+  catch (error) {
+    const code = error && error.code; const http = code === 'invalid-argument' ? 400 : code === 'resource-exhausted' ? 429 : code === 'failed-precondition' ? 409 : 503;
+    if (http === 503) logger.error('publicEnquiry failed', error);
+    res.status(http).json({ ok: false, error: http === 503 ? 'We could not save your message. Please email or call us.' : String(error.message || ''), fields: error.fields || {} });
+  }
+});
+exports.adminEnquiries = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => supportApi.handle(request));
+exports.enquiryMailRetry = onSchedule({ schedule: 'every 30 minutes', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 120 }, async () => { const r = await supportApi.retryMail(); if (r.tried) logger.info('enquiry mail retried', r); });
 
 // Pricing roadmap, Phase 02: the four-plan configuration. See plancfg.js.
 const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });
