@@ -56,6 +56,9 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
 
     function checkTools(key) {
       if (!pub) return h('div', { class: 'muted' }, 'Publish the details first.');
+      const okNow = (k) => s.readiness.items.some((i) => i.key === k && i.ok);
+      if (key === 'kyc' && okNow('kyc') && !s.recheckKyc) return h('div', {}, h('div', { class: 'muted' }, 'Confirmed' + (s.kyc && s.kyc.atMs ? ' on ' + when(s.kyc.atMs) : '') + ' for version ' + pub.version + '.'), h('button', { class: 'btn', type: 'button', onclick: () => { s.recheckKyc = true; draw(); } }, 'Check again'));
+      if (key === 'phone' && okNow('phone') && !s.recheckPhone) return h('div', {}, h('div', { class: 'muted' }, 'Confirmed' + (s.phone && s.phone.confirmedAtMs ? ' on ' + when(s.phone.confirmedAtMs) : '') + ' for ' + pub.phoneDisplay + '.'), h('button', { class: 'btn', type: 'button', onclick: () => { s.recheckPhone = true; draw(); } }, 'Check again'));
       if (key === 'kyc') {
         const tick = h('input', { type: 'checkbox' });
         return h('div', {}, h('div', { class: 'muted' }, 'Open Razorpay > Account & Settings > Business details. Compare the legal name, proprietor, business type and address with version ' + pub.version + '.'),
