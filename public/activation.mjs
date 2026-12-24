@@ -150,7 +150,7 @@ export async function mountPlanBoard({ schoolId, container, payInvoice, onChange
   container.replaceChildren(el('p', {}, 'Loading plans.'));
   let data; try { data = await call({ action: 'planOptions', schoolId }); } catch (e) { container.replaceChildren(el('p', {}, failText(e))); return; }
   if (!data.plans || !data.plans.length) { container.replaceChildren(el('p', {}, 'No plans are published yet. Contact AZIZ.')); return; }
-  const { planBoard } = await import('./plan-board.mjs?v=pb1-1');
+  const { planBoard } = await import('./plan-board.mjs?v=pb1-2');
   const msg = el('p', { role: 'status', id: 'pb-msg' }); const panel = el('div', { id: 'pb-panel' });
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
   const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ffb4b6' : ''; };

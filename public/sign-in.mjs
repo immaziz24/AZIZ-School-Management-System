@@ -8801,8 +8801,16 @@ async function readFlags() {
       for (const [key, roles] of Object.entries(roleLimits)) if (viewerRole && Array.isArray(roles) && roles.length && !roles.includes(viewerRole)) flags[key] = false;
     }
   } catch { /* no entitlements yet: nothing extra is switched off */ }
+  // Batch 6: the school's plan decides which modules show (plan-modules.mjs). Trial and not-yet-paid schools see everything.
+  try {
+    const bill = await getDocFromServer(doc(academic.schoolRef, 'billing', 'main'));
+    const b = bill.exists() ? bill.data() : null; let basedOn = '';
+    if (b && b.plan && !['light', 'starter', 'elite', 'growth', 'trial', 'none'].includes(b.plan)) { try { const pd = await getDocFromServer(doc(academic.schoolRef.firestore, 'plans', b.plan)); basedOn = pd.exists() ? String(pd.data().basedOn || '') : ''; } catch { basedOn = ''; } }
+    flags.__planGate = (await planModules).gateOf(b, basedOn);
+  } catch { flags.__planGate = ''; }
   return flags;
 }
+const planModules = import('./plan-modules.mjs?v=pm1-1');
 // Gradual rollout: a flag may also carry pct_<flag> (0-99). The school is in the rollout when a number
 // worked out from its ID, between 0 and 99, is below that percentage. The same school always gets the same answer.
 const rolloutNumber = () => [...SCHOOL_ID].reduce((total, ch) => (total * 31 + ch.charCodeAt(0)) % 100, 7);
@@ -8815,6 +8823,8 @@ function applyFlags(flags) {
       if (flagOff(flags, flag)) section.setAttribute('data-off', ''); else section.removeAttribute('data-off');
     }
   }
+  // Batch 6: then the plan (modules outside the plan are hidden, the others come back).
+  planModules.then((m) => m.applyPlanModules(flags.__planGate || '')).catch(() => {});
 }
 
 // Website look, admission form questions, school settings and the launch checklist.
