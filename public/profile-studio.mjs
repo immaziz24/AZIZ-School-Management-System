@@ -166,7 +166,11 @@ export function mountProfileStudio(env) {
   const imgs = { photo: null, logo: null, cutout: null };
   const root = h('div', { class: 'ps' });
   const $ = (sel, from = root) => from.querySelector(sel);
-  const mark = () => { ST.dirty = true; if (setDirty) setDirty(true); status(); };
+  // Batch 10: "unsaved" means something really differs from what was loaded or last saved, so moving between Settings pages
+  // no longer asks to leave when nothing was changed.
+  const sig = () => JSON.stringify([ST.pro, ST.centre, ST.design, ST.crop, ST.basic, (ST.newPhoto || '').length, (ST.newLogo || '').length, ST.removePhoto, ST.removeLogo, !!ST.newCutout]);
+  const clean = () => { ST.cleanSig = sig(); };
+  const mark = () => { ST.dirty = ST.cleanSig === undefined ? true : sig() !== ST.cleanSig; if (setDirty) setDirty(ST.dirty); status(); };
   const status = () => { const s = $('.ps-status'); if (!s) return; s.className = 'ps-status' + (ST.dirty ? ' dirty' : '') + (ST.errors._fail ? ' err' : ''); s.lastChild.textContent = ST.saving ? 'Saving…' : ST.dirty ? 'Unsaved changes' : ST.savedAt ? 'All changes saved' : 'No changes yet'; };
   const beforeUnload = (e) => { if (!root.isConnected) { window.removeEventListener('beforeunload', beforeUnload); return; } if (ST.dirty) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', beforeUnload);
@@ -380,7 +384,7 @@ export function mountProfileStudio(env) {
     for (const b of root.querySelectorAll('[data-bg-run]')) { b.disabled = ST.bgState === 'busy' || !photoSrc(); b.textContent = ST.bgState === 'busy' ? 'Removing…' : ST.bgState === 'fail' ? 'Retry' : cutoutSrc() ? 'Remove again' : 'Remove background'; }
     for (const b of root.querySelectorAll('[data-bg-edit]')) b.disabled = ST.bgState === 'busy' || !cutoutSrc();
   };
-  function cutBackground(force) {
+  function cutBackground(force, auto) {
     const src = photoSrc(); if (!src || !imgs.photo) { ST.bgMsg = 'Upload a photograph first.'; bgSync(); return Promise.resolve(); }
     if (bgRun) return bgRun; if (!force && ST.bgTried === src) return Promise.resolve();
     ST.bgTried = src; ST.bgState = 'busy'; ST.bgMsg = 'Removing the background…'; bgSync(5);
@@ -389,7 +393,11 @@ export function mountProfileStudio(env) {
         const r = await removeBackground(imgs.photo, { onStage: (m, p) => { ST.bgMsg = m; bgSync(p); } });
         if (photoSrc() !== src) return; // the photograph changed while this was running
         ST.lastBg = { orig: r.rgbaOriginal, W: r.srcW, H: r.srcH, low: r.low, src };
-        ST.newCutout = r.dataUrl; ST.bgState = 'ok'; ST.bgMsg = 'Background removed. Check the edges with Edit cut-out, then press Save Profile.'; mark(); await setImgs(); schedule(); renderThumbs();
+        ST.newCutout = r.dataUrl; ST.bgState = 'ok';
+        // Batch 10: the copy made by itself when the page opens is saved straight away (when nothing else was changed), so it is not
+        // made again on every visit and does not count as an unsaved change.
+        if (auto && !ST.dirty) { ST.bgMsg = 'Background removed and saved.'; await setImgs(); schedule(); renderThumbs(); await saveAll(); }
+        else { ST.bgMsg = 'Background removed. Check the edges with Edit cut-out, then press Save Profile.'; mark(); await setImgs(); schedule(); renderThumbs(); }
       } catch (e) {
         ST.bgState = 'fail'; const m = e && e.message && !(e instanceof TypeError) ? e.message : '';
         ST.bgMsg = (m || 'The background remover could not load. Check your internet connection.') + ' Your original photograph is used for now. Press Retry to try again.'; schedule();
@@ -558,7 +566,7 @@ export function mountProfileStudio(env) {
       if (ST.newCutout && !ST.removePhoto) body.cutout = { dataUrl: ST.newCutout };
       const r = await api('institutionStudioSave', body);
       if (ST.newPhoto) { ST.photo = ST.newPhoto; ST.newPhoto = ''; ST.cutout = ''; } if (body.cutout) ST.cutout = body.cutout.dataUrl; ST.newCutout = ''; if (ST.removePhoto) { ST.photo = ''; ST.cutout = ''; ST.removePhoto = false; } if (ST.newLogo) { ST.logo = ST.newLogo; ST.newLogo = ''; } if (ST.removeLogo) { ST.logo = ''; ST.removeLogo = false; }
-      ST.dirty = false; ST.savedAt = (r && r.updatedAt) || Date.now(); if (setDirty) setDirty(false); progress(hasPic ? 100 : 0, false); if (hasPic) say('Pictures saved.', 'ok'); say2('Saved.', 'ok');
+      ST.dirty = false; clean(); ST.savedAt = (r && r.updatedAt) || Date.now(); if (setDirty) setDirty(false); progress(hasPic ? 100 : 0, false); if (hasPic) say('Pictures saved.', 'ok'); say2('Saved.', 'ok');
     } catch (er) {
       const errs = (er && er.details && er.details.errors) || {}; const mapped = {}; for (const [k, v] of Object.entries(errs)) mapped[BASIC_MAP[k] || k] = v; applyErrors(mapped); ST.errors._fail = true;
       progress(0, false); say2((failText ? failText(er) : (er && er.message)) || 'Could not save. Your changes are still here. Try again.', 'err');
@@ -604,9 +612,9 @@ export function mountProfileStudio(env) {
     await setImgs(); ST.ready = true; ST.coll = collOf(ST.design.theme); fixSize();
     root.replaceChildren(h('div', { class: 'ps-top' }, h('div', {}, h('h2', {}, 'Centre profile'), h('p', { class: 'hint', style: 'margin:0' }, 'Your professional profile and personal branding card.'))), nav(),
       h('div', { class: 'ps-grid' }, h('div', { class: 'ps-main' }, withPager(sectionPro()), withPager(sectionCentre()), withPager(sectionPhoto()), withPager(sectionDesign()), h('div', { class: 'ps-row' }, h('button', { type: 'button', class: 'ps-btn gold', 'data-save': '1', onclick: saveAll }, 'Save Profile'))), sidePanel()));
-    syncColors(); paintThumbs(); schedule(); renderThumbs(); status(); showTab(ST.tab || 'ps-pro');
+    syncColors(); paintThumbs(); schedule(); renderThumbs(); clean(); ST.dirty = false; if (setDirty) setDirty(false); status(); showTab(ST.tab || 'ps-pro');
     // A poster template with a saved photograph but no background-removed copy yet: make one once, in the background.
-    if ((isPoster(ST.design.theme) || isPremiumPoster(ST.design.theme) || isBizCard(ST.design.theme)) && ST.photo && !ST.cutout && ST.design.bgRemove !== false) cutBackground();
+    if ((isPoster(ST.design.theme) || isPremiumPoster(ST.design.theme) || isBizCard(ST.design.theme)) && ST.photo && !ST.cutout && ST.design.bgRemove !== false) cutBackground(false, true);
   };
   build();
   root.__studio = { state: ST, saveAll, renderFull, download, schedule, takePhoto, takeLogo };
