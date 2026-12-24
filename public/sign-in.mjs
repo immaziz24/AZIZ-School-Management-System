@@ -11649,7 +11649,7 @@ onAuthStateChanged(auth, async (user) => {
     for (const slot of document.querySelectorAll('.school-auid')) { slot.dataset.token = ''; slot.replaceChildren(); }
     if (membership.data()?.active === true && ['owner', 'teacher'].includes(viewerRole)) {
       const root = document.querySelector('#school-auid-' + viewerRole);
-      import('./auid-card.mjs?v=auid-4-inv').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
+      import('./auid-card.mjs?v=auid-5-grid').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
     }
     // Admission / office staff: the Admission desk only.
     if (membership.data()?.active === true && membership.data().role === 'office') {
