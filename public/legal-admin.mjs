@@ -19,7 +19,7 @@ export const FORM = [
   ['businessType', 'Type of business'], ['addressLine', 'Address (village, area, street)'], ['district', 'District or city'], ['state', 'State'], ['pin', 'PIN code'], ['country', 'Country'],
   ['phone', 'Customer support phone'], ['supportEmail', 'Support email (one address for every page)'], ['website', 'Website address'],
   ['businessModel', 'What the business sells'], ['gateway', 'Payment gateway'], ['currency', 'Currency'],
-  ['appName', 'Android app name'], ['appStatus', 'Android app status'], ['appUrl', 'Play Store link (only when available)'],
+  ['appName', 'Android app name'], ['appStatus', 'Android app status'], ['appUrl', 'Google Play link (https://play.google.com/..., only when available)'],
 ];
 const APP = [['coming-soon', 'Coming soon'], ['beta', 'Beta testing'], ['available', 'Available on Play Store']];
 
@@ -62,6 +62,10 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
           h('label', { class: 'lc-row' }, tick, 'They match my Razorpay KYC'), h('button', { class: 'btn', type: 'button', onclick: async () => {
             try { s = await call({ action: 'kycConfirm', version: pub.version, confirmed: tick.checked }); toast('KYC match recorded.'); draw(); } catch (e) { toast(failText(e)); } } }, 'Save'));
       }
+      if (key === 'mailbox' && s.mailbox && s.mailbox.verifiedAtMs && s.mailbox.address === pub.supportEmail && !s.recheckMail) {
+        return h('div', {}, h('div', { class: 'muted' }, 'Confirmed on ' + when(s.mailbox.verifiedAtMs) + ' for ' + pub.supportEmail + '.'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { s.recheckMail = true; draw(); } }, 'Check again'));
+      }
       if (key === 'mailbox') {
         const code = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', placeholder: '6-digit code', style: 'max-width:140px' });
         return h('div', {}, h('div', { class: 'muted' }, 'We email a code to ' + pub.supportEmail + '. Open that mailbox and type the code here.' + (s.mailbox && s.mailbox.sentAtMs ? ' Last code sent ' + when(s.mailbox.sentAtMs) + '.' : '')),
@@ -95,7 +99,7 @@ async function enquiriesTab({ h, box, toast }) {
   const list = h('div', {}); const detail = h('div', {}); const counts = h('div', { class: 'lc-tabs' });
   const catSel = h('select', { 'aria-label': 'Topic' }, h('option', { value: '' }, 'All topics'));
   const search = h('input', { type: 'search', placeholder: 'Search reference, name, subject', maxlength: '60', 'aria-label': 'Search enquiries' });
-  const from = h('input', { type: 'date', 'aria-label': 'Export from' }); const to = h('input', { type: 'date', 'aria-label': 'Export to' });
+  const from = h('input', { type: 'date', 'aria-label': 'Export from', style: 'width:auto;max-width:190px' }); const to = h('input', { type: 'date', 'aria-label': 'Export to', style: 'width:auto;max-width:190px' });
   const exportBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
     try { const r = await desk({ action: 'export', fromMs: from.value ? Date.parse(from.value + 'T00:00:00+05:30') : 0, toMs: to.value ? Date.parse(to.value + 'T23:59:59+05:30') : Date.now() });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + r.csv], { type: 'text/csv' })); a.download = 'aziz-enquiries-redacted.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -103,7 +107,7 @@ async function enquiriesTab({ h, box, toast }) {
   let timer = 0; search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { words = search.value.trim(); load(); }, 350); });
   catSel.addEventListener('change', () => { category = catSel.value; load(); });
   box.replaceChildren(h('div', { class: 'lc-card' }, h('h3', {}, 'Website enquiries'), counts, h('div', { class: 'lc-row' }, catSel, search),
-    h('div', { class: 'lc-row' }, h('span', { class: 'muted' }, 'Export:'), from, to, exportBtn), list), detail);
+    h('div', { class: 'lc-row' }, h('span', { class: 'muted' }, 'Export from'), from, h('span', { class: 'muted' }, 'to'), to, exportBtn), list), detail);
   try { people = (await desk({ action: 'staff' })).people; } catch { people = []; }
   async function load() {
     list.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));

@@ -235,13 +235,17 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
 // Legal & Compliance LC-002: the business name, proprietor, address, phone and email printed on the pages come from one published record.
 // The text in the HTML is the fallback; when the Super Admin has published a version, the same fields are refreshed from it.
 (async () => {
-  const marks = $$('[data-biz],[data-biz-tel],[data-biz-mail]'); if (!marks.length) return;
+  const marks = $$('[data-biz],[data-biz-tel],[data-biz-mail],[data-biz-app]'); if (!marks.length) return;
   try {
     const res = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicBusiness', { credentials: 'omit' });
     if (!res.ok) return; const b = await res.json(); if (!b || b.status !== 'published') return;
     const okText = (v) => typeof v === 'string' && v.length > 1 && v.length < 200;
     $$('[data-biz]').forEach((el) => { const v = b[el.dataset.biz]; if (okText(v)) el.textContent = v; });
     if (/^\+91[0-9]{10}$/.test(b.phone) && okText(b.phoneDisplay)) $$('[data-biz-tel]').forEach((a) => { a.href = 'tel:' + b.phone; a.textContent = b.phoneDisplay; });
+    // LC-008: AZIZ One's release status comes from the same record; the store link shows only once it is available.
+    const APP = { 'coming-soon': 'Coming soon', beta: 'Beta testing', available: 'Available on Google Play' };
+    if (APP[b.appStatus]) $$('[data-biz-app]').forEach((el) => { el.textContent = APP[b.appStatus]; });
+    $$('[data-biz-app-link]').forEach((a) => { const ok = b.appStatus === 'available' && /^https:\/\/play\.google\.com\/[^\s]{5,180}$/.test(b.appUrl || ''); a.hidden = !ok; if (ok) { a.href = b.appUrl; a.rel = 'noopener'; } });
     if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(b.supportEmail)) $$('[data-biz-mail]').forEach((a) => { a.href = 'mailto:' + b.supportEmail; a.textContent = b.supportEmail; });
   } catch { /* keep the printed details */ }
 })();
