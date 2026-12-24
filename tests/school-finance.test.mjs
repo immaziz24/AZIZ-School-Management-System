@@ -184,3 +184,22 @@ test('Batch 4: discounts (percent, fixed, categories, dates, stacking, cap), ear
   assert.equal(paidLate.bills[0].earlyPaise, 0); assert.equal(paidLate.bills[0].balancePaise, 50000);
   const offer = sf.computeLedger({ bills: [bills[1]], payments: [], early, today: '2026-09-01' }); assert.deepEqual(offer.bills[0].earlyOffer, { byDate: '2026-09-30', savePaise: 50000, payPaise: 950000 });
 });
+
+test('Batch 5: income vs expenses without double counting, budgets, and the finance code never deletes a record', async () => {
+  const p = sf.profitOf({ from: '2026-11-01', to: '2026-12-31',
+    payments: [{ amount: 10000, date: '2026-11-05', method: 'cash' }, { amount: 5000, date: '2026-12-02', method: 'online', gatewayFeePaise: 10000, gatewayTaxPaise: 1800 }, { amount: 999, date: '2026-12-03', method: 'cash', voided: true }, { amount: 700, date: '2026-12-04', method: 'cheque', status: 'pending' }],
+    refunds: [{ status: 'done', date: '2026-12-10', paise: 50000 }],
+    expenses: [{ date: '2026-11-10', category: 'Electricity', amount: 2000 }, { date: '2026-11-11', category: 'Staff salary', amount: 9000 }, { date: '2026-12-11', category: 'Repairs', amount: 3000, status: 'pending' }, { date: '2026-12-12', category: 'electricity', amount: 1500 }],
+    payroll: [{ staffUid: 't1', month: '2026-11', basic: 6000, allowances: 500, deductions: 500 }, { staffUid: 'SD1', month: '2026-11', basic: 2000 }],
+    roleOf: (u) => (u === 't1' ? 'teacher' : 'staff'), bills: [{ dueOn: '2026-11-10', netPaise: 1200000 }, { dueOn: '2026-12-10', netPaise: 300000, status: 'cancelled' }],
+    budgets: [{ month: '2026-11', category: 'Electricity', amount: 2500 }, { month: '2026-12', category: 'Electricity', amount: 1000 }] });
+  const [nov, dec] = p.months;
+  assert.equal(nov.feesReceivedPaise, 1000000); assert.equal(nov.teachingSalaryPaise, 600000); assert.equal(nov.otherSalaryPaise, 200000); assert.equal(nov.expensesPaise, 200000); assert.equal(nov.excludedSalaryLikePaise, 900000, 'salary in expenses is not counted twice');
+  assert.equal(nov.recognisedPaise, 1200000); assert.equal(nov.surplusPaise, 1000000 - 600000 - 200000 - 200000);
+  assert.equal(dec.gatewayChargesPaise, 11800); assert.equal(dec.refundsPaise, 50000); assert.equal(dec.cashInPaise, 500000 - 50000 - 11800); assert.equal(dec.pendingExpensesPaise, 300000); assert.equal(dec.expensesPaise, 150000); assert.equal(dec.recognisedPaise, 0);
+  assert.equal(dec.cumulativePaise, nov.surplusPaise + dec.surplusPaise);
+  assert.deepEqual(p.budget.map((b) => [b.month, b.actualPaise, b.variancePaise]), [['2026-11', 200000, 50000], ['2026-12', 150000, -50000]]);
+  assert.ok(sf.PERMISSIONS.every(([w, who]) => typeof w === 'string' && who.length));
+  const fs = await import('node:fs'); const src = fs.readFileSync(new URL('../functions/school-finance.js', import.meta.url), 'utf8');
+  assert.equal((src.match(/\.delete\(/g) || []).length, 0, 'no finance record is ever deleted; corrections are new records');
+});

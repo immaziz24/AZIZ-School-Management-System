@@ -104,7 +104,7 @@ run('Batch 1 school ledger: switch-on, screens, changes, parent, gateway, permis
   await call('owner1', 'adjust', { studentId: 's2', billId: 'y26_s2_exam_once', amount: -500, reason: 'Exam waived in part' });
   await assert.rejects(call('owner1', 'adjust', { studentId: 's1', billId: 'y26_s1_tuition_once', amount: -5000, reason: 'Try' }), /already paid/);
   await call('owner1', 'adjust', { studentId: 's2', yearId: 'y26', amount: 750, name: 'Lost library book', category: 'library', reason: 'Book not returned' });
-  const s2 = await call('acc1', 'student', { studentId: 's2' }); assert.ok(s2.years[0].bills.some((b) => b.name === 'Lost library book')); assert.equal(s2.years[0].adjustments.length, 1);
+  const s2 = await call('acc1', 'student', { studentId: 's2' }); assert.ok(s2.years[0].bills.some((b) => b.name === 'Lost library book')); assert.equal(s2.years[0].adjustments.length, 2);
 
   // Concession change (the trigger calls onConcession)
   await P('concessions/c2').set({ studentId: 's3', amount: 1000, givenOn: '2026-07-01', kind: 'Merit' });

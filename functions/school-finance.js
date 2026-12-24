@@ -465,6 +465,51 @@ function reminderText({ kind, schoolName, studentName, paise, dueOn, daysLate, m
 // India mobile for a WhatsApp click-to-send link (K007; automatic sending waits for Meta approval).
 function waLink(phone, text) { const d = String(phone || '').replace(/\D/g, ''); const ten = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; return /^[6-9]\d{9}$/.test(ten) ? 'https://wa.me/91' + ten + '?text=' + encodeURIComponent(text) : ''; }
 
+
+// ================= Batch 5 (pure): income vs expenses, budgets =================
+const SALARY_LIKE = /salar|payroll|wage|stipend/i;
+const netPay = (p) => ((Number(p.basic) || 0) + (Number(p.allowances) || 0) - (Number(p.deductions) || 0)) * 100;
+// N001 to N008 for a date range. Cash in = fees received - refunds - Razorpay charges. Out = salaries (by pay month) + approved expenses (by date).
+// Expenses that look like salaries are left out for a month that has payroll records, so salaries are never counted twice; they are listed as excluded.
+function profitOf({ payments, refunds = [], expenses = [], payroll = [], roleOf = () => '', bills = [], budgets = [], from, to }) {
+  const months = monthsBetween(from, to); const inM = (d, m) => String(d || '').slice(0, 7) === m && d >= from && d <= to;
+  const pays = collectedOf(payments); const payrollMonths = new Set(payroll.map((p) => p.month));
+  const rows = months.map((m) => {
+    const ps = pays.filter((p) => inM(p.date, m)); const cash = sum(ps, (p) => paiseOf(p.amount)); const fees = sum(ps, (p) => (p.gatewayFeePaise || 0) + (p.gatewayTaxPaise || 0));
+    const ref = sum(refunds.filter((r) => r.status === 'done' && inM(String(r.date || ''), m)), (r) => r.paise);
+    const pr = payroll.filter((p) => p.month === m); const teach = sum(pr.filter((p) => roleOf(p.staffUid) === 'teacher'), netPay); const other = sum(pr.filter((p) => roleOf(p.staffUid) !== 'teacher'), netPay);
+    const ex = expenses.filter((e) => inM(e.date, m)); const approved = ex.filter((e) => e.status !== 'pending' && e.status !== 'rejected');
+    const salaryLike = payrollMonths.has(m) ? approved.filter((e) => SALARY_LIKE.test(String(e.category || ''))) : [];
+    const counted = approved.filter((e) => !salaryLike.includes(e)); const exp = sum(counted, (e) => paiseOf(e.amount));
+    const recognised = sum(bills.filter((b) => b.status !== 'cancelled' && String(b.dueOn).slice(0, 7) === m), (b) => b.netPaise || 0);
+    const cashIn = cash - ref - fees; const out = teach + other + exp;
+    return { month: m, feesReceivedPaise: cash, refundsPaise: ref, gatewayChargesPaise: fees, cashInPaise: cashIn, recognisedPaise: recognised, teachingSalaryPaise: teach, otherSalaryPaise: other,
+      expensesPaise: exp, pendingExpensesPaise: sum(ex.filter((e) => e.status === 'pending'), (e) => paiseOf(e.amount)), excludedSalaryLikePaise: sum(salaryLike, (e) => paiseOf(e.amount)), outPaise: out, surplusPaise: cashIn - out };
+  });
+  let run = 0; for (const r of rows) { run += r.surplusPaise; r.cumulativePaise = run; }
+  const cats = {}; for (const e of expenses) { if (e.date < from || e.date > to || e.status === 'pending' || e.status === 'rejected') continue; if (payrollMonths.has(String(e.date).slice(0, 7)) && SALARY_LIKE.test(String(e.category || ''))) continue; const k = String(e.category || 'Other').trim() || 'Other'; cats[k] = (cats[k] || 0) + paiseOf(e.amount); }
+  const norm = (c) => String(c || '').trim().toLowerCase();
+  const budget = budgets.filter((b) => months.includes(b.month)).map((b) => { const actual = sum(expenses.filter((e) => String(e.date).slice(0, 7) === b.month && norm(e.category) === norm(b.category) && e.status !== 'pending' && e.status !== 'rejected'), (e) => paiseOf(e.amount));
+    const bp = paiseOf(b.amount); return { month: b.month, category: b.category, budgetPaise: bp, actualPaise: actual, variancePaise: bp - actual, usedPct: bp > 0 ? Math.round((actual / bp) * 1000) / 10 : null }; })
+    .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : String(a.category).localeCompare(String(b.category))));
+  const T = (k) => sum(rows, (r) => r[k]);
+  return { from, to, months: rows, categories: Object.entries(cats).map(([category, paise]) => ({ category, paise })).sort((a, b) => b.paise - a.paise), budget,
+    totals: { feesReceivedPaise: T('feesReceivedPaise'), refundsPaise: T('refundsPaise'), gatewayChargesPaise: T('gatewayChargesPaise'), cashInPaise: T('cashInPaise'), recognisedPaise: T('recognisedPaise'), teachingSalaryPaise: T('teachingSalaryPaise'),
+      otherSalaryPaise: T('otherSalaryPaise'), expensesPaise: T('expensesPaise'), pendingExpensesPaise: T('pendingExpensesPaise'), excludedSalaryLikePaise: T('excludedSalaryLikePaise'), outPaise: T('outPaise'), surplusPaise: T('surplusPaise'),
+      budgetPaise: sum(budget, (b) => b.budgetPaise), budgetActualPaise: sum(budget, (b) => b.actualPaise) } };
+}
+// Who may do what in the Financial Centre (O001). The server checks these on every call; this table is what the Permissions screen shows.
+const PERMISSIONS = [
+  ['See the Financial Centre, reports, analytics and forecasts', ['owner', 'principal', 'accountant']],
+  ['Record payments, clear cheques, send reminders', ['owner', 'accountant']],
+  ['Ask for a refund, write-off, discount or bill adjustment', ['owner', 'accountant', 'principal']],
+  ['Approve refunds, write-offs, discounts and adjustments', ['owner']],
+  ['Reverse a payment', ['owner']],
+  ['Change fee structures, late fees, discount rules, reminder settings', ['owner']],
+  ['Switch the Financial Centre on or off', ['owner']],
+  ['See their own child\'s bills, receipts and statement', ['parent']],
+];
+
 function makeSchoolFinance(deps) {
   const { db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern } = deps;
   const fail = (code, msg) => new HttpsError(code, msg);
@@ -484,8 +529,13 @@ function makeSchoolFinance(deps) {
     if (write) { const b = await S(schoolId, 'billing/main').get(); if (b.exists && ['suspended', 'cancelled'].includes(b.data().status)) throw fail('failed-precondition', 'This school is read-only.'); }
     return { schoolId, uid: request.auth.uid, role, email: String(request.auth.token && request.auth.token.email || '') };
   }
+  // Every finance action is written twice: to the school's activity log (as before) and to finAudit, which only the server can write and nobody can change or delete.
+  const auditWho = new Map();
   async function audit(schoolId, uid, what, detail) {
-    try { await C(schoolId, 'auditLog').add({ actor: uid, action: 'save', target: 'finance', docId: String(what).slice(0, 60), at: new Date().toISOString(), detail: JSON.stringify(detail || {}).slice(0, 400) }); }
+    const at = new Date().toISOString(); const text = JSON.stringify(detail || {}).slice(0, 600);
+    let who = auditWho.get(schoolId + '/' + uid); if (!who) { try { const m = await S(schoolId, 'members/' + uid).get(); who = { role: m.exists ? String(m.data().role || '') : (uid === 'system' || uid === 'online' || uid === 'sync' ? uid : ''), email: m.exists ? String(m.data().email || '') : '' }; } catch { who = { role: '', email: '' }; } auditWho.set(schoolId + '/' + uid, who); }
+    try { await C(schoolId, 'finAudit').add({ at, actor: uid, role: who.role, email: who.email, what: String(what).slice(0, 60), detail: text }); } catch (error) { logger.error('Finance audit trail not written', { schoolId, what }); }
+    try { await C(schoolId, 'auditLog').add({ actor: uid, action: 'save', target: 'finance', docId: String(what).slice(0, 60), at, detail: text.slice(0, 400) }); }
     catch (error) { logger.warn('Finance audit not written', { schoolId }); }
   }
   async function settingsOf(schoolId) { const s = await S(schoolId, 'finSettings/main').get(); return s.exists ? s.data() : { enabled: false }; }
@@ -508,7 +558,8 @@ function makeSchoolFinance(deps) {
     return { year, years: yearList, enrollment: enr.exists ? enr.data() : null,
       bills: bills.docs.map((d) => ({ id: d.id, ...d.data() })).filter((b) => b.yearId === yearId), billDocs: bills.docs.filter((d) => d.data().yearId === yearId),
       payments: pays.docs.map((d) => ({ id: d.id, ...d.data(), amountPaise: paiseOf(d.data().amount) })).filter((p) => p.yearId === yearId),
-      concessions, adjustments: adjs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => a.yearId === yearId),
+      concessions, adjustments: adjs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => a.yearId === yearId && (a.status || 'approved') === 'approved' && a.kind !== 'extra'),
+      allAdjustments: adjs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => a.yearId === yearId),
       writeOffs: wos.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.yearId === yearId && w.status === 'approved'), refunds: refs.docs.map((d) => d.data()).filter((r) => r.yearId === yearId && r.status === 'done'),
       discounts: discs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.yearId === yearId && x.status === 'approved'), rules: set0.discountRules || {}, early: set0.earlyPay || {},
       allDiscounts: discs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.yearId === yearId), allWriteOffs: wos.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.yearId === yearId) };
@@ -715,7 +766,7 @@ function makeSchoolFinance(deps) {
         months: Object.values(monthsMap).sort((a, b) => (a.month < b.month ? -1 : 1)).map((m) => ({ ...m, state: m.balancePaise === 0 ? 'paid' : m.overduePaise > 0 ? 'overdue' : m.paidPaise > 0 ? 'part' : m.month <= today.slice(0, 7) ? 'due' : 'upcoming' })),
         payments: r.payments.map((p) => ({ id: p.id, receiptNo: p.finReceiptNo || p.receiptNo, date: p.date, method: p.method, paise: p.amountPaise, voided: p.voided === true, status: p.status || 'posted', hasReceipt: !!p.finReceiptNo || p.status === 'pending' })).sort((a, b) => (a.date < b.date ? 1 : -1)),
         concessions: r.concessions.map((c) => ({ givenOn: c.givenOn, kind: c.kind, paise: c.amountPaise })),
-        adjustments: forFamily ? [] : r.adjustments.map((a) => ({ billId: a.billId, paise: a.paise, reason: a.reason, date: a.date, byEmail: a.byEmail || '' })),
+        adjustments: forFamily ? [] : r.allAdjustments.map((a) => ({ billId: a.billId, paise: a.paise, reason: (a.kind === 'extra' ? 'Extra charge: ' : '') + a.reason + ((a.status || 'approved') !== 'approved' ? ' (' + a.status + ')' : ''), date: a.date, byEmail: a.byEmail || '' })),
         deadlines: bills.filter((b) => b.balancePaise > 0).map((b) => ({ name: b.name, dueOn: b.dueOn, balancePaise: b.balancePaise, overdue: b.dueOn < today, earlyOffer: b.earlyOffer || null })),
         discounts: r.allDiscounts.map((x) => ({ id: x.id, type: x.type, kind: x.kind, value: x.value, status: x.status, from: x.from || '', to: x.to || '', reason: forFamily ? '' : x.reason, categories: x.categories || [] })),
         writeOffs: forFamily ? [] : r.allWriteOffs.map((w) => ({ id: w.id, billName: w.billName || '', paise: w.paise, status: w.status, reason: w.reason })) });
@@ -804,25 +855,35 @@ function makeSchoolFinance(deps) {
   }
 
   // ---------- individual adjustments and extra charges (B011) ----------
+  // B011 / O004: bill adjustments and extra charges. The owner's change applies at once (unless two-person approval is on);
+  // the fee office or principal can only ask, and the owner (or, for the owner's own requests under two-person approval, the principal) approves.
   async function adjust(ctx, d) {
-    await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await requireOn(ctx.schoolId);
     const studentId = String(d.studentId || ''); const reason = String(d.reason || '').trim().slice(0, 200);
     if (!ID.test(studentId)) throw fail('invalid-argument', 'Choose a student.'); if (reason.length < 3) throw fail('invalid-argument', 'Write the reason for this change.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000000) throw fail('invalid-argument', 'Enter the change in whole rupees (minus to reduce).');
+    const direct = ctx.role === 'owner' && !(await twoPersonOn(ctx.schoolId));
+    const base = { studentId, reason, date: todayIST(), by: ctx.uid, byEmail: ctx.email, requestedBy: ctx.uid, at: Timestamp.now(), status: direct ? 'approved' : 'requested', ...(direct ? { decidedBy: ctx.uid } : {}) };
     if (d.billId) {
       const bill = await S(ctx.schoolId, 'finBills/' + String(d.billId)).get(); if (!bill.exists || bill.data().studentId !== studentId) throw fail('not-found', 'That bill was not found.');
       const b = bill.data(); if (amount < 0 && b.netPaise + amount * 100 < (b.paidPaise || 0)) throw fail('failed-precondition', 'You cannot reduce a bill below what is already paid on it. Record a refund instead.');
-      await C(ctx.schoolId, 'finAdjust').add({ studentId, yearId: b.yearId, billId: bill.id, paise: amount * 100, reason, date: todayIST(), by: ctx.uid, byEmail: ctx.email, at: Timestamp.now() });
-      await audit(ctx.schoolId, ctx.uid, 'fee-adjust', { studentId, billId: bill.id, rupees: amount, reason }); await recompute(ctx.schoolId, studentId, b.yearId); return { done: true };
+      const ref = await C(ctx.schoolId, 'finAdjust').add({ ...base, yearId: b.yearId, billId: bill.id, paise: amount * 100, kind: 'bill' });
+      await audit(ctx.schoolId, ctx.uid, direct ? 'fee-adjust' : 'fee-adjust-request', { id: ref.id, studentId, billId: bill.id, rupees: amount, reason }); if (direct) await recompute(ctx.schoolId, studentId, b.yearId); return { done: direct, requested: !direct, id: ref.id };
     }
     if (amount < 0) throw fail('invalid-argument', 'Choose the bill to reduce.');
     const years = await yearsOf(ctx.schoolId); const year = years.find((y) => y.id === String(d.yearId || '')) || activeYear(years); const enr = await S(ctx.schoolId, 'enrollments/' + year.id + '_' + studentId).get();
     if (!enr.exists) throw fail('failed-precondition', 'This student is not placed in a class in that year.');
     const dueOn = DATE.test(String(d.dueOn || '')) ? d.dueOn : todayIST(); const name = String(d.name || 'Extra charge').trim().slice(0, 60) || 'Extra charge';
-    const ref = C(ctx.schoolId, 'finBills').doc(year.id + '_' + studentId + '_extra_' + Date.now().toString(36));
-    await ref.set({ studentId, yearId: year.id, classId: enr.data().classId, sectionId: enr.data().sectionId || '', headKey: 'extra', name, category: CATEGORIES.includes(d.category) ? d.category : 'other', dueOn, grossPaise: amount * 100,
-      source: 'manual', reason, by: ctx.uid, byEmail: ctx.email, status: 'issued', issuedAt: Timestamp.now(), version: 1 });
-    await audit(ctx.schoolId, ctx.uid, 'fee-extra-charge', { studentId, rupees: amount, name, reason }); await recompute(ctx.schoolId, studentId, year.id); return { done: true, billId: ref.id };
+    const billId = year.id + '_' + studentId + '_extra_' + Date.now().toString(36); const category = CATEGORIES.includes(d.category) ? d.category : 'other';
+    const extra = { billId, name, category, dueOn, classId: enr.data().classId, sectionId: enr.data().sectionId || '' };
+    const ref = await C(ctx.schoolId, 'finAdjust').add({ ...base, yearId: year.id, paise: amount * 100, kind: 'extra', extra, billId });
+    if (direct) await createExtraBill(ctx.schoolId, { studentId, yearId: year.id, paise: amount * 100, reason, extra, by: ctx.uid, byEmail: ctx.email });
+    await audit(ctx.schoolId, ctx.uid, direct ? 'fee-extra-charge' : 'fee-extra-charge-request', { id: ref.id, studentId, rupees: amount, name, reason }); if (direct) await recompute(ctx.schoolId, studentId, year.id);
+    return { done: direct, requested: !direct, billId: direct ? billId : '', id: ref.id };
+  }
+  async function createExtraBill(schoolId, { studentId, yearId, paise, reason, extra, by, byEmail }) {
+    await S(schoolId, 'finBills/' + extra.billId).set({ studentId, yearId, classId: extra.classId, sectionId: extra.sectionId, headKey: 'extra', name: extra.name, category: extra.category, dueOn: extra.dueOn, grossPaise: paise,
+      source: 'manual', reason, by, byEmail: byEmail || '', status: 'issued', issuedAt: Timestamp.now(), version: 1, paidPaise: 0, balancePaise: paise, netPaise: paise });
   }
 
   // ---------- late fees, once a day ----------
@@ -1027,13 +1088,13 @@ function makeSchoolFinance(deps) {
     await doc.set({ studentId: v.studentId, yearId: v.yearId, paymentId: p.id, receiptNo: v.finReceiptNo || v.receiptNo, paise: amount * 100, reason, status: 'requested', route: v.method === 'online' ? 'razorpay' : 'manual',
       requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now() });
     await audit(ctx.schoolId, ctx.uid, 'fee-refund-request', { refundId: doc.id, paymentId: p.id, rupees: amount, reason });
-    if (ctx.role === 'owner' && d.approveNow === true) return refundDecide(ctx, { refundId: doc.id, approve: true, reference: d.reference, paidBy: d.paidBy });
+    if (ctx.role === 'owner' && d.approveNow === true && !(await twoPersonOn(ctx.schoolId))) return refundDecide(ctx, { refundId: doc.id, approve: true, reference: d.reference, paidBy: d.paidBy });
     return { refundId: doc.id, status: 'requested' };
   }
   async function refundDecide(ctx, d) {
-    requireRole(ctx, ['owner'], 'Only the school owner can approve a refund.'); await requireOn(ctx.schoolId);
+    await requireOn(ctx.schoolId);
     const ref = S(ctx.schoolId, 'finRefunds/' + String(d.refundId || '')); const r = await ref.get(); if (!r.exists) throw fail('not-found', 'Refund not found.');
-    const v = r.data(); if (v.status !== 'requested') throw fail('failed-precondition', 'This refund is already ' + v.status + '.');
+    const v = r.data(); if (v.status !== 'requested') throw fail('failed-precondition', 'This refund is already ' + v.status + '.'); await checkApprover(ctx, v);
     if (d.approve !== true) { await ref.update({ status: 'rejected', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decisionNote: clean(d.note, 200) }); await audit(ctx.schoolId, ctx.uid, 'fee-refund-reject', { refundId: r.id }); return { status: 'rejected' }; }
     const pay = (await S(ctx.schoolId, 'payments/' + v.paymentId).get()).data() || {}; const patch = { decidedBy: ctx.uid, decidedAt: Timestamp.now(), date: todayIST() };
     if (v.route === 'razorpay') {
@@ -1176,7 +1237,7 @@ function makeSchoolFinance(deps) {
       C(schoolId, 'finDiscounts').where('yearId', '==', year.id).get(), settingsOf(schoolId)]);
     const years = await yearsOf(schoolId); const today = todayIST();
     const group = (docs, f) => { const m = new Map(); for (const d of docs) { const v = { id: d.id, ...d.data() }; const k = f(v); if (!m.has(k)) m.set(k, []); m.get(k).push(v); } return m; };
-    const B = group(bills.docs, (v) => v.studentId); const P = group(pays.docs, (v) => v.studentId); const A = group(adjs.docs, (v) => v.studentId); const W = group(wos.docs.filter((d) => d.data().status === 'approved'), (v) => v.studentId); const R = group(refs.docs, (v) => v.studentId);
+    const B = group(bills.docs, (v) => v.studentId); const P = group(pays.docs, (v) => v.studentId); const A = group(adjs.docs.filter((d) => (d.data().status || 'approved') === 'approved' && d.data().kind !== 'extra'), (v) => v.studentId); const W = group(wos.docs.filter((d) => d.data().status === 'approved'), (v) => v.studentId); const R = group(refs.docs, (v) => v.studentId);
     const D = group(discs.docs.filter((d) => d.data().status === 'approved'), (v) => v.studentId);
     const Cn = group(concs.docs.filter((d) => { const c = d.data(); return c.yearId ? c.yearId === year.id : ((yearForDate(years, String(c.givenOn || '')) || activeYear(years) || {}).id === year.id); }), (v) => v.studentId);
     const students = studs.docs.map((d) => d.data()); const classOf = new Map(students.map((s) => [s.studentId, s.classId])); const sectionOf = new Map(students.map((s) => [s.studentId, s.sectionId]));
@@ -1186,7 +1247,7 @@ function makeSchoolFinance(deps) {
       const led = computeLedger({ bills: B.get(sid) || [], concessions: (Cn.get(sid) || []).map((c) => ({ amountPaise: paiseOf(c.amount) })), adjustments: A.get(sid) || [], writeOffs: W.get(sid) || [], payments, refunds: (R.get(sid) || []).filter((r) => r.status === 'done'), discounts: D.get(sid) || [], rules: set0.discountRules || {}, early: set0.earlyPay || {}, today });
       allBills.push(...led.bills); allocs.push(...allocationRecords(led, payments, { studentId: sid, classId: classOf.get(sid) || '', sectionId: sectionOf.get(sid) || '' }));
     }
-    return { year, today, students, classOf, bills: allBills, allocs, payments: pays.docs.map((d) => ({ id: d.id, ...d.data() })), refunds: refs.docs.map((d) => ({ id: d.id, ...d.data() })) };
+    return { year, today, students, classOf, bills: allBills, allocs, payments: pays.docs.map((d) => ({ id: d.id, ...d.data(), createdMs: d.createTime ? d.createTime.toMillis() : 0 })), refunds: refs.docs.map((d) => ({ id: d.id, ...d.data() })) };
   }
   // Payments of any year in a date range (for cash-basis figures that cross years), with the class each student is in this year.
   async function paymentsBetween(schoolId, from, to) { const q = await C(schoolId, 'payments').where('date', '>=', from).get(); return q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.date <= to); }
@@ -1299,14 +1360,14 @@ function makeSchoolFinance(deps) {
     if (amount * 100 + asked > (bill.data().balancePaise || 0)) throw fail('failed-precondition', 'You can write off at most what is still owed on this bill (Rs ' + ((bill.data().balancePaise || 0) - asked) / 100 + ').');
     const ref = C(ctx.schoolId, 'finWriteoffs').doc(); await ref.set({ studentId: bill.data().studentId, yearId: bill.data().yearId, billId: bill.id, billName: bill.data().name, paise: amount * 100, reason, status: 'requested', requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now() });
     await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-request', { id: ref.id, billId: bill.id, rupees: amount, reason });
-    if (ctx.role === 'owner' && d.approveNow === true) return writeoffDecide(ctx, { id: ref.id, approve: true });
+    if (ctx.role === 'owner' && d.approveNow === true && !(await twoPersonOn(ctx.schoolId))) return writeoffDecide(ctx, { id: ref.id, approve: true });
     return { id: ref.id, status: 'requested' };
   }
   async function writeoffDecide(ctx, d) {
-    requireRole(ctx, ['owner'], 'Only the school owner can approve a write-off.'); const ref = S(ctx.schoolId, 'finWriteoffs/' + String(d.id || '')); const w = await ref.get(); if (!w.exists) throw fail('not-found', 'Write-off not found.');
-    const v = w.data(); if (d.reverse === true) { if (v.status !== 'approved') throw fail('failed-precondition', 'Only an approved write-off can be reversed.'); const reason = clean(d.note, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write why it is reversed.');
+    const ref = S(ctx.schoolId, 'finWriteoffs/' + String(d.id || '')); const w = await ref.get(); if (!w.exists) throw fail('not-found', 'Write-off not found.');
+    const v = w.data(); if (d.reverse === true) { requireRole(ctx, ['owner'], 'Only the school owner can reverse a write-off.'); if (v.status !== 'approved') throw fail('failed-precondition', 'Only an approved write-off can be reversed.'); const reason = clean(d.note, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write why it is reversed.');
       await ref.update({ status: 'reversed', reversedBy: ctx.uid, reversedAt: Timestamp.now(), reverseReason: reason }); await recompute(ctx.schoolId, v.studentId, v.yearId); await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-reverse', { id: w.id, reason }); return { status: 'reversed' }; }
-    if (v.status !== 'requested') throw fail('failed-precondition', 'This write-off is already ' + v.status + '.');
+    if (v.status !== 'requested') throw fail('failed-precondition', 'This write-off is already ' + v.status + '.'); await checkApprover(ctx, v);
     if (d.approve !== true) { await ref.update({ status: 'rejected', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decisionNote: clean(d.note, 200) }); await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-reject', { id: w.id }); return { status: 'rejected' }; }
     const bill = (await S(ctx.schoolId, 'finBills/' + v.billId).get()).data() || {}; if (v.paise > (bill.balancePaise || 0)) throw fail('failed-precondition', 'The bill now owes less than this write-off. Ask again with the right amount.');
     await ref.update({ status: 'approved', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decidedOn: todayIST() }); await recompute(ctx.schoolId, v.studentId, v.yearId);
@@ -1330,14 +1391,15 @@ function makeSchoolFinance(deps) {
     const type = DISCOUNT_TYPES.includes(d.type) ? d.type : 'other'; const reason = clean(d.reason, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write the reason for this discount.');
     const s0 = await settingsOf(ctx.schoolId); const cats = (Array.isArray(d.categories) ? d.categories : []).filter((c) => CATEGORIES.includes(c) || (s0.categories || []).includes(c)).slice(0, 20);
     const from = DATE.test(String(d.from || '')) ? d.from : ''; const to = DATE.test(String(d.to || '')) ? d.to : ''; if (from && to && from > to) throw fail('invalid-argument', 'The start date is after the end date.');
-    const approved = ctx.role === 'owner' && d.approveNow !== false;
+    const approved = ctx.role === 'owner' && d.approveNow !== false && !(await twoPersonOn(ctx.schoolId));
     const ref = C(ctx.schoolId, 'finDiscounts').doc(); await ref.set({ studentId, yearId: year.id, kind, value, type, categories: cats, from, to, reason, status: approved ? 'approved' : 'requested', requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now(),
       ...(approved ? { decidedBy: ctx.uid, decidedByEmail: ctx.email, decidedAt: Timestamp.now() } : {}), history: [{ at: new Date().toISOString(), by: ctx.email, action: approved ? 'created and approved' : 'requested' }] });
     if (approved) await recompute(ctx.schoolId, studentId, year.id);
     await audit(ctx.schoolId, ctx.uid, 'fee-discount-' + (approved ? 'approve' : 'request'), { id: ref.id, studentId, kind, value, type, reason }); return { id: ref.id, status: approved ? 'approved' : 'requested' };
   }
   async function discountDecide(ctx, d) {
-    requireRole(ctx, ['owner'], 'Only the school owner can approve or end a discount.'); const ref = S(ctx.schoolId, 'finDiscounts/' + String(d.id || '')); const x = await ref.get(); if (!x.exists) throw fail('not-found', 'Discount not found.'); const v = x.data();
+    const ref = S(ctx.schoolId, 'finDiscounts/' + String(d.id || '')); const x = await ref.get(); if (!x.exists) throw fail('not-found', 'Discount not found.'); const v = x.data();
+    if (d.end === true) requireRole(ctx, ['owner'], 'Only the school owner can end a discount.'); else await checkApprover(ctx, v);
     const hist = (action) => [...(v.history || []), { at: new Date().toISOString(), by: ctx.email, action, note: clean(d.note, 200) }].slice(-30);
     if (d.end === true) { if (v.status !== 'approved') throw fail('failed-precondition', 'Only an approved discount can be ended.'); const on = DATE.test(String(d.endOn || '')) ? d.endOn : todayIST();
       await ref.update({ to: v.to && v.to < on ? v.to : on, endedBy: ctx.uid, endedOn: on, history: hist('ended from ' + on) }); }
@@ -1451,16 +1513,115 @@ function makeSchoolFinance(deps) {
     return sendFamily(schoolId, order.studentId, 'failed', { paise: order.amountPaise }, { key: 'fail_' + order.orderId, channels: { email: true, push: true } });
   }
 
+
+  // ================= Batch 5: income vs expenses, payroll, permissions, approvals, audit, reconciliation =================
+  async function rolesOf(schoolId) { const m = await C(schoolId, 'members').get(); return new Map(m.docs.map((x) => [x.id, { role: String(x.data().role || ''), active: x.data().active === true, name: String(x.data().name || x.data().displayName || x.data().email || x.id) }])); }
+  async function profit(ctx, d) {
+    requireRole(ctx, ['owner', 'principal', 'accountant']); await requireOn(ctx.schoolId);
+    const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const from = DATE.test(String(d.from || '')) ? d.from : year.startDate; const to = DATE.test(String(d.to || '')) ? d.to : (year.endDate < today ? year.endDate : today);
+    if (from > to || dayNum(to) - dayNum(from) > 800) throw fail('invalid-argument', 'Choose up to two years at a time.');
+    const [pays, refs, exps, pay, roles, bills, budgets] = await Promise.all([paymentsBetween(ctx.schoolId, from, to), C(ctx.schoolId, 'finRefunds').where('status', '==', 'done').get(), C(ctx.schoolId, 'expenses').where('date', '>=', from).get().catch(() => ({ docs: [] })),
+      C(ctx.schoolId, 'payroll').get().catch(() => ({ docs: [] })), rolesOf(ctx.schoolId), C(ctx.schoolId, 'finBills').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'budgets').get().catch(() => ({ docs: [] }))]);
+    const months = new Set(monthsBetween(from, to));
+    const out = profitOf({ payments: pays, refunds: refs.docs.map((x) => x.data()), expenses: exps.docs.map((x) => x.data()).filter((e) => e.date <= to), payroll: pay.docs.map((x) => ({ id: x.id, ...x.data() })).filter((p) => months.has(p.month)),
+      roleOf: (uid) => (roles.get(uid) || {}).role || (String(uid).startsWith('SD') ? 'staff' : ''), bills: bills.docs.map((x) => x.data()), budgets: budgets.docs.map((x) => x.data()), from, to });
+    return { ...out, year: { id: year.id, label: year.label || year.id }, today };
+  }
+  // N003: salaries of non-teaching staff (staff with an account, or people on the staff list without one), in the same payroll records the Payroll page uses.
+  async function staffList(ctx) {
+    const [roles, dir] = await Promise.all([rolesOf(ctx.schoolId), C(ctx.schoolId, 'staffDirectory').get().catch(() => ({ docs: [] }))]);
+    return { staff: [...[...roles.entries()].filter(([, v]) => v.active && v.role !== 'owner').map(([uid, v]) => ({ id: uid, name: v.name, role: v.role, teaching: v.role === 'teacher' })),
+      ...dir.docs.map((x) => ({ id: x.id, name: String(x.data().name || x.id), role: String(x.data().role || 'staff'), teaching: /teach/i.test(String(x.data().role || '')) }))] };
+  }
+  async function payrollSave(ctx, d) {
+    const id = String(d.staffId || ''); const month = String(d.month || ''); if (!/^[A-Za-z0-9_-]{2,60}$/.test(id)) throw fail('invalid-argument', 'Choose the staff member.'); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw fail('invalid-argument', 'Choose the month.');
+    const [m, dir] = await Promise.all([S(ctx.schoolId, 'members/' + id).get(), S(ctx.schoolId, 'staffDirectory/' + id).get()]); if (!m.exists && !dir.exists) throw fail('not-found', 'Staff member not found.');
+    const n = (k) => { const v = Number(d[k] || 0); if (!Number.isInteger(v) || v < 0 || v > 10000000) throw fail('invalid-argument', 'Pay amounts must be whole rupees.'); return v; };
+    const basic = n('basic'); const allowances = n('allowances'); const deductions = n('deductions'); if (deductions > basic + allowances) throw fail('invalid-argument', 'Deductions cannot be more than the pay.');
+    const ref = S(ctx.schoolId, 'payroll/' + id + '_' + month); const cur = await ref.get(); if (cur.exists && cur.data().locked === true) throw fail('failed-precondition', 'This month\'s pay record is locked.');
+    await ref.set({ staffUid: id, month, basic, allowances, deductions, ...(DATE.test(String(d.paidOn || '')) ? { paidOn: d.paidOn } : {}), ...(d.note ? { note: clean(d.note, 120) } : {}) });
+    await audit(ctx.schoolId, ctx.uid, 'payroll-save', { staffId: id, month, net: basic + allowances - deductions, replaced: cur.exists }); return { saved: true };
+  }
+  async function permissions(ctx) {
+    const [roles, pa, s0] = await Promise.all([rolesOf(ctx.schoolId), S(ctx.schoolId, 'settings/principalAccess').get(), settingsOf(ctx.schoolId)]);
+    return { matrix: PERMISSIONS.map(([what, who]) => ({ what, who })), principalFees: !pa.exists || pa.data().fees !== false, twoPerson: ((s0.approvals || {}).twoPerson) === true,
+      people: [...roles.entries()].filter(([, v]) => v.active && ['owner', 'principal', 'accountant'].includes(v.role)).map(([uid, v]) => ({ uid, name: v.name, role: v.role })) };
+  }
+  async function approvalsSave(ctx, d) { const on = d.twoPerson === true; await S(ctx.schoolId, 'finSettings/main').set({ approvals: { twoPerson: on } }, { merge: true }); await audit(ctx.schoolId, ctx.uid, 'finance-approvals', { twoPerson: on }); return { twoPerson: on }; }
+  // O004 / O005: who may approve a request. Nobody approves their own request when two-person approval is on: the owner's requests then go to the principal.
+  async function checkApprover(ctx, rec) {
+    const s0 = await settingsOf(ctx.schoolId); const two = ((s0.approvals || {}).twoPerson) === true;
+    if (!two) { if (ctx.role !== 'owner') throw fail('permission-denied', 'Only the school owner can approve this.'); return; }
+    if (rec.requestedBy === ctx.uid) throw fail('permission-denied', 'Two-person approval is on: someone else must approve your own request.');
+    const reqRole = ((await S(ctx.schoolId, 'members/' + rec.requestedBy).get()).data() || {}).role;
+    if (reqRole === 'owner' ? ctx.role !== 'principal' : ctx.role !== 'owner') throw fail('permission-denied', reqRole === 'owner' ? 'The principal approves the owner\'s requests.' : 'Only the school owner can approve this.');
+  }
+  const twoPersonOn = async (schoolId) => (((await settingsOf(schoolId)).approvals || {}).twoPerson) === true;
+  async function adjustDecide(ctx, d) {
+    const ref = S(ctx.schoolId, 'finAdjust/' + String(d.id || '')); const a = await ref.get(); if (!a.exists) throw fail('not-found', 'Adjustment not found.'); const v = a.data();
+    if (v.status !== 'requested') throw fail('failed-precondition', 'This adjustment is already ' + (v.status || 'applied') + '.'); await checkApprover(ctx, v);
+    if (d.approve === true && v.billId) { const b = (await S(ctx.schoolId, 'finBills/' + v.billId).get()).data() || {}; if (v.paise < 0 && b.netPaise + v.paise < (b.paidPaise || 0)) throw fail('failed-precondition', 'The bill is now paid more than this would leave. Record a refund instead.'); }
+    if (d.approve === true && v.kind === 'extra' && v.extra) await createExtraBill(ctx.schoolId, { studentId: v.studentId, yearId: v.yearId, paise: v.paise, reason: v.reason, extra: v.extra, by: v.by, byEmail: v.byEmail });
+    await ref.update({ status: d.approve === true ? 'approved' : 'rejected', decidedBy: ctx.uid, decidedByEmail: ctx.email, decidedAt: Timestamp.now(), decisionNote: clean(d.note, 200) });
+    await recompute(ctx.schoolId, v.studentId, v.yearId); await audit(ctx.schoolId, ctx.uid, 'fee-adjust-' + (d.approve === true ? 'approve' : 'reject'), { id: a.id, studentId: v.studentId }); return { saved: true };
+  }
+  async function pendingApprovals(ctx) {
+    const [adj, ref, wo, dis, nm] = await Promise.all([C(ctx.schoolId, 'finAdjust').where('status', '==', 'requested').get(), C(ctx.schoolId, 'finRefunds').where('status', '==', 'requested').get(), C(ctx.schoolId, 'finWriteoffs').where('status', '==', 'requested').get(), C(ctx.schoolId, 'finDiscounts').where('status', '==', 'requested').get(), names(ctx.schoolId)]);
+    const nmOf = (id) => String((nm.students.get(id) || {}).name || id); const at = (v) => (v.requestedAt || v.at) ? (v.requestedAt || v.at).toDate().toISOString() : '';
+    return { rows: [...adj.docs.map((x) => ({ kind: 'adjustment', id: x.id, name: nmOf(x.data().studentId), paise: x.data().paise, what: (x.data().kind === 'extra' ? 'Extra charge: ' : 'Adjust bill: ') + x.data().reason, by: x.data().byEmail || '', at: at(x.data()), mine: x.data().requestedBy === ctx.uid })),
+      ...ref.docs.map((x) => ({ kind: 'refund', id: x.id, name: nmOf(x.data().studentId), paise: -x.data().paise, what: 'Refund: ' + x.data().reason, by: x.data().requestedByEmail || '', at: at(x.data()), mine: x.data().requestedBy === ctx.uid })),
+      ...wo.docs.map((x) => ({ kind: 'writeoff', id: x.id, name: nmOf(x.data().studentId), paise: -x.data().paise, what: 'Write-off: ' + x.data().reason, by: x.data().requestedByEmail || '', at: at(x.data()), mine: x.data().requestedBy === ctx.uid })),
+      ...dis.docs.map((x) => ({ kind: 'discount', id: x.id, name: nmOf(x.data().studentId), paise: null, what: 'Discount ' + (x.data().kind === 'percent' ? x.data().value + '%' : 'Rs ' + x.data().value) + ': ' + x.data().reason, by: x.data().requestedByEmail || '', at: at(x.data()), mine: x.data().requestedBy === ctx.uid }))].sort((a, b) => (a.at < b.at ? -1 : 1)) };
+  }
+  // O003 / O007: the finance audit trail. Written only by the server, never changed or removed; corrections are new entries.
+  async function auditTrail(ctx, d) {
+    requireRole(ctx, ['owner', 'principal', 'accountant']); const today = todayIST(); const from = DATE.test(String(d.from || '')) ? d.from : addDays(today, -30); const to = DATE.test(String(d.to || '')) ? d.to : today;
+    const q = await C(ctx.schoolId, 'finAudit').where('at', '>=', from + 'T00:00:00').get(); const qq = String(d.q || '').toLowerCase();
+    const rows = q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((v) => v.at.slice(0, 10) <= to && (!d.what || v.what.startsWith(d.what)) && (!qq || (v.what + ' ' + v.detail + ' ' + v.email).toLowerCase().includes(qq))).sort((a, b) => (a.at < b.at ? 1 : -1));
+    return { from, to, rows: rows.slice(0, 3000).map((v) => ({ at: v.at, what: v.what, email: v.email || v.actor, role: v.role || '', detail: v.detail })), more: rows.length > 3000 };
+  }
+  // O006: does every stored figure match what the records say right now?
+  async function reconcile(ctx, d) {
+    requireRole(ctx, ['owner', 'principal', 'accountant']); await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const s0 = await settingsOf(ctx.schoolId); const today = todayIST();
+    const [yd, stored, storedBills, receipts, refunds, orders] = await Promise.all([yearData(ctx.schoolId, year), C(ctx.schoolId, 'finStudents').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'finBills').where('yearId', '==', year.id).get(),
+      C(ctx.schoolId, 'finReceipts').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'finRefunds').where('yearId', '==', year.id).get(), gateway ? gateway.orders().where('tenant', '==', 'S_' + ctx.schoolId).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] })]);
+    const fresh = new Map(yd.bills.map((b) => [b.id, b])); const checks = [];
+    const billDrift = storedBills.docs.filter((x) => { const f = fresh.get(x.id); const v = x.data(); return v.status !== 'cancelled' && f && (f.balancePaise !== v.balancePaise || f.paidPaise !== v.paidPaise || f.netPaise !== v.netPaise); });
+    checks.push({ key: 'bills', label: 'Every bill\'s stored balance matches its payments, discounts and concessions', ok: !billDrift.length, count: billDrift.length, details: billDrift.slice(0, 20).map((x) => x.id) });
+    const perStu = new Map(); for (const b of yd.bills) { const t = perStu.get(b.studentId) || { net: 0, paid: 0, bal: 0 }; t.net += b.netPaise; t.paid += b.paidPaise; t.bal += b.balancePaise; perStu.set(b.studentId, t); }
+    const stuDrift = stored.docs.filter((x) => { const v = x.data(); const f = perStu.get(v.studentId) || { net: 0, paid: 0, bal: 0 }; return f.net !== v.netPaise || f.paid !== v.paidPaise || f.bal !== v.balancePaise; });
+    checks.push({ key: 'students', label: 'Every student\'s totals match their bills', ok: !stuDrift.length, count: stuDrift.length, details: stuDrift.slice(0, 20).map((x) => x.data().studentId) });
+    const counted = collectedOf(yd.payments); const allocated = sum(yd.allocs, (a) => a.paise); const refunded = sum(yd.refunds.filter((r) => r.status === 'done'), (r) => r.paise);
+    const received = sum(counted, (p) => paiseOf(p.amount));
+    checks.push({ key: 'money', label: 'Money received minus refunds equals money placed on bills plus advances', ok: received - refunded === allocated, count: received - refunded - allocated === 0 ? 0 : 1, details: ['received ' + received / 100 + ', refunded ' + refunded / 100 + ', on bills and advances ' + allocated / 100] });
+    const sinceMs = s0.enabledAt && s0.enabledAt.toMillis ? s0.enabledAt.toMillis() : Infinity;
+    const noReceipt = counted.filter((p) => (p.createdMs || 0) > sinceMs && !p.finReceiptNo);
+    checks.push({ key: 'receipts', label: 'Every payment since the switch-on has a numbered receipt', ok: !noReceipt.length, count: noReceipt.length, details: noReceipt.slice(0, 20).map((p) => p.receiptNo + ' (' + p.date + ')') });
+    const payById = new Map(yd.payments.map((p) => [p.id, p])); const staleRcpt = receipts.docs.filter((x) => { const v = x.data(); if (v.kind !== 'receipt') return false; const p = payById.get(v.paymentId); return !p || (p.voided === true && v.status === 'posted'); });
+    checks.push({ key: 'receipt-status', label: 'No valid-looking receipt for a reversed or missing payment', ok: !staleRcpt.length, count: staleRcpt.length, details: staleRcpt.slice(0, 20).map((x) => x.id) });
+    const paidOrders = orders.docs.map((x) => x.data()).filter((o) => o.status === 'paid' && o.yearId === year.id); const onlineIds = new Set(yd.payments.filter((p) => p.method === 'online').map((p) => p.gatewayPaymentId));
+    const missing = paidOrders.filter((o) => !onlineIds.has(o.paymentId));
+    checks.push({ key: 'online', label: 'Every paid online order has its payment recorded', ok: !missing.length, count: missing.length, details: missing.slice(0, 20).map((o) => o.orderId) });
+    const noNote = refunds.docs.filter((x) => x.data().status === 'done' && !x.data().creditNoteNo);
+    checks.push({ key: 'credit-notes', label: 'Every refund that went out has a credit note', ok: !noNote.length, count: noNote.length, details: noNote.slice(0, 20).map((x) => x.id) });
+    const result = { year: { id: year.id, label: year.label || year.id }, at: new Date().toISOString(), ok: checks.every((c) => c.ok), checks };
+    await S(ctx.schoolId, 'finSettings/main').set({ lastReconcile: { at: Timestamp.now(), ok: result.ok, failed: checks.filter((c) => !c.ok).map((c) => c.key) } }, { merge: true });
+    await audit(ctx.schoolId, ctx.uid, 'finance-reconcile', { ok: result.ok, failed: checks.filter((c) => !c.ok).map((c) => c.key) }); return result;
+  }
+
   const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], students: [students, false],
     student: [student, false], classes: [classes, false], structures: [structures, false], structureSave: [structureSave, true], structureApply: [structureApply, true], structureCopy: [structureCopy, true],
-    structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, true],
+    structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, false],
     recordPayment: [recordPayment, false], receipt: [receipt, false], chequeStatus: [chequeStatus, false], reversePayment: [reversePayment, false], refundRequest: [refundRequest, false], refundDecide: [refundDecide, false],
     refunds: [refunds, false], transactions: [transactions, false], gatewaySync: [gatewaySync, false], gatewayHealth: [gatewayHealth, false], settlements: [settlements, false],
     analytics: [analytics, false], forecast: [forecast, false], targetsSave: [targetsSave, true], report: [report, false],
     outstanding: [outstanding, false], promiseSave: [promiseSave, false], promiseUpdate: [promiseUpdate, false], promises: [promises, false], recovery: [recovery, false],
     writeoffRequest: [writeoffRequest, false], writeoffDecide: [writeoffDecide, false], writeoffs: [writeoffs, false],
     discountSave: [discountSave, false], discountDecide: [discountDecide, false], discounts: [discounts, false], discountRulesSave: [discountRulesSave, true], siblings: [siblings, false],
-    remindSettingsSave: [remindSettingsSave, true], remind: [remind, false], whatsappLinks: [whatsappLinks, false], reminderLog: [reminderLog, false] };
+    remindSettingsSave: [remindSettingsSave, true], remind: [remind, false], whatsappLinks: [whatsappLinks, false], reminderLog: [reminderLog, false],
+    profit: [profit, false], staffList: [staffList, false], payrollSave: [payrollSave, true], permissions: [permissions, false], approvalsSave: [approvalsSave, true], adjustDecide: [adjustDecide, false], pendingApprovals: [pendingApprovals, false],
+    audit: [auditTrail, false], reconcile: [reconcile, false] };
   async function handle(request) {
     const d = request.data || {}; const a = ACTIONS[String(d.action || '')]; if (!a) throw fail('invalid-argument', 'Unknown action.');
     const ctx = await member(request, a[1]); return a[0](ctx, d);
@@ -1477,4 +1638,4 @@ function headToInput(h) {
   return x;
 }
 
-module.exports = { agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
+module.exports = { profitOf, PERMISSIONS, agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
