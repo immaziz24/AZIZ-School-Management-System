@@ -20,7 +20,22 @@ const PROFILE_KEYS = ['name', 'shortName', 'estYear', 'schoolType', 'schoolLevel
   'websiteTheme', 'brandPrimary', 'brandSecondary', 'principalMessage', 'mission', 'vision', 'facebookUrl', 'instagramUrl', 'youtubeUrl',
   'facilityTransport', 'facilityHostel', 'facilityLibrary', 'facilityLab', 'facilityComputerLab', 'facilityCanteen', 'facilitySports'];
 const SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
-const METHODS = ['cash', 'bank', 'upi', 'cheque', 'other'];
+const METHODS = ['cash', 'bank', 'upi', 'cheque', 'other', 'free']; // free: complimentary, no money (Batch 3, for testing or a gift)
+const TRIAL_DAYS = 15; const TRIAL_MAX_DAYS = 365;
+
+// Batch 3: where a school stands. pending = registered, not paid; trial; trial-ended / suspended / cancelled = read-only for everyone.
+function stageOf(bill, nowMs) {
+  const b = bill || {}; const st = String(b.status || '');
+  const ends = b.trialEnds && typeof b.trialEnds.toMillis === 'function' ? b.trialEnds.toMillis() : 0;
+  if (st === 'trial') {
+    if (ends && nowMs > ends + (Number(b.graceDays) || 0) * 86400000) return { stage: 'trial-ended', readOnly: true, trialEndsMs: ends, daysLeft: 0 };
+    return { stage: 'trial', readOnly: false, trialEndsMs: ends, daysLeft: ends ? Math.max(0, Math.ceil((ends - nowMs) / 86400000)) : null };
+  }
+  if (st === 'pending') return { stage: 'pending', readOnly: false };
+  if (st === 'suspended' || st === 'cancelled') return { stage: st, readOnly: true };
+  if (st === 'active') return { stage: 'active', readOnly: false, plan: b.plan || '', renewsOn: b.renewsOn || '' };
+  return { stage: st || 'none', readOnly: false };
+}
 
 const whole = (v) => { const s = String(v ?? '').trim(); return /^[0-9]{1,9}$/.test(s) ? Number(s) : NaN; };
 const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ').trim().slice(0, max);
@@ -121,7 +136,7 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
   const ownerActions = {
     async status(o) {
       const st = await state(o.schoolId); const pending = !!st.bill && st.bill.status === 'pending';
-      return { status: st.bill ? st.bill.status : '', pending, schoolName: st.school ? st.school.name : '', profile: progressOf(st.reg), planChosen: !!(st.price && st.price.planId) };
+      return { status: st.bill ? st.bill.status : '', pending, ...stageOf(st.bill, nowMs()), schoolName: st.school ? st.school.name : '', profile: progressOf(st.reg), planChosen: !!(st.price && st.price.planId) };
     },
     async profileGet(o) {
       const st = await state(o.schoolId);
@@ -131,6 +146,7 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     },
     async profileSave(o, d) {
       const section = String(d.section || ''); if (!SECTIONS.includes(section)) throw bad('Unknown section.');
+      await assertWritable(o.schoolId);
       const c = cleanProfile(d.values); if (!c.ok) throw bad(c.error);
       const v = c.value; const t = Timestamp.fromMillis(nowMs());
       await db.runTransaction(async (tx) => {
@@ -162,7 +178,7 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     async get(who, d) {
       const id = String(d.schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(id)) throw bad('Unknown school.');
       const [opt, offer, st] = await Promise.all([options(id), S(id, 'billing/offer').get(), state(id)]);
-      return { ...opt, offer: offer.exists ? offer.data().plans || {} : {}, offerNote: offer.exists ? offer.data().note || '' : '', emailConfirmed: st.reg.emailConfirmed !== false, activationStatus: st.reg.activationStatus || '', profile: progressOf(st.reg) };
+      return { ...opt, ...stageOf(st.bill, nowMs()), plan: st.bill ? st.bill.plan || '' : '', cycleMonths: st.bill ? st.bill.cycleMonths || 0 : 0, offer: offer.exists ? offer.data().plans || {} : {}, offerNote: offer.exists ? offer.data().note || '' : '', emailConfirmed: st.reg.emailConfirmed !== false, activationStatus: st.reg.activationStatus || '', profile: progressOf(st.reg) };
     },
     async saveOffer(who, d) {
       const id = String(d.schoolId || ''); if (!(await S(id).get()).exists) throw bad('Unknown school.');
@@ -180,7 +196,8 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     async markPaid(who, d) {
       const id = String(d.schoolId || ''); const method = String(d.method || '');
       if (!METHODS.includes(method)) throw bad('Choose how the money was received.');
-      const reference = clean(d.reference, 80); if (method !== 'cash' && reference.length < 3) throw bad('Type the payment reference (UTR, cheque number or UPI ID).');
+      const reference = clean(d.reference, 80); if (!['cash', 'free'].includes(method) && reference.length < 3) throw bad('Type the payment reference (UTR, cheque number or UPI ID).');
+      const free = method === 'free';
       if (d.planId && d.cycle) await choose(id, String(d.planId), String(d.cycle), who.uid);
       const day = today();
       const result = await db.runTransaction(async (tx) => {
@@ -190,16 +207,65 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
         if (s.error) throw new HttpsError('failed-precondition', s.error.replace('on the pricing page', 'first'));
         let invId = null;
         if (pend.exists && pend.data().status === 'waiting' && pend.data().invoiceId) { const old = await tx.get(S(id, 'invoices/' + pend.data().invoiceId)); if (old.exists && old.data().status !== 'paid' && old.data().amount === s.invoice.amount) invId = old.id; }
-        const paid = { status: 'paid', paidOn: day, amountPaid: s.invoice.amount };
+        // Complimentary: the invoice is kept for the record at Rs 0, so no revenue is counted that was not received.
+        const amount = free ? 0 : s.invoice.amount;
+        const paid = { status: 'paid', paidOn: day, amountPaid: amount, ...(free ? { amount: 0, note: ('Complimentary (no money): ' + s.invoice.note).slice(0, 200) } : {}) };
         if (invId) tx.update(S(id, 'invoices/' + invId), paid);
         else { invId = 'INV-START-' + day.replace(/-/g, '') + '-' + newId('M').slice(-6).toUpperCase(); tx.set(S(id, 'invoices/' + invId), { ...s.invoice, ...paid }); }
-        tx.set(S(id, 'invoices/' + invId + '/payments/manual-' + newId('P')), { kind: 'payment', amount: s.invoice.amount, method, status: 'verified', reference, note: 'Recorded by the Super Admin (' + method + ')', by: who.uid, at: Timestamp.fromMillis(nowMs()), auditId: 'manual' });
-        tx.set(S(id, 'billing/pendingUpgrade'), { plan: s.fields.plan, fields: { ...s.fields, note: 'Plan started: payment recorded by the Super Admin' }, start: true, status: 'waiting', invoiceId: invId, requestedAt: Timestamp.fromMillis(nowMs()), requestedBy: who.uid });
-        return { invoiceId: invId, amount: s.invoice.amount, planName: s.planName };
+        if (!free) tx.set(S(id, 'invoices/' + invId + '/payments/manual-' + newId('P')), { kind: 'payment', amount, method, status: 'verified', reference, note: 'Recorded by the Super Admin (' + method + ')', by: who.uid, at: Timestamp.fromMillis(nowMs()), auditId: 'manual' });
+        tx.set(S(id, 'billing/pendingUpgrade'), { plan: s.fields.plan, fields: { ...s.fields, note: free ? 'Plan started: complimentary (no money) by the Super Admin' : 'Plan started: payment recorded by the Super Admin' }, start: true, status: 'waiting', invoiceId: invId, requestedAt: Timestamp.fromMillis(nowMs()), requestedBy: who.uid });
+        return { invoiceId: invId, amount, planName: s.planName };
       });
       await applyStart(id);
       await audit(who.uid, who.email, 'school-marked-paid', id, '', { method, amount: result.amount, invoiceId: result.invoiceId });
       return { ...result, ...(await adminActions.get(who, { schoolId: id })) };
+    },
+    // Free trial: everything in AZIZ, with the limits of the top plan (Growth). When it ends the school is read-only for everyone.
+    async trialStart(who, d) {
+      const id = String(d.schoolId || ''); const days = d.days === undefined || d.days === null || d.days === '' ? TRIAL_DAYS : Number(d.days);
+      if (!Number.isInteger(days) || days < 1 || days > TRIAL_MAX_DAYS) throw bad('Trial days: a whole number from 1 to ' + TRIAL_MAX_DAYS + '.');
+      const [b, top] = await Promise.all([S(id, 'billing/main').get(), db.doc('plans/growth').get()]);
+      if (!b.exists) throw bad('Unknown school.');
+      const st = b.data().status; if (!['pending', 'trial', 'suspended', 'cancelled'].includes(st)) throw new HttpsError('failed-precondition', 'This school is on a paid plan. Use Change plan instead.');
+      const t = top.exists ? top.data() : {}; const ends = nowMs() + days * 86400000;
+      await S(id, 'billing/main').set({ plan: 'trial', status: 'trial', trialEnds: Timestamp.fromMillis(ends), graceDays: 0, studentLimit: Number(t.studentLimit) || 0, staffLimit: Number(t.staffLimit) || 0, storageMb: Number(t.storageMb) || 0, monthlyPrice: 0, note: ('Free trial for ' + days + ' days, given by the Super Admin').slice(0, 200) });
+      await S(id, 'registration/main').set({ activationStatus: 'Free trial' }, { merge: true });
+      await audit(who.uid, who.email, 'school-trial-started', id, '', { days, before: st });
+      return adminActions.get(who, { schoolId: id });
+    },
+    async trialExtend(who, d) {
+      const id = String(d.schoolId || ''); const days = Number(d.days);
+      if (!Number.isInteger(days) || days < 1 || days > TRIAL_MAX_DAYS) throw bad('Extra days: a whole number from 1 to ' + TRIAL_MAX_DAYS + '.');
+      const b = await S(id, 'billing/main').get(); if (!b.exists || b.data().status !== 'trial') throw new HttpsError('failed-precondition', 'This school is not on a free trial.');
+      const old = b.data().trialEnds && b.data().trialEnds.toMillis ? b.data().trialEnds.toMillis() : 0; const ends = Math.max(old, nowMs()) + days * 86400000;
+      await S(id, 'billing/main').update({ trialEnds: Timestamp.fromMillis(ends) });
+      await audit(who.uid, who.email, 'school-trial-extended', id, '', { days, before: old, after: ends });
+      return adminActions.get(who, { schoolId: id });
+    },
+    async trialEnd(who, d) {
+      const id = String(d.schoolId || ''); const b = await S(id, 'billing/main').get();
+      if (!b.exists || b.data().status !== 'trial') throw new HttpsError('failed-precondition', 'This school is not on a free trial.');
+      await S(id, 'billing/main').update({ trialEnds: Timestamp.fromMillis(nowMs() - 1000), graceDays: 0 });
+      await audit(who.uid, who.email, 'school-trial-ended', id, '', {});
+      return adminActions.get(who, { schoolId: id });
+    },
+    // Change the plan of an active school straight away (also to test what each plan opens). Limits follow the plan;
+    // the next renewal bill uses this school's price for the new plan and the same billing period.
+    async switchPlan(who, d) {
+      const id = String(d.schoolId || ''); const planId = String(d.planId || '');
+      if (!PLAN_IDS.includes(planId)) throw bad('Choose a plan.');
+      const [b, planDoc, pub, offer] = await Promise.all([S(id, 'billing/main').get(), db.doc('plans/' + planId).get(), publicView(), S(id, 'billing/offer').get()]);
+      if (!b.exists || b.data().status !== 'active') throw new HttpsError('failed-precondition', 'Only an active school changes plan here. Start a plan first.');
+      if (!planDoc.exists || planDoc.data().active !== true) throw new HttpsError('failed-precondition', 'That plan is not available.');
+      const months = [1, 3, 6, 12].includes(Number(b.data().cycleMonths)) ? Number(b.data().cycleMonths) : 1; const cycleName = CYCLES.find((c) => c[0] === months)[1];
+      const row = priceTable(pub, offer.exists ? offer.data() : null).find((p) => p.id === planId); const cycle = row && (row.cycles.find((c) => c.cycle === cycleName) || row.cycles[0]);
+      const p = planDoc.data(); const before = b.data().plan;
+      const batch = db.batch();
+      batch.update(S(id, 'billing/main'), { plan: planId, studentLimit: Number(p.studentLimit) || 0, staffLimit: Number(p.staffLimit) || 0, storageMb: Number(p.storageMb) || 0, ...(cycle ? { monthlyPrice: Math.round(cycle.price / cycle.months) } : {}), note: ('Plan changed to ' + (p.name || planId) + ' by the Super Admin').slice(0, 200) });
+      if (cycle) batch.set(S(id, 'billing/price'), priceRecord(buildQuote(p, planId, { billingCycle: cycle.cycle, trialEnabled: 'No' }), row, cycle, 0, Timestamp.fromMillis(nowMs())));
+      await batch.commit();
+      await audit(who.uid, who.email, 'school-plan-switched', id, '', { before, after: planId });
+      return adminActions.get(who, { schoolId: id });
     },
   };
   async function adminHandle(request) {
@@ -211,10 +277,20 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
   // admitStudent and other server steps that add people ask this first.
   async function assertActive(schoolId) {
     if (!/^[a-z][a-z0-9-]{2,29}$/.test(String(schoolId || ''))) return; // the caller's own check refuses it
-    const b = await S(schoolId, 'billing/main').get();
-    if (b.exists && b.data().status === 'pending') throw new HttpsError('failed-precondition', 'Your school is not active yet. Choose a plan and pay to start adding students, teachers and staff.');
+    const b = await S(schoolId, 'billing/main').get(); if (!b.exists) return;
+    if (b.data().status === 'pending') throw new HttpsError('failed-precondition', 'Your school is not active yet. Choose a plan and pay to start adding students, teachers and staff.');
+    readOnlyCheck(b.data());
   }
-  return { ownerHandle, adminHandle, ownerActions, adminActions, assertActive, options, choose };
+  // Batch 3: trial or plan ended, suspended or cancelled: everyone signs in and reads, nobody changes anything.
+  function readOnlyCheck(bill) {
+    const g = stageOf(bill, nowMs());
+    if (g.readOnly) throw new HttpsError('failed-precondition', g.stage === 'trial-ended' ? 'Your free trial has ended. The school is read-only until a plan is started.' : 'This school is read-only. Your records are safe; the owner can pay to switch it back on.');
+  }
+  async function assertWritable(schoolId) {
+    if (!/^[a-z][a-z0-9-]{2,29}$/.test(String(schoolId || ''))) return;
+    const b = await S(schoolId, 'billing/main').get(); if (b.exists) readOnlyCheck(b.data());
+  }
+  return { ownerHandle, adminHandle, ownerActions, adminActions, assertActive, assertWritable, options, choose };
 }
 
-module.exports = { PLAN_IDS, CYCLES, PROFILE_KEYS, SECTIONS, METHODS, cleanProfile, cleanOffer, priceTable, priceRecord, addressOf, makeActivation };
+module.exports = { PLAN_IDS, CYCLES, PROFILE_KEYS, SECTIONS, METHODS, TRIAL_DAYS, stageOf, cleanProfile, cleanOffer, priceTable, priceRecord, addressOf, makeActivation };

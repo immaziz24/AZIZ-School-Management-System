@@ -1035,6 +1035,7 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
 exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   requireRecentSignIn(request);
   const { schoolId, uid, role } = await requireDesk(request);
+  await activationApi.assertWritable(schoolId); // Batch 3: read-only school
   await rateGate(schoolId, 'password-reset');
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
   const studentId = text(request.data?.studentId, 20).toLowerCase();
@@ -1057,6 +1058,7 @@ exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, async (request) => {
   requireRecentSignIn(request);
   const { schoolId, uid } = await requireDesk(request, { ownerOnly: true });
+  await activationApi.assertWritable(schoolId); // Batch 3: read-only school
   await rateGate(schoolId, 'promote');
   const d = request.data || {};
   const fromYearId = text(d.fromYearId, 20);

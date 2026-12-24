@@ -49,6 +49,9 @@ async function reserve(tx, usageRef, key, delta, limit, floor = 0) {
 
 // ttlMs: how long a loaded answer may be reused. Short on purpose: a plan change or a removed member shows up within this time,
 // and invalidate() clears it at once when the server itself makes the change.
+// Batch 3: a free trial whose end date (plus any grace days) has passed is read-only, the same as the database rules.
+function trialOver(d, nowMs) { const t = d && d.status === 'trial' && d.trialEnds && typeof d.trialEnds.toMillis === 'function' ? d.trialEnds.toMillis() : 0; return t > 0 && nowMs > t + (Number(d.graceDays) || 0) * 86400000; }
+
 function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = async () => 'shadow', count = async () => {}, isAdmin = async () => false }) {
   const cache = new Map();
   const memo = async (key, load) => { const hit = cache.get(key); if (hit && now() - hit.at < ttlMs) return hit.v; const v = await load(); cache.set(key, { at: now(), v }); if (cache.size > 2000) cache.clear(); return v; };
@@ -58,7 +61,7 @@ function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = a
     const base = kind === 'institution' ? 'institutions/' + tenantId : 'schools/' + tenantId;
     if (fresh) invalidate(tenantId);
     const member = await memo('m|' + tenantId + '|' + uid, async () => { const s = await db.doc(kind === 'institution' ? 'memberships/' + uid + '_' + tenantId : base + '/members/' + uid).get(); const d = s.exists ? s.data() : null; return d ? { tenantId, uid: d.uid || uid, active: kind === 'institution' ? d.status === 'active' : d.active === true, role: d.role } : null; });
-    const billing = await memo('b|' + tenantId + '|', async () => { const s = await db.doc(kind === 'institution' ? base : base + '/billing/main').get(); const d = s.exists ? s.data() : null; if (!d) return null; let plan = d.plan; if (kind !== 'institution' && plan && !reg.ORDER.includes(plan)) { const p = await db.doc('plans/' + plan).get(); if (p.exists && reg.ORDER.includes(p.data().basedOn)) plan = p.data().basedOn; } return { status: kind === 'institution' ? (d.status === 'active' ? 'active' : 'suspended') : d.status, plan }; });
+    const billing = await memo('b|' + tenantId + '|', async () => { const s = await db.doc(kind === 'institution' ? base : base + '/billing/main').get(); const d = s.exists ? s.data() : null; if (!d) return null; let plan = d.plan; if (kind !== 'institution' && plan && !reg.ORDER.includes(plan)) { const p = await db.doc('plans/' + plan).get(); if (p.exists && reg.ORDER.includes(p.data().basedOn)) plan = p.data().basedOn; } return { status: kind === 'institution' ? (d.status === 'active' ? 'active' : 'suspended') : trialOver(d, now()) ? 'suspended' : d.status, plan }; });
     const entitlements = kind === 'institution' ? null : await memo('e|' + tenantId + '|', async () => { const s = await db.doc(base + '/entitlements/main').get(); return s.exists ? s.data() : null; });
     return decide({ tenantId, uid, member, billing, featureId, action, entitlements, usage });
   }
@@ -73,4 +76,4 @@ function makeGuard({ db, logger, now = () => Date.now(), ttlMs = 30000, mode = a
   }
   return { check, guard, invalidate, cacheSize: () => cache.size };
 }
-module.exports = { ACTIONS, decide, reserve, makeGuard };
+module.exports = { trialOver, ACTIONS, decide, reserve, makeGuard };

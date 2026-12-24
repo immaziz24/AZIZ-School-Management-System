@@ -22,22 +22,38 @@ let fieldsP = null;
 const fieldsOf = () => (fieldsP = fieldsP || import('./onboarding.mjs?v=batch-141-t10').then((m) => ({ FIELDS: m.FIELDS, CATEGORIES: m.CATEGORIES, fieldProblem: m.fieldProblem })));
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v !== undefined && v !== null) n.setAttribute(k, v === true ? '' : v); } n.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false)); return n; };
 
-// The banner for a school that has not paid yet. Called by platform.mjs for the owner after the plan section loads.
-export async function mountActivation({ schoolId, billingStatus, openPlan }) {
+// Batch 3: where the school stands, worked out the same way as on the server (stageOf in school-activation.js).
+export function stageOf(b, nowMs = Date.now()) {
+  const st = String((b && b.status) || ''); const ends = b && b.trialEnds && typeof b.trialEnds.toMillis === 'function' ? b.trialEnds.toMillis() : 0;
+  if (st === 'trial') {
+    if (ends && nowMs > ends + (Number(b.graceDays) || 0) * 86400000) return { stage: 'trial-ended', readOnly: true };
+    return { stage: 'trial', readOnly: false, daysLeft: ends ? Math.max(0, Math.ceil((ends - nowMs) / 86400000)) : null };
+  }
+  if (st === 'pending') return { stage: 'pending', readOnly: false };
+  if (st === 'suspended' || st === 'cancelled') return { stage: st, readOnly: true };
+  return { stage: st || 'none', readOnly: false };
+}
+
+// The banner at the top of the app. Owner: with buttons. Everyone else: a short notice when the school is read-only or not active.
+// Called by platform.mjs after sign-in (billing is the school's billing/main record, or null).
+export async function mountActivation({ schoolId, billing, role = 'owner', openPlan }) {
   if (!document.getElementById('act-style')) document.head.append(el('style', { id: 'act-style' }, STYLE));
-  let old = document.getElementById('act-banner'); if (old) old.remove();
-  // The owner can always open the profile from the plan section.
+  document.getElementById('act-banner')?.remove();
+  const owner = role === 'owner';
   const planSec = document.getElementById('plan-section');
-  if (planSec && !document.getElementById('act-profile-open')) planSec.querySelector('h2')?.after(el('p', {}, el('button', { type: 'button', id: 'act-profile-open', onclick: () => openProfile(schoolId) }, 'School profile')));
-  if (billingStatus !== 'pending') return;
-  let st = null; try { st = await call({ action: 'status', schoolId }); } catch { st = { profile: { done: 0, total: OWNER_SECTIONS.length } }; }
-  if (st && st.pending === false) return;
-  const banner = el('div', { id: 'act-banner', role: 'status' },
-    el('b', {}, 'Your school is not active yet.'),
-    el('div', {}, 'You can explore every module and set up your school. To add teachers, students, the principal or staff, choose a plan and pay the plan with the one-time setup fee.'),
-    el('div', { class: 'row' },
-      el('button', { type: 'button', onclick: () => openProfile(schoolId) }, 'Complete school profile (' + (st.profile ? st.profile.done : 0) + '/' + (st.profile ? st.profile.total : OWNER_SECTIONS.length) + ')'),
-      el('button', { type: 'button', onclick: () => openPlan() }, 'Choose plan and pay')));
+  if (owner && planSec && !document.getElementById('act-profile-open')) planSec.querySelector('h2')?.after(el('p', {}, el('button', { type: 'button', id: 'act-profile-open', onclick: () => openProfile(schoolId) }, 'School profile')));
+  const g = stageOf(billing);
+  let title = ''; let text = ''; let red = false;
+  if (g.stage === 'pending') { title = 'Your school is not active yet.'; text = owner ? 'You can explore every module and set up your school. To add teachers, students, the principal or staff, choose a plan and pay the plan with the one-time setup fee.' : 'The school owner has not started a plan yet.'; }
+  else if (g.stage === 'trial') { title = 'Free trial: ' + (g.daysLeft === null ? 'running' : g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left') + '.'; text = owner ? 'Everything in AZIZ is open. Choose a plan before the trial ends; after that the school becomes read-only (nothing is deleted).' : 'Everything is open during the trial.'; if (!owner && g.daysLeft > 7) return; }
+  else if (g.readOnly) { red = true; title = g.stage === 'trial-ended' ? 'The free trial has ended. The school is read-only.' : 'This school is read-only.'; text = owner ? 'Everyone can still sign in and see the records, but nothing can be added or changed. Nothing is deleted. ' + (g.stage === 'trial-ended' ? 'Choose a plan and pay to switch everything back on.' : 'Pay the open bill in Plan, billing and support, or contact AZIZ.') : 'You can sign in and see the records, but nothing can be added or changed until the school owner renews. Nothing is deleted.'; }
+  else return;
+  let prog = null;
+  if (owner && ['pending', 'trial'].includes(g.stage)) { try { prog = (await call({ action: 'status', schoolId })).profile; } catch { prog = null; } }
+  const buttons = owner ? el('div', { class: 'row' },
+    ['pending', 'trial'].includes(g.stage) ? el('button', { type: 'button', onclick: () => openProfile(schoolId) }, 'Complete school profile' + (prog ? ' (' + prog.done + '/' + prog.total + ')' : '')) : null,
+    el('button', { type: 'button', onclick: () => openPlan && openPlan() }, g.stage === 'suspended' || g.stage === 'cancelled' ? 'Open Plan and billing' : 'Choose plan and pay')) : null;
+  const banner = el('div', { id: 'act-banner', role: red ? 'alert' : 'status', 'data-stage': g.stage, ...(red ? { style: 'border-color:#e5484d;background:rgba(229,72,77,.14);color:#ffd6d7' } : {}) }, el('b', {}, title), el('div', {}, text), buttons);
   const anchor = document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)');
   if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(banner, anchor); else document.querySelector('main')?.prepend(banner);
 }

@@ -161,3 +161,20 @@ test('not paid yet: everything opens, but no students, staff or invitations', as
   await allowed(set('owner-a', P('staff', 'st-1'), staff), 'staff after paying');
   await allowed(set('owner-a', 'invites/INV-P-teacher', invite), 'invite after paying');
 });
+
+// Batch 3 (24 Dec 2026): when the trial (or a plan) ends, everyone still signs in and reads, but nobody changes anything.
+test('read-only school: teachers, accountants and the owner read but cannot write; nothing is deleted', async () => {
+  await set(ADMIN, P('members', 'tch'), { role: 'teacher', active: true }); await set(ADMIN, P('members', 'acc'), { role: 'accountant', active: true });
+  await billing({ status: 'active' });
+  await allowed(set('owner-a', P('students', 'a-1'), student(1)), 'owner adds a student while active');
+  await allowed(set('owner-a', P('inventory', 'IV-1'), { name: 'Chalk', quantity: 5, minQuantity: 1 }), 'owner writes while active');
+  await billing({ trialEnds: { ts: iso(-1) } });
+  await allowed(get('owner-a', P('students', 'a-1')), 'owner still reads students');
+  await allowed(get('acc', P('students', 'a-1')), 'accountant still reads');
+  await denied(set('owner-a', P('inventory', 'IV-2'), { name: 'Chalk', quantity: 5, minQuantity: 1 }), 'owner cannot write');
+  await denied(set('owner-a', P('students', 'a-2'), student(2)), 'no new student');
+  await denied(set('tch', P('leaveRequests', 'LR-1'), { staffUid: 'tch', from: '2026-12-26', to: '2026-12-27', reason: 'Family function', status: 'pending', createdAt: { ts: iso(0) } }), 'teacher cannot ask for leave');
+  await billing({ status: 'suspended' });
+  await denied(set('owner-a', P('inventory', 'IV-2'), { name: 'Chalk', quantity: 5, minQuantity: 1 }), 'suspended: no writes');
+  await allowed(get('owner-a', P('inventory', 'IV-1')), 'suspended: reads work');
+});

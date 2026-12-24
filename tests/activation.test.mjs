@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act1-1/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-115-activate/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-152-activate/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act2-1/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-116-trial/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-153-trial/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
-  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act1-1/);
+  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /Change plan now/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act2-1/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -113,4 +113,61 @@ run('on the emulator: pending school, profile, owner plan choice at the school\'
   await assert.rejects(boss({ action: 'markPaid', method: 'cash' }), /not started a plan yet/, 'cannot be paid twice');
   await assert.rejects(own({ action: 'planChoose', planId: 'light', cycle: 'Monthly' }), /already has an active plan/);
   assert.deepEqual(audits, ['school-offer-saved', 'school-marked-paid']);
+});
+
+test('Batch 3: stages - trial, trial ended (read-only), suspended, pending; the server guard agrees', () => {
+  const ts = (ms) => ({ toMillis: () => ms }); const now = 1_800_000_000_000; const day = 86400000;
+  assert.deepEqual(act.stageOf({ status: 'trial', trialEnds: ts(now + 3.5 * day) }, now).daysLeft, 4);
+  assert.equal(act.stageOf({ status: 'trial', trialEnds: ts(now - 1) }, now).stage, 'trial-ended');
+  assert.equal(act.stageOf({ status: 'trial', trialEnds: ts(now - 1) }, now).readOnly, true);
+  assert.equal(act.stageOf({ status: 'trial', trialEnds: ts(now - day), graceDays: 2 }, now).readOnly, false, 'grace days still count');
+  assert.equal(act.stageOf({ status: 'suspended' }, now).readOnly, true); assert.equal(act.stageOf({ status: 'pending' }, now).readOnly, false);
+  assert.equal(act.TRIAL_DAYS, 15);
+  const ent = require('../functions/entitlement.js');
+  assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now - 1) }, now), true); assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now + 1) }, now), false); assert.equal(ent.trialOver({ status: 'active' }, now), false);
+  const rules = rd('firestore.rules');
+  assert.match(rules, /function canChange\(schoolId\) \{ return !schoolSuspended\(schoolId\); \}/);
+  assert.ok((rules.match(/canChange\(schoolId\) && \(/g) || []).length >= 50, 'teacher, parent and staff writes all stop in a read-only school');
+  assert.doesNotMatch(rules, /allow read: if !schoolSuspended/, 'reading stays open');
+  const idx = rd('functions/index.js'); assert.match(idx, /exports\.promoteStudents[\s\S]{0,300}assertWritable/);
+});
+
+run('on the emulator (Batch 3): free trial with Growth limits, extend, end, read-only, start free, change plan', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const id = 'blue-hill'; const S = (p) => db.doc('schools/' + id + (p ? '/' + p : ''));
+  await S().set({ name: 'Blue Hill' }); await S('members/own').set({ role: 'owner', active: true }); await S('billing/main').set({ plan: 'none', status: 'pending' });
+  for (const p of PUB.plans) await db.doc('plans/' + p.id).set({ active: true, name: p.name, studentLimit: p.studentLimit || 0, staffLimit: p.staffLimit || 0, storageMb: 500 });
+  await db.doc('plans/growth').set({ active: true, name: 'Growth', studentLimit: 2000, staffLimit: 200, storageMb: 20000 });
+  let clock = 1_800_000_000_000; const audits = []; let n = 0;
+  const api = act.makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin: async () => ({ uid: 'boss', email: 'b@x.in' }), audit: async (...a) => audits.push(a[2]),
+    publicView: async () => PUB, buildQuote: () => ({ planVersion: 'v1' }), startPlan,
+    applyStart: async (sid) => { const pu = (await db.doc('schools/' + sid + '/billing/pendingUpgrade').get()).data(); await db.doc('schools/' + sid + '/billing/main').set(pu.fields, { merge: true }); },
+    today: () => '2026-12-24', addMonths: () => '2027-01-24', nowMs: () => clock, newId: (p) => p + (++n) });
+  const boss = (data) => api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, ...data } });
+  await assert.rejects(boss({ action: 'trialStart', days: 0 }), /whole number/);
+  let g = await boss({ action: 'trialStart' }); assert.equal(g.stage, 'trial'); assert.equal(g.daysLeft, 15);
+  let b = (await S('billing/main').get()).data(); assert.equal(b.plan, 'trial'); assert.equal(b.studentLimit, 2000); assert.equal(b.staffLimit, 200); assert.equal(b.graceDays, 0);
+  await api.assertActive(id); // a trial can add people
+  g = await boss({ action: 'trialExtend', days: 5 }); assert.equal(g.daysLeft, 20);
+  g = await boss({ action: 'trialEnd' }); assert.equal(g.stage, 'trial-ended'); assert.equal(g.readOnly, true);
+  await assert.rejects(api.assertActive(id), /free trial has ended/); await assert.rejects(api.assertWritable(id), /read-only/);
+  await assert.rejects(api.ownerHandle({ auth: { uid: 'own' }, data: { schoolId: id, action: 'profileSave', section: 'A', values: { name: 'Blue Hill' } } }), /free trial has ended/);
+  assert.equal((await api.ownerHandle({ auth: { uid: 'own' }, data: { schoolId: id, action: 'status' } })).stage, 'trial-ended');
+  // The owner (or the Super Admin) can still start a plan after the trial: complimentary here.
+  const r = await boss({ action: 'markPaid', planId: 'starter', cycle: 'Monthly', method: 'free' });
+  assert.equal(r.amount, 0); assert.equal(r.stage, 'active');
+  const inv = (await S('invoices/' + r.invoiceId).get()).data(); assert.equal(inv.amount, 0); assert.match(inv.note, /Complimentary/);
+  assert.equal((await db.collection('schools/' + id + '/invoices/' + r.invoiceId + '/payments').get()).size, 0, 'no money recorded');
+  b = (await S('billing/main').get()).data(); assert.equal(b.plan, 'starter'); assert.equal(b.studentLimit, 300);
+  await api.assertWritable(id); await api.assertActive(id);
+  await assert.rejects(boss({ action: 'trialStart' }), /paid plan/);
+  g = await boss({ action: 'switchPlan', planId: 'light' }); assert.equal(g.plan, 'light');
+  b = (await S('billing/main').get()).data(); assert.equal(b.studentLimit, 100); assert.equal(b.monthlyPrice, 999);
+  assert.equal((await S('billing/price').get()).data().planId, 'light');
+  await assert.rejects(boss({ action: 'switchPlan', planId: 'gold' }), /Choose a plan/);
+  assert.deepEqual(audits, ['school-trial-started', 'school-trial-extended', 'school-trial-ended', 'school-marked-paid', 'school-plan-switched']);
 });

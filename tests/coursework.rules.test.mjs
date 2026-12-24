@@ -24,6 +24,7 @@ const ADMIN = 'owner'; // Emulator-only token that bypasses rules, used for seed
 const encode = (value) => {
   if (typeof value === 'string') return { stringValue: value };
   if (typeof value === 'boolean') return { booleanValue: value };
+  if (value && typeof value === 'object' && value.ts) return { timestampValue: value.ts };
   if (Number.isInteger(value)) return { integerValue: String(value) };
   if (typeof value === 'number') return { doubleValue: value };
   throw new Error('Unsupported value');
@@ -185,4 +186,16 @@ test('assessment scores: written by the subject teacher, read by the family', as
   await allowed(query('t1', A, 'assessmentScores', [['assessmentId', 'AS-8'], ['classId', 'class-8']]), 'teacher list');
   await denied(remove('parent-1', P('assessmentScores', 'AS-8_s1')), 'family remove');
   await allowed(remove('t1', P('assessmentScores', 'AS-8_s1')), 'author removes');
+});
+
+// Batch 3 (24 Dec 2026): when the trial or plan ends the school is read-only: the teacher still reads, but cannot add work.
+test('read-only school: the teacher reads but cannot create assessments', async () => {
+  const as = (over = {}) => ({ classId: 'class-8', subjectId: 'maths', subject: 'Maths', title: 'Quiz 3', date: TODAY, maxMarks: 25, createdBy: 't1', ...over });
+  await set(ADMIN, P('billing', 'main'), { plan: 'trial', status: 'trial', trialEnds: { ts: new Date(Date.now() + 86400000).toISOString() } });
+  await allowed(set('t1', P('assessments', 'AS-r1'), as()), 'trial running: teacher creates');
+  await set(ADMIN, P('billing', 'main'), { plan: 'trial', status: 'trial', trialEnds: { ts: new Date(Date.now() - 86400000).toISOString() } });
+  await denied(set('t1', P('assessments', 'AS-r2'), as()), 'trial ended: teacher cannot create');
+  await allowed(get('t1', P('assessments', 'AS-r1')), 'trial ended: teacher still reads');
+  await set(ADMIN, P('billing', 'main'), { plan: 'starter', status: 'active' });
+  await allowed(set('t1', P('assessments', 'AS-r2'), as()), 'plan started: teacher creates again');
 });
