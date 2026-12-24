@@ -136,7 +136,7 @@ function drawOnboarding(data) {
     el('ul', { class: 'onb-list' }, ...[['Website configuration', 'Your school website is set up for you.'], ['Branding and customization', 'Your logo and school identity.'], ['Data migration', 'Existing student, staff and academic records, within the scope of your plan.'], ['Academic configuration', 'Classes, subjects, fees and permissions.'], ['Staff training', 'Training for your authorised staff.'], ['Implementation services', 'Guided preparation for launch.']].map(([a, b]) => el('li', {}, el('b', {}, a + ': '), b))),
     services.length ? el('ul', { class: 'onb-list' }, ...services) : null,
     el('h3', {}, 'Renewals'), el('p', {}, 'The onboarding fee is paid once and is not part of renewals. Prices are in Indian rupees. GST is not charged at present.'),
-    el('p', { class: 'note' }, 'The onboarding fee is not refunded once setup work has started, and subscription already paid is not refunded.'));
+    el('p', { class: 'note' }, 'The onboarding fee is refunded in full if you ask within 7 days of paying and setup has not started. A subscription period that has started is not refunded; you can cancel any time before renewal. Details: refund & cancellation policy (/refund-policy).'));
 }
 
 // The plan finder: the cheapest plan that fits, worked out from the live plans and feature list.
@@ -251,6 +251,8 @@ function drawFaq(data) {
     ['How is school data protected?', 'Each school’s data is kept separate, and people see only what their role allows. Read more on our Security page.'],
     ['What happens if a payment is missed?', 'A late payment has 7 days before the account becomes read-only. No data is deleted automatically.'],
     ['Are taxes included?', 'Prices are in Indian rupees. GST is not charged at present.'],
+    ['Can I get a refund?', 'The onboarding fee is refunded in full if you ask within 7 days of paying and setup has not started. A subscription period that has started is not refunded. A double payment, or money taken without the plan being switched on, is always refunded in full. Approved refunds start within 5 to 7 working days. Read the refund & cancellation policy at /refund-policy.'],
+    ['How do I cancel?', 'From Plan & billing in the owner account, or by writing to support@azizschoolmanagementsystem.com. The plan stays active to the end of the paid period and does not renew.'],
     ['What support and training are available?', plans.some((p) => p.supportTier) ? 'Support level and first-reply time for each plan are in the comparison above. Staff training is part of professional onboarding.' : 'Staff training is part of professional onboarding. Contact us for support details.'],
   ];
   $('faq-list').replaceChildren(...Q.map(([q, a]) => { return el('details', {}, el('summary', {}, q), el('p', {}, a)); }));

@@ -8,7 +8,7 @@ const main = page.slice(page.indexOf('page-hero'), page.indexOf('</footer>') > 0
 
 test('ECO289 the privacy page is no longer sample text and has no placeholder contact', () => {
   assert.doesNotMatch(page, /Sample text|Sample:|example-saas|Sample Street|98300 00000/);
-  assert.match(main, /Last updated 10 December 2026/);
+  assert.match(main, /Last updated 24 December 2026/);
 });
 
 test('ECO289 and ECO291 the support email is the real mailbox, shown in the policy and the footer', () => {

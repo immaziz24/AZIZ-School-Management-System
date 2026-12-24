@@ -50,5 +50,5 @@ test('revenue report is wired up and read only', () => {
   assert.doesNotMatch(read('functions/pricingrev.js'), /\.(set|update|create|delete)\(/);
   assert.match(read('public/admin.mjs'), /pricing-revenue-admin\.mjs/); assert.match(read('public/admin.html'), /#\/pricingrev/); assert.match(read('.htaccess'), /pricing-revenue-admin\\\.mjs/);
   assert.doesNotMatch(read('public/pricing-revenue-admin.mjs'), /innerHTML|insertAdjacentHTML|prompt\(/);
-  assert.match(read('public/site/pricing.html'), /setup fee is not refunded once setup work has started/i);
+  assert.match(read('public/site/pricing.html'), /onboarding fee is refunded in full if you ask within 7 days of paying and setup has not started/i);
 });
