@@ -5,7 +5,7 @@ const skip = live ? false : 'run scripts/apply-pricing-redesign.mjs first';
 test('cards: no setup fee or first-year amount on the plan cards', { skip }, () => {
   const js = read('public/site/pricing.js'); const draw = js.slice(js.indexOf('function draw('), js.indexOf('function drawOnboarding'));
   assert.ok(!/setupFee|firstYear|Setup fee|First year/.test(draw));
-  assert.match(js, /Start free trial/); assert.match(js, /Explore features/);
+  assert.match(js, /'Book a demo'/); assert.match(js, /Explore features/);
 });
 test('onboarding: mandatory fee is disclosed under the cards and in a details window', { skip }, () => {
   const h = read('public/site/pricing.html'); const js = read('public/site/pricing.js');

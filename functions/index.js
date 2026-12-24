@@ -8786,6 +8786,20 @@ exports.publicBusiness = require('firebase-functions/v2/https').onRequest({ memo
   try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await businessApi.publicGet()); }
   catch (error) { logger.error('publicBusiness failed', error); res.status(503).json({ error: 'unavailable' }); }
 });
+// Simple school registration (Batch 1): the Super Admin registers a school with 7 fields; the owner's login starts switched off and one email
+// (a 6-digit code and a confirmation link) switches it on. See school-quickreg.js.
+const quickRegAudit = (uid, email, action, schoolId, reason, detail) => db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email || '', action, schoolId: schoolId || '', reason: String(reason || '').slice(0, 300), detail: JSON.stringify(detail || {}).slice(0, 1500), at: Timestamp.now() });
+const quickRegApi = require('./school-quickreg').makeQuickReg({ db, auth: getAuth(), HttpsError, Timestamp, requirePlatformAdmin, adminAudit: quickRegAudit, sendEmail, logger, legal: LEGAL_VERSIONS });
+exports.adminQuickRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => quickRegApi.handle(request));
+exports.confirmOwnerEmail = require('firebase-functions/v2/https').onRequest({ memory: '256MiB', timeoutSeconds: 30 }, async (req, res) => {
+  const { page } = require('./school-quickreg');
+  res.set('Cache-Control', 'no-store').set('X-Frame-Options', 'DENY').set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'");
+  try {
+    if (req.method === 'POST') { const b = req.body || {}; const s = String(b.s || ''); const t = String(b.t || ''); res.status(200).type('html').send(page(await quickRegApi.linkConfirm(s, t), s, t)); return; }
+    if (req.method !== 'GET') { res.status(405).set('Allow', 'GET, POST').send('Not allowed'); return; }
+    const s = String(req.query.s || ''); const t = String(req.query.t || ''); res.status(200).type('html').send(page(await quickRegApi.linkCheck(s, t), s, t));
+  } catch (error) { logger.error('confirmOwnerEmail failed', error); res.status(500).type('html').send(page({ state: 'bad' }, '', '')); }
+});
 // Legal & Compliance Phase 02: website enquiries (support reference, throttling, private attachment) and the platform team's ticket work.
 const supportApi = require('./support-enquiry').makeSupport({ db, getBucket: () => getStorage().bucket(), HttpsError, Timestamp, sendEmail, logger, privacyVersion: LEGAL_VERSIONS.privacy });
 const ENQUIRY_ORIGINS = ['https://azizschoolmanagementsystem.com', 'https://www.azizschoolmanagementsystem.com'];

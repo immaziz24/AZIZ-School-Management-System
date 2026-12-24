@@ -60,7 +60,7 @@ test('pricing page: each card shows the charge, the monthly equivalent, savings,
   await publish(api);
   const light = (await api.publicView()).plans[0];
   assert.deepEqual(cardFacts(light, 'Yearly'), { price: '₹9,999', per: ' / year', monthly: 'Works out to ₹833 a month', savings: 'You save ₹1,989 against monthly',
-    setup: 'Setup fee ₹3,999, one time', firstYear: 'First year with setup: ₹13,998', link: '/app?plan=light&cycle=Yearly#signup' });
+    setup: 'Setup fee ₹3,999, one time', firstYear: 'First year with setup: ₹13,998', link: '/contact?topic=demo&plan=light&cycle=Yearly' });
   assert.equal(cardFacts(light, 'Monthly').savings, '');
 });
 

@@ -38,7 +38,7 @@ test('bad answer or HTTP error counts as down; an empty release clears the saved
 test('page: asks again every 60 seconds, skips hidden tabs, stale cards cannot start a plan, price travels in the link', { skip }, () => {
   const t = read('public/site/pricing.js');
   assert.match(t, /REFRESH_MS = 60000/); assert.match(t, /visibilityState !== 'hidden'/); assert.match(t, /cache: 'no-store'/);
-  assert.match(t, /Prices cannot be confirmed right now/); assert.match(t, /aria-disabled/); assert.match(t, /&price=/);
+  assert.match(t, /Prices cannot be confirmed right now/); assert.match(t, /aria-disabled/); assert.match(t, /\/contact\?topic=demo&plan=/); // schools are registered by the AZIZ team since 24 Dec 2026, so no price travels to a signup form
   assert.ok(!/innerHTML/.test(t));
 });
 test('pricing.html loads a new version of pricing.js (the host keeps the old one for 7 days)', { skip }, () => {

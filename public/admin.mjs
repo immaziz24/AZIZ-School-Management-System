@@ -266,17 +266,12 @@ function closeOnboarding() {
   const open = document.getElementById('onb');
   if (open) { if (open._cleanup) open._cleanup(); open.remove(); document.body.style.overflow = ''; }
 }
-async function openRegister(draftId) {
+async function openRegister() {
+  // Batch 1 (24 Dec 2026): the 16-step form is replaced by one short page (7 fields, no plan). Its questions move inside the school later.
   if (!isAdmin()) { toast('Only a platform administrator can register schools.'); location.hash = '#/schools'; return; }
-  const mod = await import('./onboarding.mjs?v=batch-141-t10');
-  await mod.mountOnboarding({
-    db, app, user: S.user, h, toast, friendly,
-    plans: async () => {
-      await loadPlans();
-      return [['trial', 'Free 30-day trial'], ['trial60', 'Free 60-day trial'], ['trial90', 'Free 90-day trial']].concat(S.plans.filter((p) => p.active).map((p) => [p.id, p.name + ' (' + money(p.monthlyPrice) + '/month)']));
-    },
-    goSchool: async (id) => { await loadSchools(true); location.hash = '#/school/' + id; },
-  }, draftId);
+  setCrumbs('Register a school');
+  const mod = await import('./quickreg-admin.mjs?v=qr1-1');
+  await mod.mountQuickReg({ h, show, toast, goSchool: async (id) => { await loadSchools(true); location.hash = '#/school/' + id; } });
 }
 
 async function viewSchool(id) {
@@ -2337,7 +2332,7 @@ async function route() {
   const NEW_TITLES = { legal: 'Legal & Compliance', supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', planregistry: 'Plan registry (draft)', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
-    if (name === 'schools' && parts[1] === 'register') await openRegister(decodeURIComponent(parts[2] || ''));
+    if (name === 'schools' && parts[1] === 'register') await openRegister();
     else if (name === 'schools') await viewSchools();
     else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-2'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-2'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }

@@ -152,11 +152,9 @@ test('a school without a billing record still works', async () => {
   await allowed(set('owner-a', P('inventory', 'IV-3'), item), 'write without billing');
 });
 
-test('signup: a signed-in user creates a school, becomes owner and gets a trial', async () => {
-  await allowed(commit('newbie', signup('newbie', 'green-valley')), 'signup');
-  await allowed(get('newbie', 'schools/green-valley/billing/main'), 'owner reads trial');
-  await allowed(set('newbie', 'schools/green-valley/inventory/IV-1', item), 'new owner can write');
-  await denied(commit('other', signup('other', 'green-valley')), 'slug cannot be reused');
+test('signup is closed: a signed-in user can no longer create a school from the browser (Batch 1, 24 Dec 2026)', async () => {
+  await denied(commit('newbie', signup('newbie', 'green-valley')), 'self-signup closed; only the Super Admin registers schools');
+  await denied(get('newbie', 'schools/green-valley/billing/main'), 'no school was made');
   await denied(commit('other', signup('other', 'abcd-school')), 'existing school id');
 });
 

@@ -1546,11 +1546,7 @@ service cloud.firestore {
       }
       allow get: if (isSchoolViewer(schoolId) || isFeeStaff(schoolId) || isPlatformAdmin() || staffCan('support') || staffCan('finance'));
       allow list: if isPlatformAdmin() || staffCan('support') || staffCan('finance');
-      // Self-service signup (features 065, 099). The signed-in user creates the school, becomes its owner and
-      // gets a trial billing record in the same batch. A school ID is a lowercase slug and cannot be reused.
-      allow create: if validNewSchool(nd())
-        && schoolId.matches('[a-z][a-z0-9-]{2,29}') && !(schoolId in ['www', 'admin', 'api', 'app', 'platform', 'school', 'aziz', 'public', 'support', 'demo'])
-        && nd().createdBy == me();
+      // Self-service signup was closed on 24 Dec 2026 (Batch 1): only the Super Admin registers a school (adminQuickRegister, on the server).
       allow update: if ownerAuth(schoolId)
         && nd().diff(od()).affectedKeys()
           .hasOnly(['name', 'contactEmail', 'phone', 'address'])
@@ -1576,12 +1572,6 @@ service cloud.firestore {
         allow update: if isPlatformAdmin() && od().role == 'owner'
           && onlyChanges(['active'])
           && nd().active is bool;
-        // The signup user becomes the owner of the school created in the same batch.
-        allow create: if me() == uid
-          && keysOnly(['role', 'active'])
-          && nd().role == 'owner' && nd().active == true
-          && !exists(/databases/$(database)/documents/schools/$(schoolId))
-          && getAfter(/databases/$(database)/documents/schools/$(schoolId)).data.createdBy == uid;
         // An accepted invitation makes the invited person a member with the invited role.
         allow create: if me() == uid
           && keysOnly(['role', 'active', 'inviteId'])
@@ -2551,7 +2541,7 @@ service cloud.firestore {
       // Daily diary. diary/{id}: date, entry. Owner only.
 
       // Billing and plan (features 064, 070, 072, 089, 101, 103). billing/main is written by the platform
-      // administrator; the signup batch may create the first trial record. School owners and principals read it.
+      // administrator or the server. School owners and principals read it.
       // Per-school feature overrides and the computed entitlements the school's app reads (Batch 78). Platform administrator writes; members read.
       match /featureOverrides/{featureKey} {
         allow get, list: if request.auth != null && (isActiveMember(schoolId) || isPlatformAdmin());
@@ -2612,13 +2602,6 @@ service cloud.firestore {
 
         allow get: if (docId == 'main' || docId == 'autopay') && (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
         allow create, update: if isPlatformAdmin() && docId == 'main' && validBilling(nd()) && (mt() == 'create' || nd().plan == od().plan);
-        allow create: if docId == 'main'
-          && !exists(/databases/$(database)/documents/schools/$(schoolId))
-          && getAfter(/databases/$(database)/documents/schools/$(schoolId)).data.createdBy == me()
-          && keysOnly(['plan', 'status', 'trialEnds', 'studentLimit', 'staffLimit'])
-          && nd().plan == 'trial' && nd().status == 'trial'
-          && nd().trialEnds is timestamp && nd().trialEnds <= request.time + duration.value(31, 'd')
-          && nd().studentLimit == 50 && nd().staffLimit == 10;
       }
 
       // Invoices (071, 089). invoices/{id}: period, amount, dueOn, status due/paid/overdue, optional paidOn and note.

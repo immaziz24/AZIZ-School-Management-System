@@ -91,10 +91,10 @@ test('the rules file did not grow (except for the billing cycle field added in M
   assert.match(page, /delete v\.password/);
 });
 
-test('Registration is in the navigation of all eight marketing pages, between Sign in and Start free trial', () => {
+test('Registration is in the navigation of all eight marketing pages, between Sign in and Book a demo (school signup closed 24 Dec 2026)', () => {
   for (const p of ['index', 'features', 'pricing', 'about', 'contact', 'security', 'privacy', 'terms', 'register']) {
     const html = read('public/site/' + p + '.html');
-    assert.match(html, /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/app#signup">Start free trial<\/a>/, p);
+    assert.match(html, /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
   }
 });
 
@@ -109,7 +109,7 @@ test('routing: /register, /tuition and /coaching are mapped and the new modules 
 
 test('the school sign-in and trial links are unchanged', () => {
   const home = read('public/site/index.html');
-  assert.match(home, /href="\/app">Sign in</); assert.match(home, /Start free trial/);
+  assert.match(home, /href="\/app">Sign in</); assert.match(home, /Book a demo/);
   const signIn = read('public/sign-in.mjs');
   assert.ok(signIn.length > 600000, 'the school app file is untouched');
 });

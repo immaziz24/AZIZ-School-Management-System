@@ -12102,6 +12102,8 @@ form.addEventListener('submit', async (event) => {
     status.textContent = error.code === 'auth/operation-not-allowed'
       ? 'Email/password sign-in is unavailable. Contact your administrator.'
       : error.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.'
+      // A login registered by the Super Admin stays switched off until the owner confirms the email (Batch 1).
+      : error.code === 'auth/user-disabled' ? 'This login is not switched on yet. Open the email from AZIZ and click "Confirm my email", or give the 6-digit code to the AZIZ team. If you need help: support@azizschoolmanagementsystem.com or +91 9242298694.'
       : lockedFor ? waitText(lockedFor)
       : 'Could not sign in. Check your email and password and try again.';
   } finally {

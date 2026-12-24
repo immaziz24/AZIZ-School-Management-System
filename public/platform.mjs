@@ -89,6 +89,9 @@ const run = async (statusEl, action, done) => {
 };
 
 // ---------- Signup ----------
+// Batch 1 (24 Dec 2026): only the Super Admin registers schools, so the /app page has no signup form any more and this part does nothing.
+// It stays only for a page that still carries the old form.
+if (signup.form) {
 if (location.hash === '#signup') { signup.box.open = true; signup.box.scrollIntoView(); }
 // The plan picked on the pricing page. Only the names travel in the address; the server works out the price.
 const picked = { planId: new URLSearchParams(location.search).get('plan') ?? '', cycle: new URLSearchParams(location.search).get('cycle') ?? '' };
@@ -125,7 +128,7 @@ async function rememberPick(schoolId) {
     await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose', { timeout: 8000 })({ schoolId, ...picked, ...(priceState === 'ok' || priceState === 'changed' ? { expectedPrice: confirmedPrice } : {}) });
   } catch { /* The school is made either way; the plan can be chosen later. */ }
 }
-onAuthStateChanged(auth, (user) => { signup.account.hidden = Boolean(user); });
+onAuthStateChanged(auth, (user) => { if (signup.account) signup.account.hidden = Boolean(user); });
 // Signup messages: a problem shows as a red box that shakes briefly (still for people who turn motion off) and is read out;
 // a wrong field is outlined in red for a few seconds. Progress messages stay plain.
 (() => { const st = document.createElement('style'); st.textContent = '.su-alert{display:block;margin-top:.8rem;padding:.75rem 1rem;border:1px solid #e5484d;border-radius:10px;background:rgba(229,72,77,.14);color:#ffb4b6;font-weight:600;animation:su-shake .5s ease 2,su-glow 1.6s ease 1}'
@@ -214,6 +217,7 @@ signup.form.addEventListener('submit', async (event) => {
     busy = false;
   }
 });
+}
 
 // ---------- Invitations for the signed-in person ----------
 async function loadMyInvites(user) {

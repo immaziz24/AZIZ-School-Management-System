@@ -54,7 +54,7 @@ test('the contact form uses the real support address and the dashboard preview i
 });
 
 test('the navigation buttons the other tests rely on are unchanged on every page', () => {
-  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/app#signup">Start free trial<\/a>/, p);
+  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
 });
 
 test('tablets and desktop mode keep Features, Pricing and Sign in in the bar; normal phone view keeps them in the menu', () => {
