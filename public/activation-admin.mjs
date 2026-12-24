@@ -17,6 +17,7 @@ const dateOf = (ms) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'nu
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 export async function activationCard({ h, toast, schoolId, refresh }) {
+  let board = null; try { board = (await import('./plan-board.mjs?v=pb1-1')).planBoard; } catch { board = null; }
   const card = h('div', { class: 'card', id: 'activation-card' }, h('h3', {}, 'Activation, price and payment'), h('p', { class: 'muted' }, 'Loading.'));
   let data;
   const load = async () => { try { data = await call({ action: 'get', schoolId }); draw(); } catch (e) { card.replaceChildren(h('h3', {}, 'Activation, price and payment'), h('p', { class: 'muted' }, failText(e))); } };
@@ -51,13 +52,15 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
     }
 
     // Active school: change the plan straight away (also to test what each plan opens).
+    // Batch 4: the plan board (billing-period switch, the four plans with this school's prices, extras).
+    const planSel = { value: chosenPlan ? chosenPlan.id + '|' + chosenCycle : '' };
     const switchBox = h('div', {});
-    if (data.stage === 'active') {
-      const sel = h('select', { 'aria-label': 'New plan' }, ...['light', 'starter', 'elite', 'growth'].map((id) => h('option', { value: id }, PLAN_NAMES[id])));
-      sel.value = ['light', 'starter', 'elite', 'growth'].includes(data.plan) ? data.plan : 'light';
-      const go = h('button', { class: 'btn gold', type: 'button' }, 'Change plan now');
-      go.addEventListener('click', () => busy(go, async () => { if (sel.value === data.plan) { toast('The school is already on this plan.'); return; } data = await call({ action: 'switchPlan', schoolId, planId: sel.value }); toast('Plan changed to ' + PLAN_NAMES[sel.value] + '. Features and limits follow at once.'); if (refresh) await refresh(); else draw(); }));
-      switchBox.append(h('h4', {}, 'Change plan'), h('p', { class: 'muted' }, 'Features and the student and staff limits change at once. The next renewal bill uses this school\'s price for the new plan. Nothing is deleted when moving to a smaller plan; the school just cannot add more above the new limit.'), h('div', { class: 'row' }, sel, go));
+    if (board && data.plans.length) {
+      const b = board({ data, mode: 'admin', selected: chosenPlan ? chosenPlan.id : '', cycle: chosenPlan ? chosenCycle : undefined,
+        onSelect: (planId, cycle) => { planSel.value = planId + '|' + cycle; },
+        onCycle: (cycle) => { if (planSel.value) planSel.value = planSel.value.split('|')[0] + '|' + cycle; },
+        onSwitch: async (planId) => { try { data = await call({ action: 'switchPlan', schoolId, planId }); toast('Plan changed to ' + (PLAN_NAMES[planId] || planId) + '. Features and limits follow at once.'); if (refresh) await refresh(); else draw(); } catch (e) { toast(failText(e)); } } });
+      switchBox.append(h('h4', {}, data.stage === 'active' ? 'Plans (change plan)' : 'Plans'), data.stage === 'active' ? h('p', { class: 'muted' }, 'Change takes effect at once: features and the student and staff limits. Nothing is deleted when moving to a smaller plan; the school just cannot add more above the new limit.') : canStart ? h('p', { class: 'muted' }, 'Pick the billing period, select a plan, then record the payment below.') : null, b);
     }
 
     // Price table: one row per plan, a box per billing period and one for the setup fee.
@@ -88,13 +91,12 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
     clearBtn.addEventListener('click', () => busy(clearBtn, async () => { data = await call({ action: 'clearOffer', schoolId }); toast('This school now sees the published prices.'); draw(); }));
 
     // Mark as paid.
-    const planSel = h('select', { 'aria-label': 'Plan and billing period' }, ...data.plans.flatMap((p) => p.cycles.map((c) => h('option', { value: p.id + '|' + c.cycle }, p.name + ' - ' + c.cycle + ': ' + inr(c.price) + ' + setup ' + inr(p.setupFee) + ' = ' + inr(c.price + p.setupFee)))));
-    if (chosenPlan) planSel.value = chosenPlan.id + '|' + chosenCycle;
     const method = h('select', { 'aria-label': 'How the money came' }, ...METHODS.map(([v, l]) => h('option', { value: v }, l)));
     const ref = h('input', { type: 'text', maxlength: '80', placeholder: 'UTR / cheque no. / UPI ID (not needed for cash)' });
     const payMsg = h('p', { class: 'muted', role: 'status' });
     const payBtn = h('button', { class: 'btn gold', type: 'button' }, 'Mark as paid and activate');
     payBtn.addEventListener('click', () => busy(payBtn, async () => {
+      if (!planSel.value) { payMsg.textContent = 'Select a plan on the board above first.'; return; }
       const [planId, cycle] = planSel.value.split('|');
       if (!['cash', 'free'].includes(method.value) && ref.value.trim().length < 3) { ref.style.outline = '2px solid #e5484d'; payMsg.textContent = 'Type the payment reference.'; return; }
       payMsg.textContent = 'Recording the payment.';
@@ -102,10 +104,17 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
       toast((method.value === 'free' ? 'Started free (complimentary): ' : 'Paid: ') + r.planName + ', ' + inr(r.amount) + ' (' + r.invoiceId + '). The school is active.'); if (refresh) await refresh(); else { data = r; draw(); }
     }));
     const paySection = canStart
-      ? h('div', {}, h('h4', {}, 'Start a plan (cash, bank, UPI, cheque, or free)'), h('p', { class: 'muted' }, 'The first invoice is recorded as paid and the plan starts today. "Free / complimentary" starts it at ₹0 (no revenue counted); the next renewal bill is the normal price.'), h('div', { class: 'row' }, planSel, method, ref, payBtn), payMsg)
+      ? h('div', {}, h('h4', {}, 'Start a plan (cash, bank, UPI, cheque, or free)'), h('p', { class: 'muted' }, 'The first invoice is recorded as paid and the plan starts today. "Free / complimentary" starts it at ₹0 (no revenue counted); the next renewal bill is the normal price.'), h('div', { class: 'row' }, method, ref, payBtn), payMsg)
       : data.stage === 'active' ? h('p', { class: 'muted' }, 'Later payments use the invoices section below.') : h('p', { class: 'muted' }, 'To switch a read-only school back on: give a free trial above, or the owner pays the open bill (then Activate).');
 
-    card.replaceChildren(h('h3', {}, 'Activation, price and payment'), facts, trialBox, switchBox, paySection,
+    const reqBox = h('div', {});
+    const open = (data.addonRequests || []).filter((r) => r.status === 'open');
+    if ((data.addonRequests || []).length) reqBox.append(h('h4', {}, 'Extras the owner asked for' + (open.length ? ' (' + open.length + ' open)' : '')),
+      h('p', { class: 'muted' }, 'Switch the extra on in Add-on services, then mark the request done.'),
+      h('table', { class: 'table' }, h('tbody', {}, ...data.addonRequests.map((r) => { const done = h('button', { class: 'btn', type: 'button' }, 'Mark done');
+        done.addEventListener('click', () => busy(done, async () => { data = await call({ action: 'addonRequestDone', schoolId, requestId: r.id }); toast('Request ' + r.id + ' closed.'); draw(); }));
+        return h('tr', {}, h('td', {}, r.id), h('td', {}, r.name + (r.qty > 1 ? ' × ' + r.qty : '')), h('td', {}, r.note || ''), h('td', {}, new Date(r.atMs).toLocaleDateString('en-IN')), h('td', {}, r.status === 'open' ? done : r.status)); }))));
+    card.replaceChildren(h('h3', {}, 'Activation, price and payment'), facts, trialBox, switchBox, paySection, reqBox,
       h('h4', {}, 'Price for this school'), h('p', { class: 'muted' }, 'Leave a box empty to use the published price shown in grey. Amounts in whole rupees. The owner sees these prices when choosing a plan.'),
       h('div', { style: 'overflow:auto' }, h('table', { class: 'table' }, h('thead', {}, head), h('tbody', {}, ...rows))),
       h('div', { class: 'row' }, note, saveBtn, clearBtn), offerMsg);

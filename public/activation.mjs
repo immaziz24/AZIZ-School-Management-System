@@ -47,6 +47,16 @@ export async function mountActivation({ schoolId, billing, role = 'owner', openP
   if (g.stage === 'pending') { title = 'Your school is not active yet.'; text = owner ? 'You can explore every module and set up your school. To add teachers, students, the principal or staff, choose a plan and pay the plan with the one-time setup fee.' : 'The school owner has not started a plan yet.'; }
   else if (g.stage === 'trial') { title = 'Free trial: ' + (g.daysLeft === null ? 'running' : g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left') + '.'; text = owner ? 'Everything in AZIZ is open. Choose a plan before the trial ends; after that the school becomes read-only (nothing is deleted).' : 'Everything is open during the trial.'; if (!owner && g.daysLeft > 7) return; }
   else if (g.readOnly) { red = true; title = g.stage === 'trial-ended' ? 'The free trial has ended. The school is read-only.' : 'This school is read-only.'; text = owner ? 'Everyone can still sign in and see the records, but nothing can be added or changed. Nothing is deleted. ' + (g.stage === 'trial-ended' ? 'Choose a plan and pay to switch everything back on.' : 'Pay the open bill in Plan, billing and support, or contact AZIZ.') : 'You can sign in and see the records, but nothing can be added or changed until the school owner renews. Nothing is deleted.'; }
+  else if (g.stage === 'active' && owner) {
+    // Batch 4: an active owner sees the plan and an Upgrade button at the top.
+    const names = { light: 'AZIZ Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' }; const top = billing && billing.plan === 'growth';
+    const bar = el('div', { id: 'act-banner', role: 'status', 'data-stage': 'active', style: 'padding:10px 16px' }, el('b', {}, 'Your plan: ' + (names[billing && billing.plan] || (billing && billing.plan) || '-')),
+      billing && billing.renewsOn ? el('span', {}, ' · renews on ' + billing.renewsOn) : null, ' ',
+      el('button', { type: 'button', style: 'width:auto;margin-left:10px', onclick: () => openPlan && openPlan() }, top ? 'See plan and extras' : 'Upgrade plan'));
+    const anchor = document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor); else document.querySelector('main')?.prepend(bar);
+    return;
+  }
   else return;
   let prog = null;
   if (owner && ['pending', 'trial'].includes(g.stage)) { try { prog = (await call({ action: 'status', schoolId })).profile; } catch { prog = null; } }
@@ -134,5 +144,55 @@ export async function openProfile(schoolId, startAt) {
 }
 
 // The plan choice for this school, at its own prices (the Super Admin's offer, or the published prices). Used by platform.mjs.
+// Batch 4: the plan board inside the school, for the owner. payInvoice(invoiceId) opens the online payment; onChanged() reloads the plan section.
+export async function mountPlanBoard({ schoolId, container, payInvoice, onChanged }) {
+  if (!container) return;
+  container.replaceChildren(el('p', {}, 'Loading plans.'));
+  let data; try { data = await call({ action: 'planOptions', schoolId }); } catch (e) { container.replaceChildren(el('p', {}, failText(e))); return; }
+  if (!data.plans || !data.plans.length) { container.replaceChildren(el('p', {}, 'No plans are published yet. Contact AZIZ.')); return; }
+  const { planBoard } = await import('./plan-board.mjs?v=pb1-1');
+  const msg = el('p', { role: 'status', id: 'pb-msg' }); const panel = el('div', { id: 'pb-panel' });
+  const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+  const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ffb4b6' : ''; };
+  const readOnlyView = ['suspended', 'cancelled'].includes(data.stage);
+  const board = planBoard({ data, mode: 'owner', readOnlyView,
+    onChoose: async (planId, cycle) => {
+      say('Saving your plan.');
+      try { const r = await call({ action: 'planChoose', schoolId, planId, cycle }); say('Plan chosen: ' + r.planName + ' (' + r.cycle + '). First payment ' + inr(r.total) + ' (plan ' + inr(r.amount) + ' + one-time setup ' + inr(r.setupFee) + '). Pay below to start.'); if (onChanged) await onChanged(); }
+      catch (e) { say(failText(e), true); }
+    },
+    onUpgrade: async (planId) => {
+      say('Working out the upgrade price.'); panel.replaceChildren();
+      try {
+        const q = await call({ action: 'upgradeQuote', schoolId, planId });
+        const go = el('button', { type: 'button', class: 'gold', style: 'width:auto' }, q.payNow > 0 ? 'Pay ' + inr(q.payNow) + ' and upgrade' : 'Upgrade now');
+        const cancel = el('button', { type: 'button', style: 'width:auto', onclick: () => { panel.replaceChildren(); say(''); } }, 'Cancel');
+        go.addEventListener('click', async () => {
+          go.disabled = true; say('Preparing the upgrade.');
+          try {
+            const r = await call({ action: 'upgrade', schoolId, planId });
+            if (r.waiting) { say('Upgrade bill ' + r.invoiceId + ' for ' + inr(r.amount) + ' is ready. Your new plan opens as soon as it is paid.'); panel.replaceChildren(); if (payInvoice) await payInvoice(r.invoiceId); if (onChanged) await onChanged(); }
+            else { say('Upgraded to ' + r.planName + '.'); panel.replaceChildren(); if (onChanged) await onChanged(); }
+          } catch (e) { say(failText(e), true); go.disabled = false; }
+        });
+        panel.replaceChildren(el('div', { style: 'border:1px solid #c9a227;border-radius:12px;padding:12px;margin:10px 0' },
+          el('b', {}, 'Upgrade to ' + q.planName + ' (' + q.cycle + ')'),
+          el('p', {}, q.payNow > 0 ? 'Pay ' + inr(q.payNow) + ' now: the difference for the rest of this period (until ' + q.renewsOn + ').' : 'Nothing extra to pay for this period.'),
+          el('p', {}, 'After that: ' + inr(q.renewal) + ' every ' + q.cycle.toLowerCase().replace('ly', '').replace('half-year', 'half year') + '. Your records stay as they are.'), el('div', { class: 'row' }, go, cancel)));
+        say(''); panel.scrollIntoView?.({ block: 'center' });
+      } catch (e) { say(failText(e), true); }
+    },
+    onAddon: (a) => {
+      const qty = el('input', { type: 'text', inputmode: 'numeric', value: '1', 'aria-label': 'Quantity', style: 'width:70px' });
+      const note = el('input', { type: 'text', maxlength: '300', placeholder: 'Anything AZIZ should know (optional)', 'aria-label': 'Note' });
+      const send = el('button', { type: 'button', class: 'gold', style: 'width:auto' }, 'Send request');
+      send.addEventListener('click', async () => { send.disabled = true; try { const r = await call({ action: 'addonRequest', schoolId, key: a.key, qty: qty.value, note: note.value }); say('Request sent for ' + r.name + ' (' + r.requestId + '). AZIZ will confirm the price and switch it on.'); panel.replaceChildren(); } catch (e) { say(failText(e), true); send.disabled = false; } });
+      panel.replaceChildren(el('div', { style: 'border:1px solid #c9a227;border-radius:12px;padding:12px;margin:10px 0' }, el('b', {}, 'Ask for: ' + a.name),
+        el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px' }, a.type === 'monthly' ? el('label', {}, 'How many ', qty) : null, note, send, el('button', { type: 'button', style: 'width:auto', onclick: () => panel.replaceChildren() }, 'Cancel'))));
+      panel.scrollIntoView?.({ block: 'center' });
+    } });
+  container.replaceChildren(el('h3', {}, data.stage === 'active' ? 'Plans and upgrade' : 'Choose your plan'), board, panel, msg);
+}
+
 export async function planChoices(schoolId) { return call({ action: 'planOptions', schoolId }); }
 export async function choosePlan(schoolId, planId, cycle) { return call({ action: 'planChoose', schoolId, planId, cycle }); }
