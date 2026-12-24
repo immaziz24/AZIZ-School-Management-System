@@ -324,7 +324,7 @@ async function viewSchool(id) {
         } catch (error) { auditBox.textContent = 'Could not load. ' + (error?.message || ''); }
       });
       const r = await fn('getRegistrationStatus', { schoolId: school.id });
-      if (!r.found) { regBody.replaceChildren(h('p', { class: 'muted' }, 'This school was not registered through the registration wizard, so there is no registration record.')); return; }
+      if (!r.found) { regBody.replaceChildren(h('p', { class: 'muted' }, 'This school was set up before the new registration. Its owner fills the school profile inside the school (see Activation above).')); return; }
       const paise = (n) => money(Number(n || 0) / 100);
       regBody.replaceChildren(
         h('p', {}, 'Plan: ', h('b', {}, r.plan.name), ' (' + r.plan.cycle + ', ' + paise(r.plan.recurringMinor) + (r.plan.discountPercent ? ' after ' + r.plan.discountPercent + '% off' : '') + ', setup ' + paise(r.plan.setupMinor) + (r.plan.trial ? ', free trial ' + r.plan.trialDays + ' days' : '') + ')'),
@@ -389,7 +389,7 @@ async function viewSchool(id) {
   const invoicesCard = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { style: 'flex:1' }, 'Invoices'),
     h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await createInvoice(school)) await refresh(); }) }, 'Create invoice')),
     invoiceTable(mine, false, refresh));
-  const activation = await (await import('./activation-admin.mjs?v=act1-1')).activationCard({ h, toast, schoolId: school.id, refresh }); // Batch 2
+  const activation = await (await import('./activation-admin.mjs?v=act2-1')).activationCard({ h, toast, schoolId: school.id, refresh }); // Batch 2
   view().replaceChildren(h('h2', {}, school.name), h('div', { class: 'two' }, profile, planCard, usageCard), h('div', { style: 'height:14px' }), activation, h('div', { style: 'height:14px' }), regCard, h('div', { style: 'height:14px' }), ownersCard, h('div', { style: 'height:14px' }), invoicesCard, h('div', { style: 'height:14px' }), await schoolLocationCard(school, refresh), h('div', { style: 'height:14px' }), await schoolFeaturesCard(school));
 }
 

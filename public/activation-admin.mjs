@@ -11,7 +11,9 @@ const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Try again.');
 const CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
 const MONTHS = { Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Yearly: 12 };
-const METHODS = [['cash', 'Cash'], ['bank', 'Bank transfer'], ['upi', 'UPI'], ['cheque', 'Cheque'], ['other', 'Other']];
+const METHODS = [['cash', 'Cash'], ['bank', 'Bank transfer'], ['upi', 'UPI'], ['cheque', 'Cheque'], ['other', 'Other'], ['free', 'Free / complimentary (₹0)']];
+const PLAN_NAMES = { light: 'Light', starter: 'Starter', elite: 'Elite', growth: 'Growth', trial: 'Free trial', none: 'None' };
+const dateOf = (ms) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 export async function activationCard({ h, toast, schoolId, refresh }) {
@@ -19,16 +21,44 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
   let data;
   const load = async () => { try { data = await call({ action: 'get', schoolId }); draw(); } catch (e) { card.replaceChildren(h('h3', {}, 'Activation, price and payment'), h('p', { class: 'muted' }, failText(e))); } };
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(failText(e)); } finally { btn.disabled = false; } };
+  // Every action answers with the fresh state; draw it before the page reloads.
 
   function draw() {
-    const pending = data.status === 'pending';
+    const pending = data.stage === 'pending'; const canStart = ['pending', 'trial', 'trial-ended'].includes(data.stage);
+    const stageText = { pending: 'Not active (waiting for payment)', trial: 'Free trial: ' + (data.daysLeft ?? '-') + ' day(s) left, ends ' + dateOf(data.trialEndsMs), 'trial-ended': 'Trial ended on ' + dateOf(data.trialEndsMs) + ': READ-ONLY for everyone',
+      active: 'Active on ' + (PLAN_NAMES[data.plan] || data.plan) + (data.renewsOn ? ', renews on ' + data.renewsOn : ''), suspended: 'Suspended: READ-ONLY for everyone', cancelled: 'Cancelled: READ-ONLY for everyone' }[data.stage] || (data.activationStatus || data.status || '-');
     const chosenPlan = data.chosen ? data.plans.find((p) => p.id === data.chosen.planId) : null;
     const chosenCycle = data.chosen ? Object.keys(MONTHS).find((k) => MONTHS[k] === data.chosen.cycleMonths) : '';
     const facts = h('ul', {},
       h('li', {}, 'Email confirmed: ', h('b', {}, data.emailConfirmed ? 'Yes' : 'Not yet')),
       h('li', {}, 'School profile: ', h('b', {}, data.profile.done + ' of ' + data.profile.total + ' sections')),
       h('li', {}, 'Plan chosen by the owner: ', h('b', {}, chosenPlan ? chosenPlan.name + ' (' + chosenCycle + ') ' + inr(data.chosen.amount) + ' + setup ' + inr(data.chosen.setupFee) : 'Not yet')),
-      h('li', {}, 'Status: ', h('b', {}, pending ? 'Not active (waiting for payment)' : (data.activationStatus || data.status || '-'))));
+      h('li', {}, 'Status: ', h('b', { style: data.readOnly ? 'color:#ff8a8d' : '' }, stageText)));
+
+    // Free trial: give, extend, end.
+    const daysBox = (v) => h('input', { type: 'text', inputmode: 'numeric', value: v, 'aria-label': 'Days', style: 'width:80px' });
+    const trialBox = h('div', {});
+    if (['pending', 'suspended', 'cancelled'].includes(data.stage)) {
+      const days = daysBox('15'); const go = h('button', { class: 'btn gold', type: 'button' }, 'Give free trial');
+      go.addEventListener('click', () => busy(go, async () => { const n = Number(days.value); if (!Number.isInteger(n) || n < 1 || n > 365) { days.style.outline = '2px solid #e5484d'; return; } data = await call({ action: 'trialStart', schoolId, days: n }); toast('Free trial started: ' + n + ' days.'); if (refresh) await refresh(); else draw(); }));
+      trialBox.append(h('h4', {}, 'Free trial'), h('p', { class: 'muted' }, 'Everything in AZIZ is open, with the limits of the Growth plan. When the days run out the school becomes read-only for everyone (nothing is deleted).'), h('div', { class: 'row' }, days, h('span', {}, 'days'), go));
+    } else if (['trial', 'trial-ended'].includes(data.stage)) {
+      const days = daysBox('7'); const ext = h('button', { class: 'btn', type: 'button' }, 'Extend trial');
+      ext.addEventListener('click', () => busy(ext, async () => { const n = Number(days.value); if (!Number.isInteger(n) || n < 1 || n > 365) { days.style.outline = '2px solid #e5484d'; return; } data = await call({ action: 'trialExtend', schoolId, days: n }); toast('Trial extended by ' + n + ' days.'); if (refresh) await refresh(); else draw(); }));
+      const end = data.stage === 'trial' ? h('button', { class: 'btn', type: 'button', style: 'border-color:#e5484d' }, 'End trial now') : null;
+      if (end) end.addEventListener('click', () => busy(end, async () => { data = await call({ action: 'trialEnd', schoolId }); toast('Trial ended. The school is read-only now.'); if (refresh) await refresh(); else draw(); }));
+      trialBox.append(h('h4', {}, 'Free trial'), h('div', { class: 'row' }, h('span', {}, 'Add'), days, h('span', {}, 'days'), ext, end));
+    }
+
+    // Active school: change the plan straight away (also to test what each plan opens).
+    const switchBox = h('div', {});
+    if (data.stage === 'active') {
+      const sel = h('select', { 'aria-label': 'New plan' }, ...['light', 'starter', 'elite', 'growth'].map((id) => h('option', { value: id }, PLAN_NAMES[id])));
+      sel.value = ['light', 'starter', 'elite', 'growth'].includes(data.plan) ? data.plan : 'light';
+      const go = h('button', { class: 'btn gold', type: 'button' }, 'Change plan now');
+      go.addEventListener('click', () => busy(go, async () => { if (sel.value === data.plan) { toast('The school is already on this plan.'); return; } data = await call({ action: 'switchPlan', schoolId, planId: sel.value }); toast('Plan changed to ' + PLAN_NAMES[sel.value] + '. Features and limits follow at once.'); if (refresh) await refresh(); else draw(); }));
+      switchBox.append(h('h4', {}, 'Change plan'), h('p', { class: 'muted' }, 'Features and the student and staff limits change at once. The next renewal bill uses this school\'s price for the new plan. Nothing is deleted when moving to a smaller plan; the school just cannot add more above the new limit.'), h('div', { class: 'row' }, sel, go));
+    }
 
     // Price table: one row per plan, a box per billing period and one for the setup fee.
     const boxes = {};
@@ -66,19 +96,19 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
     const payBtn = h('button', { class: 'btn gold', type: 'button' }, 'Mark as paid and activate');
     payBtn.addEventListener('click', () => busy(payBtn, async () => {
       const [planId, cycle] = planSel.value.split('|');
-      if (method.value !== 'cash' && ref.value.trim().length < 3) { ref.style.outline = '2px solid #e5484d'; payMsg.textContent = 'Type the payment reference.'; return; }
+      if (!['cash', 'free'].includes(method.value) && ref.value.trim().length < 3) { ref.style.outline = '2px solid #e5484d'; payMsg.textContent = 'Type the payment reference.'; return; }
       payMsg.textContent = 'Recording the payment.';
       const r = await call({ action: 'markPaid', schoolId, planId, cycle, method: method.value, reference: ref.value });
-      toast('Paid: ' + r.planName + ', ' + inr(r.amount) + ' (' + r.invoiceId + '). The school is active.'); if (refresh) await refresh(); else { data = r; draw(); }
+      toast((method.value === 'free' ? 'Started free (complimentary): ' : 'Paid: ') + r.planName + ', ' + inr(r.amount) + ' (' + r.invoiceId + '). The school is active.'); if (refresh) await refresh(); else { data = r; draw(); }
     }));
-    const paySection = pending
-      ? h('div', {}, h('h4', {}, 'Mark as paid (cash, bank, UPI, cheque)'), h('div', { class: 'row' }, planSel, method, ref, payBtn), payMsg)
-      : h('p', { class: 'muted' }, 'The school is active. Later payments use the normal invoices section below.');
+    const paySection = canStart
+      ? h('div', {}, h('h4', {}, 'Start a plan (cash, bank, UPI, cheque, or free)'), h('p', { class: 'muted' }, 'The first invoice is recorded as paid and the plan starts today. "Free / complimentary" starts it at ₹0 (no revenue counted); the next renewal bill is the normal price.'), h('div', { class: 'row' }, planSel, method, ref, payBtn), payMsg)
+      : data.stage === 'active' ? h('p', { class: 'muted' }, 'Later payments use the invoices section below.') : h('p', { class: 'muted' }, 'To switch a read-only school back on: give a free trial above, or the owner pays the open bill (then Activate).');
 
-    card.replaceChildren(h('h3', {}, 'Activation, price and payment'), facts,
+    card.replaceChildren(h('h3', {}, 'Activation, price and payment'), facts, trialBox, switchBox, paySection,
       h('h4', {}, 'Price for this school'), h('p', { class: 'muted' }, 'Leave a box empty to use the published price shown in grey. Amounts in whole rupees. The owner sees these prices when choosing a plan.'),
       h('div', { style: 'overflow:auto' }, h('table', { class: 'table' }, h('thead', {}, head), h('tbody', {}, ...rows))),
-      h('div', { class: 'row' }, note, saveBtn, clearBtn), offerMsg, paySection);
+      h('div', { class: 'row' }, note, saveBtn, clearBtn), offerMsg);
   }
   load();
   return card;
