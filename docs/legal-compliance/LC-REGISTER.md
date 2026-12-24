@@ -8,14 +8,14 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | Mark | Phase | ID | Task | Status | Evidence / next action |
 |---|---|---|---|---|---|
 | 01 | 01 | LC-001 | Inventory of routes, Firebase, functions, rules, payments, pipeline, legal acceptance | verified | `docs/legal-compliance/phase01-inventory.md` |
-| 01 | 01 | LC-002 | Versioned public business identity + KYC/mailbox/phone checks | partial | Built and tested (`functions/legal-business.js`, `public/legal-admin.mjs`, `tests/legal-business.test.mjs` 6/6, browser check 14/14). Owner: deploy, publish v1, confirm KYC match, mailbox code, test call. |
+| 01 | 01 | LC-002 | Versioned public business identity + KYC/mailbox/phone checks | partial | Live: v1 published 24 Dec 12:10, mailbox confirmed. Open: KYC match, test call. Built and tested (`functions/legal-business.js`, `public/legal-admin.mjs`, `tests/legal-business.test.mjs` 6/6, browser check 14/14). Owner: deploy, publish v1, confirm KYC match, mailbox code, test call. |
 | 01 | 01 | LC-003 | Baseline: tag, commit SHA, backup, test failures before changes | partial | Test baseline recorded (`phase01-baseline.md`). Owner: run the tag + backup commands. |
 | 01 | 02 | LC-004 | Contact page with approved email/phone, categories, verified hours, accessible form | partial | Built (Phase 02): real form, 12 topics, FAQ, one email, no unapproved hours or reply times. Goes live with the seven pages after owner approval. |
 | 01 | 02 | LC-005 | Server ticket intake: IDs, validation, throttling, dedupe, private attachments | partial | `publicEnquiry` built and tested (emulator 7/7, browser 16/16). Gap: attachment check is type/size/active-content screening, not an antivirus scan. Live check after deploy. |
 | 01 | 02 | LC-006 | Ticket states, assignment, notes, replies, SLA, redacted export | verified | `adminEnquiries`: 5 states, assignment, internal notes, emailed replies, targets, redacted CSV, mail retry every 30 min; emulator + browser tests. |
-| 01 | 03 | LC-007 | About page: seven roles, schools, tuition, coaching (verified capabilities) | partial | Draft page exists; fake team/counters removed. |
-| 01 | 03 | LC-008 | AZIZ One status from one source | partial | `appStatus` in business identity (coming soon); pages not yet reading it. |
-| 01 | 03 | LC-009 | Verified claims only; anonymous access, canonical URLs, links | partial | Fake stats and testimonials removed from home; page checker passes. |
+| 01 | 03 | LC-007 | About page: seven roles, schools, tuition, coaching (verified capabilities) | partial | Rebuilt (Phase 03): all 24 required topics, seven role cards, table of contents, demo and contact calls to action. Goes live with the seven pages after owner approval. |
+| 01 | 03 | LC-008 | AZIZ One status from one source | verified | Pages read `appStatus` from the published record; store link only for a Google Play address when available (5/5 simulated cases). |
+| 01 | 03 | LC-009 | Verified claims only; anonymous access, canonical URLs, links | partial | Automated claim scan on all 11 pages, security page softened, canonical + route + link checks pass. Live check after publication. |
 | 02 | 04 | LC-010 | Data inventory incl. minors, photos, location, device auth | partial | `adminPrivacyInventory` exists; needs the LC-010 fields. |
 | 02 | 04 | LC-011 | Legal review with official citations (DPDP, IT, consumer rules) | not started | — |
 | 02 | 04 | LC-012 | Rights workflow: access, correction, export, deletion, grievance | partial | `platformPrivacyRequests` workflow exists (admin-logged only). |
@@ -60,14 +60,14 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 2 verified of 52 = 4%.** (Partial: 29 · Not started: 20 · Blocked: 1.)
+**Completion: 3 verified of 52 = 6%.** (Partial: 28 · Not started: 20 · Blocked: 1.)
 
 ## Release blockers and decisions
 
 | Decision | Owner | Status |
 |---|---|---|
 | Legal merchant name and address match Razorpay KYC | Munna Aziz | open — confirm in Legal & Compliance › Business identity |
-| Support mailbox receives email | Munna Aziz | open — mailbox code check |
+| Support mailbox receives email | Munna Aziz | done 24 Dec 2026 (code check passed) |
 | Support phone answered | Munna Aziz | open — test call |
 | GST registration / invoice treatment | Munna Aziz | open (term 1 of the 12) |
 | Refund window and timeline, cancellation and renewal | Munna Aziz | partly decided (7-day setup refund, no plan refund); timelines open |

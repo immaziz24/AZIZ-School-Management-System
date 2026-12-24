@@ -56,7 +56,7 @@ function validate(input) {
   if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/.test(out.website)) errors.website = 'Use the https address of the website, without a path.';
   if (out.currency !== 'INR') errors.currency = 'Only Indian rupees are supported.';
   if (!APP_STATUS.includes(out.appStatus)) errors.appStatus = 'Choose coming soon, beta or available.';
-  if (out.appUrl && !/^https:\/\/[^\s]{5,190}$/.test(out.appUrl)) errors.appUrl = 'Use an https link.';
+  if (out.appUrl && !/^https:\/\/play\.google\.com\/[^\s]{5,180}$/.test(out.appUrl)) errors.appUrl = 'Use the Google Play link (https://play.google.com/...).';
   if (out.appStatus === 'available' && !out.appUrl) errors.appUrl = 'Add the store link before marking the app available.';
   return { ok: Object.keys(errors).length === 0, value: out, errors };
 }
