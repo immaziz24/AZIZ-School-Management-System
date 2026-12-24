@@ -196,3 +196,17 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
     console.warn('3D scene is not available on this device.', error);
   }
 })();
+
+// Legal & Compliance LC-002: the business name, proprietor, address, phone and email printed on the pages come from one published record.
+// The text in the HTML is the fallback; when the Super Admin has published a version, the same fields are refreshed from it.
+(async () => {
+  const marks = $$('[data-biz],[data-biz-tel],[data-biz-mail]'); if (!marks.length) return;
+  try {
+    const res = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicBusiness', { credentials: 'omit' });
+    if (!res.ok) return; const b = await res.json(); if (!b || b.status !== 'published') return;
+    const okText = (v) => typeof v === 'string' && v.length > 1 && v.length < 200;
+    $$('[data-biz]').forEach((el) => { const v = b[el.dataset.biz]; if (okText(v)) el.textContent = v; });
+    if (/^\+91[0-9]{10}$/.test(b.phone) && okText(b.phoneDisplay)) $$('[data-biz-tel]').forEach((a) => { a.href = 'tel:' + b.phone; a.textContent = b.phoneDisplay; });
+    if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(b.supportEmail)) $$('[data-biz-mail]').forEach((a) => { a.href = 'mailto:' + b.supportEmail; a.textContent = b.supportEmail; });
+  } catch { /* keep the printed details */ }
+})();
