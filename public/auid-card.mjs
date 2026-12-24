@@ -24,7 +24,7 @@ const LABELS = { photo: 'Photo', gender: 'Gender', location: 'Location', highest
 const showValue = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x.day ? x.day + ' ' + x.from + '-' + x.to : '') : x)).join(', ') : v && typeof v === 'object' ? [v.locality, v.district, v.state].filter(Boolean).join(', ') : v === true ? 'Yes' : v === false ? 'No' : String(v));
 export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cancelInvite }) {
   const msg = h('p', { class: 'hint', role: 'status' }, ''); const result = h('div', {});
-  const input = h('input', { maxlength: 12, placeholder: 'TCH7K2M9QXA', autocomplete: 'off', style: 'text-transform:uppercase;font-family:monospace' });
+  const input = h('input', { maxlength: 12, placeholder: 'TCH7K2M9QXA', autocomplete: 'off', 'aria-label': 'AZIZ ID', style: 'text-transform:uppercase;font-family:monospace;max-width:260px' });
   const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
     try { const r = await lookup(input.value); msg.textContent = '';
       if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
@@ -32,7 +32,7 @@ export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cance
         Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), showValue(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.')));
       if (invite) result.append(inviteForm(h, p, invite, () => refreshSent()));
     } catch (er) { msg.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not check just now.'); } } },
-    h('label', {}, 'Find a teacher by AZIZ ID', input), h('button', { type: 'submit' }, 'Find teacher'), msg, result);
+    h('label', { style: 'grid-column:1/-1;display:flex;flex-direction:column;gap:6px' }, 'Find a teacher by AZIZ ID', h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, input, h('button', { type: 'submit', style: 'width:auto' }, 'Find teacher'))));
   // Batch 9: the invitations this school has sent, with their state; a pending one can be withdrawn.
   const sent = h('div', {});
   async function refreshSent() {
@@ -45,36 +45,68 @@ export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cance
         return row; })] : []));
     } catch { sent.replaceChildren(); }
   }
-  root.append(h('div', { class: 'card', style: 'margin-bottom:1rem;max-width:760px' }, form, sent));
+  root.append(h('div', { class: 'card', style: 'margin-bottom:1rem;max-width:1100px' }, form, msg, result, sent));
+  const wrap = root.closest && root.closest('.hd'); if (wrap) wrap.style.maxWidth = '1100px'; // the invite form needs room for its columns // the result sits outside the form so its grid can use the full width
   refreshSent();
 }
 
-// Batch 9: invite the teacher found above. The teacher accepts at /teacher (after the short teacher profile, if not filled yet).
+// Batch 9 (layout v2): invite the teacher found above. Fields sit side by side in a grid; the terms are separate boxes
+// (pay, hours, days, probation, notice, leave, other) and are joined into the one terms text the server keeps (at most 1000 characters).
+// The teacher accepts at /teacher (after the short teacher profile, if not filled yet).
 const ROLES = [['teacher', 'Teacher'], ['head-teacher', 'Head teacher'], ['coordinator', 'Coordinator']];
 const EMPLOYMENT = [['full-time', 'Full-time'], ['part-time', 'Part-time'], ['visiting', 'Visiting'], ['contract', 'Contract']];
+const PAY_PER = [['month', 'per month'], ['hour', 'per hour'], ['class', 'per class'], ['day', 'per day']];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const GRID = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px;align-items:start';
+export function termsText(t) {
+  const parts = [];
+  if (t.pay) parts.push('Pay: Rs ' + Number(t.pay).toLocaleString('en-IN') + ' ' + (PAY_PER.find((x) => x[0] === t.per) || PAY_PER[0])[1]);
+  if (t.from && t.to) parts.push('Hours: ' + t.from + ' to ' + t.to);
+  if (t.days && t.days.length) parts.push('Days: ' + t.days.join(', '));
+  if (t.probation) parts.push('Probation: ' + t.probation + ' month' + (Number(t.probation) === 1 ? '' : 's'));
+  if (t.notice) parts.push('Notice period: ' + t.notice + ' days');
+  if (t.leave) parts.push('Paid leave: ' + t.leave + ' days a year');
+  if (t.other) parts.push('Other: ' + String(t.other).trim());
+  return parts.join(' | ').slice(0, 1000);
+}
 function inviteForm(h, p, invite, done) {
-  const sel = (opts) => { const s = h('select', {}); for (const [v, l] of opts) { const o = h('option', { value: v }); o.textContent = l; s.append(o); } return s; };
-  const role = sel(ROLES); const emp = sel(EMPLOYMENT);
-  const subjects = h('input', { maxlength: 300, placeholder: 'For example Maths, Physics' });
-  const classes = h('input', { maxlength: 300, placeholder: 'For example Class 8, Class 9 (optional)' });
-  const start = h('input', { type: 'date' }); start.value = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-  const terms = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Pay, hours and conditions' });
+  const sel = (opts, label) => { const s = h('select', { 'aria-label': label }); for (const [v, l] of opts) { const o = h('option', { value: v }); o.textContent = l; s.append(o); } return s; };
+  const num = (label, ph, max) => h('input', { type: 'text', inputmode: 'numeric', maxlength: String(max), placeholder: ph, 'aria-label': label });
+  const role = sel(ROLES, 'Role'); const emp = sel(EMPLOYMENT, 'Employment');
+  const subjects = h('input', { maxlength: 300, placeholder: 'Maths, Physics', 'aria-label': 'Subjects' });
+  const classes = h('input', { maxlength: 300, placeholder: 'Class 8, Class 9', 'aria-label': 'Classes' });
+  const start = h('input', { type: 'date', 'aria-label': 'Start date' }); start.value = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const pay = num('Pay amount', '15000', 7); const per = sel(PAY_PER, 'Pay per');
+  const from = h('input', { type: 'time', value: '09:00', 'aria-label': 'Starts at' }); const to = h('input', { type: 'time', value: '15:00', 'aria-label': 'Ends at' });
+  const probation = num('Probation months', '3', 2); const notice = num('Notice days', '30', 3); const leave = num('Paid leave days', '12', 3);
+  const dayBoxes = DAYS.map((d, i) => { const c = h('input', { type: 'checkbox', value: d, 'aria-label': d }); c.checked = i < 6; return c; });
+  const days = h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px 12px' }, ...dayBoxes.map((c) => h('label', { style: 'display:flex;gap:4px;align-items:center;width:auto' }, c, c.value)));
+  const other = h('textarea', { rows: 2, maxlength: 400, placeholder: 'Anything else: duties, documents to bring, transport', 'aria-label': 'Other conditions' });
   const out = h('p', { class: 'hint', role: 'status' }, '');
   const split = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const cell = (label, input, wide) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;margin:0' + (wide ? ';grid-column:1/-1' : '') }, label, input);
+  const bad = (input, text) => { out.textContent = text; input.style.outline = '2px solid #e5484d'; input.focus(); };
   const go = h('button', { type: 'button', class: 'gold' }, 'Send invitation');
   go.addEventListener('click', async () => {
-    if (!split(subjects.value).length) { out.textContent = 'Add at least one subject.'; subjects.focus(); return; }
-    if (!terms.value.trim()) { out.textContent = 'Write the terms (pay, hours, conditions).'; terms.focus(); return; }
+    for (const x of [subjects, pay, probation, notice, leave]) x.style.outline = '';
+    if (!split(subjects.value).length) return bad(subjects, 'Add at least one subject.');
+    for (const [x, name] of [[pay, 'Pay'], [probation, 'Probation'], [notice, 'Notice period'], [leave, 'Paid leave']]) if (x.value.trim() && !/^\d+$/.test(x.value.trim())) return bad(x, name + ': whole numbers only.');
+    if (!pay.value.trim()) return bad(pay, 'Enter the pay.');
+    const terms = termsText({ pay: pay.value.trim(), per: per.value, from: from.value, to: to.value, days: dayBoxes.filter((c) => c.checked).map((c) => c.value), probation: probation.value.trim(), notice: notice.value.trim(), leave: leave.value.trim(), other: other.value });
     go.disabled = true; out.textContent = 'Sending.';
     try {
-      await invite({ auid: p.auid, role: role.value, employmentType: emp.value, subjects: split(subjects.value), classes: split(classes.value), batches: [], startDate: start.value, terms: terms.value.trim() });
+      await invite({ auid: p.auid, role: role.value, employmentType: emp.value, subjects: split(subjects.value), classes: split(classes.value), batches: [], startDate: start.value, terms });
       out.textContent = 'Invitation sent to ' + p.fullName + '. ' + (p.profilePending ? 'They first fill the short teacher profile at /teacher, then accept there.' : 'They accept it at /teacher.');
       if (done) done();
     } catch (er) { out.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not send. Try again.'); go.disabled = false; }
   });
-  const row = (label, input) => h('label', { style: 'display:block;margin:6px 0' }, label, input);
-  return h('div', { class: 'card', style: 'margin-top:10px' }, h('h4', {}, 'Invite ' + p.fullName + ' to teach here'),
-    row('Role ', role), row('Employment ', emp), row('Subjects *', subjects), row('Classes', classes), row('Start date ', start), row('Terms *', terms), go, out);
+  const sec = (title) => h('h5', { style: 'grid-column:1/-1;margin:8px 0 0;font-size:.95rem;opacity:.85' }, title);
+  return h('div', { class: 'card', style: 'margin-top:12px' }, h('h4', {}, 'Invite ' + p.fullName + ' to teach here'),
+    h('div', { style: GRID },
+      sec('The job'), cell('Role', role), cell('Employment', emp), cell('Start date', start), cell('Subjects *', subjects), cell('Classes', classes),
+      sec('Pay and time'), cell('Pay (Rs) *', pay), cell('Pay is', per), cell('Starts at', from), cell('Ends at', to), cell('Working days', days, true),
+      sec('Conditions'), cell('Probation (months)', probation), cell('Notice period (days)', notice), cell('Paid leave (days a year)', leave), cell('Other conditions', other, true)),
+    h('div', { style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px' }, go, out));
 }
 
 const el = (tag, attrs = {}, ...kids) => {
