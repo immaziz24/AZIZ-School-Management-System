@@ -4022,7 +4022,11 @@ async function loadPortalFees(tools, request, studentId) {
     portalFeesStatus.textContent = placements.empty && payments.empty ? 'No fee records yet.' : '';
     // Feature 097 part 2: pay online into the school's own Razorpay account (shown only when the school switched it on and something is due).
     const payBox = document.querySelector('#portal-fee-pay');
-    if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-1').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
+    // Financial Centre bills for the family, when the school switched them on (the old year summary is then hidden).
+    const finBox = document.querySelector('#portal-fin');
+    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-1').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
+      onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
+    if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
     renderPortalHome();
   } catch {
@@ -11219,7 +11223,9 @@ onAuthStateChanged(auth, async (user) => {
   const request = ++schoolRequest;
   document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
   { const flowHome = document.getElementById('custom-workflows-home'); if (flowHome) flowHome.hidden = true; }
-  for (const id of ['fee-online-settings', 'portal-fee-pay']) document.getElementById(id)?.replaceChildren();
+  for (const id of ['fee-online-settings', 'portal-fee-pay', 'fin-centre', 'portal-fin']) document.getElementById(id)?.replaceChildren();
+  for (const id of ['fee-old-structures', 'fee-old-balance', 'portal-fees-summary']) { const el = document.getElementById(id); if (el) el.hidden = false; }
+  { const n = document.getElementById('fee-old-note'); if (n) n.hidden = true; }
   teacherMarks = undefined;
   teacherAttendance = undefined;
   attToken += 1;
@@ -11609,9 +11615,15 @@ onAuthStateChanged(auth, async (user) => {
     const flowHome = document.getElementById('custom-workflows-home');
     if (flowHome) flowHome.hidden = true;
     // Feature 097 part 2: the owner connects the school's own Razorpay account on the Fees page.
+    // Financial Intelligence Centre (Batch 1): owner, principal (if allowed) and fee office. When it is on, the old fee-structure and balance screens are hidden.
+    if (membership.data()?.active === true && ['owner', 'principal', 'accountant'].includes(viewerRole)) {
+      const finBox = document.getElementById('fin-centre');
+      const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
+      if (finBox) import('./fin-centre.mjs?v=fc-1').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
+    }
     if (membership.data()?.active === true && viewerRole === 'owner') {
       const feeBox = document.getElementById('fee-online-settings');
-      if (feeBox) import('./fee-online.mjs?v=fo-1').then((m) => { if (request === schoolRequest) { feeBox.replaceChildren(); m.mountSchoolGateway(feeBox, { schoolId: SCHOOL_ID }); } }).catch(() => {});
+      if (feeBox) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) { feeBox.replaceChildren(); m.mountSchoolGateway(feeBox, { schoolId: SCHOOL_ID }); } }).catch(() => {});
     }
     if (membership.data()?.active && ['owner','principal','teacher','accountant','office','staff'].includes(viewerRole)) {
       const homeRole = ['accountant','office','staff'].includes(viewerRole);
