@@ -277,8 +277,25 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
   async function lookupPreview(auid) {
     const reg = await db.doc('auidRegistry/' + auid).get();
     if (!reg.exists || reg.data().type !== 'teacher' || reg.data().status !== 'active') return null;
-    const p = await profRef(reg.data().uid).get();
-    if (p.exists) return previewOf(p.data());
+    const uid0 = reg.data().uid; const p = await profRef(uid0).get();
+    // Batch 9d: the picture. The teacher profile photo when the teacher chose to share it; otherwise the photo on their tuition profile card.
+    const tuitionPhoto = async () => {
+      try {
+        const mem = await db.collection('memberships').where('uid', '==', uid0).limit(10).get();
+        for (const m of mem.docs) { const x = m.data(); if (x.status !== 'active' || x.role !== 'owner' || typeof x.tenantId !== 'string') continue;
+          const ph = await db.doc('institutions/' + x.tenantId + '/config/studioPhoto').get(); const u = ph.exists ? String(ph.data().dataUrl || '') : '';
+          if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length < 1100000) return u; }
+      } catch { /* no tuition photo */ }
+      return '';
+    };
+    if (p.exists) {
+      const out = previewOf(p.data()); delete out.photo;
+      if (p.data().visibility && p.data().visibility.photo === true && p.data().hasPhoto) {
+        try { const [buf] = await bucket().file('teacherPhotos/' + uid0).download(); const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])); out.photoUrl = 'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + buf.toString('base64'); } catch { /* no picture stored */ }
+      }
+      if (!out.photoUrl && !(p.data().visibility && p.data().visibility.photo === false)) { const t = await tuitionPhoto(); if (t) out.photoUrl = t; }
+      return out;
+    }
     // Batch 9: an ID issued with a tuition account (the teacher has not filled the universal teacher profile yet) is still found.
     // Only the ID and a name are shown; the teacher completes the short teacher profile at /teacher before accepting.
     try {
@@ -288,7 +305,7 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
         const inst = await db.doc('institutions/' + x.tenantId).get(); if (!inst.exists || !['tuition', 'coaching'].includes(inst.data().type)) continue;
         const i = inst.data(); const pr = i.profile || {};
         const name = String(pr.ownerName || pr.fullName || pr.teacherName || i.ownerName || i.name || '').trim().slice(0, 80);
-        if (name) return { auid, fullName: name, verificationStatus: 'unverified', profilePending: true };
+        if (name) { const out = { auid, fullName: name, verificationStatus: 'unverified', profilePending: true }; const t = await tuitionPhoto(); if (t) out.photoUrl = t; return out; }
       }
     } catch { /* not a tuition owner */ }
     return null;

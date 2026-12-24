@@ -28,8 +28,12 @@ export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cance
   const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
     try { const r = await lookup(input.value); msg.textContent = '';
       if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
-      const p = r.preview; result.append(h('div', { class: 'card' }, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
-        Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), showValue(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.')));
+      const p = r.preview;
+      // Batch 9d: the teacher's picture next to the name (only a real image data link is used).
+      const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = h('img', { alt: 'Photo of ' + p.fullName, width: '88', height: '88', style: 'width:88px;height:88px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 16px 8px 0' }); im.src = p.photoUrl; return im; })()
+        : h('div', { 'aria-hidden': 'true', style: 'width:88px;height:88px;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 16px 8px 0;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:#e8c766;background:rgba(201,162,74,.12)' }, String(p.fullName || '?').trim().charAt(0).toUpperCase());
+      result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
+        Object.keys(p).filter((k) => LABELS[k] && k !== 'photo').map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), showValue(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.')));
       if (invite) result.append(inviteForm(h, p, invite, () => refreshSent()));
     } catch (er) { msg.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not check just now.'); } } },
     h('label', { style: 'grid-column:1/-1;display:flex;flex-direction:column;gap:6px' }, 'Find a teacher by AZIZ ID', h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, input, h('button', { type: 'submit', style: 'width:auto' }, 'Find teacher'))));

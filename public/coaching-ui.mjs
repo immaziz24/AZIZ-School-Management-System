@@ -73,7 +73,8 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
         try { const r = await api('institutionTeacherLookup', { auid: input.value }); msg.textContent = '';
           if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
-          const p = r.preview; result.append(h('div', { class: 'card' }, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
+          const p = r.preview; const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = document.createElement('img'); im.alt = 'Photo of ' + p.fullName; im.src = p.photoUrl; im.style.cssText = 'width:72px;height:72px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 14px 6px 0'; return im; })() : ''; // Batch 9d
+          result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), h('small', {}, 'Verification: ' + p.verificationStatus),
             Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p.auid, rec)));
         } catch (er) { msg.textContent = failText(er); } } },
         h('label', {}, 'Teacher AZIZ ID', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);

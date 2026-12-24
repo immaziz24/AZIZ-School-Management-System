@@ -212,7 +212,7 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-163-grid/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-164-pic/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
 
@@ -282,5 +282,26 @@ run('on the emulator (Batch 9): a TCH ID that came with a tuition account is fou
 
 test('Batch 9: the school can invite the teacher it found, and sees the invitations it sent', () => {
   const a = rd('public/auid-card.mjs'); assert.match(a, /fn\('schoolTeacherInvite'\)\(\{ schoolId, \.\.\.d \}\)/); assert.match(a, /fn\('schoolInviteList'\)/); assert.match(a, /'Send invitation'/); assert.doesNotMatch(a, /innerHTML/);
-  assert.match(rd('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-5-grid/);
+  assert.match(rd('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-6-pic/);
+});
+
+run('on the emulator (Batch 9d): the teacher\'s picture comes with the search result', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64');
+  const files = { 'teacherPhotos/tu2': Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9]) };
+  const api = require('../functions/teacherreg.js').makeTeacherRegApi({ db, gate: async () => {}, bucket: () => ({ file: (n) => ({ download: async () => { if (!files[n]) throw new Error('none'); return [files[n]]; } }) }), reserveAuid: async () => '', HttpsError, logger: { warn() {} }, newEventId: (p) => p + '1', now: () => Timestamp.now(), requireAdmin: async () => ({}) });
+  await db.doc('auidRegistry/TCHQ63BMHPHM').set({ type: 'teacher', status: 'active', uid: 'tu1' });
+  await db.doc('memberships/m1').set({ uid: 'tu1', tenantId: 'ins-00000000000000000001', role: 'owner', status: 'active' });
+  await db.doc('institutions/ins-00000000000000000001').set({ type: 'tuition', name: 'Aziz Tuition', profile: { ownerName: 'Munna Aziz' } });
+  await db.doc('institutions/ins-00000000000000000001/config/studioPhoto').set({ dataUrl: png, bytes: 7 });
+  assert.equal((await api.lookupPreview('TCHQ63BMHPHM')).photoUrl, png, 'tuition card photo');
+  await db.doc('auidRegistry/TCHAAAAAAAAA').set({ type: 'teacher', status: 'active', uid: 'tu2' });
+  await db.doc('teacherProfiles/tu2').set({ auid: 'TCHAAAAAAAAA', fullName: 'Rina', hasPhoto: true, visibility: { photo: true } });
+  assert.match((await api.lookupPreview('TCHAAAAAAAAA')).photoUrl, /^data:image\/png;base64,/, 'shared profile photo');
+  await db.doc('teacherProfiles/tu2').set({ auid: 'TCHAAAAAAAAA', fullName: 'Rina', hasPhoto: true, visibility: { photo: false } });
+  assert.equal((await api.lookupPreview('TCHAAAAAAAAA')).photoUrl, undefined, 'a teacher who hides the photo shows none');
 });
