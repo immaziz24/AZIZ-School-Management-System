@@ -1,7 +1,7 @@
 // Batch 4 (24 Dec 2026): the plan board, shown to the Super Admin (on a school's page) and to the school owner (in Plan, billing and support).
 // Top: a switch for the billing period (only one is on). Then the four plans with this school's own prices and what each one opens,
 // then the extras (add-ons) with their prices. Everything is plain text; no HTML from the server is used.
-import { ownerCount, ownerTotal } from './plan-modules.mjs?v=pm1-1';
+import { ownerCount, ownerTotal } from './plan-modules.mjs?v=pm2-1';
 const CYCLES = [['Monthly', 1, 'month'], ['Quarterly', 3, '3 months'], ['Half-yearly', 6, '6 months'], ['Yearly', 12, 'year']];
 const RANK = ['light', 'starter', 'elite', 'growth'];
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');

@@ -114,6 +114,7 @@ function prepare(dash, label) {
     if (target) open(target, true);
   });
   const open = (section, fromHash) => {
+    if (section.hasAttribute('data-plan-lock')) { wanted = ''; lockNotice(section, dash); return; } // Batch 7: not in the school's plan
     wanted = '';
     if (!fromHash && hashKey() !== keyOf(section)) history.pushState(null, '', '#m=' + encodeURIComponent(keyOf(section)));
     for (const m of dash.querySelectorAll(':scope > .mod-open')) m.classList.remove('mod-open');
@@ -136,7 +137,7 @@ function prepare(dash, label) {
       if (target) { wanted = ''; open(target, true); return; }
     }
     const savedTab = readCollapsed()[dash.id] || 'All';
-    const sig = modules.map((m) => keyOf(m) + titleOf(m)).join('|') + '#' + words + '#' + savedTab + '#' + (tiles.children.length ? 1 : 0);
+    const sig = modules.map((m) => keyOf(m) + titleOf(m) + (m.getAttribute('data-plan-lock') || '')).join('|') + '#' + words + '#' + savedTab + '#' + (tiles.children.length ? 1 : 0);
     if (sig === lastSig) { refreshShell(); return; }
     lastSig = sig;
     tiles.replaceChildren();
@@ -149,10 +150,15 @@ function prepare(dash, label) {
       const icon = document.createElement('span'); icon.className = 'ti'; icon.textContent = iconFor(section.id + ' ' + title);
       const name = document.createElement('span'); name.className = 'tt'; name.textContent = title;
       tile.append(icon, name);
+      const tier = section.getAttribute('data-plan-lock');
+      if (tier) { tile.classList.add('locked'); tile.setAttribute('aria-label', title + ' (locked, in the ' + (PLAN_NAME[tier] || tier) + ' plan)'); const b = document.createElement('span'); b.className = 'tl-lock'; b.textContent = '🔒 ' + (PLAN_NAME[tier] || tier); tile.append(b); }
       tile.addEventListener('click', () => open(section));
       return tile;
     };
-    const az = (a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
+    // Batch 7: modules in the plan first, then the locked ones (smaller plan first), each A to Z.
+    const lockRank = (s) => { const t = s.getAttribute('data-plan-lock'); return t ? 1 + Math.max(0, ['light', 'starter', 'elite', 'growth'].indexOf(t)) : 0; };
+    const az = (a, b) => lockRank(a) - lockRank(b) || titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
+    const openCount = (list) => { const n = list.filter((x) => !x.hasAttribute('data-plan-lock')).length; return n === list.length ? String(n) : n + '/' + list.length; };
     const shown = modules.filter((section) => !words || titleOf(section).toLowerCase().includes(words)).sort(az);
     if (!catList || modules.length <= 8) {
       const grid = document.createElement('div'); grid.className = 'tiles';
@@ -176,7 +182,7 @@ function prepare(dash, label) {
         const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'cat-tab' + (name === active ? ' on' : '');
         tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(name === active));
         const label = document.createElement('span'); label.textContent = name;
-        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = String(name === 'All' ? shown.length : made.get(name).length);
+        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = openCount(name === 'All' ? shown : made.get(name));
         tab.append(label, count);
         tab.addEventListener('click', () => { if (words) search.value = ''; const next = readCollapsed(); next[dash.id] = name; saveCollapsed(next); rebuild(); });
         strip.append(tab);
@@ -195,9 +201,41 @@ function prepare(dash, label) {
   const SEARCH_KEY = 'aziz-search-' + dash.id;
   try { search.value = sessionStorage.getItem(SEARCH_KEY) || ''; } catch { /* storage may be blocked */ }
   search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { try { sessionStorage.setItem(SEARCH_KEY, search.value); } catch { /* ignore */ } rebuild(); }, 120); });
-  new MutationObserver(schedule).observe(dash, { attributes: true, attributeFilter: ['hidden', 'data-off'], subtree: true });
+  new MutationObserver(schedule).observe(dash, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
   schedule();
   dash.addEventListener('ui-open', (e) => { const target = dash.querySelector(':scope > #' + e.detail); if (target) open(target); });
+}
+
+// Batch 7: a module outside the school's plan. The owner gets a button to the plan board; everyone else is told who can upgrade.
+const PLAN_NAME = { light: 'AZIZ Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' };
+function lockNotice(section, dash) {
+  document.getElementById('plan-lock-dialog')?.remove();
+  const tier = section.getAttribute('data-plan-lock'); const plan = PLAN_NAME[tier] || tier;
+  const title = (section.querySelector('h1,h2,h3')?.textContent ?? '').trim();
+  const wrap = document.createElement('div'); wrap.id = 'plan-lock-dialog'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'plan-lock-title');
+  const box = document.createElement('div'); box.className = 'pl-box';
+  const big = document.createElement('div'); big.className = 'pl-ico'; big.textContent = '🔒';
+  const h = document.createElement('h3'); h.id = 'plan-lock-title'; h.textContent = title;
+  const p = document.createElement('p'); p.textContent = 'This module opens with the ' + plan + ' plan' + (tier === 'growth' ? '' : ' and above') + '.';
+  const p2 = document.createElement('p'); p2.className = 'pl-mut'; p2.textContent = dash === owner ? 'Upgrade your plan to unlock it. You pay only the difference for the rest of this billing period.' : 'Ask your school owner to upgrade the plan to unlock it.';
+  const row = document.createElement('div'); row.className = 'pl-row';
+  const close = () => { wrap.remove(); };
+  if (dash === owner) { const go = document.createElement('button'); go.type = 'button'; go.className = 'pl-go'; go.textContent = 'See plans and upgrade'; go.addEventListener('click', () => { close(); document.dispatchEvent(new CustomEvent('aziz-open-plan')); }); row.append(go); }
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Close'; x.addEventListener('click', close); row.append(x);
+  box.append(big, h, p, p2, row); wrap.append(box); wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.body.append(wrap); (row.querySelector('button') || x).focus();
+}
+if (!document.getElementById('plan-lock-style')) {
+  const st = document.createElement('style'); st.id = 'plan-lock-style';
+  st.textContent = '.tile.locked{position:relative;opacity:.62;filter:saturate(.55);border-style:dashed}.tile.locked:hover{opacity:.9}'
+    + '.tile .tl-lock{position:absolute;top:10px;right:10px;font-size:.72rem;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(201,162,39,.18);border:1px solid rgba(201,162,39,.55);color:#e8c766;letter-spacing:.02em}'
+    + '#plan-lock-dialog{position:fixed;inset:0;z-index:10000;background:rgba(3,6,14,.72);display:flex;align-items:center;justify-content:center;padding:16px}'
+    + '#plan-lock-dialog .pl-box{max-width:420px;width:100%;background:#0d1426;border:1px solid #c9a227;border-radius:18px;padding:24px;text-align:center;color:#e9e4d6;box-shadow:0 20px 60px rgba(0,0,0,.5)}'
+    + '#plan-lock-dialog .pl-ico{font-size:2.4rem}#plan-lock-dialog h3{margin:8px 0}#plan-lock-dialog .pl-mut{opacity:.75;font-size:.9rem}'
+    + '#plan-lock-dialog .pl-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}#plan-lock-dialog .pl-row button{width:auto}'
+    + '#plan-lock-dialog .pl-go{background:linear-gradient(135deg,#c9a227,#e8c766);color:#111;font-weight:700}';
+  document.head.append(st);
 }
 
 const LABELS = new Map([[owner, 'Your school'], [teacher, 'Your classroom'], [portal, 'Your family portal'], [platform, 'Super Admin Panel']]);
