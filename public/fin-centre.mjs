@@ -155,12 +155,16 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   if (onEnabledChange) onEnabledChange(st.enabled);
   if (!st.enabled) { root.replaceChildren(introCard()); return; }
   const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '' };
-  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['classes', 'Classes'], ['discounts', 'Discounts'], ['reminders', 'Reminders'],
-    ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['reports', 'Reports'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['structures', 'Fee structures'], ['settings', 'Settings']];
+  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['classes', 'Classes'], ['income', 'Income & expenses'], ['approvals', 'Approvals'],
+    ['discounts', 'Discounts'], ['reminders', 'Reminders'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['reports', 'Reports'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['control', 'Audit & control'], ['structures', 'Fee structures'], ['settings', 'Settings']];
+  const PRIMARY = 8;
   let current = 'overview'; const view = h('div', {});
-  const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), onclick: () => go(k) }, label)));
+  const tabBtn = ([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), 'data-tab': k, onclick: () => go(k) }, label);
+  const moreRow = h('div', { class: 'tabs', role: 'tablist', hidden: true, style: 'margin-top:-4px' }, tabs.slice(PRIMARY).map(tabBtn));
+  const moreBtn = h('button', { class: 'tabmore b', type: 'button', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
+  const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
   root.replaceChildren(h('div', { class: 'head' }, h('h4', {}, 'Financial Centre'), h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
-  function go(k, extra) { current = k; [...tabBar.children].forEach((b, i) => b.setAttribute('aria-selected', String(tabs[i][0] === k))); ({ overview, collections, transactions, outstanding, students, classes, discounts, reminders, analytics, forecasts, reports, refunds, gateway, structures, settings })[k](extra); }
+  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview, collections, transactions, outstanding, students, classes, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
@@ -267,7 +271,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     view.replaceChildren(h('div', { class: 'chips', style: 'margin-bottom:8px' }, h('button', { class: 'b', type: 'button', onclick: () => go('students') }, 'Back to students'),
       h('button', { class: 'b', type: 'button', onclick: () => go('collections', { studentId }) }, 'Record a payment'),
       h('button', { class: 'b', type: 'button', onclick: () => go('transactions', { studentId }) }, 'All transactions'),
-      h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download statement (PDF)')), profileView(p, { canWrite: st.canWrite, onAdjust: (data) => call('adjust', data), reload: () => profile(studentId), categories: st.categories, names: st.categoryNames,
+      h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download statement (PDF)')), profileView(p, { canWrite: ['owner', 'accountant', 'principal'].includes(st.role), onAdjust: (data) => call('adjust', data), reload: () => profile(studentId), categories: st.categories, names: st.categoryNames,
         openReceipt: (no) => showReceipt(() => call('receipt', { receiptNo: no })) }));
   }
 
@@ -504,6 +508,93 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Report', kind), optBox, h('button', { class: 'b p', type: 'button', onclick: make }, 'Make report')), rmsg, out,
       h('p', { class: 'mut' }, 'Every report carries the school name and logo, the dates, when it was made and its totals. Excel and CSV files are protected against formula tricks. Charts on every tab also download as PNG.'));
     opts();
+  }
+
+  // ---------- Income and expenses (N001 to N008) ----------
+  async function income() {
+    const year = st.years.find((y) => y.id === filters.yearId) || st.years[0]; const f = { preset: 'year', from: '', to: '' }; const out = h('div', {}); const imsg = h('p', { class: 'msg', role: 'status' });
+    const custom = h('span', { style: 'display:none' }, h('label', { class: 'f' }, 'From', h('input', { type: 'date', onchange: (e) => { f.from = e.target.value; } })), h('label', { class: 'f' }, 'To', h('input', { type: 'date', onchange: (e) => { f.to = e.target.value; } })), h('button', { class: 'b', type: 'button', onclick: () => load() }, 'Apply'));
+    async function load() {
+      out.replaceChildren(h('div', { class: 'skel' })); const [a, b] = f.preset === 'custom' ? [f.from, f.to] : presetRange(f.preset, st.today, year);
+      let d; try { d = await call('profit', { yearId: filters.yearId, from: a, to: b }); } catch (e) { out.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); return; } const t = d.totals;
+      const kp = (n, v, sub, bad) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v', style: bad ? 'color:' + T.ruby : '' }, v), sub ? h('div', { class: 's' }, sub) : null);
+      const cards = h('div', { class: 'kpis' }, kp('Fees received', money(t.feesReceivedPaise), 'cash, by payment date'), kp('Refunds and Razorpay charges', money(t.refundsPaise + t.gatewayChargesPaise), 'refunds ' + money(t.refundsPaise) + ', Razorpay ' + money(t.gatewayChargesPaise)),
+        kp('Money in (net)', money(t.cashInPaise)), kp('Fees billed for these months', money(t.recognisedPaise), 'what fell due (not cash)'),
+        kp('Teaching salaries', money(t.teachingSalaryPaise)), kp('Non-teaching salaries', money(t.otherSalaryPaise)), kp('Other expenses', money(t.expensesPaise), t.pendingExpensesPaise ? money(t.pendingExpensesPaise) + ' waiting for approval, not counted' : ''),
+        kp(t.surplusPaise >= 0 ? 'Cash surplus' : 'Cash deficit', money(Math.abs(t.surplusPaise)), 'money in minus salaries and expenses', t.surplusPaise < 0));
+      const labels = d.months.map((m) => monthLabel(m.month));
+      const c1 = wrapChart('Money in vs money out by month', barsChart(d.months.map((m) => ({ label: monthLabel(m.month), values: [m.cashInPaise, m.outPaise] })), [{ name: 'Money in', color: T.emerald }, { name: 'Money out', color: T.ruby }]),
+        dataTable(['Month', 'Fees received', 'Refunds', 'Razorpay', 'Money in', 'Teaching pay', 'Other pay', 'Expenses', 'Surplus', 'Running total'], d.months.map((m) => [monthLabel(m.month), money(m.feesReceivedPaise), money(m.refundsPaise), money(m.gatewayChargesPaise), money(m.cashInPaise), money(m.teachingSalaryPaise), money(m.otherSalaryPaise), money(m.expensesPaise), money(m.surplusPaise), money(m.cumulativePaise)])), 'income-vs-expenses');
+      const c2 = wrapChart('Running cash surplus', linesChart(labels, [{ name: 'Running total', color: T.champagne, values: d.months.map((m) => m.cumulativePaise) }]), dataTable(['Month', 'Running total'], d.months.map((m) => [monthLabel(m.month), money(m.cumulativePaise)])), 'cash-surplus');
+      const cParts = d.categories.map((c, i) => ({ label: c.category, value: c.paise, text: short(c.paise), color: SERIES[i % SERIES.length] }));
+      const c3 = wrapChart('Expenses by category', donut(cParts.slice(0, 8), { center: short(t.expensesPaise) }), dataTable(['Category', 'Amount'], d.categories.map((c) => [c.category, money(c.paise)])), 'expense-categories');
+      const bud = h('div', { class: 'card' }, h('h5', {}, 'Budget vs actual'), d.budget.length ? dataTable(['Month', 'Category', 'Budget', 'Spent', 'Left', 'Used'], d.budget.map((x) => [monthLabel(x.month), x.category, money(x.budgetPaise), money(x.actualPaise), money(x.variancePaise), pct(x.usedPct)])) : h('p', { class: 'mut' }, 'No budgets for these months. Add them on the Budgets page.'));
+      const notes = h('p', { class: 'mut' }, 'Money in is fees actually received, minus refunds and Razorpay charges; "fees billed" is what fell due and is not cash. Salaries count by pay month from the Payroll records.' + (t.excludedSalaryLikePaise ? ' ' + money(t.excludedSalaryLikePaise) + ' of expenses named like salaries were left out because payroll already covers those months, so nothing is counted twice.' : ''));
+      const pdf = async () => { const logo = await logoJpeg((await brandLogo()).logo); saveBlob(new Blob([buildPdf({ centre: schoolName, title: 'Income and expenses', period: dmy(d.from) + ' to ' + dmy(d.to), generatedAt: istNow(),
+        kpis: [{ name: 'Money in', value: money(t.cashInPaise) }, { name: 'Salaries', value: money(t.teachingSalaryPaise + t.otherSalaryPaise) }, { name: 'Expenses', value: money(t.expensesPaise) }, { name: t.surplusPaise >= 0 ? 'Surplus' : 'Deficit', value: money(Math.abs(t.surplusPaise)) }],
+        sections: [...(logo ? [{ title: schoolName, image: logo }] : []), { title: 'By month', note: notes.textContent, image: await svgJpeg(c1.querySelector('svg')), head: ['Month', 'In', 'Teaching', 'Other pay', 'Expenses', 'Surplus'], rows: d.months.map((m) => [monthLabel(m.month), money(m.cashInPaise), money(m.teachingSalaryPaise), money(m.otherSalaryPaise), money(m.expensesPaise), money(m.surplusPaise)]) },
+          { title: 'Expenses by category', head: ['Category', 'Amount'], rows: d.categories.map((c) => [c.category, money(c.paise)]) }, { title: 'Budget vs actual', head: ['Month', 'Category', 'Budget', 'Spent', 'Left'], rows: d.budget.map((x) => [monthLabel(x.month), x.category, money(x.budgetPaise), money(x.actualPaise), money(x.variancePaise)]) }] })], { type: 'application/pdf' }), 'income-and-expenses-' + d.from + '-to-' + d.to + '.pdf'); };
+      const xlsx = () => saveBlob(new Blob([buildXlsx([{ name: 'By month', title: [schoolName + ' - Income and expenses', dmy(d.from) + ' to ' + dmy(d.to)], head: ['Month', 'Fees received (₹)', 'Refunds (₹)', 'Razorpay (₹)', 'Money in (₹)', 'Billed due (₹)', 'Teaching pay (₹)', 'Other pay (₹)', 'Expenses (₹)', 'Surplus (₹)', 'Running total (₹)'],
+        rows: d.months.map((m) => [monthLabel(m.month), m.feesReceivedPaise / 100, m.refundsPaise / 100, m.gatewayChargesPaise / 100, m.cashInPaise / 100, m.recognisedPaise / 100, m.teachingSalaryPaise / 100, m.otherSalaryPaise / 100, m.expensesPaise / 100, m.surplusPaise / 100, m.cumulativePaise / 100]) },
+        { name: 'Expense categories', head: ['Category', 'Amount (₹)'], rows: d.categories.map((c) => [c.category, c.paise / 100]) }, { name: 'Budget vs actual', head: ['Month', 'Category', 'Budget (₹)', 'Spent (₹)', 'Left (₹)'], rows: d.budget.map((x) => [x.month, x.category, x.budgetPaise / 100, x.actualPaise / 100, x.variancePaise / 100]) }])], { type: XLSX_MIME }), 'income-and-expenses-' + d.from + '-to-' + d.to + '.xlsx');
+      out.replaceChildren(h('div', { class: 'chips', style: 'margin:6px 0' }, h('button', { class: 'b', type: 'button', onclick: pdf }, 'PDF'), h('button', { class: 'b', type: 'button', onclick: xlsx }, 'Excel')), cards, h('div', { class: 'grid2' }, c1, c2, c3, bud), notes, st.canWrite ? await payForm() : null);
+    }
+    async function payForm() {
+      let list = []; try { list = (await call('staffList')).staff.filter((x) => !x.teaching); } catch { list = []; }
+      const who = h('select', {}, h('option', { value: '' }, 'Choose a staff member'), list.map((x) => h('option', { value: x.id }, x.name + ' (' + x.role + ')'))); const mon = h('input', { type: 'month', value: st.today.slice(0, 7) });
+      const n = () => h('input', { type: 'number', min: 0, step: 1, value: 0, style: 'width:110px' }); const basic = n(); const allow = n(); const ded = n(); const paid = h('input', { type: 'date' });
+      return h('details', { class: 'card', style: 'margin-top:10px' }, h('summary', {}, 'Record a non-teaching staff salary (clerk, peon, driver, office)'), list.length ? h('div', { class: 'chips', style: 'margin-top:6px' }, h('label', { class: 'f' }, 'Staff', who), h('label', { class: 'f' }, 'Month', mon), h('label', { class: 'f' }, 'Basic (Rs)', basic), h('label', { class: 'f' }, 'Allowances (Rs)', allow), h('label', { class: 'f' }, 'Deductions (Rs)', ded), h('label', { class: 'f' }, 'Paid on', paid),
+        h('button', { class: 'b p', type: 'button', onclick: async () => { try { await call('payrollSave', { staffId: who.value, month: mon.value, basic: Number(basic.value), allowances: Number(allow.value), deductions: Number(ded.value), paidOn: paid.value }); imsg.className = 'msg ok'; imsg.textContent = 'Salary saved. Saving the same person and month again replaces it.'; load(); } catch (e) { imsg.className = 'msg bad'; imsg.textContent = errText(e); } } }, 'Save salary'))
+        : h('p', { class: 'mut' }, 'No non-teaching staff yet. Add them on the Staff directory page or give them a staff login.'), imsg);
+    }
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), h('label', { class: 'f' }, 'Period', h('select', { onchange: (e) => { f.preset = e.target.value; custom.style.display = f.preset === 'custom' ? 'contents' : 'none'; if (f.preset !== 'custom') load(); } },
+      [['year', 'Academic year'], ['month', 'This month'], ['quarter', 'This quarter'], ['half', 'This half-year'], ['custom', 'Custom dates']].map(([k, l]) => h('option', { value: k }, l)))), custom), imsg, out);
+    load();
+  }
+
+  // ---------- Approvals (O004, O005) ----------
+  async function approvals() {
+    loading(); let d; let pm; try { [d, pm] = await Promise.all([call('pendingApprovals'), call('permissions')]); } catch (e) { failBox(e, approvals); return; } const amsg = h('p', { class: 'msg', role: 'status' });
+    const canApprove = st.canWrite || (pm.twoPerson && st.role === 'principal');
+    const decide = async (r, approve) => { try { const note = approve ? '' : prompt('Why is it rejected?') || '';
+      if (r.kind === 'adjustment') await call('adjustDecide', { id: r.id, approve, note });
+      else if (r.kind === 'writeoff') await call('writeoffDecide', { id: r.id, approve, note });
+      else if (r.kind === 'discount') await call('discountDecide', { id: r.id, approve, note });
+      else { const data = { refundId: r.id, approve, note }; if (approve) { const how = prompt('If this is not a Razorpay refund: how is the money paid back? (cash, bank, upi or cheque)', 'cash'); if (how === null) return; data.paidBy = how.trim().toLowerCase(); if (data.paidBy !== 'cash') { const ref = prompt('Reference of the money paid back:'); if (!ref) return; data.reference = ref; } } await call('refundDecide', data); }
+      amsg.className = 'msg ok'; amsg.textContent = approve ? 'Approved.' : 'Rejected.'; approvals(); } catch (e) { amsg.className = 'msg bad'; amsg.textContent = errText(e); } };
+    const K = { adjustment: 'Bill change', refund: 'Refund', writeoff: 'Write-off', discount: 'Discount' };
+    view.replaceChildren(h('p', { class: 'mut' }, pm.twoPerson ? 'Two-person approval is ON: nobody approves their own request. The owner\'s requests are approved by the principal; everyone else\'s by the owner.' : 'The fee office and principal ask; the owner approves. Turn on two-person approval in Audit & control for stricter separation.'), amsg,
+      d.rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Asked', 'Kind', 'Student', 'Amount', 'What and why', 'Asked by', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, d.rows.map((r) => h('tr', {}, h('td', {}, r.at ? new Date(r.at).toLocaleString('en-IN') : '-'), h('td', {}, K[r.kind]), h('td', {}, r.name), h('td', { class: 'r' }, r.paise == null ? '-' : money(r.paise)), h('td', {}, r.what), h('td', { class: 'mut' }, r.by),
+          h('td', {}, r.mine && pm.twoPerson ? h('span', { class: 'mut' }, 'Your request - someone else approves') : canApprove ? h('span', { class: 'chips' }, h('button', { class: 'b p', type: 'button', onclick: () => decide(r, true) }, 'Approve'), h('button', { class: 'b', type: 'button', onclick: () => decide(r, false) }, 'Reject')) : h('span', { class: 'mut' }, 'Waiting'))))))) : h('p', { class: 'msg ok' }, 'Nothing waiting for approval.'));
+  }
+
+  // ---------- Audit and control (O001, O002, O003, O006, O007) ----------
+  async function control() {
+    loading(); let pm; try { pm = await call('permissions'); } catch (e) { failBox(e, control); return; } const cmsg = h('p', { class: 'msg', role: 'status' });
+    const recBox = h('div', {}); const audBox = h('div', {});
+    const runRec = async () => { recBox.replaceChildren(h('p', { class: 'mut' }, 'Checking every bill, payment, receipt and refund.')); try { const r = await call('reconcile', { yearId: filters.yearId });
+      recBox.replaceChildren(h('p', { class: 'msg ' + (r.ok ? 'ok' : 'bad') }, r.ok ? 'Everything matches for ' + r.year.label + '.' : 'Some figures do not match. Details below; "Rebuild all ledgers" in Settings fixes stored totals.'),
+        h('ul', {}, r.checks.map((c) => h('li', { style: 'margin:4px 0' }, (c.ok ? '\u2713 ' : '\u2715 ') + c.label + (c.ok ? '' : ' (' + c.count + ')'), !c.ok && c.details.length ? h('div', { class: 'mut' }, c.details.join(', ')) : null)))); }
+      catch (e) { recBox.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); } };
+    const from = h('input', { type: 'date', value: presetRange('month', st.today, st.years[0])[0] }); const to = h('input', { type: 'date', value: st.today }); const q = h('input', { type: 'search', placeholder: 'Search: student, receipt, action' });
+    let last = null;
+    const runAud = async () => { audBox.replaceChildren(h('p', { class: 'mut' }, 'Loading.')); try { last = await call('audit', { from: from.value, to: to.value, q: q.value });
+      audBox.replaceChildren(last.rows.length ? dataTable(['When', 'Action', 'By', 'Role', 'Detail'], last.rows.slice(0, 500).map((x) => [new Date(x.at).toLocaleString('en-IN'), x.what, x.email || '-', x.role || '-', x.detail])) : h('p', { class: 'mut' }, 'No finance actions in these dates.'), last.more ? h('p', { class: 'mut' }, 'Showing the first 3000. Narrow the dates.') : null); }
+      catch (e) { audBox.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); } };
+    const exportAud = () => { if (!last) return; saveBlob(new Blob([csvText(['When (UTC)', 'Action', 'By', 'Role', 'Detail'], last.rows.map((x) => [x.at, x.what, x.email, x.role, x.detail]))], { type: 'text/csv' }), 'finance-audit-' + last.from + '-to-' + last.to + '.csv'); };
+    const two = h('input', { type: 'checkbox', checked: pm.twoPerson, disabled: !st.canWrite, onchange: async (e) => { const el = e.target; const on = el.checked; try { await call('approvalsSave', { twoPerson: on }); pm.twoPerson = on; cmsg.className = 'msg ok'; cmsg.textContent = on ? 'Two-person approval is on.' : 'Two-person approval is off.'; } catch (er) { cmsg.className = 'msg bad'; cmsg.textContent = errText(er); el.checked = !on; } } });
+    const RN = { owner: 'Owner', principal: 'Principal', accountant: 'Fee office', parent: 'Parent' };
+    view.replaceChildren(cmsg,
+      h('div', { class: 'card' }, h('h5', {}, 'Reconciliation'), h('p', { class: 'mut' }, 'Checks that stored balances match the payments, that every payment has a receipt, every refund a credit note and every paid online order its payment.'), h('button', { class: 'b p', type: 'button', onclick: runRec }, 'Run the checks'), recBox),
+      h('div', { class: 'card', style: 'margin-top:10px' }, h('h5', {}, 'Audit trail'), h('div', { class: 'chips' }, h('label', { class: 'f' }, 'From', from), h('label', { class: 'f' }, 'To', to), h('label', { class: 'f', style: 'flex:1' }, 'Search', q), h('button', { class: 'b', type: 'button', onclick: runAud }, 'Show'), h('button', { class: 'b', type: 'button', onclick: exportAud }, 'CSV')),
+        h('p', { class: 'mut' }, 'Every finance action is recorded by the server with who, when and what. Nobody can change or delete these entries; a correction is a new entry (a reversal, refund, write-off or adjustment), never an edit.'), audBox),
+      h('div', { class: 'grid2' }, h('div', { class: 'card' }, h('h5', {}, 'Who can do what'), dataTable(['Action', 'Allowed'], pm.matrix.map((m) => [m.what, m.who.map((w) => RN[w] || w).join(', ')])),
+          h('p', { class: 'mut' }, 'Principal access to fees: ' + (pm.principalFees ? 'on' : 'off') + ' (set in the principal access settings).')),
+        h('div', { class: 'card' }, h('h5', {}, 'Approval rules'), h('label', {}, two, ' Two-person approval: nobody approves their own refund, write-off, discount or bill change'),
+          h('h5', {}, 'People with finance access'), dataTable(['Name', 'Role'], pm.people.map((p) => [p.name, RN[p.role] || p.role])),
+          h('p', { class: 'mut' }, 'School data stays separate: every request is checked on the server against this school\'s own member list, and the finance records cannot be read or written from a browser at all.'))));
+    runAud();
   }
 
   // ---------- Outstanding (F001 to F010) ----------
@@ -824,7 +915,7 @@ function profileView(p, { canWrite = false, onAdjust, reload, categories = [], n
       const extraBox = h('span', { style: 'display:contents' }, nm, cat, due); bill.addEventListener('change', () => { extraBox.style.display = bill.value ? 'none' : 'contents'; });
       box.append(h('details', {}, h('summary', {}, 'Adjust a bill or add an extra charge'), h('div', { class: 'chips', style: 'margin-top:6px' }, bill, extraBox, amt, why,
         h('button', { class: 'b', type: 'button', onclick: async (ev) => { ev.target.disabled = true; msg.className = 'msg'; msg.textContent = 'Saving.';
-          try { await onAdjust({ studentId: p.student.studentId, yearId: y.yearId, billId: bill.value || undefined, amount: Number(amt.value), reason: why.value, name: nm.value, category: cat.value, dueOn: due.value }); msg.className = 'msg ok'; msg.textContent = 'Saved.'; reload && reload(); }
+          try { const r = await onAdjust({ studentId: p.student.studentId, yearId: y.yearId, billId: bill.value || undefined, amount: Number(amt.value), reason: why.value, name: nm.value, category: cat.value, dueOn: due.value }); msg.className = 'msg ok'; msg.textContent = r && r.requested ? 'Sent for approval (see Approvals).' : 'Saved.'; if (!(r && r.requested)) reload && reload(); }
           catch (e) { msg.className = 'msg bad'; msg.textContent = errText(e); ev.target.disabled = false; } } }, 'Save'))), msg);
     }
     out.append(box);
