@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act2-1/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-116-trial/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-153-trial/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-1/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-117-board/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-154-board/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
-  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /Change plan now/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act2-1/);
+  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-1/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-1/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -170,4 +170,41 @@ run('on the emulator (Batch 3): free trial with Growth limits, extend, end, read
   assert.equal((await S('billing/price').get()).data().planId, 'light');
   await assert.rejects(boss({ action: 'switchPlan', planId: 'gold' }), /Choose a plan/);
   assert.deepEqual(audits, ['school-trial-started', 'school-trial-extended', 'school-trial-ended', 'school-marked-paid', 'school-plan-switched']);
+});
+
+test('Batch 4: plan board - one billing period on at a time, four plans with what they open, extras', () => {
+  const pb = rd('public/plan-board.mjs'); assert.doesNotMatch(pb, /innerHTML/); assert.match(pb, /role: 'radio', 'aria-checked'/); assert.match(pb, /Upgrade to /); assert.match(pb, /Extras \(add-ons\)/);
+  assert.match(rd('.htaccess'), /plan-board\\\.mjs/);
+  assert.match(rd('public/platform.mjs'), /mountPlanBoard\(\{ schoolId: SCHOOL_ID, container: pb, payInvoice/);
+});
+
+run('on the emulator (Batch 4): owner upgrade bills the difference and waits for payment; add-on request reaches the Super Admin', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const id = 'red-rose'; const S = (p) => db.doc('schools/' + id + (p ? '/' + p : ''));
+  await S().set({ name: 'Red Rose' }); await S('members/own').set({ role: 'owner', active: true });
+  await S('billing/main').set({ plan: 'light', status: 'active', cycleMonths: 1, monthlyPrice: 999, renewsOn: '2027-01-24', studentLimit: 100 });
+  for (const p of PUB.plans) await db.doc('plans/' + p.id).set({ active: true, name: p.name, studentLimit: p.studentLimit || 0, staffLimit: p.staffLimit || 0, storageMb: 500 });
+  const lc = require('../functions/lifecycle.js'); const billed = []; let applied = 0; let n = 0;
+  const api = act.makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin: async () => ({ uid: 'boss', email: 'b@x.in' }), audit: async () => {}, publicView: async () => ({ ...PUB, features: [{ id: 1, name: 'Homepage', from: 'light' }], recommended: 'starter', badge: 'RECOMMENDED' }),
+    buildQuote: () => ({ planVersion: 'v1' }), startPlan, applyStart: async () => {}, today: () => '2027-01-09', addMonths: () => '2027-02-09', nowMs: () => 1_800_000_000_000, newId: (p) => p + (++n),
+    addonList: async () => [{ key: 'students', name: 'Extra 100 students', type: 'monthly', price: 199 }], upgradeCharge: lc.upgradeCharge,
+    billUpgrade: async (sid, plan, a) => { billed.push(a); const amount = lc.upgradeCharge({ ...a, today: '2027-01-09' }); await db.doc('schools/' + sid + '/invoices/INV-UPG-1').set({ amount, status: 'due' }); return { amount, id: 'INV-UPG-1' }; },
+    applyUpgrade: async () => { applied++; } });
+  const own = (data) => api.ownerHandle({ auth: { uid: 'own' }, data: { schoolId: id, ...data } });
+  const opt = await own({ action: 'planOptions' }); assert.equal(opt.stage, 'active'); assert.equal(opt.current.plan, 'light'); assert.equal(opt.addons[0].price, 199); assert.equal(opt.features.length, 1); assert.equal(opt.recommended, 'starter');
+  await assert.rejects(own({ action: 'upgradeQuote', planId: 'light' }), /bigger plan/);
+  const q = await own({ action: 'upgradeQuote', planId: 'starter' }); assert.equal(q.renewal, 1999); assert.ok(q.payNow > 0 && q.payNow < 1000, 'difference for the rest of the month: ' + q.payNow);
+  const r = await own({ action: 'upgrade', planId: 'starter' }); assert.equal(r.waiting, true); assert.equal(r.invoiceId, 'INV-UPG-1');
+  assert.deepEqual(billed[0], { renewsOn: '2027-01-24', months: 1, oldAmount: 999, newAmount: 1999 });
+  const pend = (await S('billing/pendingUpgrade').get()).data(); assert.equal(pend.status, 'waiting'); assert.equal(pend.invoiceId, 'INV-UPG-1'); assert.equal(pend.fields.plan, 'starter'); assert.equal(pend.fields.studentLimit, 300);
+  assert.equal((await S('billing/main').get()).data().plan, 'light', 'not changed before payment'); assert.equal(applied, 0);
+  await assert.rejects(own({ action: 'upgrade', planId: 'elite' }), /already waiting/);
+  const ar = await own({ action: 'addonRequest', key: 'students', qty: '2', note: 'admissions rush' }); assert.match(ar.requestId, /^AR-/);
+  await assert.rejects(own({ action: 'addonRequest', key: 'nope' }), /Unknown add-on/);
+  const g = await api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, action: 'get' } }); assert.equal(g.addonRequests[0].qty, 2); assert.equal(g.addonRequests[0].status, 'open');
+  const g2 = await api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, action: 'addonRequestDone', requestId: ar.requestId } }); assert.equal(g2.addonRequests[0].status, 'done');
 });

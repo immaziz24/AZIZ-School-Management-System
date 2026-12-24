@@ -84,6 +84,7 @@ function priceTable(pub, offer) {
     }).filter((c) => c.price > 0);
     const setupSpecial = mine.setupFee !== undefined; const setupFee = setupSpecial ? mine.setupFee : Number(p.setupFee) || 0;
     return { id: p.id, name: p.name, description: p.description || '', studentLimit: Number(p.studentLimit) || 0, staffLimit: Number(p.staffLimit) || 0, storageMb: Number(p.storageMb) || 0,
+      supportTier: String(p.supportTier || ''), featureCount: Number(p.featureCount) || 0,
       cycles, setupFee, listSetupFee: Number(p.setupFee) || 0, setupSpecial };
   }).filter((p) => p.cycles.length);
 }
@@ -98,7 +99,8 @@ function priceRecord(quote, row, cycle, setupFee, now) {
     quote: q, setAt: now, source: cycle.special || row.setupSpecial ? 'school-offer' : 'published' };
 }
 
-function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit, publicView, buildQuote, startPlan, applyStart, today, addMonths, nowMs = () => Date.now(), newId }) {
+function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit, publicView, buildQuote, startPlan, applyStart, today, addMonths, nowMs = () => Date.now(), newId,
+  addonList = async () => [], upgradeCharge = () => 0, billUpgrade = async () => ({ amount: 0, id: '' }), applyUpgrade = async () => false }) {
   const S = (id, p) => db.doc('schools/' + id + (p ? '/' + p : ''));
   const bad = (m) => new HttpsError('invalid-argument', m);
   async function owner(request) {
@@ -117,7 +119,30 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     const [pub, offer, st] = await Promise.all([publicView(), S(id, 'billing/offer').get(), state(id)]);
     const table = priceTable(pub, offer.exists ? offer.data() : null);
     const chosen = st.price && st.price.planId ? { planId: st.price.planId, cycleMonths: st.price.cycleMonths, amount: st.price.amount, setupFee: Math.round(Number(st.price.quote && st.price.quote.setupMinor) / 100) || 0 } : null;
-    return { status: st.bill ? st.bill.status : '', plans: table, chosen, hasOffer: offer.exists && Object.keys((offer.data() || {}).plans || {}).length > 0 };
+    const b = st.bill || {};
+    // Batch 4: the plan board shows the four plans (with this school's prices), what each one opens, the add-ons and where the school stands.
+    const features = (pub.features || []).map((f) => ({ id: f.id, name: f.name, from: f.from }));
+    return { status: b.status || '', plans: table, chosen, hasOffer: offer.exists && Object.keys((offer.data() || {}).plans || {}).length > 0,
+      features, recommended: pub.recommended || '', badge: pub.badge || '', addons: await addonList(),
+      current: { plan: b.plan || '', cycleMonths: Number(b.cycleMonths) || 1, renewsOn: b.renewsOn || '', status: b.status || '' }, ...stageOf(b, nowMs()) };
+  }
+  // Upgrade of an active plan: the school pays the difference for the rest of this period now; the new plan opens when that bill is paid.
+  async function upgradePlanOf(id, planId) {
+    if (!PLAN_IDS.includes(planId)) throw bad('Choose a plan.');
+    const [bill, pub, offer, planDoc, price] = await Promise.all([S(id, 'billing/main').get(), publicView(), S(id, 'billing/offer').get(), db.doc('plans/' + planId).get(), S(id, 'billing/price').get()]);
+    const b = bill.exists ? bill.data() : {};
+    if (b.status !== 'active') throw new HttpsError('failed-precondition', 'Only an active plan can be upgraded. Choose a plan first.');
+    if (PLAN_IDS.indexOf(planId) <= PLAN_IDS.indexOf(b.plan)) throw new HttpsError('failed-precondition', 'Choose a bigger plan than your current one. To move to a smaller plan, contact AZIZ.');
+    if (!planDoc.exists || planDoc.data().active !== true) throw new HttpsError('failed-precondition', 'That plan is not available.');
+    const months = [1, 3, 6, 12].includes(Number(b.cycleMonths)) ? Number(b.cycleMonths) : 1; const cycleName = CYCLES.find((c) => c[0] === months)[1];
+    const row = priceTable(pub, offer.exists ? offer.data() : null).find((p) => p.id === planId); const cycle = row && row.cycles.find((c) => c.cycle === cycleName);
+    if (!cycle) throw new HttpsError('failed-precondition', 'That plan has no ' + cycleName.toLowerCase() + ' price. Contact AZIZ.');
+    const pr = price.exists ? price.data() : null;
+    const oldAmount = pr && pr.planId === b.plan && Number(pr.cycleMonths) === months && pr.amount > 0 ? pr.amount : Math.round(Number(b.monthlyPrice) || 0) * months;
+    const p = planDoc.data();
+    const fields = { plan: planId, studentLimit: Number(p.studentLimit) || 0, staffLimit: Number(p.staffLimit) || 0, storageMb: Number(p.storageMb) || 0, monthlyPrice: Math.round(cycle.price / months), note: ('Upgraded to ' + (p.name || planId) + ' by the owner').slice(0, 200) };
+    const now = upgradeCharge({ renewsOn: b.renewsOn || '', today: today(), months, oldAmount, newAmount: cycle.price });
+    return { b, row, cycle, months, oldAmount, fields, planDoc: p, payNow: now, renewal: cycle.price, renewsOn: b.renewsOn || '', planName: row.name, cycleName };
   }
   async function choose(id, planId, cycleName, by) {
     if (!PLAN_IDS.includes(planId) || !CYCLE_NAMES.includes(cycleName)) throw bad('Choose a plan and a billing period.');
@@ -167,6 +192,36 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     },
     async planOptions(o) { return options(o.schoolId); },
     async planChoose(o, d) { return choose(o.schoolId, String(d.planId || ''), String(d.cycle || ''), o.uid); },
+    async upgradeQuote(o, d) { const u = await upgradePlanOf(o.schoolId, String(d.planId || '')); return { planId: u.fields.plan, planName: u.planName, cycle: u.cycleName, payNow: u.payNow, renewal: u.renewal, renewsOn: u.renewsOn }; },
+    async upgrade(o, d) {
+      await assertWritable(o.schoolId);
+      const pend = await S(o.schoolId, 'billing/pendingUpgrade').get();
+      if (pend.exists && pend.data().status === 'waiting' && pend.data().invoiceId) {
+        const inv = await S(o.schoolId, 'invoices/' + pend.data().invoiceId).get();
+        if (inv.exists && inv.data().status !== 'paid') throw new HttpsError('failed-precondition', 'An upgrade is already waiting for payment (' + pend.data().invoiceId + '). Pay that bill first, or contact AZIZ to cancel it.');
+      }
+      const u = await upgradePlanOf(o.schoolId, String(d.planId || ''));
+      await S(o.schoolId, 'billing/pendingUpgrade').set({ plan: u.fields.plan, fields: u.fields, status: 'waiting', invoiceId: '', requestedAt: Timestamp.fromMillis(nowMs()), requestedBy: o.uid });
+      await S(o.schoolId, 'billing/price').set(priceRecord(buildQuote(u.planDoc, u.fields.plan, { billingCycle: u.cycleName, trialEnabled: 'No' }), u.row, u.cycle, 0, Timestamp.fromMillis(nowMs())));
+      const bill = await billUpgrade(o.schoolId, u.fields.plan, { renewsOn: u.renewsOn, months: u.months, oldAmount: u.oldAmount, newAmount: u.cycle.price });
+      await audit(o.uid, '', 'school-upgrade-requested', o.schoolId, '', { plan: u.fields.plan, invoiceId: bill.id || '', amount: bill.amount || 0 });
+      if (bill.id && bill.amount > 0) { await S(o.schoolId, 'billing/pendingUpgrade').update({ invoiceId: bill.id }); return { waiting: true, invoiceId: bill.id, amount: bill.amount, planName: u.planName }; }
+      await applyUpgrade(o.schoolId);
+      return { waiting: false, invoiceId: '', amount: 0, planName: u.planName };
+    },
+    // An extra (add-on) the owner wants: the request reaches the Super Admin, who prices and switches it on in Add-on services.
+    async addonRequest(o, d) {
+      const list = await addonList(); const key = String(d.key || ''); const a = list.find((x) => x.key === key);
+      if (!a) throw bad('Unknown add-on.');
+      const note = clean(d.note, 300); const qty = Math.min(20, Math.max(1, Number.parseInt(d.qty, 10) || 1));
+      const open = await S(o.schoolId).collection('addonRequests').where('status', '==', 'open').get();
+      if (open.size >= 10) throw new HttpsError('resource-exhausted', 'You already have 10 open requests. AZIZ will answer them first.');
+      const rid = 'AR-' + newId('R').slice(-10).toUpperCase();
+      await S(o.schoolId, 'addonRequests/' + rid).set({ key, name: a.name, qty, note, status: 'open', by: o.uid, at: Timestamp.fromMillis(nowMs()) });
+      await audit(o.uid, '', 'school-addon-requested', o.schoolId, '', { key, qty });
+      return { requestId: rid, name: a.name };
+    },
+    async addonRequests(o) { const r = await S(o.schoolId).collection('addonRequests').orderBy('at', 'desc').limit(20).get(); return { items: r.docs.map((x) => ({ id: x.id, name: x.data().name, qty: x.data().qty, status: x.data().status, atMs: x.data().at.toMillis() })) }; },
   };
   async function ownerHandle(request) {
     const d = request.data || {}; const action = String(d.action || 'status');
@@ -178,7 +233,8 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     async get(who, d) {
       const id = String(d.schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(id)) throw bad('Unknown school.');
       const [opt, offer, st] = await Promise.all([options(id), S(id, 'billing/offer').get(), state(id)]);
-      return { ...opt, ...stageOf(st.bill, nowMs()), plan: st.bill ? st.bill.plan || '' : '', cycleMonths: st.bill ? st.bill.cycleMonths || 0 : 0, offer: offer.exists ? offer.data().plans || {} : {}, offerNote: offer.exists ? offer.data().note || '' : '', emailConfirmed: st.reg.emailConfirmed !== false, activationStatus: st.reg.activationStatus || '', profile: progressOf(st.reg) };
+      const reqs = await S(id).collection('addonRequests').orderBy('at', 'desc').limit(20).get();
+      return { ...opt, ...stageOf(st.bill, nowMs()), addonRequests: reqs.docs.map((x) => ({ id: x.id, name: x.data().name, qty: x.data().qty, note: x.data().note || '', status: x.data().status, atMs: x.data().at.toMillis() })), plan: st.bill ? st.bill.plan || '' : '', cycleMonths: st.bill ? st.bill.cycleMonths || 0 : 0, offer: offer.exists ? offer.data().plans || {} : {}, offerNote: offer.exists ? offer.data().note || '' : '', emailConfirmed: st.reg.emailConfirmed !== false, activationStatus: st.reg.activationStatus || '', profile: progressOf(st.reg) };
     },
     async saveOffer(who, d) {
       const id = String(d.schoolId || ''); if (!(await S(id).get()).exists) throw bad('Unknown school.');
@@ -221,6 +277,13 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
       return { ...result, ...(await adminActions.get(who, { schoolId: id })) };
     },
     // Free trial: everything in AZIZ, with the limits of the top plan (Growth). When it ends the school is read-only for everyone.
+    async addonRequestDone(who, d) {
+      const id = String(d.schoolId || ''); const rid = String(d.requestId || ''); if (!/^AR-[A-Z0-9]{1,12}$/.test(rid)) throw bad('Unknown request.');
+      const ref = S(id, 'addonRequests/' + rid); if (!(await ref.get()).exists) throw bad('Unknown request.');
+      await ref.update({ status: d.declined === true ? 'declined' : 'done', doneAt: Timestamp.fromMillis(nowMs()), doneBy: who.uid });
+      await audit(who.uid, who.email, 'school-addon-request-closed', id, '', { requestId: rid });
+      return adminActions.get(who, { schoolId: id });
+    },
     async trialStart(who, d) {
       const id = String(d.schoolId || ''); const days = d.days === undefined || d.days === null || d.days === '' ? TRIAL_DAYS : Number(d.days);
       if (!Number.isInteger(days) || days < 1 || days > TRIAL_MAX_DAYS) throw bad('Trial days: a whole number from 1 to ' + TRIAL_MAX_DAYS + '.');

@@ -8799,7 +8799,11 @@ async function markActivated(schoolId) {
   catch (error) { logger.warn('activation status not updated', schoolId, error); }
 }
 const activationApi = require('./school-activation').makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit: quickRegAudit, publicView: () => planConfigApi.publicView(), buildQuote,
-  startPlan: require('./plan-pay').startPlan, applyStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); await markActivated(schoolId); }, today, addMonths, newId: newEventId });
+  startPlan: require('./plan-pay').startPlan, applyStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); await markActivated(schoolId); }, today, addMonths, newId: newEventId,
+  // Batch 4: plan board, owner upgrade and add-on requests.
+  addonList: async () => { const a = require('./addons'); const s = await db.doc('platformConfig/addonPrices').get(); const prices = a.cleanPrices(s.exists ? s.data() : null);
+    return Object.entries(a.CATALOG).map(([key, x]) => ({ key, name: x.name, type: x.type, price: x.type === 'amount' ? 0 : prices[key] })); },
+  upgradeCharge: require('./lifecycle').upgradeCharge, billUpgrade: (schoolId, planId, args) => lifecycleApi.billUpgrade(schoolId, planId, args), applyUpgrade: (schoolId) => applyPendingUpgrade06(schoolId) });
 exports.schoolActivation = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => activationApi.ownerHandle(request));
 exports.adminSchoolActivation = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => activationApi.adminHandle(request));
 exports.adminQuickRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => quickRegApi.handle(request));
