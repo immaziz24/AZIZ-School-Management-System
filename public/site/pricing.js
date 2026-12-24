@@ -16,7 +16,7 @@ export function cardFacts(plan, cycle) {
     savings: row.savings > 0 ? 'You save ' + rupees(row.savings) + ' against monthly' : '',
     setup: 'Setup fee ' + rupees(plan.setupFee) + ', one time',
     firstYear: 'First year with setup: ' + rupees(row.firstYear),
-    link: '/app?plan=' + plan.id + '&cycle=' + encodeURIComponent(cycle) + '#signup',
+    link: '/contact?topic=demo&plan=' + plan.id + '&cycle=' + encodeURIComponent(cycle),
   };
 }
 
@@ -95,7 +95,8 @@ const tierOf = (features, re) => { let best = -1; for (const f of features) if (
 const topicTier = (features, label) => tierOf(features, TOPICS.find((t) => t[0] === label)[1]);
 
 const POSITION = { light: 'Essential tools for small and emerging schools.', starter: 'Build a connected digital school.', elite: 'The complete digital school experience.', growth: 'Built for ambitious institutions.' };
-const trialLink = (p, cycle, row) => '/app?plan=' + p.id + '&cycle=' + encodeURIComponent(cycle) + '&price=' + encodeURIComponent(row.price) + '#signup';
+// Schools are registered by the AZIZ team (Batch 1), so a plan card asks for a demo; the plan and cycle travel along for the team.
+const trialLink = (p, cycle) => '/contact?topic=demo&plan=' + p.id + '&cycle=' + encodeURIComponent(cycle);
 
 // pricing-guard (four-plan Phase 05): stale = the latest prices could not be confirmed, so starting a plan is paused.
 function draw(data, cycle, stale) {
@@ -116,11 +117,11 @@ function draw(data, cycle, stale) {
       el('ul', { class: 'pc-feat' }, prev ? el('li', { class: 'pc-all' }, 'Everything in ' + prev) : null, ...fresh.map((t) => el('li', {}, t)),
         p.featureCount ? el('li', { class: 'pc-total' }, p.featureCount + ' features in total') : null, p.supportTier ? el('li', {}, p.supportTier + ' support') : null),
       stale ? el('span', { class: 'btn pc-cta', role: 'link', 'aria-disabled': 'true', style: 'opacity:.5;cursor:not-allowed' }, 'Prices cannot be confirmed right now')
-        : el('a', { class: 'btn pc-cta' + (best ? ' gold-bg' : ''), href: trialLink(p, cycle, row), 'aria-label': 'Start free trial with ' + p.name }, 'Start free trial'),
+        : el('a', { class: 'btn pc-cta' + (best ? ' gold-bg' : ''), href: trialLink(p, cycle, row), 'aria-label': 'Book a demo for the ' + p.name + ' plan' }, 'Book a demo'),
       el('a', { class: 'pc-more', href: '#features' }, 'Explore features'));
   }));
   const rec = data.plans.find((p) => p.id === data.recommended) || data.plans[0]; const rrow = rec.cycles.find((c) => c.cycle === cycle);
-  const bar = $('sticky-cta'); if (bar) { bar.replaceChildren(el('span', {}, rec.name + ' from ' + rupees(Math.round(rrow.price / MONTHS[cycle])) + ' / month'), stale ? el('span', {}) : el('a', { class: 'btn gold-bg', href: trialLink(rec, cycle, rrow) }, 'Start free trial')); }
+  const bar = $('sticky-cta'); if (bar) { bar.replaceChildren(el('span', {}, rec.name + ' from ' + rupees(Math.round(rrow.price / MONTHS[cycle])) + ' / month'), stale ? el('span', {}) : el('a', { class: 'btn gold-bg', href: trialLink(rec, cycle, rrow) }, 'Book a demo')); }
 }
 
 // The onboarding and implementation fee, plan by plan, and the whole first-year cost, before anyone commits.
@@ -156,7 +157,7 @@ function drawCalc(data) {
     out.replaceChildren(el('span', { class: 'eyebrow' }, 'Recommended'), el('h3', {}, p.name),
       el('p', { class: 'calc-price' }, el('b', {}, rupees(price(p))), ' / month'),
       el('ul', {}, el('li', {}, 'Up to ' + p.studentLimit.toLocaleString('en-IN') + ' students'), el('li', {}, 'Up to ' + p.staffLimit + ' staff'), el('li', {}, storage(p.storageMb) + ' cloud storage'), el('li', {}, 'About ' + rupees(Math.round(per * 10) / 10) + ' per student per month' + (students > 0 ? '' : ' at full capacity'))),
-      el('a', { class: 'btn gold-bg', href: trialLink(p, 'Monthly', row) }, 'Start free trial'),
+      el('a', { class: 'btn gold-bg', href: trialLink(p, 'Monthly', row) }, 'Book a demo'),
       el('p', { class: 'note' }, 'Onboarding is charged separately. See the full cost breakdown above.'));
   };
   for (const id of ['calc-students', 'calc-staff', 'calc-gb', 'calc-portals', 'calc-adv', 'calc-dom']) { $(id).oninput = run; $(id).onchange = run; }
@@ -234,11 +235,11 @@ function drawFaq(data) {
   const from = (label) => { const t = feats.length ? topicTier(feats, label) : -1; return t >= 0 && plans[t] ? plans[t].name : ''; };
   const dom = from('Custom domain mapping'); const portal = from('Student portal');
   const Q = [
-    ['How does the 30-day free trial work?', 'Every school starts with a 30-day free trial, so you can set up and try the platform before you choose a plan.'],
-    ['Is a credit card required?', 'No card is needed to start your trial.'],
+    ['How do I get started?', 'Book a demo. The AZIZ team registers your school and emails the owner a login. You can explore every module, then choose a plan.'],
+    ['Is a card needed for the demo?', 'No. You pay only when you choose a plan, by UPI, card, net banking or wallet through Razorpay.'],
     ['What is professional onboarding?', 'It is the guided set-up of your school on AZIZ: website, branding, data, academic set-up, staff training and launch. The details are under "View onboarding & pricing details".'],
     ['Is the onboarding charge recurring?', 'No. It is paid once and is not part of renewals.'],
-    ['What happens after the free trial?', 'Choose a plan to continue. Your records from the trial stay with your school.'],
+    ['When do I pay?', 'When you choose a plan. The first payment is the plan price plus the one-time onboarding fee; renewals are the plan price only.'],
     ['Can I upgrade my subscription?', 'Yes. An upgrade is charged for the rest of the current period, and the new plan starts once the payment is confirmed.'],
     ['Can I downgrade my subscription?', 'Yes, normally from your next renewal. A downgrade gives no refund, and your records are kept.'],
     ['What happens if I exceed the student limit?', 'Each plan has a student limit. If your school is close to it, contact us to move to a larger plan. Nothing is deleted automatically.'],
@@ -285,7 +286,7 @@ async function start() {
   const render = (res) => {
     const data = res.data; const status = $('plan-status');
     if (!data || !data.plans.length) {
-      status.hidden = false; status.replaceChildren('Our plans are being updated. ', el('a', { href: '/contact' }, 'Contact us'), ' for prices, or ', el('a', { href: '/app#signup' }, 'start your free trial'), '.');
+      status.hidden = false; status.replaceChildren('Our plans are being updated. ', el('a', { href: '/contact' }, 'Contact us'), ' for prices, or ', el('a', { href: '/contact?topic=demo' }, 'book a demo'), '.');
       for (const id of ['cycles', 'plan-note', 'compare', 'calc', 'features', 'sticky-cta']) { const n = $(id); if (n) n.hidden = true; }
       $('plan-cards').replaceChildren(); return;
     }
