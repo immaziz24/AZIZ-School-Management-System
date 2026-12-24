@@ -295,7 +295,7 @@ async function viewSchool(id) {
   const planCard = h('div', { class: 'card' }, h('h3', {}, 'Subscription and status'),
     h('p', {}, 'Plan: ', h('b', {}, b.plan || 'none'), ' | ', money(b.monthlyPrice), '/month'),
     h('p', { class: 'muted' }, 'Limits: ' + num(b.studentLimit) + ' students, ' + num(b.staffLimit) + ' staff, ' + num(b.storageMb) + ' MB storage'),
-    b.trialEnds && b.trialEnds.toDate ? h('p', { class: 'muted' }, 'Trial ends ' + b.trialEnds.toDate().toLocaleDateString('en-IN')) : null,
+    b.status === 'trial' && b.trialEnds && b.trialEnds.toDate ? h('p', { class: 'muted' }, 'Trial ends ' + b.trialEnds.toDate().toLocaleDateString('en-IN')) : b.renewsOn ? h('p', { class: 'muted' }, 'Renews on ' + b.renewsOn) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => guarded(async () => { if (await applyPlan(school)) await refresh(); }) }, 'Change plan'),
       statusOf(school) === 'active' ? null : h('button', { class: 'btn', onclick: () => guarded(async () => { if (await setStatus(school, 'active')) await refresh(); }) }, 'Activate'),
       ['active', 'trial'].includes(statusOf(school)) ? h('button', { class: 'btn red', onclick: () => guarded(async () => { if (await setStatus(school, 'suspended')) await refresh(); }) }, 'Suspend') : null,
@@ -389,7 +389,7 @@ async function viewSchool(id) {
   const invoicesCard = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { style: 'flex:1' }, 'Invoices'),
     h('button', { class: 'btn sm', onclick: () => guarded(async () => { if (await createInvoice(school)) await refresh(); }) }, 'Create invoice')),
     invoiceTable(mine, false, refresh));
-  const activation = await (await import('./activation-admin.mjs?v=act3-1')).activationCard({ h, toast, schoolId: school.id, refresh }); // Batch 2
+  const activation = await (await import('./activation-admin.mjs?v=act3-2')).activationCard({ h, toast, schoolId: school.id, refresh }); // Batch 2
   view().replaceChildren(h('h2', {}, school.name), h('div', { class: 'two' }, profile, planCard, usageCard), h('div', { style: 'height:14px' }), activation, h('div', { style: 'height:14px' }), regCard, h('div', { style: 'height:14px' }), ownersCard, h('div', { style: 'height:14px' }), invoicesCard, h('div', { style: 'height:14px' }), await schoolLocationCard(school, refresh), h('div', { style: 'height:14px' }), await schoolFeaturesCard(school));
 }
 

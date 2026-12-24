@@ -11987,6 +11987,18 @@ onAuthStateChanged(auth, async (user) => {
       : 'School access could not be checked. Refresh to try again.';
     // A tuition or coaching owner has no school access, but does have their own dashboard: send them there instead of leaving them on this message.
     if (error.code === 'permission-denied') {
+      // Batch 5: /app opened without ?school=: find the school(s) this login belongs to and open it.
+      if (!new URLSearchParams(location.search).get('school')) {
+        try {
+          const list = (await restoreCall('resolveMySchools', {})).schools || [];
+          if (request === schoolRequest && list.length === 1) { schoolStatus.textContent = 'Opening ' + list[0].name + '.'; location.replace('/app?school=' + encodeURIComponent(list[0].id)); return; }
+          if (request === schoolRequest && list.length > 1) {
+            schoolStatus.replaceChildren('Choose your school: ');
+            for (const x of list) { const a = document.createElement('a'); a.href = '/app?school=' + encodeURIComponent(x.id); a.textContent = x.name + ' (' + x.role + ')'; a.style.marginRight = '14px'; schoolStatus.append(a); }
+            return;
+          }
+        } catch { /* fall through to the other checks */ }
+      }
       try {
         const mine = (await restoreCall('resolveMyInstitutions', {})).institutions || [];
         if (request === schoolRequest && mine.length) { schoolStatus.textContent = 'This is a ' + mine[0].type + ' account. Opening your dashboard.'; location.replace('/' + mine[0].type); return; }
