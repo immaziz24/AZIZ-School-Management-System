@@ -104,6 +104,8 @@ function makeBusinessApi({ db, HttpsError, Timestamp, requirePlatformAdmin, admi
     published: s.pub ? { ...s.pub, effectiveAt: msOf(s.pub.effectiveAt), publishedAt: msOf(s.pub.publishedAt) } : null,
     draft: s.pub ? Object.fromEntries(FIELDS.map((k) => [k, s.pub[k]])) : { ...DEFAULTS },
     defaults: { ...DEFAULTS }, history: s.history, readiness: readiness(s.pub, s.checks),
+    kyc: s.checks.kyc ? { confirmed: !!s.checks.kyc.confirmed, version: s.checks.kyc.version || 0, atMs: s.checks.kyc.atMs || 0 } : null,
+    phone: s.checks.phone ? { number: s.checks.phone.number || '', confirmedAtMs: s.checks.phone.confirmedAtMs || 0 } : null,
     mailbox: s.checks.mailbox ? { address: s.checks.mailbox.address || '', sentAtMs: s.checks.mailbox.sentAtMs || 0, verifiedAtMs: s.checks.mailbox.verifiedAtMs || 0 } : null,
   });
 

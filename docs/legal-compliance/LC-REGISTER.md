@@ -8,8 +8,8 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | Mark | Phase | ID | Task | Status | Evidence / next action |
 |---|---|---|---|---|---|
 | 01 | 01 | LC-001 | Inventory of routes, Firebase, functions, rules, payments, pipeline, legal acceptance | verified | `docs/legal-compliance/phase01-inventory.md` |
-| 01 | 01 | LC-002 | Versioned public business identity + KYC/mailbox/phone checks | partial | Live: v1 published 24 Dec 12:10, mailbox confirmed. Open: KYC match, test call. Built and tested (`functions/legal-business.js`, `public/legal-admin.mjs`, `tests/legal-business.test.mjs` 6/6, browser check 14/14). Owner: deploy, publish v1, confirm KYC match, mailbox code, test call. |
-| 01 | 01 | LC-003 | Baseline: tag, commit SHA, backup, test failures before changes | partial | Test baseline recorded (`phase01-baseline.md`). Owner: run the tag + backup commands. |
+| 01 | 01 | LC-002 | Versioned public business identity + KYC/mailbox/phone checks | verified | v1 live 24 Dec 12:10; KYC match, mailbox code and test call confirmed ("All checks passed", 12:37). |
+| 01 | 01 | LC-003 | Baseline: tag, commit SHA, backup, test failures before changes | verified | Tag `lc-baseline-2026-12-24` pushed; Backup tools: 3 of 3 schools backed up nightly, 0 failed (24 Dec); test baseline 158 old failures. |
 | 01 | 02 | LC-004 | Contact page with approved email/phone, categories, verified hours, accessible form | partial | Built (Phase 02): real form, 12 topics, FAQ, one email, no unapproved hours or reply times. Goes live with the seven pages after owner approval. |
 | 01 | 02 | LC-005 | Server ticket intake: IDs, validation, throttling, dedupe, private attachments | partial | `publicEnquiry` built and tested (emulator 7/7, browser 16/16). Gap: attachment check is type/size/active-content screening, not an antivirus scan. Live check after deploy. |
 | 01 | 02 | LC-006 | Ticket states, assignment, notes, replies, SLA, redacted export | verified | `adminEnquiries`: 5 states, assignment, internal notes, emailed replies, targets, redacted CSV, mail retry every 30 min; emulator + browser tests. |
@@ -21,7 +21,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 02 | 04 | LC-012 | Rights workflow: access, correction, export, deletion, grievance | partial | `platformPrivacyRequests` workflow exists (admin-logged only). |
 | 02 | 04 | LC-013 | Retention matrix, legal holds, deletion jobs with dry-run/audit | partial | Retention settings + legal holds exist; no deletion job. |
 | 02 | 05 | LC-014 | Role-specific terms draft | partial | Draft terms page (15 sections) awaiting approval. |
-| 02 | 05 | LC-015 | Owner approval matrix (refund, renewal, grace, onboarding, tax, disputes) | blocked | 12 terms sent to owner 24 Dec; awaiting answer. |
+| 02 | 05 | LC-015 | Owner approval matrix (refund, renewal, grace, onboarding, tax, disputes) | partial | 12 terms approved by the owner 24 Dec 2026 (`owner-decisions.md`). Open: grace-period length. |
 | 02 | 05 | LC-016 | Institution data-processing schedule | not started | — |
 | 02 | 06 | LC-017 | Immutable policy versions, hash, rollback | not started | — |
 | 02 | 06 | LC-018 | Acceptance records (notice vs contract vs optional consent) | partial | School/institution acceptance exists with fixed versions. |
@@ -60,16 +60,16 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 3 verified of 52 = 6%.** (Partial: 28 · Not started: 20 · Blocked: 1.)
+**Completion: 5 verified of 52 = 10%.** (Partial: 27 · Not started: 20 · Blocked: 0.)
 
 ## Release blockers and decisions
 
 | Decision | Owner | Status |
 |---|---|---|
-| Legal merchant name and address match Razorpay KYC | Munna Aziz | open — confirm in Legal & Compliance › Business identity |
+| Legal merchant name and address match Razorpay KYC | Munna Aziz | done 24 Dec 2026 |
 | Support mailbox receives email | Munna Aziz | done 24 Dec 2026 (code check passed) |
-| Support phone answered | Munna Aziz | open — test call |
-| GST registration / invoice treatment | Munna Aziz | open (term 1 of the 12) |
-| Refund window and timeline, cancellation and renewal | Munna Aziz | partly decided (7-day setup refund, no plan refund); timelines open |
-| Retention periods, grievance contacts, jurisdiction | Munna Aziz | open (terms 7, 8, 11) |
+| Support phone answered | Munna Aziz | done 24 Dec 2026 |
+| GST registration / invoice treatment | Munna Aziz | decided 24 Dec 2026: not registered, GST not charged |
+| Refund window and timeline, cancellation and renewal | Munna Aziz | decided 24 Dec 2026 (terms 2, 3, 8, 9) |
+| Retention periods, grievance contacts, jurisdiction | Munna Aziz | decided 24 Dec 2026 (terms 6, 7, 11) |
 | Live payments | Munna Aziz | not approved — Test Mode stays |

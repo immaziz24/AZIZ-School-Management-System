@@ -52,7 +52,8 @@ test('LC-004 the contact page: real form, all topics, no pre-ticked box, honeypo
   assert.match(c, /<form class="contact card reveal" id="enquiry"/);
   for (const n of ['name', 'email', 'mobile', 'institution', 'role', 'category', 'subject', 'message', 'attachment', 'website', 'privacyAck']) assert.match(c, new RegExp('name="' + n + '"'), n);
   for (const [k] of se.CATEGORIES) assert.match(c, new RegExp('<option value="' + k + '">'), k);
-  assert.doesNotMatch(c, /checked/); assert.doesNotMatch(c, /Monday to Saturday|within one working day|24\/7|48 hours/i);
+  assert.doesNotMatch(c, /checked/); assert.doesNotMatch(c, /within one working day|24\/7/i);
+  assert.match(c, /Monday to Saturday, 10:00 AM to 6:00 PM IST/, 'hours approved by the owner on 24 Dec 2026'); assert.match(c, /acknowledged within 48 hours and resolved within 30 days/);
   assert.match(c, /Never send passwords, OTPs/); assert.match(c, /<details><summary>/);
   const s = rd('public/site/site.js');
   assert.match(s, /cloudfunctions\.net\/publicEnquiry/); assert.match(s, /form\.contact:not\(#enquiry\)/, 'the old live form keeps working until the new page is published'); assert.match(s, /AZ-\[0-9\]\{6\}-\[A-Z0-9\]\{5\}/);
