@@ -229,5 +229,6 @@ onAuthStateChanged(auth, async (user) => {
     if (list[chosen].status !== 'active') { restricted(list[chosen]); return; }
     confirmWorkspace(user.uid, '/' + pathType);
     render();
+    import('./workspace-switch.mjs?v=ws1-1').then((w) => w.mountWorkspaceSwitch({ current: { kind: pathType, id: list[chosen].tenantId, name: list[chosen].name || '' }, anchor: root })).catch(() => {}); // Batch 8
   } catch { root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Could not load'), h('p', {}, 'Check the internet and try again.'), h('button', { onclick: () => location.reload() }, 'Reload'))); }
 });

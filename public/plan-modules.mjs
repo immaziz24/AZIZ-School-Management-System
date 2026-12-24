@@ -35,14 +35,15 @@ export const OWNER_MODULES = {
 export const ALWAYS = { 'invite-accept': L };
 // Teacher screens.
 export const TEACHER_MODULES = {
-  'my assignment': L, 'attendance-mark': L, 'exam-marks': L, 'my-attendance': L, 'teacher-notices': L, 'teacher-live': G, 'teacher-homework': S, 'teacher-materials': S, 'teacher-assessments': E,
-  'teacher-submissions': E, 'teacher-lessons': E, 'teacher-studentleave': E, checkin: E, dispute: E, 'leave-request': E, 'teacher-requests': E, 'my-pay': E,
+  'my assignment': L, 'attendance-mark': L, 'exam-marks': L, 'my-attendance': L, 'teacher-notices': L, 'teacher-live': G, 'teacher-homework': S, 'teacher-materials': S,
+  // Batch 8: three teacher tools that work on their own come down to Starter (the owner's modules do not change).
+  'teacher-assessments': S, 'teacher-submissions': S, 'teacher-lessons': S, 'teacher-studentleave': E, checkin: E, dispute: E, 'leave-request': E, 'teacher-requests': E, 'my-pay': E,
   'teacher-timetable': E, 'teacher-cover': E, 'teacher-calendar': E,
 };
 // Student and parent screens (the portals start on Starter).
 export const PORTAL_MODULES = {
   'portal-results': S, 'portal-attendance': S, 'portal-homework': S, 'portal-materials': S, 'portal-fees': S, 'portal-reminders': S, 'portal-notices': S,
-  'portal-profile': S, 'portal-idcard': S, 'portal-life': S, 'portal-submit': E, 'portal-assessments': E, 'portal-tests': E, 'portal-timetable': E, 'portal-push': E,
+  'portal-profile': S, 'portal-idcard': S, 'portal-life': S, 'portal-submit': S, 'portal-assessments': E, 'portal-tests': E, 'portal-timetable': E, 'portal-push': E,
   'portal-calendar': E, 'portal-ptm': E, 'portal-events': E, 'portal-consents': E, 'portal-messages': E, 'portal-leave': E, 'portal-ebooks': G, 'portal-pickup': G,
 };
 export const ALL_MODULES = { ...OWNER_MODULES, ...TEACHER_MODULES, ...PORTAL_MODULES, ...ALWAYS };
