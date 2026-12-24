@@ -277,8 +277,21 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
   async function lookupPreview(auid) {
     const reg = await db.doc('auidRegistry/' + auid).get();
     if (!reg.exists || reg.data().type !== 'teacher' || reg.data().status !== 'active') return null;
-    const p = await profRef(reg.data().uid).get(); if (!p.exists) return null;
-    return previewOf(p.data());
+    const p = await profRef(reg.data().uid).get();
+    if (p.exists) return previewOf(p.data());
+    // Batch 9: an ID issued with a tuition account (the teacher has not filled the universal teacher profile yet) is still found.
+    // Only the ID and a name are shown; the teacher completes the short teacher profile at /teacher before accepting.
+    try {
+      const mem = await db.collection('memberships').where('uid', '==', reg.data().uid).limit(10).get();
+      for (const m of mem.docs) {
+        const x = m.data(); if (x.status !== 'active' || x.role !== 'owner' || typeof x.tenantId !== 'string') continue;
+        const inst = await db.doc('institutions/' + x.tenantId).get(); if (!inst.exists || !['tuition', 'coaching'].includes(inst.data().type)) continue;
+        const i = inst.data(); const pr = i.profile || {};
+        const name = String(pr.ownerName || pr.fullName || pr.teacherName || i.ownerName || i.name || '').trim().slice(0, 80);
+        if (name) return { auid, fullName: name, verificationStatus: 'unverified', profilePending: true };
+      }
+    } catch { /* not a tuition owner */ }
+    return null;
   }
 
   // ECO033: mobile ownership. A 6-digit code goes to the teacher's saved mobile number. It is stored only as a hash, lasts 10 minutes, allows 5 wrong tries, and at most 5 codes an hour (one a minute).

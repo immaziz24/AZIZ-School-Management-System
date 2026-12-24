@@ -61,7 +61,8 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
     // Unknown, retired and not-a-teacher answer the same, so nobody can use invitations to probe the ID list.
     if (!reg.exists || reg.data().type !== 'teacher' || reg.data().status !== 'active') throw new HttpsError('not-found', 'No active teacher has that AZIZ ID.');
     const teacherUid = reg.data().uid; const prof = await db.doc('teacherProfiles/' + teacherUid).get();
-    if (!prof.exists) throw new HttpsError('not-found', 'No active teacher has that AZIZ ID.');
+    // Batch 9: an ID that came with a tuition account can be invited before the teacher fills the teacher profile; accepting still needs it (ECO086).
+    if (!prof.exists && !(await db.collection('memberships').where('uid', '==', teacherUid).where('role', '==', 'owner').limit(1).get()).size) throw new HttpsError('not-found', 'No active teacher has that AZIZ ID.');
     if (teacherUid === uid) throw new HttpsError('failed-precondition', 'You cannot invite yourself.');
     // Optional: the hand-added teacher record this AZIZ ID belongs to. When the teacher accepts, the ID is attached to that record.
     const legacyId = scope === 'institution' && typeof data.teacherRecordId === 'string' && data.teacherRecordId ? data.teacherRecordId : '';

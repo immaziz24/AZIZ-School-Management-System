@@ -263,3 +263,19 @@ run('on the emulator (Batch 8): an AZIZ-ID teacher gets the school login while t
   assert.equal((await sync({ ...base, uid: 'x1', status: 'ended', active: false })).ok, false); assert.equal((await db.doc('schools/abcd-school/members/x1').get()).exists, false, 'nothing made for an ended place');
   assert.equal((await sync({ ...base, scope: 'institution' })).ok, false, 'coaching places are not school logins');
 });
+
+run('on the emulator (Batch 9): a TCH ID that came with a tuition account is found by a school before the teacher profile exists', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const api = require('../functions/teacherreg.js').makeTeacherRegApi({ db, gate: async () => {}, bucket: () => null, reserveAuid: async () => '', HttpsError, logger: { warn() {} }, newEventId: (p) => p + '1', now: () => Timestamp.now(), requireAdmin: async () => ({}) });
+  await db.doc('auidRegistry/TCHQ63BMHPHM').set({ type: 'teacher', status: 'active', uid: 'tu1' });
+  assert.equal(await api.lookupPreview('TCHQ63BMHPHM'), null, 'no tuition, no profile: not found');
+  await db.doc('memberships/m1').set({ uid: 'tu1', tenantId: 'ins-00000000000000000001', role: 'owner', status: 'active' });
+  await db.doc('institutions/ins-00000000000000000001').set({ type: 'tuition', name: 'Aziz Tuition', profile: { ownerName: 'Munna Aziz' } });
+  const p = await api.lookupPreview('TCHQ63BMHPHM'); assert.equal(p.fullName, 'Munna Aziz'); assert.equal(p.profilePending, true); assert.equal(p.auid, 'TCHQ63BMHPHM');
+  await db.doc('teacherProfiles/tu1').set({ auid: 'TCHQ63BMHPHM', fullName: 'Munna A', visibility: {} });
+  assert.equal((await api.lookupPreview('TCHQ63BMHPHM')).fullName, 'Munna A', 'the teacher profile wins once it exists');
+});
