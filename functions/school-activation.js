@@ -265,7 +265,7 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
         if (pend.exists && pend.data().status === 'waiting' && pend.data().invoiceId) { const old = await tx.get(S(id, 'invoices/' + pend.data().invoiceId)); if (old.exists && old.data().status !== 'paid' && old.data().amount === s.invoice.amount) invId = old.id; }
         // Complimentary: the invoice is kept for the record at Rs 0, so no revenue is counted that was not received.
         const amount = free ? 0 : s.invoice.amount;
-        const paid = { status: 'paid', paidOn: day, amountPaid: amount, ...(free ? { amount: 0, note: ('Complimentary (no money): ' + s.invoice.note).slice(0, 200) } : {}) };
+        const paid = { status: 'paid', paidOn: day, amountPaid: amount, ...(free ? { amount: 0, note: (s.planName + ': first ' + ({ 1: 'month', 3: 'quarter', 6: 'half-year', 12: 'year' })[s.cycleMonths] + ', complimentary - plan Rs ' + s.recurring + (s.setup ? ' and setup fee Rs ' + s.setup : '') + ' waived, nothing to pay').slice(0, 200) } : {}) };
         if (invId) tx.update(S(id, 'invoices/' + invId), paid);
         else { invId = 'INV-START-' + day.replace(/-/g, '') + '-' + newId('M').slice(-6).toUpperCase(); tx.set(S(id, 'invoices/' + invId), { ...s.invoice, ...paid }); }
         if (!free) tx.set(S(id, 'invoices/' + invId + '/payments/manual-' + newId('P')), { kind: 'payment', amount, method, status: 'verified', reference, note: 'Recorded by the Super Admin (' + method + ')', by: who.uid, at: Timestamp.fromMillis(nowMs()), auditId: 'manual' });

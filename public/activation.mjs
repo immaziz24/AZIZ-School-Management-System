@@ -50,7 +50,7 @@ export async function mountActivation({ schoolId, billing, role = 'owner', openP
   else if (g.stage === 'active' && owner) {
     // Batch 4: an active owner sees the plan and an Upgrade button at the top.
     const names = { light: 'AZIZ Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' }; const top = billing && billing.plan === 'growth';
-    const bar = el('div', { id: 'act-banner', role: 'status', 'data-stage': 'active', style: 'padding:10px 16px' }, el('b', {}, 'Your plan: ' + (names[billing && billing.plan] || (billing && billing.plan) || '-')),
+    const bar = el('div', { id: 'act-banner', role: 'status', 'data-stage': 'active', style: 'padding:10px 16px' }, el('b', {}, 'Your plan: ' + (names[billing && billing.plan] || (billing && billing.plan ? billing.plan.charAt(0).toUpperCase() + billing.plan.slice(1) + ' (older plan)' : '-'))),
       billing && billing.renewsOn ? el('span', {}, ' · renews on ' + billing.renewsOn) : null, ' ',
       el('button', { type: 'button', style: 'width:auto;margin-left:10px', onclick: () => openPlan && openPlan() }, top ? 'See plan and extras' : 'Upgrade plan'));
     const anchor = document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)');

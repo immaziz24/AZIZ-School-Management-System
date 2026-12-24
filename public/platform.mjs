@@ -353,7 +353,7 @@ async function downloadInvoice(invoiceId) {
 // offer for this school, or the published prices). The one-time setup fee is added to the first payment. The server records it (schoolActivation).
 async function planPicker(box, none) {
   let opts = null;
-  try { opts = await (await import('./activation.mjs?v=act3-1')).planChoices(SCHOOL_ID); } catch { /* shown below */ }
+  try { opts = await (await import('./activation.mjs?v=act3-2')).planChoices(SCHOOL_ID); } catch { /* shown below */ }
   const wrap = document.createElement('div');
   if (!opts || !opts.plans.length) { const p = document.createElement('p'); p.textContent = none ? 'No plans are available yet. Contact support.' : ''; wrap.append(p); box.append(wrap); return; }
   const label = document.createElement('label'); label.textContent = (none ? 'Choose your plan ' : 'Change plan ');
@@ -371,7 +371,7 @@ async function planPicker(box, none) {
   label.append(' ', pick); wrap.append(label, ' ', button(none ? 'Choose this plan' : 'Use this plan', async () => {
     const [planId, cycle] = pick.value.split('|'); const line = payLine(); line.style.color = ''; line.textContent = 'Saving your plan.';
     try {
-      const r = await (await import('./activation.mjs?v=act3-1')).choosePlan(SCHOOL_ID, planId, cycle);
+      const r = await (await import('./activation.mjs?v=act3-2')).choosePlan(SCHOOL_ID, planId, cycle);
       line.textContent = 'Plan chosen: ' + r.planName + ' (' + r.cycle + '). First payment ' + rupees(r.total) + '.'; await showStartPlan();
     } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not save the plan. Try again.'); }
   }), sum);
@@ -429,9 +429,9 @@ async function loadPlan() {
   showBanner(); showPlan(); await showUsage(); await showAutopay(); await showStartPlan();
   if (myRole === 'owner') {
     let pb = $('#plan-board'); if (!pb) { pb = document.createElement('div'); pb.id = 'plan-board'; plan.banner.after(pb); }
-    import('./activation.mjs?v=act3-1').then((m) => m.mountPlanBoard({ schoolId: SCHOOL_ID, container: pb, payInvoice: (invoiceId) => payOnline({ invoiceId }), onChanged: () => loadPlan() })).catch(() => {});
+    import('./activation.mjs?v=act3-2').then((m) => m.mountPlanBoard({ schoolId: SCHOOL_ID, container: pb, payInvoice: (invoiceId) => payOnline({ invoiceId }), onChanged: () => loadPlan() })).catch(() => {});
   }
-  import('./activation.mjs?v=act3-1').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing, role: myRole, openPlan: () => { plan.section.hidden = false; const d = plan.section.closest('details'); if (d) d.open = true; ($('#plan-board') || $('#plan-start') || plan.section).scrollIntoView({ behavior: 'smooth', block: 'start' }); } })).catch(() => {});
+  import('./activation.mjs?v=act3-2').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing, role: myRole, openPlan: () => { plan.section.hidden = false; const d = plan.section.closest('details'); if (d) d.open = true; ($('#plan-board') || $('#plan-start') || plan.section).scrollIntoView({ behavior: 'smooth', block: 'start' }); } })).catch(() => {});
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
     const owing = (i) => (i.status === 'paid' ? 0 : Math.max(0, Math.round(Number(i.amount) || 0) - Math.round(Number(i.amountPaid) || 0)));
@@ -961,7 +961,7 @@ onAuthStateChanged(auth, async (user) => {
     } else if (member.exists() && member.data().active === true) {
       // Batch 3: teachers, accountants and other staff see the same notice when the school is read-only.
       let b = null; try { const x = await getDoc(doc(schoolRef, 'billing', 'main')); b = x.exists() ? x.data() : null; } catch { b = null; }
-      if (mine === seen) import('./activation.mjs?v=act3-1').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing: b, role: member.data().role })).catch(() => {});
+      if (mine === seen) import('./activation.mjs?v=act3-2').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing: b, role: member.data().role })).catch(() => {});
     }
   } catch { /* not a member of this school */ }
 });

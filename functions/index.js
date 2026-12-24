@@ -2834,6 +2834,14 @@ exports.registerInstitution = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 });
 
 // The institutions this account may open. Suspended ones are returned with their status so the page can show the restricted screen.
+// Batch 5: which schools this login belongs to, so /app without ?school= opens the right school after sign-in.
+exports.resolveMySchools = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = request.auth.uid; const schools = await db.collection('schools').select('name').limit(1000).get();
+  const refs = schools.docs.map((x) => db.doc('schools/' + x.id + '/members/' + uid)); const out = [];
+  for (let i = 0; i < refs.length; i += 100) { const got = refs.length ? await db.getAll(...refs.slice(i, i + 100)) : []; for (const m of got) if (m.exists && m.data().active === true) { const sid = m.ref.parent.parent.id; out.push({ id: sid, name: String((schools.docs.find((x) => x.id === sid) || { get: () => sid }).get('name') || sid).slice(0, 120), role: String(m.data().role || '') }); } }
+  return { schools: out.slice(0, 20) };
+});
 exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const memberships = await db.collection('memberships').where('uid', '==', request.auth.uid).limit(10).get();
@@ -8795,6 +8803,9 @@ const quickRegAudit = (uid, email, action, schoolId, reason, detail) => db.doc('
 const quickRegApi = require('./school-quickreg').makeQuickReg({ db, auth: getAuth(), HttpsError, Timestamp, requirePlatformAdmin, adminAudit: quickRegAudit, sendEmail, logger, legal: LEGAL_VERSIONS });
 // Batch 2: the steps after registration (profile, plan and setup fee, this school's own prices, mark as paid). See school-activation.js.
 async function markActivated(schoolId) {
+  // Batch 5: a school that started a plan keeps no old trial end date.
+  try { const b = db.doc('schools/' + schoolId + '/billing/main'); const x = await b.get(); if (x.exists && x.data().status === 'active' && (x.data().trialEnds || x.data().graceDays !== undefined)) await b.update({ trialEnds: FieldValue.delete(), graceDays: FieldValue.delete() }); }
+  catch (error) { logger.warn('trial date not cleared', schoolId, error); }
   try { const r = db.doc('schools/' + schoolId + '/registration/main'); const x = await r.get(); if (x.exists && x.data().activationStatus !== 'Active') await r.update({ activationStatus: 'Active', activatedAt: Timestamp.now() }); }
   catch (error) { logger.warn('activation status not updated', schoolId, error); }
 }

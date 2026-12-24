@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-1/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-117-board/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-154-board/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-2/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-118-fix/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-155-fix/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-1/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-1/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-2/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -160,7 +160,7 @@ run('on the emulator (Batch 3): free trial with Growth limits, extend, end, read
   // The owner (or the Super Admin) can still start a plan after the trial: complimentary here.
   const r = await boss({ action: 'markPaid', planId: 'starter', cycle: 'Monthly', method: 'free' });
   assert.equal(r.amount, 0); assert.equal(r.stage, 'active');
-  const inv = (await S('invoices/' + r.invoiceId).get()).data(); assert.equal(inv.amount, 0); assert.match(inv.note, /Complimentary/);
+  const inv = (await S('invoices/' + r.invoiceId).get()).data(); assert.equal(inv.amount, 0); assert.match(inv.note, /complimentary - plan Rs \d+ and setup fee Rs \d+ waived/);
   assert.equal((await db.collection('schools/' + id + '/invoices/' + r.invoiceId + '/payments').get()).size, 0, 'no money recorded');
   b = (await S('billing/main').get()).data(); assert.equal(b.plan, 'starter'); assert.equal(b.studentLimit, 300);
   await api.assertWritable(id); await api.assertActive(id);
@@ -207,4 +207,11 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
   await assert.rejects(own({ action: 'addonRequest', key: 'nope' }), /Unknown add-on/);
   const g = await api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, action: 'get' } }); assert.equal(g.addonRequests[0].qty, 2); assert.equal(g.addonRequests[0].status, 'open');
   const g2 = await api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, action: 'addonRequestDone', requestId: ar.requestId } }); assert.equal(g2.addonRequests[0].status, 'done');
+});
+
+test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
+  const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
+  const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-158-find/);
+  assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
