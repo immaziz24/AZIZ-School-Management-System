@@ -264,6 +264,8 @@ function showBanner() {
   const left = daysLeft(billing.trialEnds);
   if (['suspended', 'cancelled'].includes(billing.status)) {
     plan.banner.textContent = 'This school is ' + billing.status + '. Everything is read-only until the account is reactivated. Contact support.';
+  } else if (billing.status === 'pending') {
+    plan.banner.textContent = 'Your school is not active yet. Choose a plan below and pay to start adding teachers, students and staff.';
   } else if (billing.status === 'trial') {
     plan.banner.textContent = left === null ? 'Free trial.' : left >= 0 ? 'Free trial: ' + left + ' day(s) left.' : 'The free trial ended ' + (-left)
       + ' day(s) ago. ' + (billing.graceDays && billing.graceDays + left >= 0
@@ -347,36 +349,38 @@ async function downloadInvoice(invoiceId) {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000); line.textContent = '';
   } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not make the PDF. Try again.'); }
 }
-// A trial owner chooses (or changes) the plan here; the server records it at the published price (schoolPlanChoose).
+// The owner chooses (or changes) the plan and billing period here, at this school's own prices (Batch 2: the Super Admin's
+// offer for this school, or the published prices). The one-time setup fee is added to the first payment. The server records it (schoolActivation).
 async function planPicker(box, none) {
-  let plans = [];
-  try {
-    const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-    plans = ((await httpsCallable(getFunctions(app, 'asia-south1'), 'publicPlans')({})).data.plans || []);
-  } catch { /* shown below */ }
-  const wrap = document.createElement('p');
-  if (!plans.length) { wrap.textContent = none ? 'No plans are published yet. Contact support.' : ''; box.append(wrap); return; }
+  let opts = null;
+  try { opts = await (await import('./activation.mjs?v=act1-1')).planChoices(SCHOOL_ID); } catch { /* shown below */ }
+  const wrap = document.createElement('div');
+  if (!opts || !opts.plans.length) { const p = document.createElement('p'); p.textContent = none ? 'No plans are available yet. Contact support.' : ''; wrap.append(p); box.append(wrap); return; }
   const label = document.createElement('label'); label.textContent = (none ? 'Choose your plan ' : 'Change plan ');
-  const pick = document.createElement('select');
-  for (const pl of plans) for (const c of pl.cycles || []) if (Number(c.price) > 0) {
+  const pick = document.createElement('select'); pick.setAttribute('aria-label', 'Plan and billing period');
+  for (const pl of opts.plans) for (const c of pl.cycles) {
     const o = document.createElement('option'); o.value = pl.id + '|' + c.cycle;
-    o.textContent = pl.name + ' - ' + c.cycle + ': ' + rupees(c.price) + (Number(pl.setupFee) > 0 ? ' + setup ' + rupees(pl.setupFee) : '');
+    o.textContent = pl.name + ' - ' + c.cycle + ': ' + rupees(c.price) + (pl.setupFee > 0 ? ' + one-time setup ' + rupees(pl.setupFee) : '') + (c.special || pl.setupSpecial ? ' (your price)' : '');
     pick.append(o);
   }
+  if (opts.chosen) { const want = opts.chosen.planId + '|' + ({ 1: 'Monthly', 3: 'Quarterly', 6: 'Half-yearly', 12: 'Yearly' })[opts.chosen.cycleMonths]; if ([...pick.options].some((o) => o.value === want)) pick.value = want; }
+  const sum = document.createElement('p'); sum.setAttribute('role', 'status');
+  const total = () => { const [pid, cyc] = pick.value.split('|'); const pl = opts.plans.find((x) => x.id === pid); const c = pl && pl.cycles.find((x) => x.cycle === cyc);
+    sum.textContent = c ? 'First payment: ' + rupees(c.price) + (pl.setupFee ? ' + ' + rupees(pl.setupFee) + ' setup = ' + rupees(c.price + pl.setupFee) : '') + '. Renewals: ' + rupees(c.price) + ' every ' + cyc.toLowerCase().replace('ly', '').replace('half-year', 'half year').replace('month', 'month') + '. Limits: ' + (pl.studentLimit || 'no limit') + ' students, ' + (pl.staffLimit || 'no limit') + ' staff.' : ''; };
+  pick.addEventListener('change', total); total();
   label.append(' ', pick); wrap.append(label, ' ', button(none ? 'Choose this plan' : 'Use this plan', async () => {
     const [planId, cycle] = pick.value.split('|'); const line = payLine(); line.style.color = ''; line.textContent = 'Saving your plan.';
     try {
-      const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
-      const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPlanChoose')({ schoolId: SCHOOL_ID, planId, cycle })).data;
-      line.textContent = 'Plan chosen: ' + r.planName + ' (' + r.cycle + ').'; await showStartPlan();
+      const r = await (await import('./activation.mjs?v=act1-1')).choosePlan(SCHOOL_ID, planId, cycle);
+      line.textContent = 'Plan chosen: ' + r.planName + ' (' + r.cycle + '). First payment ' + rupees(r.total) + '.'; await showStartPlan();
     } catch (error) { line.style.color = '#b00020'; line.textContent = payError(error, 'Could not save the plan. Try again.'); }
-  }));
+  }), sum);
   box.append(wrap);
 }
 async function showStartPlan() {
   const box = $('#plan-start'); if (!box) return;
   box.replaceChildren(); box.hidden = true;
-  if (myRole !== 'owner' || !billing || billing.status !== 'trial') return;
+  if (myRole !== 'owner' || !billing || !['trial', 'pending'].includes(billing.status)) return;
   let info;
   try { info = await callPlan('planPayInfo'); } catch { return; }
   const p = (text) => { const el = document.createElement('p'); el.textContent = text; box.append(el); return el; };
@@ -387,7 +391,7 @@ async function showStartPlan() {
   if (!info.start || info.start.error) { p(info.start?.error || 'Your plan could not be loaded. Contact support.'); return; }
   const s = info.start; const per = { 1: 'month', 3: 'quarter', 6: 'half-year', 12: 'year' }[s.cycleMonths];
   p(s.planName + ', billed every ' + per + ': ' + rupees(s.recurring) + (s.setup ? ' + one-time setup fee ' + rupees(s.setup) : '') + '. Pay now: ' + rupees(s.total) + '.');
-  p('Paying ends the free trial today and starts the plan at once. The next bill comes one ' + per + ' from today.');
+  p((billing.status === 'pending' ? 'Paying activates your school today: you can then add teachers, students and staff.' : 'Paying ends the free trial today and starts the plan at once.') + ' The next bill comes one ' + per + ' from today.');
   if (!info.online) { p('Online payment is not switched on yet. Pay by bank transfer or contact support.'); return; }
   box.append(button('Pay ' + rupees(s.total) + ' and start the plan', () => payOnline({ start: true })));
 }
@@ -423,6 +427,7 @@ async function loadPlan() {
   try { const b = await getDoc(doc(schoolRef, 'billing', 'main')); billing = b.exists() ? b.data() : null; } catch { billing = null; }
   document.dispatchEvent(new Event('plan-loaded'));
   showBanner(); showPlan(); await showUsage(); await showAutopay(); await showStartPlan();
+  if (myRole === 'owner') import('./activation.mjs?v=act1-1').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billingStatus: billing ? billing.status : '', openPlan: () => { plan.section.hidden = false; const d = plan.section.closest('details'); if (d) d.open = true; ($('#plan-start') || plan.section).scrollIntoView({ behavior: 'smooth', block: 'start' }); } })).catch(() => {});
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
     const owing = (i) => (i.status === 'paid' ? 0 : Math.max(0, Math.round(Number(i.amount) || 0) - Math.round(Number(i.amountPaid) || 0)));
@@ -930,7 +935,7 @@ onAuthStateChanged(auth, async (user) => {
   const mine = ++seen;
   me = user;
   myRole = '';
-  plan.section.hidden = true; admin.section.hidden = true; accept.section.hidden = true; admin.panel.hidden = true;
+  plan.section.hidden = true; admin.section.hidden = true; accept.section.hidden = true; admin.panel.hidden = true; document.getElementById('act-banner')?.remove();
   if (!user) return;
   // The super administrator signing in without ?school= sees only the Super Admin Panel, so no school screens are loaded here.
   if (!new URLSearchParams(location.search).has('school')) {

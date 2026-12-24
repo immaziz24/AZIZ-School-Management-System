@@ -1,30 +1,116 @@
-// SA-019: activating a school needs a Verified school and the current terms accepted, needs a written reason, and writes the status change and its audit entry together.
-import { test } from 'node:test';
+// Batch 2 (24 Dec 2026): after registration. Banner and locks for a school that has not paid, the owner's school profile,
+// the owner's plan choice with the one-time setup fee, the Super Admin's own price for each school, and "Mark as paid".
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const act = require('../functions/school-activation.js');
+const { startPlan } = require('../functions/plan-pay.js');
+const rd = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
-const a = src.indexOf('exports.activateSchool = '); const body = src.slice(a, src.indexOf('\nexports.', a + 10));
-const make = (store, written) => {
-  const db = { doc: (p) => ({ get: async () => ({ exists: store.has(p), data: () => store.get(p) }) }), batch: () => { const ops = []; return { set: (ref, data, opt) => ops.push([ref, data, opt]), commit: async () => { written.push(...ops); } }; } };
-  const refDb = { ...db, doc: (p) => ({ path: p, get: db.doc(p).get }) };
-  const fn = new Function('exports', 'onCall', 'db', 'requirePlatformAdmin', 'text', 'HttpsError', 'NEW_SCHOOL_ID', 'LEGAL_VERSIONS', 'Timestamp', 'nodeCrypto', body);
-  class HttpsError extends Error { constructor(code, m) { super(m); this.code = code; } }
-  const exp = {}; fn(exp, (o, f) => f, refDb, async () => ({ uid: 'boss', email: 'boss@x.com' }), (v, n) => String(v == null ? '' : v).trim().slice(0, n), HttpsError, /^[a-z0-9-]{3,40}$/, { terms: 'T1', privacy: 'P1' }, { now: () => 'NOW' }, { randomBytes: () => Buffer.from('abc') });
-  return exp.activateSchool;
-};
-const store = (over) => new Map(Object.entries({ 'schools/sch1/registration/main': { verificationStatus: 'Verified', activationStatus: 'Pending' }, 'schools/sch1/registration/consent': { termsVersion: 'T1', privacyVersion: 'P1' }, ...over }));
-const code = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code; } };
-const call = (f, d) => f({ data: d });
+const PUB = { plans: [
+  { id: 'light', name: 'Light', studentLimit: 100, staffLimit: 10, setupFee: 2000, cycles: [{ cycle: 'Monthly', price: 999 }, { cycle: 'Yearly', price: 9990 }] },
+  { id: 'starter', name: 'Starter', studentLimit: 300, staffLimit: 30, setupFee: 5000, cycles: [{ cycle: 'Monthly', price: 1999 }, { cycle: 'Quarterly', price: 5700 }] },
+  { id: 'other', name: 'Not ours', cycles: [{ cycle: 'Monthly', price: 1 }] }] };
 
-test('SA-019: a verified school whose owner accepted the current terms is activated, and the change and the audit entry are written together', async () => {
-  const w = []; const f = make(store(), w); assert.deepEqual(await call(f, { schoolId: 'sch1', reason: 'Documents checked on a call' }), { ok: true });
-  assert.equal(w.length, 2); const reg = w.find(([r]) => r.path === 'schools/sch1/registration/main'); assert.deepEqual([reg[1].activationStatus, reg[1].activatedBy, reg[2]], ['Active', 'boss', { merge: true }]);
-  const au = w.find(([r]) => r.path.startsWith('platformAudit/'))[1]; assert.deepEqual([au.action, au.schoolId, au.actor, au.reason], ['activate-school', 'sch1', 'boss', 'Documents checked on a call']); assert.deepEqual(JSON.parse(au.detail), { before: 'Pending', after: 'Active' });
+test('the price for one school: offer on top of the published prices; setup fee may be 0, higher or lower', () => {
+  const t = act.priceTable(PUB, { plans: { light: { Monthly: 700, setupFee: 0 }, starter: { setupFee: 9000 } } });
+  assert.deepEqual(t.map((p) => p.id), ['light', 'starter']);
+  const light = t[0]; assert.equal(light.cycles[0].price, 700); assert.equal(light.cycles[0].special, true); assert.equal(light.cycles[1].price, 9990); assert.equal(light.setupFee, 0); assert.equal(light.setupSpecial, true);
+  assert.equal(t[1].setupFee, 9000); assert.equal(t[1].listSetupFee, 5000);
+  assert.equal(act.cleanOffer({ plans: { light: { Monthly: '700', setupFee: '0' } } }).ok, true);
+  for (const bad of [{ light: { Monthly: 0 } }, { light: { Monthly: 'abc' } }, { light: { Monthly: 1.5 } }, { nope: { Monthly: 5 } }, { light: { Weekly: 5 } }, { light: { setupFee: -1 } }])
+    assert.equal(act.cleanOffer({ plans: bad }).ok, false, JSON.stringify(bad));
 });
-test('SA-019: activation is refused, and nothing is written, for a school that is not verified, has old or missing consent, has no registration, an unknown id or a short reason', async () => {
-  const cases = [[store({ 'schools/sch1/registration/main': { verificationStatus: 'Pending' } }), { schoolId: 'sch1', reason: 'long enough reason' }, 'failed-precondition'], [store({ 'schools/sch1/registration/consent': { termsVersion: 'OLD', privacyVersion: 'P1' } }), { schoolId: 'sch1', reason: 'long enough reason' }, 'failed-precondition'], [store({ 'schools/sch1/registration/consent': { termsVersion: 'T1', privacyVersion: 'OLD' } }), { schoolId: 'sch1', reason: 'long enough reason' }, 'failed-precondition'], [new Map(), { schoolId: 'sch1', reason: 'long enough reason' }, 'not-found'], [store(), { schoolId: 'Bad Id!', reason: 'long enough reason' }, 'invalid-argument'], [store(), { schoolId: 'sch1', reason: 'short' }, 'invalid-argument'], [store(), { schoolId: 'sch1', reason: '123456789' }, 'invalid-argument']];
-  for (const [s, d, c] of cases) { const w = []; assert.equal(await code(call(make(s, w), d)), c, JSON.stringify(d)); assert.equal(w.length, 0); }
-  const w = []; assert.equal(await code(call(make(store(), w), { schoolId: 'sch1', reason: '1234567890' })), 'ok');
+
+test('the price record is the one the payment flow already reads: first bill = plan + setup fee, renewals = plan only', () => {
+  const row = act.priceTable(PUB, { plans: { starter: { Quarterly: 5000, setupFee: 3000 } } }).find((p) => p.id === 'starter');
+  const rec = act.priceRecord({ planVersion: 'v7' }, row, row.cycles.find((c) => c.cycle === 'Quarterly'), row.setupFee, 'now');
+  assert.equal(rec.amount, 5000); assert.equal(rec.cycleMonths, 3); assert.equal(rec.quote.setupMinor, 300000); assert.equal(rec.source, 'school-offer');
+  const s = startPlan({ billing: { status: 'pending' }, price: rec, plan: { active: true, name: 'Starter', studentLimit: 300, staffLimit: 30 }, today: '2026-12-24', addMonths: (d, m) => '2027-03-24' });
+  assert.equal(s.invoice.amount, 8000); assert.match(s.invoice.note, /setup fee Rs 3000/); assert.equal(s.fields.status, 'active'); assert.equal(s.fields.renewsOn, '2027-03-24');
+  assert.match(startPlan({ billing: { status: 'active' }, price: rec, plan: { active: true } }).error, /not started a plan yet/);
 });
-test('SA-019: the activation function asks for the recent second-factor check', () => { assert.match(body, /requirePlatformAdmin\(request, \{ sensitive: true \}\)/); });
+
+test('profile: only known fields, short text; the owner fills the old registration questions', () => {
+  assert.equal(act.cleanProfile({ name: 'Green Valley', board: 'CBSE' }).ok, true);
+  assert.equal(act.cleanProfile({ ownerEmail: 'x@y.in' }).ok, false, 'the login email is not the owner\'s to change');
+  assert.equal(act.cleanProfile({ name: 'x'.repeat(1001) }).ok, false); assert.equal(act.cleanProfile({ board: 5 }).ok, false);
+  assert.deepEqual(act.SECTIONS, 'ABCDEFGHIJKL'.split(''));
+});
+
+test('wiring: functions, locks, owner banner and profile, plan picker, admin card, versions, no reason prompts', () => {
+  const idx = rd('functions/index.js');
+  assert.match(idx, /exports\.schoolActivation = onCall/); assert.match(idx, /exports\.adminSchoolActivation = onCall/);
+  assert.match(idx, /exports\.admitStudent = [\s\S]{0,200}await activationApi\.assertActive\(schoolId\)/);
+  assert.match(idx, /exports\.schoolTeacherInvite = [^\n]*activationApi\.assertActive/);
+  assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
+  assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
+  const pf = rd('public/platform.mjs');
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act1-1/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-115-activate/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-152-activate/);
+  const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
+  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Price for this school/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act1-1/);
+  const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
+});
+
+const host = process.env.FIRESTORE_EMULATOR_HOST; const run = host ? test : test.skip;
+run('on the emulator: pending school, profile, owner plan choice at the school\'s price, mark as paid, active', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const id = 'green-valley'; const S = (p) => db.doc('schools/' + id + (p ? '/' + p : ''));
+  await S().set({ name: 'Green Valley', phone: '', contactEmail: 'rina@example.in', address: '' });
+  await S('members/own').set({ role: 'owner', active: true }); await S('members/prin').set({ role: 'principal', active: true });
+  await S('billing/main').set({ plan: 'none', status: 'pending' });
+  await S('registration/main').set({ emailConfirmed: true, activationStatus: 'Waiting for payment', ownerEmail: 'rina@example.in' });
+  for (const p of PUB.plans) await db.doc('plans/' + p.id).set({ active: true, name: p.name, studentLimit: p.studentLimit || 0, staffLimit: p.staffLimit || 0, storageMb: 500 });
+  const audits = []; let n = 0;
+  const api = act.makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin: async (r, o) => { if (r.auth?.uid !== 'boss') throw new HttpsError('permission-denied', 'no'); return { uid: 'boss', email: 'b@x.in', sensitive: o.sensitive }; },
+    audit: async (...a) => audits.push(a[2]), publicView: async () => PUB, buildQuote: () => ({ planVersion: 'v1' }), startPlan,
+    applyStart: async (sid) => { const pu = (await db.doc('schools/' + sid + '/billing/pendingUpgrade').get()).data(); await db.doc('schools/' + sid + '/billing/main').set(pu.fields, { merge: true }); await db.doc('schools/' + sid + '/billing/pendingUpgrade').set({ status: 'applied' }, { merge: true }); await db.doc('schools/' + sid + '/registration/main').set({ activationStatus: 'Active' }, { merge: true }); },
+    today: () => '2026-12-24', addMonths: (d, m) => (m === 1 ? '2027-01-24' : '2027-12-24'), nowMs: () => 1_800_000_000_000, newId: (p) => p + (++n) });
+  const own = (data) => api.ownerHandle({ auth: { uid: 'own' }, data: { schoolId: id, ...data } });
+  const boss = (data) => api.adminHandle({ auth: { uid: 'boss' }, data: { schoolId: id, ...data } });
+
+  await assert.rejects(api.ownerHandle({ auth: { uid: 'prin' }, data: { schoolId: id, action: 'status' } }), /Only the school owner/);
+  await assert.rejects(api.adminHandle({ auth: { uid: 'own' }, data: { schoolId: id, action: 'get' } }), /no/);
+  const st = await own({ action: 'status' }); assert.equal(st.pending, true); assert.equal(st.profile.done, 0);
+  await assert.rejects(api.assertActive(id), /not active yet/);
+
+  // Profile: section C saves and the school card follows.
+  const pg = await own({ action: 'profileGet' }); assert.equal(pg.values.name, 'Green Valley'); assert.equal(pg.loginEmail, 'rina@example.in');
+  const saved = await own({ action: 'profileSave', section: 'C', values: { town: 'Malda', district: 'Malda', state: 'West Bengal', pin: '732101', country: 'India', schoolPhone: '+919830012345' } });
+  assert.equal(saved.progress.done, 1); assert.equal(saved.progress.sections.find((s) => s.id === 'C').done, true);
+  const card = (await S().get()).data(); assert.equal(card.phone, '+919830012345'); assert.match(card.address, /Malda/);
+  await assert.rejects(own({ action: 'profileSave', section: 'Z', values: {} }), /Unknown section/);
+
+  // Super Admin's own price for this school, then the owner sees and chooses it.
+  await assert.rejects(boss({ action: 'saveOffer', plans: { light: { Monthly: 0 } } }), /whole number/);
+  const g = await boss({ action: 'saveOffer', plans: { light: { Monthly: 700, setupFee: 1500 } }, note: 'new comer' });
+  assert.equal(g.offer.light.Monthly, 700); assert.equal(g.offerNote, 'new comer');
+  const opt = await own({ action: 'planOptions' }); const light = opt.plans.find((p) => p.id === 'light');
+  assert.equal(light.cycles.find((c) => c.cycle === 'Monthly').price, 700); assert.equal(light.setupFee, 1500); assert.equal(opt.hasOffer, true);
+  const ch = await own({ action: 'planChoose', planId: 'light', cycle: 'Monthly' }); assert.equal(ch.total, 2200);
+  const price = (await S('billing/price').get()).data(); assert.equal(price.amount, 700); assert.equal(price.quote.setupMinor, 150000);
+  assert.equal((await own({ action: 'status' })).planChosen, true);
+  await assert.rejects(own({ action: 'planChoose', planId: 'light', cycle: 'Weekly' }), /Choose a plan/);
+
+  // Mark as paid: reference needed except for cash; first invoice paid; the school becomes active.
+  await assert.rejects(boss({ action: 'markPaid', method: 'upi', reference: '' }), /reference/);
+  await assert.rejects(boss({ action: 'markPaid', method: 'gold', reference: 'x' }), /how the money/);
+  const paid = await boss({ action: 'markPaid', method: 'cash', reference: '' });
+  assert.equal(paid.amount, 2200); assert.match(paid.invoiceId, /^INV-START-20261224-/); assert.equal(paid.status, 'active');
+  const inv = (await S('invoices/' + paid.invoiceId).get()).data(); assert.equal(inv.status, 'paid'); assert.equal(inv.amountPaid, 2200);
+  const pays = await db.collection('schools/' + id + '/invoices/' + paid.invoiceId + '/payments').get(); assert.equal(pays.size, 1); assert.equal(pays.docs[0].data().method, 'cash');
+  const bm = (await S('billing/main').get()).data(); assert.equal(bm.status, 'active'); assert.equal(bm.plan, 'light'); assert.equal(bm.studentLimit, 100);
+  assert.equal((await S('registration/main').get()).data().activationStatus, 'Active');
+  await api.assertActive(id); // no longer throws
+  await assert.rejects(boss({ action: 'markPaid', method: 'cash' }), /not started a plan yet/, 'cannot be paid twice');
+  await assert.rejects(own({ action: 'planChoose', planId: 'light', cycle: 'Monthly' }), /already has an active plan/);
+  assert.deepEqual(audits, ['school-offer-saved', 'school-marked-paid']);
+});

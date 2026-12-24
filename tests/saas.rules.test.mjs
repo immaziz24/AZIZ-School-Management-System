@@ -145,3 +145,19 @@ test('domain status: only the platform administrator sets DNS target, check date
   await denied(set('pa', P('domainRequests', 'DM-1'), { ...next, dnsTarget: 'x'.repeat(101) }), 'long target');
   await denied(set('pa', P('domainRequests', 'DM-1'), { ...next, domain: 'other.example.in' }), 'domain cannot change');
 });
+
+// Batch 2 (24 Dec 2026): a school registered by the Super Admin and not paid yet ('pending') can set itself up,
+// but cannot add students, staff, teachers, the principal or parents until it pays.
+test('not paid yet: everything opens, but no students, staff or invitations', async () => {
+  const staff = { name: 'Teacher One', position: 'Teacher', email: 't@s.in' };
+  const invite = { schoolId: 'abcd-school', email: 'new@example.com', role: 'teacher', status: 'pending', createdBy: 'owner-a' };
+  await billing({ plan: 'none', status: 'pending' });
+  await allowed(set('owner-a', P('inventory', 'IV-1'), { name: 'Chalk', quantity: 5, minQuantity: 1 }), 'other modules work');
+  await denied(set('owner-a', P('students', 'a-1'), student(1)), 'no student before paying');
+  await denied(set('owner-a', P('staff', 'st-1'), staff), 'no staff before paying');
+  for (const role of ['teacher', 'principal', 'accountant']) await denied(set('owner-a', 'invites/INV-P-' + role, { ...invite, role, email: role + '@example.com' }), 'no ' + role + ' invite before paying');
+  await billing({ status: 'active' });
+  await allowed(set('owner-a', P('students', 'a-1'), student(1)), 'student after paying');
+  await allowed(set('owner-a', P('staff', 'st-1'), staff), 'staff after paying');
+  await allowed(set('owner-a', 'invites/INV-P-teacher', invite), 'invite after paying');
+});

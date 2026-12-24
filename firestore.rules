@@ -27,11 +27,12 @@ service cloud.firestore {
 
     // Plan limits. usageKey is 'students' or 'staff'; the school may add another only while its last
     // recorded count (usage/main) is below the plan limit. No plan, no limit set or no count yet means no cap.
+    // A 'pending' school (registered, not paid yet; Batch 2) cannot add students, staff or invitations at all.
     function withinLimit(schoolId, usageKey, limitKey) {
       let billing = /databases/$(database)/documents/schools/$(schoolId)/billing/main;
       let usage = /databases/$(database)/documents/schools/$(schoolId)/usage/main;
-      return !exists(billing) || !get(billing).data.keys().hasAny([limitKey]) || !exists(usage)
-        || get(usage).data[usageKey] < get(billing).data[limitKey];
+      return !exists(billing) || (get(billing).data.status != 'pending' && (!get(billing).data.keys().hasAny([limitKey]) || !exists(usage)
+        || get(usage).data[usageKey] < get(billing).data[limitKey]));
     }
 
 

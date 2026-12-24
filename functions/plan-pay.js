@@ -32,7 +32,8 @@ function owingOf(inv) {
 // The invoice that starts a paid plan for a school on trial. price: billing/price (the plan the owner chose).
 // plan: plans/<id>. Returns { error } or { invoice, fields } where fields are applied to billing/main once it is paid.
 function startPlan({ billing, price, plan, today, addMonths }) {
-  if (!billing || billing.status !== 'trial') return { error: 'Only a school on its free trial can start a plan here.' };
+  // 'pending': registered by the Super Admin and not paid yet (Batch 2, 24 Dec 2026). 'trial': the older free-trial schools.
+  if (!billing || !['trial', 'pending'].includes(billing.status)) return { error: 'Only a school that has not started a plan yet can start one here.' };
   if (!price || !price.planId) return { error: 'Choose a plan first on the pricing page.' };
   if (!plan || plan.active !== true) return { error: 'The plan you chose is no longer available. Choose a plan again on the pricing page.' };
   const cycleMonths = [1, 3, 6, 12].includes(Number(price.cycleMonths)) ? Number(price.cycleMonths) : 1;
@@ -160,12 +161,13 @@ function makePlanPayApi(deps) {
       const [b, price] = await Promise.all([school(schoolId).collection('billing').doc('main').get(), school(schoolId).collection('billing').doc('price').get()]);
       const bill = b.exists ? b.data() : null; const p = price.exists ? price.data() : null;
       let start = null;
-      if (bill && bill.status === 'trial' && p && p.planId) {
+      const startable = !!bill && ['trial', 'pending'].includes(bill.status);
+      if (startable && p && p.planId) {
         const plan = await db.doc('plans/' + p.planId).get();
         const s = startPlan({ billing: bill, price: p, plan: plan.exists ? plan.data() : null, today: today(), addMonths });
         start = s.error ? { error: s.error } : { planName: s.planName, cycleMonths: s.cycleMonths, recurring: s.recurring, setup: s.setup, total: s.invoice.amount };
       }
-      return { online: !!keyId(), trial: !!bill && bill.status === 'trial', choosePlan: !!bill && bill.status === 'trial' && !(p && p.planId), start };
+      return { online: !!keyId(), trial: !!bill && bill.status === 'trial', pending: !!bill && bill.status === 'pending', choosePlan: startable && !(p && p.planId), start };
     },
 
     // Makes (or reuses) the invoice and a Razorpay order for it. data: { schoolId, invoiceId } or { schoolId, start: true }.

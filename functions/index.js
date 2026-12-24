@@ -925,6 +925,7 @@ exports.admissionOptions = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 // Admit a student: record, class placement, and (if asked) the student and parent logins.
 exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
   const { schoolId, uid, role } = await requireDesk(request);
+  await activationApi.assertActive(schoolId); // Batch 2: a school that has not paid cannot add students or parent logins yet.
   await rateGate(schoolId, 'desk-actions');
   const d = request.data || {};
   const admissionNo = text(d.admissionNo, 20);
@@ -8790,6 +8791,15 @@ exports.publicBusiness = require('firebase-functions/v2/https').onRequest({ memo
 // (a 6-digit code and a confirmation link) switches it on. See school-quickreg.js.
 const quickRegAudit = (uid, email, action, schoolId, reason, detail) => db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email || '', action, schoolId: schoolId || '', reason: String(reason || '').slice(0, 300), detail: JSON.stringify(detail || {}).slice(0, 1500), at: Timestamp.now() });
 const quickRegApi = require('./school-quickreg').makeQuickReg({ db, auth: getAuth(), HttpsError, Timestamp, requirePlatformAdmin, adminAudit: quickRegAudit, sendEmail, logger, legal: LEGAL_VERSIONS });
+// Batch 2: the steps after registration (profile, plan and setup fee, this school's own prices, mark as paid). See school-activation.js.
+async function markActivated(schoolId) {
+  try { const r = db.doc('schools/' + schoolId + '/registration/main'); const x = await r.get(); if (x.exists && x.data().activationStatus !== 'Active') await r.update({ activationStatus: 'Active', activatedAt: Timestamp.now() }); }
+  catch (error) { logger.warn('activation status not updated', schoolId, error); }
+}
+const activationApi = require('./school-activation').makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit: quickRegAudit, publicView: () => planConfigApi.publicView(), buildQuote,
+  startPlan: require('./plan-pay').startPlan, applyStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); await markActivated(schoolId); }, today, addMonths, newId: newEventId });
+exports.schoolActivation = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => activationApi.ownerHandle(request));
+exports.adminSchoolActivation = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => activationApi.adminHandle(request));
 exports.adminQuickRegister = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => quickRegApi.handle(request));
 exports.confirmOwnerEmail = require('firebase-functions/v2/https').onRequest({ memory: '256MiB', timeoutSeconds: 30 }, async (req, res) => {
   const { page } = require('./school-quickreg');
@@ -8951,7 +8961,7 @@ const teacherInviteApi = require('./teacherinvite').makeTeacherInviteApi({ db, g
 exports.institutionTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInvite(request); });
 exports.institutionInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.institutionInviteList(request));
 exports.institutionInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.institutionInviteCancel(request); });
-exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInvite(request); });
+exports.schoolTeacherInvite = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => { requireRecentSignIn(request); await activationApi.assertActive(String((request.data || {}).schoolId || '')); return teacherInviteApi.schoolInvite(request); }); // Batch 2: not before the school pays
 exports.schoolInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.schoolInviteList(request));
 exports.schoolInviteCancel = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => { requireRecentSignIn(request); return teacherInviteApi.schoolInviteCancel(request); });
 exports.teacherInviteList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherInviteApi.inviteList(request));
@@ -11069,7 +11079,7 @@ exports.emailOnFlowTicket = onDocumentWritten({ document: 'schools/{schoolId}/fl
 const planPay = require('./plan-pay').makePlanPayApi({
   db, FieldValue, Timestamp, HttpsError, logger, rzp: rzpCall, keyId: () => RZP_KEY_ID.value(), keySecret: () => RZP_KEY_SECRET.value(),
   today, addMonths, settle: ap.settle, entryId: ap.paymentEntryId, sendEmail,
-  afterStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); },
+  afterStart: async (schoolId) => { await applyPendingUpgrade06(schoolId); await markActivated(schoolId); },
   invoicePdf: async (schoolId, invoiceId) => {
     const [school, inv, pay] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/invoices/' + invoiceId).get(), db.doc('platformConfig/payment').get()]);
     if (!school.exists || !inv.exists) throw new HttpsError('not-found', 'Unknown invoice.');

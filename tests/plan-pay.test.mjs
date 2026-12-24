@@ -21,7 +21,7 @@ test('checkout signature: only the right secret, order and payment pass', () => 
   assert.equal(pp.checkoutSignatureOk('order_ABC123', 'pay_XYZ789', s, ''), false);
 });
 
-test('start invoice: setup fee + first cycle, plan fields, only on trial', () => {
+test('start invoice: setup fee + first cycle, plan fields, only before a plan starts (trial or pending)', () => {
   const billing = { status: 'trial', plan: 'trial' };
   const price = { planId: 'elite', cycleMonths: 3, amount: 2700, monthlyPrice: 900, quote: { setupMinor: 500000 } };
   const plan = { active: true, name: 'Elite', studentLimit: 500, staffLimit: 60, storageMb: 5000 };
@@ -30,7 +30,8 @@ test('start invoice: setup fee + first cycle, plan fields, only on trial', () =>
   assert.equal(s.invoice.dueOn, '2026-12-23');
   assert.match(s.invoice.note, /first quarter Rs 2700 \+ setup fee Rs 5000/);
   assert.deepEqual([s.fields.plan, s.fields.status, s.fields.renewsOn, s.fields.cycleMonths, s.fields.autoBilling, s.fields.studentLimit], ['elite', 'active', '2027-03-23', 3, true, 500]);
-  assert.match(pp.startPlan({ billing: { status: 'active' }, price, plan, today: '2026-12-23', addMonths }).error, /trial/);
+  assert.match(pp.startPlan({ billing: { status: 'active' }, price, plan, today: '2026-12-23', addMonths }).error, /not started a plan yet/);
+  assert.equal(pp.startPlan({ billing: { status: 'pending', plan: 'none' }, price, plan, today: '2026-12-23', addMonths }).error, undefined, 'Batch 2: a school registered by the Super Admin starts its plan the same way');
   assert.match(pp.startPlan({ billing, price: null, plan, today: '2026-12-23', addMonths }).error, /Choose a plan/);
   assert.match(pp.startPlan({ billing, price, plan: { ...plan, active: false }, today: '2026-12-23', addMonths }).error, /no longer available/);
   assert.match(pp.startPlan({ billing, price: { ...price, amount: 0 }, plan, today: '2026-12-23', addMonths }).error, /no price/);
