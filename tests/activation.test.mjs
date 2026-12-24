@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-2/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-118-fix/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-155-fix/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-3/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-119-mods/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-156-mods/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
-  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-1/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-2/);
+  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-2/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-3/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -212,6 +212,17 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-158-find/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-159-plans/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
+});
+
+test('Batch 6: each plan opens its own modules (Light 30, Starter 37, Elite 82, Growth 111 of 111); trial and unpaid see all; Upgrade opens the plan module', async () => {
+  const m = await import('../public/plan-modules.mjs');
+  assert.deepEqual(m.RANK.map((p) => m.ownerCount(p)), [30, 37, 82, 111]); assert.equal(m.ownerTotal(), 111);
+  assert.equal(m.gateOf({ status: 'trial', plan: 'trial' }), ''); assert.equal(m.gateOf({ status: 'pending', plan: 'none' }), ''); assert.equal(m.gateOf({ status: 'active', plan: 'starter' }), 'starter');
+  assert.equal(m.gateOf({ status: 'active', plan: 'standard' }), '', 'older plan without a base plan: nothing hidden'); assert.equal(m.gateOf({ status: 'active', plan: 'custom-x' }, 'elite'), 'elite');
+  const html = rd('public/index.html'); for (const k of Object.keys(m.ALL_MODULES)) if (!k.includes(' ')) assert.ok(html.includes('id="' + k + '"'), k);
+  const si = rd('public/sign-in.mjs'); assert.match(si, /planModules\.then\(\(m\) => m\.applyPlanModules\(flags\.__planGate \|\| ''\)\)/);
+  assert.match(rd('public/platform.mjs'), /#m=plan-section'\); dispatchEvent\(new PopStateEvent\('popstate'\)\)/);
+  assert.match(rd('.htaccess'), /plan-modules\\\.mjs/);
 });
