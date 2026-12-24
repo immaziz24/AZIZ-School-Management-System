@@ -102,3 +102,46 @@ test('switch-on plan matches the old way for the same records', () => {
 test('guardian phone for the Razorpay window: 10-digit Indian mobiles only', () => {
   assert.equal(fg.phoneOf('+91 98765 43210'), '9876543210'); assert.equal(fg.phoneOf('09876543210'), '9876543210'); assert.equal(fg.phoneOf('+91 00000 58155'), ''); assert.equal(fg.phoneOf(''), '');
 });
+
+test('Batch 3: analytics totals, previous period, last year, categories, weekdays, efficiency and targets', () => {
+  const Y = { id: 'y26', startDate: '2026-04-01', endDate: '2027-03-31' };
+  const payments = [{ id: 'p1', amount: 1000, date: '2026-12-01', method: 'cash' }, { id: 'p2', amount: 500, date: '2026-12-07', method: 'upi' }, { id: 'p3', amount: 300, date: '2026-11-15', method: 'cash' },
+    { id: 'p4', amount: 999, date: '2026-12-02', method: 'cash', voided: true }, { id: 'p5', amount: 200, date: '2025-12-03', method: 'cash' }, { id: 'p6', amount: 700, date: '2026-12-03', method: 'cheque', status: 'pending' }];
+  const allocs = [{ date: '2026-12-01', paise: 100000, category: 'tuition', dueOn: '2026-04-10', billId: 'b1' }, { date: '2026-12-07', paise: 50000, category: 'exam', dueOn: '2026-09-01', billId: 'b2' }];
+  const bills = [{ id: 'b1', dueOn: '2026-04-10', netPaise: 100000 }, { id: 'b2', dueOn: '2026-09-01', netPaise: 100000 }, { id: 'b3', dueOn: '2026-12-10', netPaise: 80000 }];
+  const a = sf.analyticsOf({ payments, refunds: [{ status: 'done', date: '2026-12-05', paise: 10000 }], allocs, bills, from: '2026-12-01', to: '2026-12-24', year: Y, today: '2026-12-24', targets: { '2026-12': 200000 } });
+  assert.equal(a.now.grossPaise, 150000); assert.equal(a.now.refundsPaise, 10000); assert.equal(a.now.netPaise, 140000); assert.equal(a.granularity, 'day'); assert.equal(a.series.length, 24);
+  assert.equal(a.prev.grossPaise, 30000); assert.equal(a.lastYear.grossPaise, 20000); assert.equal(a.vsLastYearPct, 600);
+  assert.deepEqual(a.categories.map((c) => c.category), ['tuition', 'exam']); assert.equal(a.methods.cash, 100000);
+  assert.equal(a.peak.weekdays[1].paise, 100000); // 2026-12-01 is a Tuesday
+  const dec = a.months.find((m) => m.month === '2026-12'); assert.equal(dec.targetPaise, 200000); assert.equal(dec.scheduledPaise, 80000); assert.equal(dec.vsTargetPct, 70); assert.equal(dec.efficiency, Math.round(150000 / 280000 * 1000) / 10);
+  const longer = sf.analyticsOf({ payments, allocs, bills, from: '2026-04-01', to: '2026-12-24', year: Y, today: '2026-12-24' }); assert.equal(longer.granularity, 'month'); assert.equal(longer.series.length, 9);
+});
+
+test('Batch 3: forecast says when there is not enough history, and projects with rates and bands when there is', () => {
+  const Y = { id: 'y26', startDate: '2026-04-01', endDate: '2027-03-31' };
+  const thin = sf.forecastOf({ bills: [{ id: 'b', studentId: 's', dueOn: '2027-01-10', netPaise: 100000, balancePaise: 100000, paidPaise: 0 }], allocs: [], payments: [], today: '2026-04-20', year: Y });
+  assert.equal(thin.assumptions.enough, false); assert.equal(thin.nextMonth.expectedPaise, null); assert.match(thin.assumptions.note, /Not enough history/);
+  // Monthly bills of Rs 1000 for 10 students, 80% paid on time each month, the rest paid the month after.
+  const bills = []; const allocs = []; const payments = [];
+  const months = sf.monthsBetween('2026-04-01', '2027-03-31');
+  for (let s = 0; s < 10; s++) for (const m of months) { const id = s + m; const due = m + '-10'; const onTime = s < 8 && due < '2026-12-24'; const late = s >= 8 && due < '2026-11-01';
+    const paid = onTime || late ? 100000 : 0; bills.push({ id, studentId: 's' + s, dueOn: due, netPaise: 100000, balancePaise: 100000 - paid, paidPaise: paid, writtenOffPaise: 0 });
+    if (paid) { const date = onTime ? m + '-12' : sf.monthsBetween(m + '-01', '2027-12-01')[1] + '-15'; allocs.push({ billId: id, dueOn: due, date, paise: paid }); payments.push({ id: 'p' + id, studentId: 's' + s, amount: 1000, date, method: 'cash' }); } }
+  const f = sf.forecastOf({ bills, allocs, payments, today: '2026-12-24', year: Y, payroll: [{ month: '2026-11', basic: 3000, allowances: 0, deductions: 0 }], expenses: [{ date: '2026-11-05', amount: 1000 }],
+    students: Array.from({ length: 10 }, (_, i) => ({ studentId: 's' + i, classId: 'c1', className: 'Class 1', netPaise: 1200000 })), sim: { increasePct: 10, enrolmentPct: 0 } });
+  assert.equal(f.assumptions.enough, true); assert.ok(f.assumptions.onTimeRate > 0.79 && f.assumptions.onTimeRate <= 1);
+  assert.equal(f.nextMonth.month, '2027-01'); assert.ok(f.nextMonth.expectedPaise > 0 && f.nextMonth.lowPaise <= f.nextMonth.expectedPaise && f.nextMonth.highPaise >= f.nextMonth.expectedPaise);
+  assert.equal(f.quarter.months.length, 3); assert.ok(f.year.projectedPaise > f.year.collectedSoFarPaise); assert.equal(f.assumptions.outflow.totalPaise, 400000);
+  assert.equal(f.nextYear.billedPaise, Math.round(12000000 * 1.1)); assert.equal(f.nextYear.extraFromIncreasePaise, 1200000);
+  assert.ok(f.risks.some((r) => r.key === 'old-dues') && f.risks.every((r) => ['ok', 'watch', 'high'].includes(r.level)));
+});
+
+test('Batch 3: daily report groups by method, person and class; reversed and pending are shown but not counted', () => {
+  const r = sf.reportOf({ kind: 'daily', from: '2026-12-24', to: '2026-12-24', classOfStudent: new Map([['s1', 'c1'], ['s2', 'c2']]), classNames: { c1: 'Class 1', c2: 'Class 2' }, nameOf: (id) => 'Kid ' + id,
+    payments: [{ id: 'a', studentId: 's1', amount: 1000, date: '2026-12-24', method: 'cash', recordedByEmail: 'acc@x' }, { id: 'b', studentId: 's2', amount: 500, date: '2026-12-24', method: 'online', gatewayFeePaise: 1000 },
+      { id: 'c', studentId: 's2', amount: 700, date: '2026-12-24', method: 'cash', voided: true }, { id: 'd', studentId: 's1', amount: 300, date: '2026-12-24', method: 'cheque', status: 'pending' }],
+    refunds: [{ status: 'done', date: '2026-12-24', paise: 20000, studentId: 's1' }] });
+  assert.equal(r.totals.grossPaise, 150000); assert.equal(r.totals.netPaise, 130000); assert.equal(r.totals.pendingPaise, 30000); assert.equal(r.totals.reversedPaise, 70000); assert.equal(r.totals.gatewayFeePaise, 1000);
+  assert.deepEqual(r.byPerson.map((x) => x.key).sort(), ['Online (parent)', 'acc@x']); assert.equal(r.byClass.length, 2); assert.equal(r.rows.length, 4); assert.equal(r.refunds.length, 1);
+});

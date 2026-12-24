@@ -230,6 +230,148 @@ function oldWayBalance({ heads, transportRupees, concessionRupees, paidRupees })
   return { duePaise: due * 100, paidPaise: (Number(paidRupees) || 0) * 100, balancePaise: (due - (Number(paidRupees) || 0)) * 100 };
 }
 
+
+// ================= Batch 3 (pure): analytics, forecasting, report figures =================
+const monthEnd = (c) => { const [y, m] = c.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+const shiftYear = (d, n) => (Number(d.slice(0, 4)) + n) + d.slice(4);
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const weekdayOf = (d) => (new Date(dayNum(d) * 86400000).getUTCDay() + 6) % 7;
+const pctOf = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+const change = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null);
+// One record per rupee-share of a payment that paid a bill (or became advance): from computeLedger's allocations, joined to the bill and the payment.
+function allocationRecords(ledger, payments, meta = {}) {
+  const byBill = new Map(ledger.bills.map((b) => [b.id, b])); const byPay = new Map(payments.map((p) => [p.id || p.receiptNo, p])); const out = [];
+  for (const [pid, a] of Object.entries(ledger.allocations || {})) { const p = byPay.get(pid); if (!p) continue;
+    for (const x of a.items) { const b = byBill.get(x.billId) || {}; out.push({ date: p.date, method: p.method, paise: x.paise, billId: x.billId, category: b.category || 'other', dueOn: b.dueOn || '', ...meta }); }
+    if (a.advancePaise > 0) out.push({ date: p.date, method: p.method, paise: a.advancePaise, billId: '', category: 'advance', dueOn: '', ...meta }); }
+  return out;
+}
+const collectedOf = (payments) => payments.filter((p) => p.voided !== true && !NOT_COLLECTED.includes(p.status));
+// E001 to E015 for one range, with the previous range and the same range last year.
+function analyticsOf({ payments, refunds = [], allocs = [], bills = [], from, to, year, today, targets = {}, categoryNames = {} }) {
+  const pays = collectedOf(payments).map((p) => ({ ...p, paise: paiseOf(p.amount) }));
+  const refs = refunds.filter((r) => r.status === 'done').map((r) => ({ ...r, date: String(r.date || '') }));
+  const len = dayNum(to) - dayNum(from) + 1; const prevTo = addDays(from, -1); const prevFrom = addDays(prevTo, -(len - 1));
+  const tot = (a, b) => { const g = sum(pays.filter((p) => p.date >= a && p.date <= b), (p) => p.paise); const r = sum(refs.filter((x) => x.date >= a && x.date <= b), (x) => x.paise); return { grossPaise: g, refundsPaise: r, netPaise: g - r, count: pays.filter((p) => p.date >= a && p.date <= b).length }; };
+  const now = tot(from, to); const prev = tot(prevFrom, prevTo); const ly = tot(shiftYear(from, -1), shiftYear(to, -1));
+  const byDay = len <= 62; const keyOf = (d) => (byDay ? d : d.slice(0, 7));
+  const keys = []; if (byDay) { for (let d = from; d <= to; d = addDays(d, 1)) keys.push(d); } else keys.push(...monthsBetween(from, to));
+  const series = keys.map((k) => { const a = byDay ? k : (k + '-01' < from ? from : k + '-01'); const b = byDay ? k : (monthEnd(k) > to ? to : monthEnd(k)); return { key: k, from: a, to: b, ...tot(a, b) }; });
+  const inRangeP = pays.filter((p) => p.date >= from && p.date <= to);
+  const methods = {}; for (const p of inRangeP) methods[p.method] = (methods[p.method] || 0) + p.paise;
+  const cats = {}; for (const a of allocs) if (a.date >= from && a.date <= to) cats[a.category] = (cats[a.category] || 0) + a.paise;
+  // Month by month over the academic year: growth, efficiency, target vs actual.
+  const yMonths = monthsBetween(year.startDate, year.endDate).filter((m) => m + '-01' <= today);
+  const live = bills.filter((b) => b.status !== 'cancelled');
+  const months = yMonths.map((m, i) => { const e = monthEnd(m) < today ? monthEnd(m) : today; const t = tot(m + '-01', e);
+    const dueNet = sum(live.filter((b) => b.dueOn <= e), (b) => b.netPaise || 0); const paidDue = sum(allocs.filter((a) => a.date <= e && a.dueOn && a.dueOn <= e), (a) => a.paise);
+    const scheduled = sum(live.filter((b) => String(b.dueOn).slice(0, 7) === m), (b) => b.netPaise || 0);
+    return { month: m, ...t, efficiency: pctOf(paidDue, dueNet), scheduledPaise: scheduled, targetPaise: Number.isInteger(targets[m]) ? targets[m] : null };
+  });
+  months.forEach((x, i) => { x.momPct = i ? change(x.netPaise, months[i - 1].netPaise) : null; x.vsTargetPct = pctOf(x.netPaise, x.targetPaise != null ? x.targetPaise : x.scheduledPaise); });
+  const wk = WEEKDAYS.map((n, i) => ({ day: n, paise: sum(inRangeP.filter((p) => weekdayOf(p.date) === i), (p) => p.paise), count: inRangeP.filter((p) => weekdayOf(p.date) === i).length }));
+  const dates = {}; for (const p of inRangeP) dates[p.date] = (dates[p.date] || 0) + p.paise;
+  const dom = Array.from({ length: 31 }, (_, i) => ({ day: i + 1, paise: sum(inRangeP.filter((p) => Number(p.date.slice(8, 10)) === i + 1), (p) => p.paise) }));
+  return { from, to, prevFrom, prevTo, granularity: byDay ? 'day' : 'month', now, prev, lastYear: ly, vsPrevPct: change(now.netPaise, prev.netPaise), vsLastYearPct: change(now.netPaise, ly.netPaise),
+    series, methods, categories: Object.entries(cats).map(([k, v]) => ({ category: k, name: categoryNames[k] || k, paise: v })).sort((a, b) => b.paise - a.paise), months,
+    peak: { weekdays: wk, topDates: Object.entries(dates).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([date, paise]) => ({ date, paise })), daysOfMonth: dom } };
+}
+
+// Forecasts (L001 to L008). bills: computed bills of the year (balance known); allocs: dated allocation records; payroll/expenses: rupee records.
+// The model is shown with the numbers: on-time rate (share of a month's dues paid by the end of the next month) and late recovery (share of overdue money paid each month).
+function forecastOf({ bills, allocs, payments, refunds = [], today, year, payroll = [], expenses = [], students = [], targets = {}, sim = {} }) {
+  const live = bills.filter((b) => b.status !== 'cancelled'); const cur = today.slice(0, 7);
+  const past = monthsBetween(year.startDate, year.endDate).filter((m) => m < cur);
+  const onTime = []; const late = [];
+  for (const m of past) {
+    const due = live.filter((b) => b.dueOn.slice(0, 7) === m); const net = sum(due, (b) => b.netPaise - (b.writtenOffPaise || 0));
+    const next = monthsBetween(m + '-01', addDays(monthEnd(m), 32))[1]; const limit = monthEnd(next);
+    if (net > 0 && limit < today) { const ids = new Set(due.map((b) => b.id)); onTime.push({ month: m, rate: sum(allocs.filter((a) => ids.has(a.billId) && a.date <= limit), (a) => a.paise) / net }); }
+    const start = m + '-01'; const end = monthEnd(m);
+    const owedAtStart = sum(live.filter((b) => b.dueOn < start), (b) => b.netPaise - (b.writtenOffPaise || 0)) - sum(allocs.filter((a) => a.dueOn && a.dueOn < start && a.date < start), (a) => a.paise);
+    if (owedAtStart > 0) late.push({ month: m, rate: sum(allocs.filter((a) => a.dueOn && a.dueOn < start && a.date >= start && a.date <= end), (a) => a.paise) / owedAtStart });
+  }
+  const avg = (l) => (l.length ? l.reduce((s, x) => s + x.rate, 0) / l.length : null); const clamp = (v) => Math.max(0, Math.min(1, v));
+  const rOn = avg(onTime); const rLate = avg(late); const enough = onTime.length >= 2 && late.length >= 1;
+  const band = (l, r) => (l.length >= 2 ? [Math.min(...l.map((x) => x.rate)), Math.max(...l.map((x) => x.rate))] : [r * 0.8, Math.min(1, r * 1.2)]);
+  const ON = enough ? clamp(rOn) : null; const LATE = enough ? clamp(rLate) : null;
+  const future = monthsBetween(cur + '-01', year.endDate);
+  let stock = sum(live.filter((b) => b.dueOn < today), (b) => b.balancePaise); let lo = stock; let hi = stock;
+  const [onLo, onHi] = enough ? band(onTime, ON) : [0, 0]; const [lateLo, lateHi] = enough ? band(late, LATE) : [0, 0];
+  const outflow = monthlyOutflow(payroll, expenses, today);
+  let cum = 0;
+  const months = future.map((m) => {
+    const dueOpen = sum(live.filter((b) => b.dueOn.slice(0, 7) === m && b.dueOn >= today), (b) => b.balancePaise);
+    const target = Number.isInteger(targets[m]) ? targets[m] : sum(live.filter((b) => b.dueOn.slice(0, 7) === m), (b) => b.netPaise);
+    if (!enough) return { month: m, duePaise: dueOpen, targetPaise: target, expectedPaise: null, lowPaise: null, highPaise: null, outflowPaise: outflow.totalPaise, netPaise: null, cumulativePaise: null, shortfallPaise: null };
+    const exp = Math.round(dueOpen * ON + stock * LATE); const low = Math.round(dueOpen * Math.min(onLo, onHi) + lo * Math.min(lateLo, lateHi)); const high = Math.round(dueOpen * Math.max(onLo, onHi) + hi * Math.max(lateLo, lateHi));
+    stock = Math.round(stock * (1 - LATE) + dueOpen * (1 - ON)); lo = Math.round(lo * (1 - Math.min(lateLo, lateHi)) + dueOpen * (1 - Math.min(onLo, onHi))); hi = Math.round(hi * (1 - Math.max(lateLo, lateHi)) + dueOpen * (1 - Math.max(onLo, onHi)));
+    const net = outflow.totalPaise === null ? null : exp - outflow.totalPaise; cum = net === null ? null : (cum || 0) + net;
+    return { month: m, duePaise: dueOpen, targetPaise: target, expectedPaise: exp, lowPaise: Math.min(low, exp), highPaise: Math.max(high, exp), outflowPaise: outflow.totalPaise, netPaise: net, cumulativePaise: cum, shortfallPaise: Math.max(0, target - exp) };
+  });
+  const collectedSoFar = sum(collectedOf(payments).filter((p) => p.date >= year.startDate && p.date <= today), (p) => paiseOf(p.amount)) - sum(refunds.filter((r) => r.status === 'done' && String(r.date || '') >= year.startDate), (r) => r.paise);
+  const pick = (n) => months.slice(0, n); const add = (l, k) => (l.some((x) => x[k] === null) ? null : sum(l, (x) => x[k]));
+  const nextIdx = months.findIndex((x) => x.month > cur); const nextMonth = nextIdx >= 0 ? months[nextIdx] : null; const quarter = nextIdx >= 0 ? months.slice(nextIdx, nextIdx + 3) : [];
+  const yearOut = { collectedSoFarPaise: collectedSoFar, expectedRestPaise: add(months, 'expectedPaise'), lowPaise: enough ? collectedSoFar + sum(months, (x) => x.lowPaise) : null, highPaise: enough ? collectedSoFar + sum(months, (x) => x.highPaise) : null,
+    billedPaise: sum(live, (b) => b.netPaise), endOutstandingPaise: enough ? stock : null };
+  yearOut.projectedPaise = yearOut.expectedRestPaise === null ? null : collectedSoFar + yearOut.expectedRestPaise;
+  // L006 and L007: next year by class from today's students and this year's bills per student; the simulator adds a fee increase and an enrolment change.
+  const inc = Math.max(-50, Math.min(100, Number(sim.increasePct) || 0)); const enr = Math.max(-50, Math.min(100, Number(sim.enrolmentPct) || 0));
+  const effAll = pctOf(sum(live, (b) => b.paidPaise), sum(live.filter((b) => b.dueOn <= today), (b) => b.netPaise));
+  const byClass = {}; for (const s of students) { const c = byClass[s.classId] || (byClass[s.classId] = { classId: s.classId, name: s.className || s.classId, students: 0, billedPaise: 0 }); c.students += 1; c.billedPaise += s.netPaise || 0; }
+  const classes = Object.values(byClass).map((c) => { const per = c.students ? c.billedPaise / c.students : 0; const nextStudents = Math.round(c.students * (1 + enr / 100)); const nextBilled = Math.round(nextStudents * per * (1 + inc / 100));
+    return { ...c, perStudentPaise: Math.round(per), nextStudents, nextBilledPaise: nextBilled, nextCollectedPaise: effAll === null ? null : Math.round(nextBilled * Math.min(100, effAll) / 100) }; }).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true }));
+  const nextYear = { increasePct: inc, enrolmentPct: enr, efficiencyPct: effAll, students: sum(classes, (c) => c.nextStudents), billedPaise: sum(classes, (c) => c.nextBilledPaise), thisYearBilledPaise: sum(classes, (c) => c.billedPaise),
+    collectedPaise: effAll === null ? null : sum(classes, (c) => c.nextCollectedPaise || 0), extraFromIncreasePaise: Math.round(sum(classes, (c) => c.nextStudents * c.perStudentPaise) * inc / 100), classes };
+  return { assumptions: { enough, onTimeRate: ON, lateRecoveryRate: LATE, onTimeMonths: onTime.length, lateMonths: late.length, bands: enough ? { onTime: [onLo, onHi], late: [lateLo, lateHi] } : null,
+    outflow, note: enough ? 'Expected = dues of the month x on-time rate + overdue money x monthly late recovery. Low and high use the worst and best months seen. A projection, not a promise.'
+      : 'Not enough history yet: forecasts need at least two finished months of dues and payments. Until then only the dues on the calendar are shown.' },
+    months, nextMonth, quarter: { months: quarter, expectedPaise: add(quarter, 'expectedPaise'), duePaise: sum(quarter, (x) => x.duePaise), shortfallPaise: add(quarter, 'shortfallPaise') }, year: yearOut, nextYear,
+    risks: risksOf({ bills: live, payments, today, onTime, months }) };
+}
+// Average monthly money going out: net salaries and expenses of the last three months that have records (unknown when there are none).
+function monthlyOutflow(payroll, expenses, today) {
+  const cur = today.slice(0, 7); const pm = [...new Set(payroll.map((p) => p.month).filter((m) => m && m < cur))].sort().slice(-3);
+  const em = [...new Set(expenses.map((e) => String(e.date || '').slice(0, 7)).filter((m) => m && m < cur))].sort().slice(-3);
+  const sal = pm.length ? Math.round(sum(payroll.filter((p) => pm.includes(p.month)), (p) => ((Number(p.basic) || 0) + (Number(p.allowances) || 0) - (Number(p.deductions) || 0)) * 100) / pm.length) : null;
+  const exp = em.length ? Math.round(sum(expenses.filter((e) => em.includes(String(e.date).slice(0, 7))), (e) => (Number(e.amount) || 0) * 100) / em.length) : null;
+  return { salariesPaise: sal, expensesPaise: exp, totalPaise: sal === null && exp === null ? null : (sal || 0) + (exp || 0), salaryMonths: pm, expenseMonths: em };
+}
+// L008: warning signs, each with a level and the plain reason.
+function risksOf({ bills, payments, today, onTime, months }) {
+  const out = []; const owed = sum(bills, (b) => b.balancePaise);
+  const old = sum(bills.filter((b) => b.balancePaise > 0 && dayNum(today) - dayNum(b.dueOn) > 60), (b) => b.balancePaise); const oldPct = pctOf(old, owed);
+  out.push({ key: 'old-dues', label: 'Dues more than 60 days late', value: old, pct: oldPct, level: oldPct === null ? 'ok' : oldPct > 40 ? 'high' : oldPct > 20 ? 'watch' : 'ok', note: oldPct === null ? 'Nothing is owed.' : oldPct + '% of all money owed is more than 60 days late.' });
+  const perStudent = {}; for (const b of bills) perStudent[b.studentId] = (perStudent[b.studentId] || 0) + b.balancePaise;
+  const top = Object.values(perStudent).sort((a, b) => b - a).slice(0, 10); const topPct = pctOf(sum(top), owed);
+  out.push({ key: 'concentration', label: 'Top 10 debtors', value: sum(top), pct: topPct, level: topPct !== null && topPct > 50 && Object.keys(perStudent).length > 20 ? 'watch' : 'ok', note: topPct === null ? 'Nothing is owed.' : 'The 10 largest balances are ' + topPct + '% of the money owed.' });
+  if (onTime.length >= 2) { const a = onTime[onTime.length - 1].rate; const b = onTime[Math.max(0, onTime.length - 3)].rate; const drop = Math.round((b - a) * 1000) / 10;
+    out.push({ key: 'trend', label: 'On-time payment trend', value: Math.round(a * 1000) / 10, pct: null, level: drop > 15 ? 'high' : drop > 5 ? 'watch' : 'ok', note: drop > 0 ? 'On-time payment fell by ' + drop + ' points against two months earlier.' : 'On-time payment is steady or better.' }); }
+  const bounced = payments.filter((p) => p.status === 'bounced' && dayNum(today) - dayNum(p.date) <= 90).length;
+  out.push({ key: 'bounced', label: 'Bounced cheques (90 days)', value: bounced, pct: null, level: bounced >= 3 ? 'high' : bounced ? 'watch' : 'ok', note: bounced ? bounced + ' cheque(s) bounced in the last 90 days.' : 'No bounced cheques.' });
+  const nm = months.find((m) => m.expectedPaise !== null && m.targetPaise > 0); if (nm) { const gap = pctOf(nm.shortfallPaise, nm.targetPaise);
+    out.push({ key: 'shortfall', label: 'Expected shortfall ' + nm.month, value: nm.shortfallPaise, pct: gap, level: gap > 30 ? 'high' : gap > 10 ? 'watch' : 'ok', note: 'Expected to collect ' + (100 - gap) + '% of the target this month.' }); }
+  const paidStudents = new Set(collectedOf(payments).map((p) => p.studentId)); const billedStudents = new Set(bills.filter((b) => b.netPaise > 0 && b.dueOn <= today).map((b) => b.studentId));
+  const never = [...billedStudents].filter((s) => !paidStudents.has(s)).length;
+  out.push({ key: 'never-paid', label: 'Billed but never paid this year', value: never, pct: pctOf(never, billedStudents.size), level: pctOf(never, billedStudents.size) > 25 ? 'high' : never ? 'watch' : 'ok', note: never + ' of ' + billedStudents.size + ' billed students have not paid anything yet.' });
+  return out;
+}
+// Report figures (M001, M002, M005): what one day, month or year collected, by method, by person, by class and by fee category.
+function reportOf({ kind, payments, refunds = [], allocs = [], classOfStudent = new Map(), nameOf = () => '', from, to, categoryNames = {}, classNames = {} }) {
+  const pays = payments.filter((p) => p.date >= from && p.date <= to).map((p) => ({ ...p, paise: paiseOf(p.amount) }));
+  const good = collectedOf(pays); const refs = refunds.filter((r) => r.status === 'done' && String(r.date || '') >= from && String(r.date || '') <= to);
+  const group = (list, f) => { const m = {}; for (const p of list) { const k = f(p); m[k] = m[k] || { key: k, paise: 0, count: 0 }; m[k].paise += p.paise; m[k].count += 1; } return Object.values(m).sort((a, b) => b.paise - a.paise); };
+  const cats = {}; for (const a of allocs) if (a.date >= from && a.date <= to) cats[a.category] = (cats[a.category] || 0) + a.paise;
+  return { kind, from, to, totals: { grossPaise: sum(good, (p) => p.paise), refundsPaise: sum(refs, (r) => r.paise), netPaise: sum(good, (p) => p.paise) - sum(refs, (r) => r.paise), count: good.length,
+      pendingPaise: sum(pays.filter((p) => p.status === 'pending'), (p) => p.paise), reversedPaise: sum(pays.filter((p) => p.voided === true), (p) => p.paise), gatewayFeePaise: sum(good, (p) => p.gatewayFeePaise || 0), gatewayTaxPaise: sum(good, (p) => p.gatewayTaxPaise || 0) },
+    byMethod: group(good, (p) => p.method), byPerson: group(good, (p) => p.recordedByEmail || (p.method === 'online' ? 'Online (parent)' : 'Old fee form')),
+    byClass: group(good, (p) => classNames[classOfStudent.get(p.studentId)] || classOfStudent.get(p.studentId) || 'No class'), byDay: group(good, (p) => p.date).sort((a, b) => (a.key < b.key ? -1 : 1)),
+    byCategory: Object.entries(cats).map(([k, v]) => ({ key: categoryNames[k] || k, paise: v })).sort((a, b) => b.paise - a.paise),
+    rows: pays.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.finReceiptNo || a.receiptNo) < String(b.finReceiptNo || b.receiptNo) ? -1 : 1)).map((p) => ({ date: p.date, receiptNo: p.finReceiptNo || p.receiptNo, student: nameOf(p.studentId), className: classNames[classOfStudent.get(p.studentId)] || '',
+      method: p.method, paise: p.paise, status: p.voided === true ? 'reversed' : p.status || 'posted', ref: (p.details || {}).utr || (p.details || {}).chequeNo || p.gatewayPaymentId || '', by: p.recordedByEmail || '' })),
+    refunds: refs.map((r) => ({ date: r.date, creditNoteNo: r.creditNoteNo || '', receiptNo: r.receiptNo, student: nameOf(r.studentId), paise: r.paise, reason: r.reason })) };
+}
+
 function makeSchoolFinance(deps) {
   const { db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern } = deps;
   const fail = (code, msg) => new HttpsError(code, msg);
@@ -921,11 +1063,76 @@ function makeSchoolFinance(deps) {
       settlements: rows, totals: { grossPaise, refundsPaise: refunded, feesPaise, taxPaise, netExpectedPaise: grossPaise - refunded - feesPaise, settledPaise: sum(rows, (r) => r.amountPaise), unsettledCount: unsettled.length, unsettledPaise: sum(unsettled, (u) => u.paise) }, unsettled: unsettled.slice(0, 200) };
   }
 
+
+  // ================= Batch 3: analytics, forecasts, reports =================
+  // Everything one academic year needs, read in a few queries and computed in memory (each student's ledger gives the dated allocations).
+  async function yearData(schoolId, year) {
+    const [bills, pays, concs, adjs, wos, refs, studs] = await Promise.all([C(schoolId, 'finBills').where('yearId', '==', year.id).get(), C(schoolId, 'payments').where('yearId', '==', year.id).get(), C(schoolId, 'concessions').get(),
+      C(schoolId, 'finAdjust').where('yearId', '==', year.id).get(), C(schoolId, 'finWriteoffs').where('yearId', '==', year.id).get().catch(() => ({ docs: [] })), C(schoolId, 'finRefunds').where('yearId', '==', year.id).get(), C(schoolId, 'finStudents').where('yearId', '==', year.id).get()]);
+    const years = await yearsOf(schoolId); const today = todayIST();
+    const group = (docs, f) => { const m = new Map(); for (const d of docs) { const v = { id: d.id, ...d.data() }; const k = f(v); if (!m.has(k)) m.set(k, []); m.get(k).push(v); } return m; };
+    const B = group(bills.docs, (v) => v.studentId); const P = group(pays.docs, (v) => v.studentId); const A = group(adjs.docs, (v) => v.studentId); const W = group(wos.docs, (v) => v.studentId); const R = group(refs.docs, (v) => v.studentId);
+    const Cn = group(concs.docs.filter((d) => { const c = d.data(); return c.yearId ? c.yearId === year.id : ((yearForDate(years, String(c.givenOn || '')) || activeYear(years) || {}).id === year.id); }), (v) => v.studentId);
+    const students = studs.docs.map((d) => d.data()); const classOf = new Map(students.map((s) => [s.studentId, s.classId])); const sectionOf = new Map(students.map((s) => [s.studentId, s.sectionId]));
+    const allBills = []; const allocs = [];
+    for (const sid of new Set([...B.keys(), ...P.keys()])) {
+      const payments = (P.get(sid) || []).map((p) => ({ ...p, amountPaise: paiseOf(p.amount) }));
+      const led = computeLedger({ bills: B.get(sid) || [], concessions: (Cn.get(sid) || []).map((c) => ({ amountPaise: paiseOf(c.amount) })), adjustments: A.get(sid) || [], writeOffs: W.get(sid) || [], payments, refunds: (R.get(sid) || []).filter((r) => r.status === 'done'), today });
+      allBills.push(...led.bills); allocs.push(...allocationRecords(led, payments, { studentId: sid, classId: classOf.get(sid) || '', sectionId: sectionOf.get(sid) || '' }));
+    }
+    return { year, today, students, classOf, bills: allBills, allocs, payments: pays.docs.map((d) => ({ id: d.id, ...d.data() })), refunds: refs.docs.map((d) => ({ id: d.id, ...d.data() })) };
+  }
+  // Payments of any year in a date range (for cash-basis figures that cross years), with the class each student is in this year.
+  async function paymentsBetween(schoolId, from, to) { const q = await C(schoolId, 'payments').where('date', '>=', from).get(); return q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.date <= to); }
+  const filterBy = (list, d, classOf) => list.filter((x) => (!d.classId || classOf.get(x.studentId) === d.classId) && (!d.method || x.method === d.method));
+  async function analytics(ctx, d) {
+    await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const from = DATE.test(String(d.from || '')) ? d.from : year.startDate; const to = DATE.test(String(d.to || '')) ? d.to : (year.endDate < today ? year.endDate : today);
+    if (from > to) throw fail('invalid-argument', 'The start date is after the end date.'); if (dayNum(to) - dayNum(from) > 800) throw fail('invalid-argument', 'Choose up to two years at a time.');
+    const yd = await yearData(ctx.schoolId, year); const s = await settingsOf(ctx.schoolId);
+    const len = dayNum(to) - dayNum(from) + 1; const a1 = addDays(from, -len); const a2 = shiftYear(from, -1);
+    const pays = filterBy(await paymentsBetween(ctx.schoolId, a1 < a2 ? a1 : a2, to), d, yd.classOf);
+    const refs = (await C(ctx.schoolId, 'finRefunds').where('status', '==', 'done').get()).docs.map((x) => x.data()).filter((r) => (!d.classId || yd.classOf.get(r.studentId) === d.classId));
+    const allocs = yd.allocs.filter((a) => (!d.classId || a.classId === d.classId) && (!d.method || a.method === d.method) && (!d.category || a.category === d.category));
+    const bills = yd.bills.filter((b) => (!d.classId || yd.classOf.get(b.studentId) === d.classId) && (!d.category || b.category === d.category));
+    const out = analyticsOf({ payments: pays, refunds: refs, allocs, bills, from, to, year, today, targets: s.targets || {}, categoryNames: { ...CATEGORY_NAMES, advance: 'Advance' } });
+    return { ...out, year: { id: year.id, label: year.label || year.id, startDate: year.startDate, endDate: year.endDate }, today, refreshedAt: new Date().toISOString() };
+  }
+  async function forecast(ctx, d) {
+    await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const [yd, s, payroll, expenses, nm] = await Promise.all([yearData(ctx.schoolId, year), settingsOf(ctx.schoolId), C(ctx.schoolId, 'payroll').get().catch(() => ({ docs: [] })), C(ctx.schoolId, 'expenses').get().catch(() => ({ docs: [] })), names(ctx.schoolId)]);
+    const students = yd.students.map((x) => ({ ...x, className: nm.classes[x.classId] || x.classId }));
+    const out = forecastOf({ bills: yd.bills, allocs: yd.allocs, payments: yd.payments, refunds: yd.refunds, today, year, payroll: payroll.docs.map((x) => x.data()), expenses: expenses.docs.map((x) => x.data()), students, targets: s.targets || {}, sim: d.sim || {} });
+    return { ...out, year: { id: year.id, label: year.label || year.id, startDate: year.startDate, endDate: year.endDate }, today, refreshedAt: new Date().toISOString() };
+  }
+  // Monthly collection targets (E014): the owner's own numbers; empty months use the dues on the calendar.
+  async function targetsSave(ctx, d) {
+    const list = d.targets && typeof d.targets === 'object' ? d.targets : {}; const out = {};
+    for (const [m, v] of Object.entries(list)) { if (!/^\d{4}-\d{2}$/.test(m)) continue; if (v === '' || v === null) continue; const p = rupeeToPaise(v); if (p === null) throw fail('invalid-argument', 'Targets must be whole rupees.'); out[m] = p; }
+    await S(ctx.schoolId, 'finSettings/main').update({ targets: out });
+    await audit(ctx.schoolId, ctx.uid, 'finance-targets', { months: Object.keys(out).length }); return { saved: Object.keys(out).length };
+  }
+  async function report(ctx, d) {
+    await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const today = todayIST(); const kind = ['daily', 'monthly', 'annual', 'methods'].includes(d.kind) ? d.kind : 'daily';
+    let from; let to; let year;
+    if (kind === 'daily') { from = DATE.test(String(d.date || '')) ? d.date : today; to = from; year = yearForDate(years, from) || pickYear(years, d.yearId); }
+    else if (kind === 'monthly') { const m = /^\d{4}-\d{2}$/.test(String(d.month || '')) ? d.month : today.slice(0, 7); from = m + '-01'; to = monthEnd(m); year = yearForDate(years, from) || pickYear(years, d.yearId); }
+    else if (kind === 'annual') { year = pickYear(years, d.yearId); from = year.startDate; to = year.endDate; }
+    else { year = pickYear(years, d.yearId); from = DATE.test(String(d.from || '')) ? d.from : year.startDate; to = DATE.test(String(d.to || '')) ? d.to : today; }
+    const [yd, nm, br, refs] = await Promise.all([yearData(ctx.schoolId, year), names(ctx.schoolId), brandOf(ctx.schoolId), C(ctx.schoolId, 'finRefunds').where('status', '==', 'done').get()]);
+    const pays = await paymentsBetween(ctx.schoolId, from, to);
+    const out = reportOf({ kind, payments: pays, refunds: refs.docs.map((x) => x.data()), allocs: yd.allocs, classOfStudent: yd.classOf, nameOf: (id) => String((nm.students.get(id) || {}).name || id), from, to, categoryNames: { ...CATEGORY_NAMES, advance: 'Advance' }, classNames: nm.classes });
+    if (kind === 'annual') { const st = yd.students; out.year = { label: year.label || year.id, billedPaise: sum(st, (x) => x.netPaise), collectedPaise: sum(st, (x) => x.paidPaise), outstandingPaise: sum(st, (x) => x.balancePaise), overduePaise: sum(st, (x) => x.overduePaise), students: st.length };
+      out.byMonth = monthsBetween(from, to).map((m) => ({ key: m, paise: sum(collectedOf(pays).filter((p) => p.date.slice(0, 7) === m), (p) => paiseOf(p.amount)) })); }
+    return { ...out, brand: br.brand, logo: br.logo, yearLabel: year.label || year.id, generatedAt: new Date().toISOString() };
+  }
+
   const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], students: [students, false],
     student: [student, false], classes: [classes, false], structures: [structures, false], structureSave: [structureSave, true], structureApply: [structureApply, true], structureCopy: [structureCopy, true],
     structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, true],
     recordPayment: [recordPayment, false], receipt: [receipt, false], chequeStatus: [chequeStatus, false], reversePayment: [reversePayment, false], refundRequest: [refundRequest, false], refundDecide: [refundDecide, false],
-    refunds: [refunds, false], transactions: [transactions, false], gatewaySync: [gatewaySync, false], gatewayHealth: [gatewayHealth, false], settlements: [settlements, false] };
+    refunds: [refunds, false], transactions: [transactions, false], gatewaySync: [gatewaySync, false], gatewayHealth: [gatewayHealth, false], settlements: [settlements, false],
+    analytics: [analytics, false], forecast: [forecast, false], targetsSave: [targetsSave, true], report: [report, false] };
   async function handle(request) {
     const d = request.data || {}; const a = ACTIONS[String(d.action || '')]; if (!a) throw fail('invalid-argument', 'Unknown action.');
     const ctx = await member(request, a[1]); return a[0](ctx, d);
@@ -942,4 +1149,4 @@ function headToInput(h) {
   return x;
 }
 
-module.exports = { CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
+module.exports = { analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };

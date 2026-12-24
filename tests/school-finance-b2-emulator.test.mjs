@@ -116,4 +116,16 @@ run('Batch 2: record, duplicates, cheques, reversal, refunds, receipts, verify, 
   // Overview A015 shows the refunds; credit note numbering continued.
   const ov = await call('owner1', 'overview', { yearId: 'y26' }); assert.equal(ov.kpi.A015, 30000 + 40000 + 10000);
   const refs = await call('owner1', 'refunds'); assert.equal(refs.rows.filter((r) => r.creditNoteNo).length, 3);
+  // Batch 3: analytics (E), targets, forecast (L), reports (M) on the same school.
+  await assert.rejects(call('acc1', 'targetsSave', { targets: { '2026-12': 5000 } }), /Only the school owner/);
+  await call('owner1', 'targetsSave', { targets: { '2026-12': 20000, '2027-01': '' } });
+  const an = await call('pri1', 'analytics', { yearId: 'y26', from: '2026-12-01', to: '2026-12-24' });
+  assert.equal(an.granularity, 'day'); assert.ok(an.now.grossPaise > 0); assert.ok(an.categories.length >= 1); assert.equal(an.months.find((m) => m.month === '2026-12').targetPaise, 2000000);
+  const anUpi = await call('pri1', 'analytics', { yearId: 'y26', from: '2026-12-01', to: '2026-12-24', method: 'upi' }); assert.equal(anUpi.now.grossPaise, 100000);
+  const fc = await call('pri1', 'forecast', { yearId: 'y26', sim: { increasePct: 8 } }); assert.equal(fc.assumptions.enough, false); assert.ok(fc.months.length >= 3); assert.equal(fc.nextYear.increasePct, 8); assert.ok(fc.risks.length >= 4);
+  const day = await call('acc1', 'report', { kind: 'daily', date: '2026-12-24' }); assert.ok(day.rows.length >= 3); assert.equal(day.brand.name, 'Test School');
+  assert.ok(day.byPerson.some((x) => x.key === 'acc1@x.in'));
+  const mon = await call('acc1', 'report', { kind: 'monthly', month: '2026-12' }); assert.ok(mon.totals.grossPaise >= day.totals.grossPaise); assert.ok(mon.byCategory.length >= 1);
+  const ann = await call('acc1', 'report', { kind: 'annual', yearId: 'y26' }); assert.equal(ann.byMonth.length, 12); assert.equal(ann.year.students, 3);
+  const meth = await call('acc1', 'report', { kind: 'methods', from: '2026-12-01', to: '2026-12-24' }); assert.ok(meth.byMethod.length >= 4); assert.equal(meth.totals.gatewayFeePaise, 2600);
 });
