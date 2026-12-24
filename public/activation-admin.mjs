@@ -17,7 +17,7 @@ const dateOf = (ms) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'nu
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 export async function activationCard({ h, toast, schoolId, refresh }) {
-  let board = null; try { board = (await import('./plan-board.mjs?v=pb1-2')).planBoard; } catch { board = null; }
+  let board = null; try { board = (await import('./plan-board.mjs?v=pb1-3')).planBoard; } catch { board = null; }
   const card = h('div', { class: 'card', id: 'activation-card' }, h('h3', {}, 'Activation, price and payment'), h('p', { class: 'muted' }, 'Loading.'));
   let data;
   const load = async () => { try { data = await call({ action: 'get', schoolId }); draw(); } catch (e) { card.replaceChildren(h('h3', {}, 'Activation, price and payment'), h('p', { class: 'muted' }, failText(e))); } };

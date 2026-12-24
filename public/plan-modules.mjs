@@ -22,18 +22,20 @@ export const OWNER_MODULES = {
   fees: L, defaulters: L, concessions: L, finance: L, feereminders: E, reports: E, scholarships: G, scholarshipapps: G, expenses: G, budgets: G, purchaseorders: G,
   ledger: G, sales: G, workflowrules: G,
   // Staff
-  people: L, staffdir: L, 'staff-profiles': L, 'teacher assignment': L, 'staff directory': L, 'staff-attendance': L, staffdocs: E, checkins: E, 'qr-screen': E,
-  disputes: E, hours: E, 'leave-review': E, payroll: E, 'bulk-cards': E, payslip: E, workload: E, appraisals: G, trainings: G,
+  staffdir: L, departments: E, 'staff-profiles': L, 'teacher assignment': L, 'staff directory': L, 'staff-attendance': L, staffdocs: E, checkins: E, 'qr-screen': E,
+  disputes: E, hours: E, 'leave-review': E, payroll: E, 'bulk-cards': E, payslip: E, workload: E, appraisals: G, trainings: G, 'biometric-import': G,
   // Transport and campus
-  storage: L, routes: E, riders: E, vehicles: E, activities: E, members: E, tickets: E, inventory: G, assets: G, vendors: G, lostfound: G,
+  storage: L, 'bus-tracking': G, routes: E, riders: E, vehicles: E, activities: E, members: E, tickets: E, inventory: G, assets: G, vendors: G, lostfound: G,
   // Parents and website
   website: L, siteextras: E, ptm: E, eventregs: E, consents: E, complaints: E, minutes: E,
   // Settings and data
-  'school profile': L, prefs: L, 'principal-access': L, backup: L, 'plan-section': L, 'invite-accept': L, 'audit-log': S,
+  'school profile': L, prefs: L, 'principal-access': L, backup: L, 'audit-log': S, 'plan-section': L, people: L,
 };
+// The invitation screen (not an owner module) stays open on every plan.
+export const ALWAYS = { 'invite-accept': L };
 // Teacher screens.
 export const TEACHER_MODULES = {
-  'attendance-mark': L, 'exam-marks': L, 'my-attendance': L, 'teacher-notices': L, 'teacher-homework': S, 'teacher-materials': S, 'teacher-assessments': E,
+  'my assignment': L, 'attendance-mark': L, 'exam-marks': L, 'my-attendance': L, 'teacher-notices': L, 'teacher-live': G, 'teacher-homework': S, 'teacher-materials': S, 'teacher-assessments': E,
   'teacher-submissions': E, 'teacher-lessons': E, 'teacher-studentleave': E, checkin: E, dispute: E, 'leave-request': E, 'teacher-requests': E, 'my-pay': E,
   'teacher-timetable': E, 'teacher-cover': E, 'teacher-calendar': E,
 };
@@ -43,7 +45,7 @@ export const PORTAL_MODULES = {
   'portal-profile': S, 'portal-idcard': S, 'portal-life': S, 'portal-submit': E, 'portal-assessments': E, 'portal-tests': E, 'portal-timetable': E, 'portal-push': E,
   'portal-calendar': E, 'portal-ptm': E, 'portal-events': E, 'portal-consents': E, 'portal-messages': E, 'portal-leave': E, 'portal-ebooks': G, 'portal-pickup': G,
 };
-export const ALL_MODULES = { ...OWNER_MODULES, ...TEACHER_MODULES, ...PORTAL_MODULES };
+export const ALL_MODULES = { ...OWNER_MODULES, ...TEACHER_MODULES, ...PORTAL_MODULES, ...ALWAYS };
 
 export const inPlan = (tier, plan) => RANK.indexOf(tier) <= RANK.indexOf(plan);
 // How many owner modules a plan opens (shown on the plan cards).
@@ -56,17 +58,18 @@ export function gateOf(billing, basedOn = '') {
   if (RANK.includes(b.plan)) return b.plan;
   return RANK.includes(basedOn) ? basedOn : '';
 }
-// Hide (data-off) every module not in the plan, show the others again. Sections are found by id, or by their heading for the keys with a space.
+// Batch 7: every module stays on the screen; the ones outside the plan get data-plan-lock="<plan that opens it>" and ui.mjs shows them
+// locked (dimmed, with a lock and the plan name; opening one shows the upgrade note). Sections are found by id, or by heading for keys with a space.
 export function applyPlanModules(plan, root = document) {
   const sections = [...root.querySelectorAll('section')];
   const byTitle = (key) => sections.filter((s) => (s.querySelector('h1,h2,h3')?.textContent || '').trim().toLowerCase() === key);
-  let hidden = 0;
+  let locked = 0;
   for (const [key, tier] of Object.entries(ALL_MODULES)) {
     const found = key.includes(' ') ? byTitle(key) : [root.getElementById ? root.getElementById(key) : root.querySelector('#' + key)].filter(Boolean);
     for (const s of found) {
-      if (plan && !inPlan(tier, plan)) { s.setAttribute('data-plan-off', tier); s.setAttribute('data-off', ''); hidden++; }
-      else if (s.hasAttribute('data-plan-off')) { s.removeAttribute('data-plan-off'); s.removeAttribute('data-off'); }
+      if (plan && !inPlan(tier, plan)) { if (s.getAttribute('data-plan-lock') !== tier) s.setAttribute('data-plan-lock', tier); locked++; }
+      else if (s.hasAttribute('data-plan-lock')) s.removeAttribute('data-plan-lock');
     }
   }
-  return hidden;
+  return locked;
 }
