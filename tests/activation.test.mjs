@@ -212,7 +212,7 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-161-ws/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-162-inv/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
 
@@ -278,4 +278,9 @@ run('on the emulator (Batch 9): a TCH ID that came with a tuition account is fou
   const p = await api.lookupPreview('TCHQ63BMHPHM'); assert.equal(p.fullName, 'Munna Aziz'); assert.equal(p.profilePending, true); assert.equal(p.auid, 'TCHQ63BMHPHM');
   await db.doc('teacherProfiles/tu1').set({ auid: 'TCHQ63BMHPHM', fullName: 'Munna A', visibility: {} });
   assert.equal((await api.lookupPreview('TCHQ63BMHPHM')).fullName, 'Munna A', 'the teacher profile wins once it exists');
+});
+
+test('Batch 9: the school can invite the teacher it found, and sees the invitations it sent', () => {
+  const a = rd('public/auid-card.mjs'); assert.match(a, /fn\('schoolTeacherInvite'\)\(\{ schoolId, \.\.\.d \}\)/); assert.match(a, /fn\('schoolInviteList'\)/); assert.match(a, /'Send invitation'/); assert.doesNotMatch(a, /innerHTML/);
+  assert.match(rd('public/sign-in.mjs'), /auid-card\.mjs\?v=auid-4-inv/);
 });
