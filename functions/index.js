@@ -9067,6 +9067,15 @@ exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (requ
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
 exports.teacherCertificateRemove = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.certRemove(request));
+// Batch 10: free teacher verification. See teacher-verify.js.
+const teacherVerifyApi = require('./teacher-verify').makeTeacherVerify({ db, bucket: () => getStorage().bucket(), HttpsError, requirePlatformAdmin,
+  audit: (uid, email, action, schoolId, detail) => db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email || '', action, schoolId: schoolId || '', reason: '', detail: JSON.stringify(detail || {}).slice(0, 1500), at: Timestamp.now() }),
+  takeRate: async (uid) => { try { return (await gate.takeRate('user:' + uid, 'teacher-cert')).ok; } catch { return false; } } });
+exports.teacherVerifyStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherVerifyApi.status(request));
+exports.teacherVerifyRequest = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherVerifyApi.requestIt(request));
+exports.adminTeacherVerifyList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherVerifyApi.adminList(request));
+exports.adminTeacherVerifyGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherVerifyApi.adminGet(request));
+exports.adminTeacherVerifyDecide = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherVerifyApi.adminDecide(request));
 exports.adminTeacherVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherRegApi.verify(request));
 // ---- AZIZ One Mark 04 Phases 14 to 16 (ECO196 to ECO233). See earnings.js, passport.js, attendance.js, reliability.js. Names that start with 'institution' are reached through institutionApi ----
 const earningsApi = require('./earnings').makeEarningsApi({ db, gate, HttpsError, logger });

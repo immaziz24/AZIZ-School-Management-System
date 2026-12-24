@@ -290,6 +290,7 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
     };
     if (p.exists) {
       const out = previewOf(p.data()); delete out.photo;
+      try { const v = await db.doc('teacherVerification/' + uid0).get(); if (v.exists && v.data().status === 'verified') out.verificationStatus = 'verified'; } catch { /* keep the profile's mark */ }
       if (p.data().visibility && p.data().visibility.photo === true && p.data().hasPhoto) {
         try { const [buf] = await bucket().file('teacherPhotos/' + uid0).download(); const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])); out.photoUrl = 'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + buf.toString('base64'); } catch { /* no picture stored */ }
       }
@@ -305,7 +306,8 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
         const inst = await db.doc('institutions/' + x.tenantId).get(); if (!inst.exists || !['tuition', 'coaching'].includes(inst.data().type)) continue;
         const i = inst.data(); const pr = i.profile || {};
         const name = String(pr.ownerName || pr.fullName || pr.teacherName || i.ownerName || i.name || '').trim().slice(0, 80);
-        if (name) { const out = { auid, fullName: name, verificationStatus: 'unverified', profilePending: true }; const t = await tuitionPhoto(); if (t) out.photoUrl = t; return out; }
+        if (name) { let vs = 'unverified'; try { const v = await db.doc('teacherVerification/' + uid0).get(); if (v.exists && v.data().status === 'verified') vs = 'verified'; else if (v.exists && v.data().status === 'pending') vs = 'pending'; } catch { vs = 'unverified'; }
+          const out = { auid, fullName: name, verificationStatus: vs, profilePending: true }; const t = await tuitionPhoto(); if (t) out.photoUrl = t; return out; }
       }
     } catch { /* not a tuition owner */ }
     return null;

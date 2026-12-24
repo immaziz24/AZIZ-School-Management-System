@@ -49,7 +49,7 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
   assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-5/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-121-ws/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-158-ws/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-121-ws/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-159-verify/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
   assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
@@ -304,4 +304,49 @@ run('on the emulator (Batch 9d): the teacher\'s picture comes with the search re
   assert.match((await api.lookupPreview('TCHAAAAAAAAA')).photoUrl, /^data:image\/png;base64,/, 'shared profile photo');
   await db.doc('teacherProfiles/tu2').set({ auid: 'TCHAAAAAAAAA', fullName: 'Rina', hasPhoto: true, visibility: { photo: false } });
   assert.equal((await api.lookupPreview('TCHAAAAAAAAA')).photoUrl, undefined, 'a teacher who hides the photo shows none');
+});
+
+test('Batch 10: free verification with one government ID; Get verified in tuition Settings; Super Admin tab; real changes only count as unsaved', () => {
+  const v = require('../functions/teacher-verify.js');
+  const pdf = 'data:application/pdf;base64,' + Buffer.concat([Buffer.from('%PDF-1.4 '), Buffer.alloc(200, 32)]).toString('base64');
+  assert.equal(v.checkUpload({ idType: 'pan', file: pdf }).ok, true);
+  assert.match(v.checkUpload({ idType: 'aadhaar-full', file: pdf }).error, /government ID/);
+  assert.match(v.checkUpload({ idType: 'pan', file: 'data:image/png;base64,' + Buffer.alloc(200, 1).toString('base64') }).error, /not a real PNG/);
+  assert.match(v.checkUpload({ idType: 'pan', file: 'data:application/pdf;base64,' + Buffer.concat([Buffer.from('%PDF'), Buffer.alloc(2.1 * 1024 * 1024)]).toString('base64') }).error, /2 MB/);
+  const idx = rd('functions/index.js'); for (const n of ['teacherVerifyStatus', 'teacherVerifyRequest', 'adminTeacherVerifyList', 'adminTeacherVerifyGet', 'adminTeacherVerifyDecide']) assert.match(idx, new RegExp('exports\\.' + n + ' = onCall'));
+  const a = rd('public/academic-ui.mjs'); assert.match(a, /\['verify', 'Get verified ✓', 'shield'\]/); assert.match(a, /verify-ui\.mjs\?v=vf-1/); assert.match(a, /profile-studio\.mjs\?v=ps-8-dirty/);
+  assert.doesNotMatch(rd('public/verify-ui.mjs'), /innerHTML/); assert.match(rd('public/identity-admin.mjs'), /\['verify', 'Verification ✓'\]/);
+  const ps = rd('public/profile-studio.mjs'); assert.match(ps, /const mark = \(\) => \{ ST\.dirty = ST\.cleanSig === undefined \? true : sig\(\) !== ST\.cleanSig;/); assert.match(ps, /if \(auto && !ST\.dirty\)/);
+  assert.match(rd('functions/teacherreg.js'), /teacherVerification\/' \+ uid0/); assert.match(rd('public/auid-card.mjs'), /✓ Verified by AZIZ/);
+  assert.match(rd('.htaccess'), /verify-ui\\\.mjs/);
+});
+
+run('on the emulator (Batch 10): request, pending, Super Admin verifies, green tick in search', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const files = {}; const bucket = () => ({ file: (n) => ({ save: async (b) => { files[n] = b; }, download: async () => [files[n]] }) });
+  const api = require('../functions/teacher-verify.js').makeTeacherVerify({ db, bucket, HttpsError, requirePlatformAdmin: async (r) => { if (r.auth.uid !== 'boss') throw new HttpsError('permission-denied', 'no'); return { uid: 'boss' }; } });
+  const pdf = 'data:application/pdf;base64,' + Buffer.concat([Buffer.from('%PDF-1.4 '), Buffer.alloc(200, 32)]).toString('base64');
+  const me = { auth: { uid: 'tu1', token: { email: 'T@X.IN', email_verified: true } } };
+  await assert.rejects(api.requestIt({ ...me, data: { idType: 'pan', file: pdf } }), /no teacher AZIZ ID/);
+  await db.doc('auidOwners/tu1_teacher').set({ auid: 'TCHQ63BMHPHM', uid: 'tu1' }); await db.doc('auidRegistry/TCHQ63BMHPHM').set({ type: 'teacher', status: 'active', uid: 'tu1' });
+  assert.equal((await api.status(me)).status, 'none');
+  assert.equal((await api.requestIt({ ...me, data: { idType: 'pan', file: pdf } })).status, 'pending'); assert.ok(files['teacherIdProofs/tu1']);
+  const boss = (data) => ({ auth: { uid: 'boss' }, data });
+  await assert.rejects(api.adminList({ auth: { uid: 'x' }, data: {} }), /no/);
+  assert.equal((await api.adminList(boss({ status: 'pending' }))).items[0].auid, 'TCHQ63BMHPHM');
+  assert.match((await api.adminGet(boss({ uid: 'tu1' }))).dataUrl, /^data:application\/pdf;base64,/);
+  await api.adminDecide(boss({ uid: 'tu1', decision: 'rejected', note: 'Blurred, upload again' }));
+  let st = await api.status(me); assert.equal(st.status, 'rejected'); assert.equal(st.note, 'Blurred, upload again');
+  await api.requestIt({ ...me, data: { idType: 'voter', file: pdf } }); await api.adminDecide(boss({ uid: 'tu1', decision: 'verified' }));
+  st = await api.status(me); assert.equal(st.status, 'verified'); assert.equal(st.note, '');
+  await assert.rejects(api.requestIt({ ...me, data: { idType: 'pan', file: pdf } }), /already verified/);
+  // The AZIZ ID search shows the tick (tuition-only teacher, no teacher profile yet).
+  await db.doc('memberships/m1').set({ uid: 'tu1', tenantId: 'ins-00000000000000000001', role: 'owner', status: 'active' });
+  await db.doc('institutions/ins-00000000000000000001').set({ type: 'tuition', name: 'Aziz Tuition', profile: { ownerName: 'Munna Aziz' } });
+  const reg = require('../functions/teacherreg.js').makeTeacherRegApi({ db, gate: async () => {}, bucket, reserveAuid: async () => '', HttpsError, logger: { warn() {} }, newEventId: (p) => p + '1', now: () => Timestamp.now(), requireAdmin: async () => ({}) });
+  assert.equal((await reg.lookupPreview('TCHQ63BMHPHM')).verificationStatus, 'verified');
 });

@@ -7,7 +7,7 @@ const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const num = (n) => (Number(n) || 0).toLocaleString('en-IN');
 const dmy = (ms) => (ms ? new Date(ms + 330 * 60000).toISOString().slice(0, 10).split('-').reverse().join('-') : '-');
-const TABS = [['', 'Teacher IDs'], ['coaching', 'Coaching IDs'], ['limits', 'Limits and exceptions'], ['disputes', 'Disputes and duplicates'], ['usage', 'Free usage'], ['audit', 'Audit and privacy'], ['beta', 'Closed beta'], ['checks', 'Release checks'], ['migration', 'Migration dry run']];
+const TABS = [['', 'Teacher IDs'], ['verify', 'Verification ✓'], ['coaching', 'Coaching IDs'], ['limits', 'Limits and exceptions'], ['disputes', 'Disputes and duplicates'], ['usage', 'Free usage'], ['audit', 'Audit and privacy'], ['beta', 'Closed beta'], ['checks', 'Release checks'], ['migration', 'Migration dry run']];
 
 export async function viewIdentity({ h, show, toast, sub }) {
   const lead = h('h1', {}, 'Teachers, IDs and release');
@@ -136,7 +136,35 @@ export async function viewIdentity({ h, show, toast, sub }) {
     show(lead, tabs('migration'), h('div', { class: 'card' }, h('p', {}, 'A dry run only reads and compares. It writes a report and review cases and changes no school record. Apply and rollback are not on this screen.'), h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap' }, ids, go, m)), out);
   }
 
+  // Batch 10: teacher verification. The teacher uploaded one government ID; open it, then give the green tick or not. No reason box.
+  async function verification() {
+    let want = 'pending';
+    const listBox = h('div', {}); const detail = h('div', {});
+    const filter = h('div', { class: 'row', style: 'gap:.5rem;margin:.4rem 0' }, ...[['pending', 'Waiting'], ['verified', 'Verified'], ['rejected', 'Not verified']].map(([k, l]) => h('button', { class: 'btn' + (k === want ? ' gold' : ''), 'data-k': k, type: 'button', onclick: async () => { want = k; await load(); } }, l)));
+    const open = async (uid) => {
+      detail.replaceChildren(h('div', { class: 'card' }, 'Opening the document.'));
+      let d; try { d = await call('adminTeacherVerifyGet', { uid }); } catch (e) { detail.replaceChildren(h('div', { class: 'empty' }, failText(e))); return; }
+      const view = !d.dataUrl ? h('p', { class: 'muted' }, 'The file could not be opened.') : d.fileKind === 'pdf'
+        ? (() => { const f = h('iframe', { title: 'ID document', style: 'width:100%;height:520px;border:1px solid #333;border-radius:10px;background:#fff' }); f.src = d.dataUrl; return f; })()
+        : (() => { const im = h('img', { alt: 'ID document', style: 'max-width:100%;max-height:520px;border:1px solid #333;border-radius:10px' }); im.src = d.dataUrl; return im; })();
+      const note = noteBox(); const msg = msgBox();
+      const act = (decision, label, cls) => { const b = h('button', { class: 'btn' + (cls ? ' ' + cls : ''), type: 'button' }, label);
+        b.addEventListener('click', async () => { b.disabled = true; try { await call('adminTeacherVerifyDecide', { uid, decision, note: note.value }); toast(decision === 'verified' ? 'Green tick given to ' + (d.name || d.auid) + '.' : 'Marked not verified.'); await load(); await open(uid); } catch (e) { msg.textContent = failText(e); b.disabled = false; } }); return b; };
+      detail.replaceChildren(h('div', { class: 'card' }, h('h3', {}, (d.name || 'Teacher') + ' · ' + d.auid), h('p', { class: 'muted' }, (d.email || '') + ' · ' + (d.idTypeName || d.idType) + ' · sent ' + dmy(d.requestedAtMs) + ' · now: ' + d.status),
+        view, h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.8rem;align-items:center' }, act('verified', '✓ Verify (green tick)', 'gold'), act('rejected', 'Not verified'), note, msg),
+        h('p', { class: 'muted' }, 'Check that the name and photo match the teacher, and that the document is real and readable. The note is shown to the teacher only when you choose Not verified.')));
+    };
+    const load = async () => {
+      for (const b of filter.querySelectorAll('button')) b.className = 'btn' + (b.getAttribute('data-k') === want ? ' gold' : '');
+      const r = await call('adminTeacherVerifyList', { status: want });
+      listBox.replaceChildren(table(['Teacher', 'AZIZ ID', 'ID type', 'Sent', 'Status', ''], r.items.map((x) => h('tr', {}, h('td', {}, x.name || x.email || '-'), h('td', {}, x.auid), h('td', {}, x.idTypeName || x.idType), h('td', {}, dmy(x.requestedAtMs)), h('td', {}, x.status),
+        h('td', {}, h('button', { class: 'btn', type: 'button', onclick: () => open(x.uid) }, 'Open')))), want === 'pending' ? 'No teacher is waiting for verification.' : 'Nothing here yet.'));
+    };
+    show(lead, tabs('verify'), h('p', { class: 'muted' }, 'Free verification: each teacher sends one government photo ID from their tuition Settings › Get verified.'), filter, listBox, detail);
+    await load();
+  }
   try {
+    if (sub === 'verify') return await verification();
     if (sub === 'coaching') return await directory('coaching'); if (sub === 'limits') return await limits(); if (sub === 'disputes') return await disputes(); if (sub === 'usage') return await usage();
     if (sub === 'audit') return await audit(); if (sub === 'beta') return await beta(); if (sub === 'checks') return await checks(); if (sub === 'migration') return await migration(); return await directory('teacher');
   } catch (e) { fail(e, sub); }
