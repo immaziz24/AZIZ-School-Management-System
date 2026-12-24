@@ -3,7 +3,7 @@
 // When a figure has no data the page says so. Money arrives in paise and is shown in rupees.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { buildPdf, csvText } from './intelligence-export.mjs?v=iq-2';
+import { buildPdf, buildXlsx, csvText } from './intelligence-export.mjs?v=iq-2';
 import { openReceipt } from './receipt.mjs?v=rx-2';
 
 const fns = getFunctions(app, 'asia-south1');
@@ -69,14 +69,15 @@ function wrapChart(title, svg, table, fileName) {
     svg, h('details', {}, h('summary', {}, 'Show the numbers as a table'), table));
 }
 function dataTable(head, rows) { return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: i ? 'r' : '' }, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((x, i) => h('td', { class: i ? 'r' : '' }, x))))))); }
-function barsChart(groups, series, { height = 230, fmt = short } = {}) {
+function barsChart(groups, series, { height = 230, fmt = short, onClick = null } = {}) {
   // groups: [{label, values:[paise per series]}]; series: [{name, color}]
   const W = 640; const H = height; const L = 56; const B = 46; const top = 22; const max = Math.max(1, ...groups.flatMap((g) => g.values));
   const svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', role: 'img', 'aria-label': series.map((x) => x.name).join(' and ') + ' by ' + groups.length + ' groups', style: 'background:' + T.navy });
   for (let i = 0; i <= 4; i++) { const y = top + ((H - B - top) * i) / 4; svg.append(s('line', { x1: L, x2: W - 8, y1: y, y2: y, stroke: T.line })); svg.append(s('text', { x: L - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: T.mut, 'font-family': 'sans-serif' }, fmt((max * (4 - i)) / 4))); }
   const gw = (W - L - 8) / Math.max(1, groups.length); const bw = Math.min(26, (gw * 0.75) / series.length);
   groups.forEach((g, gi) => { const x0 = L + gi * gw + (gw - bw * series.length) / 2;
-    g.values.forEach((v, si) => { const bh = ((H - B - top) * v) / max; const r = s('rect', { x: x0 + si * bw, y: H - B - bh, width: bw - 2, height: Math.max(0, bh), fill: series[si].color, rx: 2 }); r.append(s('title', {}, g.label + ' - ' + series[si].name + ': ' + money(v))); svg.append(r); });
+    g.values.forEach((v, si) => { const bh = ((H - B - top) * v) / max; const r = s('rect', { x: x0 + si * bw, y: H - B - bh, width: bw - 2, height: Math.max(0, bh), fill: series[si].color, rx: 2 }); r.append(s('title', {}, g.label + ' - ' + series[si].name + ': ' + fmt(v) + (onClick ? ' (click to open)' : ''))); if (onClick) { r.style.cursor = 'pointer'; r.addEventListener('click', () => onClick(gi)); } svg.append(r); });
+    if (onClick) { const hit = s('rect', { x: L + gi * gw, y: top, width: gw, height: H - B - top, fill: 'transparent' }); hit.style.cursor = 'pointer'; hit.addEventListener('click', () => onClick(gi)); svg.insertBefore(hit, svg.firstChild); }
     svg.append(s('text', { x: L + gi * gw + gw / 2, y: H - B + 14, 'text-anchor': 'middle', 'font-size': 10, fill: T.ivory, 'font-family': 'sans-serif' }, String(g.label).slice(0, 12))); });
   series.forEach((x, i) => { svg.append(s('rect', { x: L + i * 140, y: H - 16, width: 10, height: 10, fill: x.color })); svg.append(s('text', { x: L + i * 140 + 14, y: H - 7, 'font-size': 10, fill: T.ivory, 'font-family': 'sans-serif' }, x.name)); });
   return svg;
@@ -90,6 +91,30 @@ function lineChart(points, { height = 210, color = T.champagne, name = 'Collecte
   xy.forEach(([x, y], i) => { const c = s('circle', { cx: x, cy: y, r: 3.5, fill: color }); c.append(s('title', {}, points[i].label + ': ' + money(points[i].value))); svg.append(c); svg.append(s('text', { x, y: H - 10, 'text-anchor': 'middle', 'font-size': 9.5, fill: T.ivory, 'font-family': 'sans-serif' }, points[i].label)); });
   return svg;
 }
+// Several lines on one chart (forecast with its low and high band, efficiency in %). lines: [{ name, color, values, dash }]
+function linesChart(labels, lines, { height = 220, fmt = short } = {}) {
+  const W = 640; const H = height; const L = 56; const B = 44; const top = 16; const all = lines.flatMap((l) => l.values.filter((v) => v != null)); const max = Math.max(1, ...all);
+  const svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', role: 'img', 'aria-label': lines.map((l) => l.name).join(', '), style: 'background:' + T.navy });
+  for (let i = 0; i <= 4; i++) { const y = top + ((H - B - top) * i) / 4; svg.append(s('line', { x1: L, x2: W - 8, y1: y, y2: y, stroke: T.line })); svg.append(s('text', { x: L - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: T.mut, 'font-family': 'sans-serif' }, fmt((max * (4 - i)) / 4))); }
+  const step = (W - L - 16) / Math.max(1, labels.length - 1); const X = (i) => L + 8 + i * step; const Yv = (v) => H - B - ((H - B - top) * v) / max;
+  labels.forEach((lb, i) => svg.append(s('text', { x: X(i), y: H - B + 14, 'text-anchor': 'middle', 'font-size': 9.5, fill: T.ivory, 'font-family': 'sans-serif' }, lb)));
+  for (const l of lines) { const pts = l.values.map((v, i) => (v == null ? null : [X(i), Yv(v)])).filter(Boolean); if (pts.length > 1) svg.append(s('polyline', { points: pts.map((p) => p.join(',')).join(' '), fill: 'none', stroke: l.color, 'stroke-width': l.dash ? 1.5 : 2.5, ...(l.dash ? { 'stroke-dasharray': '5 4' } : {}) }));
+    l.values.forEach((v, i) => { if (v == null) return; const c = s('circle', { cx: X(i), cy: Yv(v), r: l.dash ? 2 : 3.2, fill: l.color }); c.append(s('title', {}, labels[i] + ' - ' + l.name + ': ' + fmt(v))); svg.append(c); }); }
+  lines.forEach((l, i) => { svg.append(s('rect', { x: L + i * 150, y: H - 16, width: 10, height: 10, fill: l.color })); svg.append(s('text', { x: L + i * 150 + 14, y: H - 7, 'font-size': 10, fill: T.ivory, 'font-family': 'sans-serif' }, l.name)); });
+  return svg;
+}
+// A chart as a JPEG for the PDF (white background, same drawing).
+async function svgJpeg(svg) {
+  const vb = svg.viewBox.baseVal; const k = 2; const xml = new XMLSerializer().serializeToString(svg); const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml); await img.decode();
+  const cv = document.createElement('canvas'); cv.width = vb.width * k; cv.height = vb.height * k; const g = cv.getContext('2d'); g.fillStyle = T.navy; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.9)); return { data: new Uint8Array(await blob.arrayBuffer()), w: vb.width, h: vb.height, pw: cv.width, ph: cv.height };
+}
+async function logoJpeg(dataUrl) {
+  if (!dataUrl) return null; try { const img = new Image(); img.src = dataUrl; await img.decode(); const k = Math.min(1, 300 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    const g = cv.getContext('2d'); g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height); const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.9));
+    return { data: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }; } catch { return null; }
+}
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 function donut(parts, { size = 210, center = '' } = {}) {
   const total = parts.reduce((t, p) => t + p.value, 0); const W = 420; const H = size; const R = 78; const r = 48; const cx = 105; const cy = H / 2;
   const svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', role: 'img', 'aria-label': parts.map((p) => p.label + ' ' + p.value).join(', '), style: 'background:' + T.navy });
@@ -130,11 +155,11 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   if (onEnabledChange) onEnabledChange(st.enabled);
   if (!st.enabled) { root.replaceChildren(introCard()); return; }
   const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '' };
-  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['students', 'Students'], ['classes', 'Classes'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['structures', 'Fee structures'], ['settings', 'Settings']];
+  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['students', 'Students'], ['classes', 'Classes'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['reports', 'Reports'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['structures', 'Fee structures'], ['settings', 'Settings']];
   let current = 'overview'; const view = h('div', {});
   const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), onclick: () => go(k) }, label)));
   root.replaceChildren(h('div', { class: 'head' }, h('h4', {}, 'Financial Centre'), h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
-  function go(k, extra) { current = k; [...tabBar.children].forEach((b, i) => b.setAttribute('aria-selected', String(tabs[i][0] === k))); ({ overview, collections, transactions, students, classes, refunds, gateway, structures, settings })[k](extra); }
+  function go(k, extra) { current = k; [...tabBar.children].forEach((b, i) => b.setAttribute('aria-selected', String(tabs[i][0] === k))); ({ overview, collections, transactions, students, classes, analytics, forecasts, reports, refunds, gateway, structures, settings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
@@ -329,6 +354,157 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     paint();
   }
 
+  // ---------- Analytics (E001 to E015) ----------
+  async function analytics() {
+    const year = st.years.find((y) => y.id === filters.yearId) || st.years[0];
+    const f = { preset: filters.aPreset || 'month', from: '', to: '', classId: filters.classId || '', method: '', category: '' };
+    const out = h('div', {}); let last = null; let classes = [];
+    const custom = h('span', { style: 'display:none' }, h('label', { class: 'f' }, 'From', h('input', { type: 'date', onchange: (e) => { f.from = e.target.value; } })), h('label', { class: 'f' }, 'To', h('input', { type: 'date', onchange: (e) => { f.to = e.target.value; } })), h('button', { class: 'b', type: 'button', onclick: () => load() }, 'Apply'));
+    const classSel = h('select', { onchange: (e) => { f.classId = e.target.value; load(); } }, h('option', { value: '' }, 'All classes'));
+    async function load() {
+      out.replaceChildren(h('div', { class: 'skel' })); const [a, b] = f.preset === 'custom' ? [f.from, f.to] : presetRange(f.preset, st.today, year);
+      let d; try { d = await call('analytics', { yearId: filters.yearId, from: a, to: b, classId: f.classId, method: f.method, category: f.category }); } catch (e) { out.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); return; } last = d;
+      if (!classes.length) { try { classes = (await call('students', { yearId: filters.yearId })).classes; classSel.append(...classes.map((c) => h('option', { value: c.id, selected: c.id === f.classId }, c.name))); } catch { /* list stays short */ } }
+      const lab = (x) => (d.granularity === 'day' ? dmy(x.key).slice(0, 5) : monthLabel(x.key));
+      const kp = (n, v, sub) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v), sub ? h('div', { class: 's' }, sub) : null);
+      const arrow = (p) => (p == null ? 'no earlier data' : (p >= 0 ? '+' : '') + pct(p));
+      const cards = h('div', { class: 'kpis' }, kp('Net collected', money(d.now.netPaise), dmy(d.from) + ' to ' + dmy(d.to)), kp('Against the previous ' + (dayNumC(d.to) - dayNumC(d.from) + 1) + ' days', arrow(d.vsPrevPct), money(d.prev.netPaise) + ' then'),
+        kp('Against the same dates last year', arrow(d.vsLastYearPct), money(d.lastYear.netPaise) + ' then'), kp('Payments', String(d.now.count), 'gross ' + money(d.now.grossPaise) + ', refunds ' + money(d.now.refundsPaise)));
+      const drill = (i) => { const x = d.series[i]; go('transactions', { from: x.from, to: x.to }); };
+      const charts = [];
+      charts.push(['Collections ' + (d.granularity === 'day' ? 'by day' : 'by month') + ' (click a bar to see the payments)', barsChart(d.series.map((x) => ({ label: lab(x), values: [x.netPaise] })), [{ name: 'Net collected', color: T.champagne }], { onClick: drill }),
+        ['Period', 'Gross', 'Refunds', 'Net', 'Payments'], d.series.map((x) => [lab(x), money(x.grossPaise), money(x.refundsPaise), money(x.netPaise), x.count])]);
+      charts.push(['Month over month (' + d.year.label + ')', linesChart(d.months.map((m) => monthLabel(m.month)), [{ name: 'Net collected', color: T.champagne, values: d.months.map((m) => m.netPaise) }]),
+        ['Month', 'Net collected', 'Change'], d.months.map((m) => [monthLabel(m.month), money(m.netPaise), m.momPct == null ? '-' : (m.momPct >= 0 ? '+' : '') + pct(m.momPct)])]);
+      const cParts = d.categories.map((c, i) => ({ label: c.name, value: c.paise, text: short(c.paise), color: SERIES[i % SERIES.length] }));
+      charts.push(['Fee categories paid', donut(cParts, { center: short(cParts.reduce((t, p) => t + p.value, 0)) }), ['Category', 'Amount'], d.categories.map((c) => [c.name, money(c.paise)])]);
+      const mParts = Object.entries(d.methods).map(([k, v], i) => ({ label: METHOD[k] || k, value: v, text: short(v), color: SERIES[i % SERIES.length] }));
+      charts.push(['Payment methods', donut(mParts, { center: short(mParts.reduce((t, p) => t + p.value, 0)) }), ['Method', 'Amount'], mParts.map((p) => [p.label, money(p.value)])]);
+      charts.push(['Collection efficiency trend (paid of what had fallen due)', linesChart(d.months.map((m) => monthLabel(m.month)), [{ name: 'Efficiency %', color: T.emerald, values: d.months.map((m) => (m.efficiency == null ? null : m.efficiency * 100)) }], { fmt: (v) => Math.round(v / 100) + '%' }),
+        ['Month', 'Efficiency'], d.months.map((m) => [monthLabel(m.month), pct(m.efficiency)])]);
+      charts.push(['Busiest days of the week', barsChart(d.peak.weekdays.map((w) => ({ label: w.day, values: [w.paise] })), [{ name: 'Collected', color: T.sky }]), ['Day', 'Amount', 'Payments'], d.peak.weekdays.map((w) => [w.day, money(w.paise), w.count])]);
+      charts.push(['Target vs actual', barsChart(d.months.map((m) => ({ label: monthLabel(m.month), values: [m.targetPaise != null ? m.targetPaise : m.scheduledPaise, m.netPaise] })), [{ name: 'Target (or dues)', color: T.sky }, { name: 'Collected', color: T.champagne }]),
+        ['Month', 'Target', 'Dues on calendar', 'Collected', 'Achieved'], d.months.map((m) => [monthLabel(m.month), m.targetPaise != null ? money(m.targetPaise) : '-', money(m.scheduledPaise), money(m.netPaise), pct(m.vsTargetPct)])]);
+      const grid = h('div', { class: 'grid2' }, charts.map(([t, svg, head, rows]) => wrapChart(t, svg, dataTable(head, rows), t)));
+      const top = h('div', { class: 'card', style: 'margin-top:12px' }, h('h5', {}, 'Peak collection dates'), d.peak.topDates.length ? dataTable(['Date', 'Collected'], d.peak.topDates.map((x) => [dmy(x.date), money(x.paise)])) : h('p', { class: 'mut' }, 'No payments in these dates.'));
+      const targets = st.canWrite ? targetEditor(d) : null;
+      const exportPdf = async () => { const sections = []; for (const [t, svg, head, rows] of charts) sections.push({ title: t, image: await svgJpeg(svg), head, rows }); const logo = await logoJpeg((await brandLogo()).logo);
+        saveBlob(new Blob([buildPdf({ centre: schoolName, title: 'Collection analytics', period: dmy(d.from) + ' to ' + dmy(d.to), filters: filterText(), generatedAt: istNow(), kpis: [{ name: 'Net collected', value: money(d.now.netPaise) }, { name: 'vs previous', value: arrow(d.vsPrevPct) }, { name: 'vs last year', value: arrow(d.vsLastYearPct) }, { name: 'Payments', value: String(d.now.count) }],
+          sections: [...(logo ? [{ title: schoolName, image: logo }] : []), ...sections, { title: 'Peak collection dates', head: ['Date', 'Collected'], rows: d.peak.topDates.map((x) => [dmy(x.date), money(x.paise)]) }] })], { type: 'application/pdf' }), 'collection-analytics-' + d.from + '-to-' + d.to + '.pdf'); };
+      const exportXlsx = () => saveBlob(new Blob([buildXlsx(charts.map(([t, , head, rows]) => ({ name: t.slice(0, 28), title: [schoolName + ' - ' + t, dmy(d.from) + ' to ' + dmy(d.to) + (filterText() ? ' - ' + filterText() : '')], head, rows })))], { type: XLSX_MIME }), 'collection-analytics-' + d.from + '-to-' + d.to + '.xlsx');
+      out.replaceChildren(h('div', { class: 'chips', style: 'margin:6px 0' }, h('button', { class: 'b', type: 'button', onclick: exportPdf }, 'PDF'), h('button', { class: 'b', type: 'button', onclick: exportXlsx }, 'Excel')), cards, grid, top, targets);
+    }
+    const filterText = () => [f.classId ? 'Class: ' + ((classes.find((c) => c.id === f.classId) || {}).name || f.classId) : '', f.method ? 'Method: ' + (METHOD[f.method] || f.method) : '', f.category ? 'Category: ' + (st.categoryNames[f.category] || f.category) : ''].filter(Boolean).join(', ');
+    function targetEditor(d) { const inputs = d.months.map((m) => [m.month, h('input', { type: 'number', min: 0, step: 1, value: m.targetPaise != null ? m.targetPaise / 100 : '', placeholder: String(m.scheduledPaise / 100), style: 'width:110px' })]);
+      const tm = h('p', { class: 'msg', role: 'status' });
+      return h('details', { class: 'card', style: 'margin-top:12px' }, h('summary', {}, 'Set monthly collection targets (empty = the dues on the calendar)'), h('div', { class: 'chips', style: 'margin-top:8px' }, inputs.map(([m, i]) => h('label', { class: 'f' }, monthLabel(m), i))),
+        h('button', { class: 'b p', type: 'button', style: 'margin-top:8px', onclick: async () => { tm.className = 'msg'; tm.textContent = 'Saving.'; try { await call('targetsSave', { targets: Object.fromEntries(inputs.map(([m, i]) => [m, i.value === '' ? '' : Number(i.value)])) }); tm.className = 'msg ok'; tm.textContent = 'Targets saved.'; load(); } catch (e) { tm.className = 'msg bad'; tm.textContent = errText(e); } } }, 'Save targets'), tm); }
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()),
+      h('label', { class: 'f' }, 'Period', h('select', { onchange: (e) => { f.preset = e.target.value; filters.aPreset = f.preset; custom.style.display = f.preset === 'custom' ? 'contents' : 'none'; if (f.preset !== 'custom') load(); } }, [['today', 'Daily (today)'], ['week', 'Weekly'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['half', 'Half-yearly'], ['year', 'Annual (academic year)'], ['custom', 'Custom dates']].map(([k, l]) => h('option', { value: k, selected: k === f.preset }, l)))),
+      custom, h('label', { class: 'f' }, 'Class', classSel),
+      h('label', { class: 'f' }, 'Method', h('select', { onchange: (e) => { f.method = e.target.value; load(); } }, [['', 'All methods'], ...Object.entries(METHOD)].map(([v, l]) => h('option', { value: v }, l)))),
+      h('label', { class: 'f' }, 'Fee category', h('select', { onchange: (e) => { f.category = e.target.value; load(); } }, [['', 'All categories'], ...st.categories.map((c) => [c, st.categoryNames[c] || c])].map(([v, l]) => h('option', { value: v }, l))))), out);
+    load();
+  }
+  const dayNumC = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / 86400000);
+  let logoCache = null; const brandLogo = async () => { if (!logoCache) { try { const r = await call('report', { kind: 'daily', date: st.today }); logoCache = { logo: r.logo || '' }; } catch { logoCache = { logo: '' }; } } return logoCache; };
+
+  // ---------- Forecasts (L001 to L008) ----------
+  async function forecasts(simIn) {
+    const sim = simIn && typeof simIn === 'object' && 'increasePct' in simIn ? simIn : { increasePct: 0, enrolmentPct: 0 };
+    loading(); let d; try { d = await call('forecast', { yearId: filters.yearId, sim }); } catch (e) { failBox(e, () => forecasts(sim)); return; }
+    const a = d.assumptions; const kp = (n, v, sub) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v), sub ? h('div', { class: 's' }, sub) : null);
+    const range = (lo, hi) => (lo == null ? 'not enough history' : money(lo) + ' to ' + money(hi));
+    const nm = d.nextMonth; const q = d.quarter; const y = d.year;
+    const cards = h('div', { class: 'kpis' }, kp('Next month' + (nm ? ' (' + monthLabel(nm.month) + ')' : ''), nm ? money(nm.expectedPaise) : 'N/A', nm ? range(nm.lowPaise, nm.highPaise) + '; dues ' + money(nm.duePaise) : ''),
+      kp('Next 3 months', q.expectedPaise == null ? 'N/A' : money(q.expectedPaise), 'dues on the calendar ' + money(q.duePaise)), kp('Year projection (' + d.year.label + ')', y.projectedPaise == null ? 'N/A' : money(y.projectedPaise), range(y.lowPaise, y.highPaise)),
+      kp('Left unpaid at year end', y.endOutstandingPaise == null ? 'N/A' : money(y.endOutstandingPaise), 'collected so far ' + money(y.collectedSoFarPaise)));
+    const labels = d.months.map((m) => monthLabel(m.month));
+    const fc = wrapChart('Forecast with low and high range', linesChart(labels, [{ name: 'Dues on calendar', color: T.sky, values: d.months.map((m) => m.duePaise) }, { name: 'Expected', color: T.champagne, values: d.months.map((m) => m.expectedPaise) },
+      { name: 'Low', color: T.ruby, dash: true, values: d.months.map((m) => m.lowPaise) }, { name: 'High', color: T.emerald, dash: true, values: d.months.map((m) => m.highPaise) }]),
+      dataTable(['Month', 'Dues', 'Expected', 'Low', 'High'], d.months.map((m) => [monthLabel(m.month), money(m.duePaise), money(m.expectedPaise), money(m.lowPaise), money(m.highPaise)])), 'fee-forecast');
+    const of = a.outflow;
+    const cash = h('div', { class: 'card' }, h('h5', {}, 'Cash flow (expected money in and out)'), of.totalPaise == null ? h('p', { class: 'mut' }, 'No salary or expense records yet, so money going out is unknown. Add them in Payroll and Expenses.') :
+      h('p', { class: 'mut' }, 'Out each month: about ' + money(of.totalPaise) + ' (salaries ' + money(of.salariesPaise) + ' from ' + (of.salaryMonths.join(', ') || 'no months') + '; expenses ' + money(of.expensesPaise) + ' from ' + (of.expenseMonths.join(', ') || 'no months') + ').'),
+      dataTable(['Month', 'Expected in', 'Expected out', 'Net', 'Running total'], d.months.map((m) => [monthLabel(m.month), money(m.expectedPaise), money(m.outflowPaise), money(m.netPaise), money(m.cumulativePaise)])));
+    const shortCard = h('div', { class: 'card' }, h('h5', {}, 'Shortfall against target'), dataTable(['Month', 'Target (or dues)', 'Expected', 'Shortfall'], d.months.map((m) => [monthLabel(m.month), money(m.targetPaise), money(m.expectedPaise), money(m.shortfallPaise)])));
+    const lv = { ok: ['ok', 'OK'], watch: ['warn', 'Watch'], high: ['bad', 'High'] };
+    const risks = h('div', { class: 'card' }, h('h5', {}, 'Risk indicators'), h('div', { class: 'kpis' }, d.risks.map((r) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, r.label), h('div', { class: 'v' }, h('span', { class: 'pill ' + lv[r.level][0] }, lv[r.level][1])), h('div', { class: 's' }, r.note)))));
+    const inc = h('input', { type: 'number', min: -50, max: 100, step: 1, value: sim.increasePct, style: 'width:90px' }); const enr = h('input', { type: 'number', min: -50, max: 100, step: 1, value: sim.enrolmentPct, style: 'width:90px' });
+    const ny = d.nextYear;
+    const nextYear = h('div', { class: 'card' }, h('h5', {}, 'Next year: enrolment and fee increase simulator'),
+      h('div', { class: 'chips' }, h('label', { class: 'f' }, 'Fee increase %', inc), h('label', { class: 'f' }, 'Enrolment change %', enr), h('button', { class: 'b p', type: 'button', onclick: () => forecasts({ increasePct: Number(inc.value), enrolmentPct: Number(enr.value) }) }, 'Recalculate')),
+      h('p', {}, 'With ' + ny.students + ' students and ' + (ny.increasePct >= 0 ? '+' : '') + ny.increasePct + '% fees: billed about ' + money(ny.billedPaise) + ' (this year ' + money(ny.thisYearBilledPaise) + '; the increase adds ' + money(ny.extraFromIncreasePaise) + ').'
+        + (ny.collectedPaise == null ? '' : ' At this year\'s collection efficiency (' + pct(ny.efficiencyPct) + ') about ' + money(ny.collectedPaise) + ' would be collected.')),
+      dataTable(['Class', 'Students now', 'Billed per student', 'Students next year', 'Billed next year', 'Likely collected'], ny.classes.map((c) => [c.name, c.students, money(c.perStudentPaise), c.nextStudents, money(c.nextBilledPaise), money(c.nextCollectedPaise)])));
+    const assumptions = h('div', { class: 'card' }, h('h5', {}, 'How this is worked out'), h('p', {}, a.note),
+      a.enough ? h('p', { class: 'mut' }, 'On-time rate ' + pct(a.onTimeRate * 100) + ' (from ' + a.onTimeMonths + ' finished months; range ' + pct(a.bands.onTime[0] * 100) + ' to ' + pct(a.bands.onTime[1] * 100) + '). Monthly late recovery ' + pct(a.lateRecoveryRate * 100) + ' (from ' + a.lateMonths + ' months; range ' + pct(a.bands.late[0] * 100) + ' to ' + pct(a.bands.late[1] * 100) + ').') : null,
+      h('p', { class: 'mut' }, 'Forecasts are projections from your own records, not promises. Actual collections are always shown separately in Analytics.'));
+    const exportPdf = async () => { const logo = await logoJpeg((await brandLogo()).logo); saveBlob(new Blob([buildPdf({ centre: schoolName, title: 'Fee forecast (projection, not a promise)', period: 'Academic year ' + d.year.label, generatedAt: istNow(),
+      kpis: [{ name: 'Next month', value: nm ? money(nm.expectedPaise) : 'N/A' }, { name: 'Next 3 months', value: money(q.expectedPaise) }, { name: 'Year projection', value: money(y.projectedPaise) }, { name: 'Unpaid at year end', value: money(y.endOutstandingPaise) }],
+      sections: [...(logo ? [{ title: schoolName, image: logo }] : []), { title: 'Forecast', note: a.note, image: await svgJpeg(fc.querySelector('svg')), head: ['Month', 'Dues', 'Expected', 'Low', 'High'], rows: d.months.map((m) => [monthLabel(m.month), money(m.duePaise), money(m.expectedPaise), money(m.lowPaise), money(m.highPaise)]) },
+        { title: 'Cash flow', head: ['Month', 'In', 'Out', 'Net', 'Running total'], rows: d.months.map((m) => [monthLabel(m.month), money(m.expectedPaise), money(m.outflowPaise), money(m.netPaise), money(m.cumulativePaise)]) },
+        { title: 'Risk indicators', head: ['Sign', 'Level', 'Detail'], rows: d.risks.map((r) => [r.label, lv[r.level][1], r.note]) },
+        { title: 'Next year', head: ['Class', 'Students', 'Billed next year'], rows: ny.classes.map((c) => [c.name, String(c.nextStudents), money(c.nextBilledPaise)]) }] })], { type: 'application/pdf' }), 'fee-forecast-' + d.year.label + '.pdf'); };
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), h('span', { class: 'pill warn' }, 'Projection - not a promise'), h('span', { style: 'margin-left:auto' }), h('button', { class: 'b', type: 'button', onclick: exportPdf }, 'PDF')),
+      cards, h('div', { class: 'grid2' }, fc, risks), h('div', { class: 'grid2' }, cash, shortCard), nextYear, assumptions);
+  }
+
+  // ---------- Reports (M001 to M008) ----------
+  async function reports() {
+    const rmsg = h('p', { class: 'msg', role: 'status' }); const out = h('div', {});
+    const kind = h('select', { onchange: () => opts() }, [['daily', 'Daily collection report'], ['monthly', 'Monthly report'], ['annual', 'Annual report'], ['methods', 'Payment methods and gateway report'], ['students', 'Student fee report'], ['classes', 'Class and section report']].map(([v, l]) => h('option', { value: v }, l)));
+    const date = h('input', { type: 'date', value: st.today, max: st.today }); const month = h('input', { type: 'month', value: st.today.slice(0, 7) }); const from = h('input', { type: 'date', value: st.today.slice(0, 8) + '01' }); const to = h('input', { type: 'date', value: st.today });
+    const optBox = h('span', { style: 'display:contents' });
+    function opts() { optBox.replaceChildren(...(kind.value === 'daily' ? [h('label', { class: 'f' }, 'Date', date)] : kind.value === 'monthly' ? [h('label', { class: 'f' }, 'Month', month)] : kind.value === 'methods' ? [h('label', { class: 'f' }, 'From', from), h('label', { class: 'f' }, 'To', to)] : [h('label', { class: 'f' }, 'Academic year', yearSel())])); }
+    async function make() {
+      rmsg.className = 'msg'; rmsg.textContent = 'Making the report.'; out.replaceChildren();
+      try {
+        const k = kind.value; let rep;
+        if (k === 'students') { const d = await call('students', { yearId: filters.yearId }); rep = { title: 'Student fee report', period: 'Academic year ' + d.year.label, sheets: [{ name: 'Students', head: ['Admission no', 'Student', 'Class', 'Section', 'Billed (₹)', 'Paid (₹)', 'Balance (₹)', 'Overdue (₹)', 'Advance (₹)', 'Status', 'Next due'],
+          rows: d.rows.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.nextDueOn ? dmy(r.nextDueOn) : '']) }],
+          kpis: [['Students', String(d.rows.length)], ['Billed', money(d.rows.reduce((t, r) => t + r.netPaise, 0))], ['Paid', money(d.rows.reduce((t, r) => t + r.paidPaise, 0))], ['Balance', money(d.rows.reduce((t, r) => t + r.balancePaise, 0))]] }; }
+        else if (k === 'classes') { const d = await call('classes', { yearId: filters.yearId }); const rows = d.classes.flatMap((c) => [c, ...c.sections.map((x) => ({ ...x, name: c.name + ' - ' + x.name }))]);
+          rep = { title: 'Class and section report', period: 'Academic year ' + d.year.label, sheets: [{ name: 'Classes', head: ['Class / section', 'Students', 'Billed (₹)', 'Collected (₹)', 'Outstanding (₹)', 'Overdue (₹)', 'Efficiency %', 'Fully paid', 'Partly paid', 'Unpaid'],
+            rows: rows.map((c) => [c.name, c.students, c.billedPaise / 100, c.collectedPaise / 100, c.outstandingPaise / 100, c.overduePaise / 100, c.efficiency ?? '', c.full, c.partial, c.unpaid]) }],
+            kpis: [['Classes', String(d.classes.length)], ['Billed', money(d.classes.reduce((t, c) => t + c.billedPaise, 0))], ['Collected', money(d.classes.reduce((t, c) => t + c.collectedPaise, 0))], ['Outstanding', money(d.classes.reduce((t, c) => t + c.outstandingPaise, 0))]] }; }
+        else {
+          const d = await call('report', { kind: k, date: date.value, month: month.value, yearId: filters.yearId, from: from.value, to: to.value }); logoCache = { logo: d.logo || '' }; const t = d.totals;
+          const title = { daily: 'Daily collection report', monthly: 'Monthly collection report', annual: 'Annual fee report', methods: 'Payment methods and gateway report' }[k];
+          const sheets = [{ name: 'Summary', head: ['Item', 'Amount (₹)'], rows: [['Collected (gross)', t.grossPaise / 100], ['Refunds', t.refundsPaise / 100], ['Net collected', t.netPaise / 100], ['Cheques waiting to clear', t.pendingPaise / 100], ['Reversed', t.reversedPaise / 100], ['Razorpay fees', t.gatewayFeePaise / 100], ['GST on Razorpay fees', t.gatewayTaxPaise / 100]] },
+            { name: 'By method', head: ['Method', 'Payments', 'Amount (₹)'], rows: d.byMethod.map((x) => [METHOD[x.key] || x.key, x.count, x.paise / 100]) }];
+          if (k !== 'methods') sheets.push({ name: 'By person', head: ['Received by', 'Payments', 'Amount (₹)'], rows: d.byPerson.map((x) => [x.key, x.count, x.paise / 100]) }, { name: 'By class', head: ['Class', 'Payments', 'Amount (₹)'], rows: d.byClass.map((x) => [x.key, x.count, x.paise / 100]) },
+            { name: 'By category', head: ['Fee category', 'Amount (₹)'], rows: d.byCategory.map((x) => [x.key, x.paise / 100]) });
+          if (k === 'annual') sheets.push({ name: 'By month', head: ['Month', 'Collected (₹)'], rows: d.byMonth.map((x) => [monthLabel(x.key), x.paise / 100]) });
+          if (k === 'monthly') sheets.push({ name: 'By day', head: ['Date', 'Payments', 'Amount (₹)'], rows: d.byDay.map((x) => [dmy(x.key), x.count, x.paise / 100]) });
+          sheets.push({ name: 'Receipts', head: ['Date', 'Receipt', 'Student', 'Class', 'Method', 'Amount (₹)', 'Status', 'Reference', 'Received by'], rows: d.rows.map((r) => [dmy(r.date), r.receiptNo, r.student, r.className, METHOD[r.method] || r.method, r.paise / 100, r.status, r.ref, r.by]) });
+          if (d.refunds.length) sheets.push({ name: 'Refunds', head: ['Date', 'Credit note', 'Against receipt', 'Student', 'Amount (₹)', 'Reason'], rows: d.refunds.map((r) => [dmy(r.date), r.creditNoteNo, r.receiptNo, r.student, r.paise / 100, r.reason]) });
+          rep = { title, period: k === 'daily' ? dmy(d.from) : k === 'monthly' ? monthLabel(d.from.slice(0, 7)) : k === 'annual' ? 'Academic year ' + d.yearLabel : dmy(d.from) + ' to ' + dmy(d.to), sheets,
+            kpis: [['Net collected', money(t.netPaise)], ['Payments', String(t.count)], ['Refunds', money(t.refundsPaise)], ['Razorpay fees + GST', money(t.gatewayFeePaise + t.gatewayTaxPaise)]], extraKpis: d.year ? [['Billed this year', money(d.year.billedPaise)], ['Outstanding', money(d.year.outstandingPaise)]] : [],
+            chart: d.byMethod.length ? donut(d.byMethod.map((x, i) => ({ label: METHOD[x.key] || x.key, value: x.paise, text: short(x.paise), color: SERIES[i % SERIES.length] })), { center: short(t.grossPaise) }) : null };
+        }
+        showReport(rep); rmsg.textContent = '';
+      } catch (e) { rmsg.className = 'msg bad'; rmsg.textContent = errText(e); }
+    }
+    function showReport(rep) {
+      const money2 = (h0, v) => (/\(₹\)/.test(h0) && typeof v === 'number' ? money(Math.round(v * 100)) : v);
+      const pdf = async () => { const logo = await logoJpeg((await brandLogo()).logo); const sections = [...(logo ? [{ title: schoolName, image: logo }] : [])];
+        if (rep.chart) sections.push({ title: 'Payment methods', image: await svgJpeg(rep.chart) });
+        for (const sh of rep.sheets) sections.push({ title: sh.name, head: sh.head.map((x) => x.replace(' (₹)', '')), rows: sh.rows.map((r) => r.map((v, i) => String(money2(sh.head[i], v) ?? ''))) });
+        saveBlob(new Blob([buildPdf({ centre: schoolName, title: rep.title, period: rep.period, generatedAt: istNow(), kpis: [...rep.kpis, ...(rep.extraKpis || [])].map(([n, v]) => ({ name: n, value: v })), sections })], { type: 'application/pdf' }), fileSafe(rep.title + ' ' + rep.period) + '.pdf'); };
+      const xlsx = () => saveBlob(new Blob([buildXlsx(rep.sheets.map((sh) => ({ ...sh, title: [schoolName + ' - ' + rep.title, rep.period + ' - generated ' + istNow()] })))], { type: XLSX_MIME }), fileSafe(rep.title + ' ' + rep.period) + '.xlsx');
+      const csv = () => { const sh = rep.sheets[rep.sheets.length - 1].name === 'Refunds' ? rep.sheets[rep.sheets.length - 2] : rep.sheets[rep.sheets.length - 1]; saveBlob(new Blob([csvText(sh.head, sh.rows)], { type: 'text/csv' }), fileSafe(rep.title + ' ' + rep.period) + '.csv'); };
+      out.replaceChildren(h('div', { class: 'card' }, h('h5', {}, h('span', {}, rep.title + ' - ' + rep.period), h('span', { class: 'acts' }, h('button', { class: 'b', type: 'button', onclick: pdf }, 'PDF'), h('button', { class: 'b', type: 'button', onclick: xlsx }, 'Excel'), h('button', { class: 'b', type: 'button', onclick: csv }, 'CSV'),
+        rep.chart ? h('button', { class: 'b', type: 'button', onclick: () => svgToPng(rep.chart, rep.title + ' ' + rep.period) }, 'PNG') : null)),
+        h('div', { class: 'kpis' }, [...rep.kpis, ...(rep.extraKpis || [])].map(([n, v]) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v)))),
+        rep.chart ? h('div', { style: 'max-width:520px;margin-top:10px' }, rep.chart) : null,
+        rep.sheets.map((sh) => h('details', { open: sh === rep.sheets[0] }, h('summary', {}, sh.name + ' (' + sh.rows.length + ')'), dataTable(sh.head.map((x) => x.replace(' (₹)', '')), sh.rows.slice(0, 300).map((r) => r.map((v, i) => money2(sh.head[i], v))))))));
+    }
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Report', kind), optBox, h('button', { class: 'b p', type: 'button', onclick: make }, 'Make report')), rmsg, out,
+      h('p', { class: 'mut' }, 'Every report carries the school name and logo, the dates, when it was made and its totals. Excel and CSV files are protected against formula tricks. Charts on every tab also download as PNG.'));
+    opts();
+  }
+
   // ---------- Collections: record a payment (G002 to G006, G010) ----------
   async function collections(extra) {
     if (!['owner', 'accountant'].includes(st.role)) { view.replaceChildren(h('p', { class: 'mut' }, 'Only the owner or the fee office records payments.')); return; }
@@ -368,7 +544,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   // ---------- Transactions (G001, G007, G008, G009) ----------
   async function transactions(extra) {
     const f = { from: '', to: '', method: '', status: '', q: '', studentId: (extra && extra.studentId) || '' };
-    const yearRow = st.years.find((y) => y.id === filters.yearId) || st.years[0]; const [df, dt] = presetRange('month', st.today, yearRow); f.from = extra && extra.studentId ? yearRow.startDate : df; f.to = dt;
+    const yearRow = st.years.find((y) => y.id === filters.yearId) || st.years[0]; const [df, dt] = presetRange('month', st.today, yearRow); f.from = extra && extra.from ? extra.from : extra && extra.studentId ? yearRow.startDate : df; f.to = extra && extra.to ? extra.to : dt;
     const out = h('div', {}); const tmsg = h('p', { class: 'msg', role: 'status' });
     const STATUS_T = { posted: 'Paid', pending: 'Cheque waiting', bounced: 'Cheque bounced', reversed: 'Reversed', 'refund-done': 'Refunded', 'refund-requested': 'Refund asked', 'refund-processing': 'Refund in progress', 'refund-rejected': 'Refund rejected', 'pending-online': 'Online, not finished', abandoned: 'Online, abandoned', failed: 'Online, failed' };
     const pill = (x) => h('span', { class: 'pill ' + (x === 'posted' || x === 'refund-done' ? 'ok' : ['bounced', 'reversed', 'failed', 'abandoned', 'refund-rejected'].includes(x) ? 'bad' : 'warn') }, STATUS_T[x] || x);
