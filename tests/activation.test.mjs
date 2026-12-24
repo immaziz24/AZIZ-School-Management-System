@@ -49,7 +49,7 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
   assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-5/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-121-ws/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-159-verify/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-121-ws/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-160-nav/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
   assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
@@ -349,4 +349,25 @@ run('on the emulator (Batch 10): request, pending, Super Admin verifies, green t
   await db.doc('institutions/ins-00000000000000000001').set({ type: 'tuition', name: 'Aziz Tuition', profile: { ownerName: 'Munna Aziz' } });
   const reg = require('../functions/teacherreg.js').makeTeacherRegApi({ db, gate: async () => {}, bucket, reserveAuid: async () => '', HttpsError, logger: { warn() {} }, newEventId: (p) => p + '1', now: () => Timestamp.now(), requireAdmin: async () => ({}) });
   assert.equal((await reg.lookupPreview('TCHQ63BMHPHM')).verificationStatus, 'verified');
+});
+
+// Batch 11: short Super Admin sidebar and the ID document view.
+test('batch 11: short sidebar keeps every page and keeps the area lit across its tabs', async () => {
+  const { GROUPS, groupFor } = await import('../public/admin-nav.mjs');
+  assert.ok(GROUPS.length <= 14);
+  const html = rd('public/admin.html');
+  const hrefs = [...html.matchAll(/class="item" data-r="[a-z]+"(?: data-tab="[a-z]+")? href="(#\/[a-z/]+)"/g)].map((m) => m[1]);
+  const inGroups = new Set(GROUPS.flatMap((g) => g.tabs.map((t) => t[1])));
+  for (const href of hrefs) assert.ok(inGroups.has(href) || groupFor(href, '').id !== 'dashboard' || href === '#/dashboard', 'page reachable: ' + href);
+  assert.equal(groupFor('#/plans', 'plans').id, 'plans');
+  assert.equal(groupFor('#/billing', 'plans').id, 'plans');
+  assert.equal(groupFor('#/billing', '').id, 'money');
+  assert.equal(groupFor('#/planregistry', 'money').id, 'plans');
+  assert.equal(groupFor('#/institutions/coaching', 'tuition').id, 'coaching');
+  assert.equal(groupFor('#/institutions/ins-0123456789abcdef0123', 'coaching').id, 'coaching');
+  assert.equal(groupFor('#/school/abc', '').id, 'schools');
+  assert.match(rd('public/admin.mjs'), /admin-nav\.mjs\?v=nav1-1/);
+  assert.match(rd('.htaccess'), /admin-nav\\\.mjs/);
+  assert.match(rd('public/plan-hub-admin.mjs'), /grp !== 'plans'/);
+  assert.match(rd('public/identity-admin.mjs'), /URL\.createObjectURL\(new Blob/);
 });

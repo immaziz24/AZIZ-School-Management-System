@@ -1549,7 +1549,7 @@ function applyRoleToPage() {
   const side = document.querySelectorAll('nav.side a.item[data-r]');
   for (const a of side) a.hidden = !routeAllowed(a.dataset.r);
   const staffOnly = !isAdmin();
-  for (const el of document.querySelectorAll('nav.side a.item:not([data-r])')) el.hidden = staffOnly;
+  for (const el of document.querySelectorAll('nav.side a.item:not([data-r]):not([data-grp])')) el.hidden = staffOnly;
   for (const el of document.querySelectorAll('[data-adminonly]')) el.hidden = staffOnly;
   if (staffOnly) {
     $('switcher').hidden = true; $('gsearch').parentElement.hidden = true; $('bell').hidden = true;
@@ -2335,7 +2335,7 @@ async function route() {
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister();
     else if (name === 'schools') await viewSchools();
-    else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-3-verify'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-4-doc'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-2'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-2'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-2'); await m.viewExplorer({ h, show, toast, parts }); }
@@ -2373,7 +2373,7 @@ async function route() {
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
     else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
     else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
-    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-4'); await m.viewPlanHub({ h, show, toast }); }
+    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-5'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-1'); await m.viewPrivacy({ h, show, toast, parts }); }
@@ -2425,7 +2425,8 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./plan-hub-admin.mjs?v=fp4-4').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
+  import('./admin-nav.mjs?v=nav1-1').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
+  import('./plan-hub-admin.mjs?v=fp4-5').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
 async function recordAttempt(user) {

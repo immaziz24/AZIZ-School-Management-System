@@ -63,7 +63,8 @@ export function installPlanBar(h) {
   const put = () => {
     const key = location.hash.replace(/^#\//, '').split('/')[0];
     const old = document.getElementById('ph-bar');
-    if (!ROUTES.has(key)) { if (old) old.remove(); return; }
+    const grp = document.body.dataset.navGroup; // the short sidebar says which area you are in; the plan tabs show only in Plans and pricing
+    if (!ROUTES.has(key) || (grp && grp !== 'plans')) { if (old) old.remove(); return; }
     if (old && old.parentNode === box && box.firstChild === old) return;
     if (old) old.remove();
     if (box.querySelector('.spin')) return; // wait until the screen has drawn
