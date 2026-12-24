@@ -24,7 +24,7 @@ export async function payWith(begin, confirm, status, done) {
   try {
     const r = await begin(); await loadCheckout();
     const box = new window.Razorpay({ key: r.keyId, order_id: r.orderId, amount: Math.round(r.amountInr * 100), currency: 'INR', name: r.name, description: r.description,
-      prefill: r.email ? { email: r.email } : {}, theme: { color: '#1a4fa0' },
+      prefill: { ...(r.email ? { email: r.email } : {}), ...(r.contact ? { contact: r.contact } : {}) }, theme: { color: '#1a4fa0' },
       handler: async (resp) => {
         status.textContent = 'Payment done. Confirming with Razorpay.';
         try { const c = await confirm({ orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature }); status.textContent = 'Paid ' + rupees(r.amountInr) + '. Thank you. Receipt ' + (c.receiptNo || 'is being made') + '.'; if (done) done(c, r); }

@@ -61,6 +61,8 @@ function paymentMatches(payment, orderId, paise) {
 }
 
 // ---- Server API ----
+// The guardian's mobile for the Razorpay window: 10 digits (Indian numbers), or empty so the parent types it.
+function phoneOf(v) { const d = String(v || '').replace(/\D/g, ''); const ten = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; return /^[6-9]\d{9}$/.test(ten) ? ten : ''; }
 function makeFeeGateway(deps) {
   const { db, Timestamp, HttpsError, logger, masterKey, fetchFn, today, requireSchoolOwner, requireInstOwner, postInstitutionPayment, newId } = deps;
   const gw = (key) => db.doc('payGateways/' + key);
@@ -142,6 +144,7 @@ function makeFeeGateway(deps) {
 
   // School balance for one student, worked out on the server from the school's own records.
   async function schoolOwed(schoolId, studentId) {
+    if (deps.ledgerOwed) { const fromLedger = await deps.ledgerOwed(schoolId, studentId); if (fromLedger) return fromLedger; } // Financial Centre bills, when the school switched them on
     const base = 'schools/' + schoolId + '/';
     const [placements, structures, payments, concessions, rider] = await Promise.all([
       db.collection(base + 'enrollments').where('studentId', '==', studentId).get(), db.collection(base + 'feeStructures').get(),
@@ -177,6 +180,7 @@ function makeFeeGateway(deps) {
   }
 
   return {
+    familyOf,
     // ---- Owner settings ----
     async get(request) { const t = await ownerKey(request); const g = await gw(t.key).get(); return view(g.exists ? g.data() : null); },
     async save(request) {
@@ -228,8 +232,9 @@ function makeFeeGateway(deps) {
       const a = amountToPay(row.balance, d.amount, cred.allowPartial); if (a.error) throw fail('failed-precondition', a.error);
       const amountPaise = Math.round(a.amount) * 100; if (amountPaise > MAX_PAISE) throw fail('failed-precondition', 'This amount is too large to pay online.');
       const orderId = await makeOrder(cred, { kind: 'school', tenant: tenantKey('school', f.schoolId), schoolId: f.schoolId, studentId: f.studentId, yearId: row.yearId, amountPaise, by: request.auth.uid });
-      const s = await db.doc('schools/' + f.schoolId).get();
-      return { keyId: cred.keyId, orderId, amountInr: amountPaise / 100, name: String((s.exists && s.data().name) || 'School'), description: 'School fees ' + row.yearId, email: String(request.auth.token && request.auth.token.email || '') };
+      const [s, stu] = await Promise.all([db.doc('schools/' + f.schoolId).get(), db.doc('schools/' + f.schoolId + '/students/' + f.studentId).get()]);
+      return { keyId: cred.keyId, orderId, amountInr: amountPaise / 100, name: String((s.exists && s.data().name) || 'School'), description: 'School fees ' + row.yearId, email: String(request.auth.token && request.auth.token.email || ''),
+        contact: phoneOf(stu.exists ? stu.data().guardianPhone : '') };
     },
     async schoolConfirm(request) {
       const f = await familyOf(request); const cred = await credOf(tenantKey('school', f.schoolId), false); const d = request.data || {};
@@ -295,4 +300,4 @@ function makeFeeGateway(deps) {
   };
 }
 
-module.exports = { encrypt, decrypt, signatureOk, schoolBalances, amountToPay, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };
+module.exports = { phoneOf, encrypt, decrypt, signatureOk, schoolBalances, amountToPay, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };

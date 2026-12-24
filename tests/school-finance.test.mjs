@@ -1,0 +1,104 @@
+// Financial Intelligence Centre, Batch 1 (schools): ledger maths, bill issue, overview and class figures, and the switch-on check.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const sf = createRequire(import.meta.url)('../functions/school-finance.js');
+const fg = createRequire(import.meta.url)('../functions/fee-gateway.js');
+
+const YEAR = { id: 'y26', startDate: '2026-04-01', endDate: '2027-03-31', status: 'active' };
+const bill = (id, dueOn, rupees, extra = {}) => ({ id, studentId: 's1', yearId: 'y26', dueOn, grossPaise: rupees * 100, category: 'tuition', ...extra });
+
+test('spec fixture: 2000 bill, 200 concession, 1000 paid leaves 800; a 300 refund leaves 1100; a repeated event changes nothing', () => {
+  const bills = [bill('b1', '2026-04-10', 2000)];
+  const a = sf.computeLedger({ bills, concessions: [{ amountPaise: 20000 }], payments: [{ id: 'p1', amountPaise: 100000, date: '2026-05-01' }], today: '2026-06-01' });
+  assert.equal(a.totals.netPaise, 180000); assert.equal(a.totals.paidPaise, 100000); assert.equal(a.totals.balancePaise, 80000); assert.equal(a.totals.status, 'partial');
+  const b = sf.computeLedger({ bills, concessions: [{ amountPaise: 20000 }], payments: [{ id: 'p1', amountPaise: 100000, date: '2026-05-01' }], refunds: [{ paise: 30000 }], today: '2026-06-01' });
+  assert.equal(b.totals.paidPaise, 70000); assert.equal(b.totals.balancePaise, 110000);
+  const again = sf.computeLedger({ bills, concessions: [{ amountPaise: 20000 }], payments: [{ id: 'p1', amountPaise: 100000, date: '2026-05-01' }], refunds: [{ paise: 30000 }], today: '2026-06-01' });
+  assert.deepEqual(again.totals, b.totals);
+});
+
+test('payments pay the earliest bills first, concessions come off the latest, voided/failed/pending never count, extra money is an advance', () => {
+  const bills = [bill('b1', '2026-04-10', 1000), bill('b2', '2026-07-10', 1000), bill('b3', '2026-10-10', 1000)];
+  const r = sf.computeLedger({ bills, concessions: [{ amountPaise: 50000 }], today: '2026-08-01',
+    payments: [{ amountPaise: 120000 }, { amountPaise: 99900, voided: true }, { amountPaise: 99900, status: 'failed' }, { amountPaise: 99900, status: 'pending' }] });
+  const by = Object.fromEntries(r.bills.map((b) => [b.id, b]));
+  assert.equal(by.b3.concessionPaise, 50000); assert.equal(by.b1.paidPaise, 100000); assert.equal(by.b2.paidPaise, 20000); assert.equal(by.b3.paidPaise, 0);
+  assert.equal(by.b1.state, 'paid'); assert.equal(by.b2.state, 'part'); assert.equal(r.totals.overduePaise, 80000); assert.equal(r.totals.nextDueOn, '2026-10-10'); assert.equal(r.totals.oldestOverdueOn, '2026-07-10');
+  const over = sf.computeLedger({ bills: [bill('b1', '2026-04-10', 1000)], payments: [{ amountPaise: 150000 }], today: '2026-05-01' });
+  assert.equal(over.totals.balancePaise, 0); assert.equal(over.totals.advancePaise, 50000); assert.equal(over.totals.status, 'full');
+});
+
+test('adjustments, write-offs and cancelled bills; no negative bills', () => {
+  const bills = [bill('b1', '2026-04-10', 1000), bill('b2', '2026-05-10', 500, { status: 'cancelled' })];
+  const r = sf.computeLedger({ bills, adjustments: [{ billId: 'b1', paise: -200000 }, { billId: 'b1', paise: 50000 }], writeOffs: [{ billId: 'b1', paise: 999999 }], today: '2026-06-01' });
+  assert.equal(r.bills.length, 1); assert.equal(r.bills[0].adjustPaise, -100000); assert.equal(r.bills[0].netPaise, 0); assert.equal(r.totals.status, 'none');
+  const w = sf.computeLedger({ bills: [bill('b1', '2026-04-10', 1000)], writeOffs: [{ billId: 'b1', paise: 30000 }], payments: [{ amountPaise: 20000 }], today: '2026-06-01' });
+  assert.equal(w.totals.writtenOffPaise, 30000); assert.equal(w.totals.balancePaise, 50000);
+  const big = sf.computeLedger({ bills: [bill('b1', '2026-04-10', 1000)], concessions: [{ amountPaise: 500000 }], today: '2026-06-01' });
+  assert.equal(big.totals.netPaise, 0); assert.equal(big.totals.unusedConcessionPaise, 400000);
+});
+
+test('fee heads: monthly, quarterly, installments, optional and admission-only bills, with fixed ids', () => {
+  const heads = sf.normalizeHeads([
+    { name: 'Tuition Fee', frequency: 'monthly', amount: 2000, dueDay: 5 },
+    { name: 'Exam', frequency: 'quarterly', amount: 500 },
+    { name: 'Annual Charges', frequency: 'installments', installments: [{ dueOn: '2026-04-10', amount: 1500 }, { dueOn: '2026-10-10', amount: 1500 }] },
+    { name: 'Bus', category: 'transport', frequency: 'once', amount: 6000, dueOn: '2026-04-15', optional: true, studentIds: ['s1'] },
+    { name: 'Admission', frequency: 'once', amount: 5000, newOnly: true }], YEAR).heads;
+  assert.equal(heads[0].category, 'tuition'); assert.equal(heads[2].amountPaise, 300000); assert.equal(heads[4].dueOn, YEAR.startDate);
+  const a = sf.billsFor({ yearId: 'y26', year: YEAR, classId: 'c1', studentId: 's1', heads, isNew: true });
+  assert.equal(a.filter((b) => b.headKey === 'tuition-fee').length, 12); assert.equal(a.find((b) => b.headKey === 'tuition-fee').dueOn, '2026-04-05');
+  assert.equal(a.filter((b) => b.headKey === 'exam').length, 4); assert.equal(a.filter((b) => b.headKey === 'annual-charges').length, 2);
+  assert.ok(a.some((b) => b.headKey === 'bus')); assert.ok(a.some((b) => b.headKey === 'admission'));
+  const b = sf.billsFor({ yearId: 'y26', year: YEAR, classId: 'c1', studentId: 's2', heads, isNew: false });
+  assert.ok(!b.some((x) => x.headKey === 'bus')); assert.ok(!b.some((x) => x.headKey === 'admission'));
+  assert.deepEqual(sf.billsFor({ yearId: 'y26', year: YEAR, classId: 'c1', studentId: 's1', heads, isNew: true }).map((x) => x.id), a.map((x) => x.id));
+  assert.ok(sf.normalizeHeads([{ name: 'A', amount: 1 }, { name: 'a', amount: 2 }], YEAR).error);
+  assert.ok(sf.normalizeHead({ name: 'X', amount: 10.5 }, YEAR).error);
+  assert.ok(sf.normalizeHead({ name: 'X', frequency: 'installments', installments: [{ dueOn: '2030-01-01', amount: 5 }] }, YEAR).error);
+  // Copy round trip keeps the head.
+  assert.deepEqual(sf.normalizeHead(sf.headToInput(heads[2]), YEAR), heads[2]);
+});
+
+test('late fee: grace, flat plus per day, cap; never on a paid bill or a late bill', () => {
+  const rule = sf.normalizeLateRule({ on: true, graceDays: 5, flat: 50, perDay: 10, cap: 200 });
+  const b = { dueOn: '2026-04-10', balancePaise: 100, category: 'tuition' };
+  assert.equal(sf.lateFeeFor(b, rule, '2026-04-15'), 0); assert.equal(sf.lateFeeFor(b, rule, '2026-04-18'), 5000 + 3000); assert.equal(sf.lateFeeFor(b, rule, '2026-08-01'), 20000);
+  assert.equal(sf.lateFeeFor({ ...b, balancePaise: 0 }, rule, '2026-08-01'), 0); assert.equal(sf.lateFeeFor({ ...b, category: 'late' }, rule, '2026-08-01'), 0);
+  assert.ok(sf.normalizeLateRule({ on: true }).error); assert.ok(sf.normalizeLateRule({ on: true, flat: 1.5 }).error);
+});
+
+test('overview A001-A015 and class figures add up to the same records', () => {
+  const students = [
+    { studentId: 's1', classId: 'c1', sectionId: 'c1-a', netPaise: 100000, paidPaise: 100000, balancePaise: 0, overduePaise: 0, advancePaise: 0, grossPaise: 100000, concessionPaise: 0, status: 'full' },
+    { studentId: 's2', classId: 'c1', sectionId: 'c1-b', netPaise: 100000, paidPaise: 40000, balancePaise: 60000, overduePaise: 60000, advancePaise: 0, grossPaise: 120000, concessionPaise: 20000, status: 'partial' },
+    { studentId: 's3', classId: 'c2', sectionId: '', netPaise: 50000, paidPaise: 0, balancePaise: 50000, overduePaise: 0, advancePaise: 0, grossPaise: 50000, concessionPaise: 0, status: 'unpaid' }];
+  const payments = [{ studentId: 's1', yearId: 'y26', amount: 1000, date: '2026-12-24', method: 'online', receiptNo: 'ON-1' }, { studentId: 's2', yearId: 'y26', amount: 400, date: '2026-12-21', method: 'cash', receiptNo: 'R-2' },
+    { studentId: 's2', yearId: 'y26', amount: 999, date: '2026-12-24', method: 'cash', receiptNo: 'R-3', voided: true }];
+  const o = sf.overviewOf({ students, payments, today: '2026-12-24', year: YEAR, classNames: { c1: 'Class 1', c2: 'Class 2' } });
+  assert.equal(o.kpi.A001, 250000); assert.equal(o.kpi.A002, 140000); assert.equal(o.kpi.A003, 110000); assert.equal(o.kpi.A004, 100000); assert.equal(o.kpi.A005, 140000);
+  assert.equal(o.kpi.A008, 100000); assert.equal(o.kpi.A009, 40000); assert.equal(o.kpi.A010, 60000); assert.equal(o.kpi.A011, 56); assert.deepEqual([o.kpi.A012, o.kpi.A013, o.kpi.A014], [1, 1, 1]);
+  assert.equal(o.kpi.A002 + o.kpi.A003, o.kpi.A001); assert.equal(o.recent.length, 2);
+  const c = sf.classesOf({ students, payments, year: YEAR, classNames: { c1: 'Class 1', c2: 'Class 2' } });
+  assert.equal(c.length, 2); assert.equal(c[0].billedPaise, 200000); assert.equal(c[0].efficiency, 70); assert.equal(c[0].sections.length, 2); assert.equal(c[0].revenuePaise, 140000);
+  assert.equal(c[1].efficiency, 0); assert.equal(c[0].months.find((m) => m.month === '2026-12').paise, 140000);
+  const empty = sf.overviewOf({ students: [], payments: [], today: '2026-12-24', year: YEAR }); assert.equal(empty.kpi.A011, null);
+});
+
+test('switch-on plan matches the old way for the same records', () => {
+  const fin = sf.makeSchoolFinance({ db: {}, HttpsError: Error, Timestamp: { now: () => 0 }, todayIST: () => '2026-12-24', logger: console, schoolIdPattern: /.*/ });
+  const snap = { academicYears: [YEAR], feeStructures: [{ yearId: 'y26', classId: 'c1', head: 'tuition', name: 'Tuition Fee', amount: 24000, dueOn: '2026-04-10' }, { yearId: 'y26', classId: 'c1', head: 'exam', name: 'Examination Fee', amount: 1500, dueOn: '2026-09-01' }],
+    enrollments: [{ studentId: 's1', yearId: 'y26', classId: 'c1', sectionId: 'c1-a' }, { studentId: 's2', yearId: 'y26', classId: 'c1' }],
+    payments: [{ studentId: 's1', yearId: 'y26', amount: 5000, date: '2026-05-01', method: 'cash' }, { studentId: 's2', yearId: 'y26', amount: 30000, date: '2026-05-01', method: 'upi' }, { studentId: 's1', yearId: 'y26', amount: 700, voided: true, date: '2026-05-02', method: 'cash' }],
+    concessions: [{ studentId: 's1', amount: 2000, givenOn: '2026-06-09' }], transportRiders: [{ id: 's1', routeId: 'r1', months: 10 }], routes: [{ id: 'r1', monthlyFee: 500 }], students: [], classes: [], sections: [] };
+  const plan = fin.planFrom(snap, '2026-12-24');
+  assert.equal(plan.mismatches.length, 0); assert.equal(plan.counts.students, 2); assert.equal(plan.bills.length, 5);
+  const s1 = plan.ledgers.find((l) => l.studentId === 's1').totals; assert.equal(s1.netPaise, (24000 + 1500 + 5000 - 2000) * 100); assert.equal(s1.balancePaise, (28500 - 5000) * 100);
+  const s2 = plan.ledgers.find((l) => l.studentId === 's2').totals; assert.equal(s2.advancePaise, 450000);
+  assert.equal(sf.guessCategory('Annual Charges'), 'development'); assert.equal(sf.guessCategory('Activity Fee'), 'events');
+});
+
+test('guardian phone for the Razorpay window: 10-digit Indian mobiles only', () => {
+  assert.equal(fg.phoneOf('+91 98765 43210'), '9876543210'); assert.equal(fg.phoneOf('09876543210'), '9876543210'); assert.equal(fg.phoneOf('+91 00000 58155'), ''); assert.equal(fg.phoneOf(''), '');
+});
