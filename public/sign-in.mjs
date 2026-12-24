@@ -3719,7 +3719,7 @@ leaveRequestForm.addEventListener('submit', async (event) => {
 // Fees. The owner sets fee amounts per class for the active year and records payments. Payments
 // are never edited or deleted; a mistake is voided once. Whole rupees only.
 const rupees = (amount) => 'Rs ' + Number(amount).toLocaleString('en-IN');
-const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)' };
+const METHOD_LABEL = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)', card: 'Card', other: 'Other' };
 const feesSection = document.querySelector('#fees');
 const feesStatus = document.querySelector('#fees-status');
 const feeStructureList = document.querySelector('#fee-structure-list');
@@ -4024,7 +4024,7 @@ async function loadPortalFees(tools, request, studentId) {
     const payBox = document.querySelector('#portal-fee-pay');
     // Financial Centre bills for the family, when the school switched them on (the old year summary is then hidden).
     const finBox = document.querySelector('#portal-fin');
-    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-1').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
+    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-2').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
       onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
     if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
@@ -11224,7 +11224,7 @@ onAuthStateChanged(auth, async (user) => {
   document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
   { const flowHome = document.getElementById('custom-workflows-home'); if (flowHome) flowHome.hidden = true; }
   for (const id of ['fee-online-settings', 'portal-fee-pay', 'fin-centre', 'portal-fin']) document.getElementById(id)?.replaceChildren();
-  for (const id of ['fee-old-structures', 'fee-old-balance', 'portal-fees-summary']) { const el = document.getElementById(id); if (el) el.hidden = false; }
+  for (const id of ['fee-old-structures', 'fee-old-balance', 'fee-old-payment', 'portal-fees-summary']) { const el = document.getElementById(id); if (el) el.hidden = false; }
   { const n = document.getElementById('fee-old-note'); if (n) n.hidden = true; }
   teacherMarks = undefined;
   teacherAttendance = undefined;
@@ -11618,8 +11618,8 @@ onAuthStateChanged(auth, async (user) => {
     // Financial Intelligence Centre (Batch 1): owner, principal (if allowed) and fee office. When it is on, the old fee-structure and balance screens are hidden.
     if (membership.data()?.active === true && ['owner', 'principal', 'accountant'].includes(viewerRole)) {
       const finBox = document.getElementById('fin-centre');
-      const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
-      if (finBox) import('./fin-centre.mjs?v=fc-1').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
+      const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance', 'fee-old-payment']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
+      if (finBox) import('./fin-centre.mjs?v=fc-2').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
     }
     if (membership.data()?.active === true && viewerRole === 'owner') {
       const feeBox = document.getElementById('fee-online-settings');

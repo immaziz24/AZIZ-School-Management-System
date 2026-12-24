@@ -61,6 +61,16 @@ function paymentMatches(payment, orderId, paise) {
 }
 
 // ---- Server API ----
+// What Razorpay charged and how the payer paid, kept on the school's payment record (gateway charges and taxes, card tracking).
+function gatewayFields(pay) {
+  if (!pay || typeof pay !== 'object') return {};
+  const out = {}; const fee = Number(pay.fee); const tax = Number(pay.tax);
+  if (Number.isInteger(fee) && fee >= 0) out.gatewayFeePaise = fee; if (Number.isInteger(tax) && tax >= 0) out.gatewayTaxPaise = tax;
+  if (typeof pay.method === 'string') out.gatewayMethod = pay.method.slice(0, 20);
+  if (pay.card && typeof pay.card === 'object') { if (/^\d{4}$/.test(String(pay.card.last4 || ''))) out.cardLast4 = String(pay.card.last4); if (pay.card.network) out.cardNetwork = String(pay.card.network).slice(0, 20); if (pay.card.type) out.cardType = String(pay.card.type).slice(0, 10); }
+  if (typeof pay.bank === 'string') out.gatewayBank = pay.bank.slice(0, 20);
+  return out;
+}
 // The guardian's mobile for the Razorpay window: 10 digits (Indian numbers), or empty so the parent types it.
 function phoneOf(v) { const d = String(v || '').replace(/\D/g, ''); const ten = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; return /^[6-9]\d{9}$/.test(ten) ? ten : ''; }
 function makeFeeGateway(deps) {
@@ -100,14 +110,14 @@ function makeFeeGateway(deps) {
   }
 
   // Records a school payment. The receipt number comes from the Razorpay payment id, so the same payment can never be saved twice.
-  async function applySchool(order, paymentId) {
+  async function applySchool(order, paymentId, pay) {
     const receiptNo = receiptFor(paymentId);
     const ref = db.doc('schools/' + order.schoolId + '/payments/' + receiptNo);
     const done = await db.runTransaction(async (tx) => {
       const [o, p] = await Promise.all([tx.get(orders().doc(order.orderId)), tx.get(ref)]);
       if (p.exists || (o.exists && o.data().status === 'paid')) return false;
       tx.create(ref, { studentId: order.studentId, yearId: order.yearId, amount: order.amountPaise / 100, date: today(), method: 'online', receiptNo, receivedBy: 'online',
-        gatewayPaymentId: paymentId, gatewayOrderId: order.orderId });
+        gatewayPaymentId: paymentId, gatewayOrderId: order.orderId, ...gatewayFields(pay) });
       tx.update(orders().doc(order.orderId), { status: 'paid', paymentId, receiptNo, paidAt: Timestamp.now() });
       return true;
     });
@@ -123,7 +133,7 @@ function makeFeeGateway(deps) {
     let pay = await rzp(cred, 'GET', '/payments/' + encodeURIComponent(paymentId));
     if (pay && pay.status === 'authorized' && pay.order_id === order.orderId) pay = await rzp(cred, 'POST', '/payments/' + encodeURIComponent(paymentId) + '/capture', { amount: pay.amount, currency: 'INR' });
     if (!paymentMatches(pay, order.orderId, order.amountPaise)) return null;
-    return order.kind === 'school' ? applySchool(order, paymentId) : applyInst(order, paymentId);
+    return order.kind === 'school' ? applySchool(order, paymentId, pay) : applyInst(order, paymentId);
   }
   async function makeOrder(cred, rec) {
     const o = await rzp(cred, 'POST', '/orders', { amount: rec.amountPaise, currency: 'INR', receipt: (rec.tenant + '|' + rec.studentId).slice(0, 40), payment_capture: 1,
@@ -179,8 +189,18 @@ function makeFeeGateway(deps) {
     return s.docs.reduce((t, d) => t + Math.max(0, Number(d.data().balancePaise) || 0), 0);
   }
 
+  // For the Financial Centre: Razorpay calls with one school's own keys (refunds, sync, settlements, health). Never returns the secret.
+  async function forSchool(schoolId) {
+    const key = tenantKey('school', schoolId); const cred = await credOf(key, false);
+    return { key, keyId: cred.keyId, mode: String(cred.keyId).startsWith('rzp_live_') ? 'live' : 'test', enabled: cred.enabled, call: (method, path, body) => rzp(cred, method, path, body) };
+  }
+  // Records a captured payment that the browser never confirmed (found by the sync). Same checks as the confirm step.
+  async function applyFromSync(orderId, paymentId, schoolId) {
+    const o = await orders().doc(orderId).get(); if (!o.exists || o.data().kind !== 'school' || o.data().schoolId !== schoolId || o.data().status === 'paid') return null;
+    const cred = await credOf(tenantKey('school', schoolId), false); return verifyAndApply(o.data(), paymentId, cred);
+  }
   return {
-    familyOf,
+    familyOf, forSchool, applyFromSync, orders,
     // ---- Owner settings ----
     async get(request) { const t = await ownerKey(request); const g = await gw(t.key).get(); return view(g.exists ? g.data() : null); },
     async save(request) {
@@ -300,4 +320,4 @@ function makeFeeGateway(deps) {
   };
 }
 
-module.exports = { phoneOf, encrypt, decrypt, signatureOk, schoolBalances, amountToPay, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };
+module.exports = { phoneOf, gatewayFields, encrypt, decrypt, signatureOk, schoolBalances, amountToPay, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };

@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 // Financial Intelligence Centre, Batch 1 (schools): real bills, a canonical ledger, overview, student, class and fee-structure screens.
 // Money is whole paise inside (school amounts are whole rupees, so every figure is a multiple of 100). Only the server writes these records:
 //   schools/{id}/finSettings/main       on/off switch, late fee rule, extra categories
@@ -118,12 +119,22 @@ function computeLedger({ bills, concessions = [], adjustments = [], writeOffs = 
     const wo = sum(writeOffs.filter((w) => w.billId === b.id), (w) => Math.max(0, Math.trunc(Number(w.paise) || 0)));
     b.writtenOffPaise = Math.min(b.netPaise, wo);
   }
-  const good = payments.filter((p) => p.voided !== true && p.status !== 'failed' && p.status !== 'pending');
-  const grossPaid = sum(good, (p) => Math.max(0, Math.trunc(Number(p.amountPaise) || 0)));
-  const refunded = Math.min(grossPaid, sum(refunds, (r) => Math.max(0, Math.trunc(Number(r.paise) || 0))));
-  let left = grossPaid - refunded;
+  // Payments count in date order; each one pays the earliest open bills. A refund comes off its own payment (or the latest payments when none is named).
+  const good = payments.filter((p) => p.voided !== true && !NOT_COLLECTED.includes(p.status)).map((p) => ({ ...p, eff: Math.max(0, Math.trunc(Number(p.amountPaise) || 0)) }))
+    .sort((a, b) => (String(a.date) < String(b.date) ? -1 : String(a.date) > String(b.date) ? 1 : String(a.id || a.receiptNo) < String(b.id || b.receiptNo) ? -1 : 1));
+  const grossPaid = sum(good, (p) => p.eff);
+  let refundLeft = 0;
+  for (const r of refunds) { const paise = Math.max(0, Math.trunc(Number(r.paise) || 0)); const p = r.paymentId ? good.find((x) => x.id === r.paymentId || x.receiptNo === r.paymentId) : null;
+    if (p) { const take = Math.min(p.eff, paise); p.eff -= take; refundLeft += paise - take; } else refundLeft += paise; }
+  for (const p of [...good].reverse()) { if (refundLeft <= 0) break; const take = Math.min(p.eff, refundLeft); p.eff -= take; refundLeft -= take; }
+  const refunded = grossPaid - sum(good, (p) => p.eff);
   const byDue = [...live].sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : a.id < b.id ? -1 : 1));
-  for (const b of byDue) { if (left <= 0) break; const take = Math.min(left, b.netPaise - b.writtenOffPaise); b.paidPaise = take; left -= take; }
+  const allocations = {}; let left = 0;
+  for (const p of good) {
+    let money = p.eff; const items = [];
+    for (const b of byDue) { if (money <= 0) break; const room = b.netPaise - b.writtenOffPaise - b.paidPaise; if (room <= 0) continue; const take = Math.min(room, money); b.paidPaise += take; money -= take; items.push({ billId: b.id, paise: take }); }
+    allocations[p.id || p.receiptNo] = { items, advancePaise: money }; left += money;
+  }
   for (const b of live) {
     b.balancePaise = b.netPaise - b.writtenOffPaise - b.paidPaise;
     b.state = b.balancePaise === 0 ? (b.netPaise === 0 ? 'waived' : 'paid') : b.paidPaise > 0 ? 'part' : 'unpaid';
@@ -135,8 +146,9 @@ function computeLedger({ bills, concessions = [], adjustments = [], writeOffs = 
   totals.status = totals.netPaise === 0 ? 'none' : totals.balancePaise === 0 ? 'full' : totals.paidPaise > 0 ? 'partial' : 'unpaid';
   const next = byDue.find((b) => b.balancePaise > 0 && (!today || b.dueOn >= today)); totals.nextDueOn = next ? next.dueOn : '';
   const oldest = byDue.find((b) => b.overduePaise > 0); totals.oldestOverdueOn = oldest ? oldest.dueOn : '';
-  return { bills: byDue, totals };
+  return { bills: byDue, totals, allocations };
 }
+const NOT_COLLECTED = ['failed', 'pending', 'bounced'];
 
 // The late fee one overdue bill has earned today (0 when none). Flat amount once grace is over, plus an optional amount per day, up to a cap.
 function lateFeeFor(bill, rule, today) {
@@ -166,7 +178,7 @@ const ONLINE = ['online'];
 
 // The overview (A001 to A015) and the charts behind it. students: finStudents rows for the year; payments: receipt records (rupees) of the school.
 function overviewOf({ students, payments, refunds = [], today, year, from, to, classNames = {} }) {
-  const r = ranges(today); const good = payments.filter((p) => p.voided !== true).map((p) => ({ ...p, paise: paiseOf(p.amount) }));
+  const r = ranges(today); const good = payments.filter((p) => p.voided !== true && !NOT_COLLECTED.includes(p.status)).map((p) => ({ ...p, paise: paiseOf(p.amount) }));
   const between = (rg) => sum(good.filter((p) => inRange(p.date, rg)), (p) => p.paise);
   const rangeSel = [from || year.startDate, to || today];
   const sel = good.filter((p) => inRange(p.date, rangeSel));
@@ -185,7 +197,7 @@ function overviewOf({ students, payments, refunds = [], today, year, from, to, c
   for (const s of students) { const c = byClass[s.classId] || (byClass[s.classId] = { classId: s.classId, name: classNames[s.classId] || s.classId, billedPaise: 0, collectedPaise: 0, outstandingPaise: 0, students: 0 });
     c.billedPaise += s.netPaise; c.collectedPaise += s.paidPaise; c.outstandingPaise += s.balancePaise; c.students += 1; }
   const recent = [...good].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(a.receiptNo) < String(b.receiptNo) ? 1 : -1)).slice(0, 10)
-    .map((p) => ({ receiptNo: p.receiptNo, date: p.date, studentId: p.studentId, method: p.method, paise: p.paise }));
+    .map((p) => ({ receiptNo: p.finReceiptNo || p.receiptNo, date: p.date, studentId: p.studentId, method: p.method, paise: p.paise }));
   return { totals: t, kpi, methods, months, classes: Object.values(byClass).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true })), recent, range: rangeSel,
     status: { full: kpi.A012, partial: kpi.A013, unpaid: kpi.A014, none: students.filter((s) => s.status === 'none').length } };
 }
@@ -202,7 +214,7 @@ function classesOf({ students, payments, year, classNames = {}, sectionNames = {
     for (const x of [c, sec]) { x.billedPaise += s.netPaise; x.collectedPaise += s.paidPaise; x.outstandingPaise += s.balancePaise; x.overduePaise += s.overduePaise; x.students += 1; if (s.status === 'full') x.full += 1; else if (s.status === 'partial') x.partial += 1; else if (s.status === 'unpaid') x.unpaid += 1; }
   }
   for (const p of payments) {
-    if (p.voided === true || p.yearId !== year.id) continue; const s = byStu.get(p.studentId); if (!s) continue; const c = classes[s.classId]; const sec = c.sections[s.sectionId || '-'];
+    if (p.voided === true || NOT_COLLECTED.includes(p.status) || p.yearId !== year.id) continue; const s = byStu.get(p.studentId); if (!s) continue; const c = classes[s.classId]; const sec = c.sections[s.sectionId || '-'];
     const m = String(p.date).slice(0, 7); const paise = paiseOf(p.amount);
     for (const x of [c, sec]) { if (m in x.months) x.months[m] += paise; x.revenuePaise += paise; }
   }
@@ -452,7 +464,9 @@ function makeSchoolFinance(deps) {
         writtenOffPaise: b.writtenOffPaise, paidPaise: b.paidPaise, balancePaise: b.balancePaise, overduePaise: b.overduePaise, state: b.state, source: b.source }));
       const timeline = [
         ...bills.map((b) => ({ date: b.dueOn, kind: 'due', text: b.name + ' due', paise: b.netPaise })),
-        ...r.payments.map((p) => ({ date: p.date, kind: p.voided === true ? 'void' : 'paid', text: (p.voided === true ? 'Voided receipt ' : 'Paid, receipt ') + p.receiptNo + ' (' + (METHOD[p.method] || p.method) + ')', paise: p.amountPaise })),
+        ...r.payments.map((p) => ({ date: p.date, kind: p.voided === true ? 'void' : p.status === 'pending' ? 'pending' : p.status === 'bounced' ? 'bounced' : 'paid',
+          text: (p.voided === true ? 'Reversed receipt ' : p.status === 'pending' ? 'Cheque received, waiting to clear, ' : p.status === 'bounced' ? 'Cheque bounced, ' : 'Paid, receipt ') + (p.finReceiptNo || p.receiptNo) + ' (' + (METHOD[p.method] || p.method) + ')', paise: p.amountPaise })),
+        ...r.refunds.map((x) => ({ date: String(x.date || ''), kind: 'refund', text: 'Refund' + (x.creditNoteNo ? ', credit note ' + x.creditNoteNo : ''), paise: -x.paise })),
         ...r.concessions.map((c) => ({ date: String(c.givenOn || ''), kind: 'concession', text: 'Concession' + (c.kind ? ' - ' + c.kind : ''), paise: c.amountPaise })),
         ...r.adjustments.map((a) => ({ date: String(a.date || ''), kind: 'adjust', text: 'Adjustment' + (forFamily ? '' : ': ' + a.reason), paise: a.paise })),
       ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -461,7 +475,7 @@ function makeSchoolFinance(deps) {
       out.push({ yearId, label: (r.year || {}).label || yearId, startDate: (r.year || {}).startDate, endDate: (r.year || {}).endDate, classId: (r.enrollment || {}).classId || '', className: nm.classes[(r.enrollment || {}).classId] || '',
         sectionName: nm.sections[(r.enrollment || {}).sectionId] || '', totals: led.totals, bills, timeline,
         months: Object.values(monthsMap).sort((a, b) => (a.month < b.month ? -1 : 1)).map((m) => ({ ...m, state: m.balancePaise === 0 ? 'paid' : m.overduePaise > 0 ? 'overdue' : m.paidPaise > 0 ? 'part' : m.month <= today.slice(0, 7) ? 'due' : 'upcoming' })),
-        payments: r.payments.map((p) => ({ receiptNo: p.receiptNo, date: p.date, method: p.method, paise: p.amountPaise, voided: p.voided === true })).sort((a, b) => (a.date < b.date ? 1 : -1)),
+        payments: r.payments.map((p) => ({ id: p.id, receiptNo: p.finReceiptNo || p.receiptNo, date: p.date, method: p.method, paise: p.amountPaise, voided: p.voided === true, status: p.status || 'posted', hasReceipt: !!p.finReceiptNo || p.status === 'pending' })).sort((a, b) => (a.date < b.date ? 1 : -1)),
         concessions: r.concessions.map((c) => ({ givenOn: c.givenOn, kind: c.kind, paise: c.amountPaise })),
         adjustments: forFamily ? [] : r.adjustments.map((a) => ({ billId: a.billId, paise: a.paise, reason: a.reason, date: a.date, byEmail: a.byEmail || '' })),
         deadlines: bills.filter((b) => b.balancePaise > 0).map((b) => ({ name: b.name, dueOn: b.dueOn, balancePaise: b.balancePaise, overdue: b.dueOn < today })) });
@@ -590,11 +604,16 @@ function makeSchoolFinance(deps) {
   }
 
   // ---------- triggers ----------
-  async function onSourceChange(schoolId, studentId, yearId, { issue = false } = {}) {
+  async function onSourceChange(schoolId, studentId, yearId, { issue = false, newPayment = null } = {}) {
     if (!ID.test(String(studentId || '')) || !ID.test(String(yearId || ''))) return null;
     if (!(await enabledOf(schoolId))) return null;
     if (issue) await issueStudent(schoolId, yearId, studentId, {});
-    return recompute(schoolId, studentId, yearId);
+    const totals = await recompute(schoolId, studentId, yearId);
+    // A payment that arrived another way (online, the old form) gets its numbered receipt automatically (I001). Payments recorded in the Financial Centre already have one.
+    if (newPayment && newPayment.data && newPayment.data.source !== 'finance' && newPayment.data.voided !== true && !NOT_COLLECTED.includes(newPayment.data.status) && !newPayment.data.finReceiptNo) {
+      try { await issueReceipt(schoolId, newPayment.id, { by: 'system' }); } catch (error) { logger.warn('Receipt not issued', { schoolId, paymentId: newPayment.id, message: error.message }); }
+    }
+    return totals;
   }
   async function onConcession(schoolId, data) {
     if (!data || !ID.test(String(data.studentId || '')) || !(await enabledOf(schoolId))) return null;
@@ -614,6 +633,13 @@ function makeSchoolFinance(deps) {
   async function mine(request, familyOf) {
     const f = await familyOf(request);
     if (!(await enabledOf(f.schoolId))) return { enabled: false };
+    const want = String((request.data || {}).receiptNo || '');
+    if (want) {
+      if (!/^[A-Za-z0-9-]{3,40}$/.test(want)) throw fail('invalid-argument', 'Choose a receipt.');
+      const pay = await S(f.schoolId, 'payments/' + want).get(); const no = pay.exists ? (pay.data().finReceiptNo || (pay.data().status === 'pending' ? 'ACK-' + want : want)) : want;
+      const r = await S(f.schoolId, 'finReceipts/' + no).get(); if (!r.exists || r.data().studentId !== f.studentId) throw fail('not-found', 'This receipt is not ready yet. Ask the school office.');
+      return { enabled: true, receipt: await receiptData(f.schoolId, no, { copy: 'duplicate' }) };
+    }
     const p = await profileOf(f.schoolId, f.studentId, true);
     return { enabled: true, ...p };
   }
@@ -624,14 +650,287 @@ function makeSchoolFinance(deps) {
     return q.docs.map((x) => x.data()).sort((a, b) => (a.yearId < b.yearId ? 1 : -1)).map((s) => ({ yearId: s.yearId, due: s.netPaise / 100, paid: s.paidPaise / 100, balance: Math.max(0, s.balancePaise) / 100 }));
   }
 
+
+  // ================= Batch 2: transactions, receipts, refunds, Razorpay sync / settlements / health =================
+  const gateway = deps.gateway || null; const phoneOf = deps.phoneOf || (() => '');
+  const RECORD_ROLES = ['owner', 'accountant'];
+  const requireRole = (ctx, roles, text) => { if (!roles.includes(ctx.role)) throw fail('permission-denied', text || 'Only the owner or the fee office can do this.'); };
+  const yearDigits = (y) => { const m = /^(\d{4})\s*[-\/]\s*(\d{2,4})$/.exec(String(y.label || '')); return m ? m[1].slice(2) + m[2].slice(-2) : String(y.id).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'X'; };
+  // Atomic, school-wide receipt numbers per academic year: R2627-000001, R2627-000002, ... (credit notes CN2627-000001).
+  async function nextNumber(tx, schoolId, year, kind) {
+    const ref = S(schoolId, 'finCounters/' + kind + '-' + year.id); const cur = await tx.get(ref); const n = ((cur.exists ? cur.data().next : 0) || 0) + 1;
+    tx.set(ref, { next: n, updatedAt: Timestamp.now() }, { merge: true }); return (kind === 'credit' ? 'CN' : 'R') + yearDigits(year) + '-' + String(n).padStart(6, '0');
+  }
+  const clean = (v, n = 60) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+  const METHODS = ['cash', 'upi', 'bank', 'cheque', 'card', 'other'];
+  // Method details, checked by method. Returns { details, refKey } or { error }.
+  function detailsOf(method, raw) {
+    const d = raw && typeof raw === 'object' ? raw : {}; const out = {};
+    if (method === 'upi') { out.utr = clean(d.utr, 30).replace(/\s+/g, ''); if (!/^[A-Za-z0-9]{6,30}$/.test(out.utr)) return { error: 'Enter the UPI UTR / reference number (6 to 30 letters or digits).' }; if (d.app) out.app = clean(d.app, 20); if (d.account) out.account = clean(d.account, 40); }
+    else if (method === 'bank') { out.utr = clean(d.utr, 30).replace(/\s+/g, ''); if (!/^[A-Za-z0-9]{6,30}$/.test(out.utr)) return { error: 'Enter the bank transfer reference (UTR) number.' }; if (d.mode) out.mode = clean(d.mode, 10).toLowerCase(); if (d.senderBank) out.senderBank = clean(d.senderBank, 40); if (d.account) out.account = clean(d.account, 40); }
+    else if (method === 'cheque') { out.chequeNo = clean(d.chequeNo, 12).replace(/\s+/g, ''); if (!/^\d{6}$/.test(out.chequeNo)) return { error: 'Enter the 6-digit cheque number.' }; out.chequeDate = clean(d.chequeDate, 10); if (!DATE.test(out.chequeDate)) return { error: 'Enter the date written on the cheque.' };
+      out.bankName = clean(d.bankName, 40); if (out.bankName.length < 2) return { error: 'Enter the bank the cheque is drawn on.' }; out.chequeStatus = 'received'; }
+    else if (method === 'card') { out.cardType = d.cardType === 'credit' ? 'credit' : 'debit'; out.last4 = String(d.last4 == null ? '' : d.last4).replace(/\s+/g, ''); if (out.last4 && !/^\d{4}$/.test(out.last4)) return { error: 'Card: enter only the last 4 digits.' }; if (d.network) out.network = clean(d.network, 12).toLowerCase(); out.posRef = clean(d.posRef, 30); }
+    else if (method === 'other') { out.description = clean(d.description, 60); if (out.description.length < 2) return { error: 'Say how this was paid.' }; out.reference = clean(d.reference, 30); }
+    const ref = out.utr || (method === 'cheque' ? out.chequeNo + ':' + out.bankName.toLowerCase() : '') || out.posRef || out.reference || '';
+    return { details: out, refKey: ref ? method + ':' + ref.toLowerCase() : '' };
+  }
+  async function brandOf(schoolId) {
+    const [sc, br] = await Promise.all([db.doc('schools/' + schoolId).get(), S(schoolId, 'settings/branding').get().catch(() => null)]); const v = sc.exists ? sc.data() : {};
+    return { brand: { name: String(v.name || 'School'), address: String(v.address || ''), phone: String(v.phone || ''), email: String(v.contactEmail || v.email || ''), website: String(v.website || '') }, logo: br && br.exists ? String(br.data().logo || '') : '' };
+  }
+  const RCPT_METHOD = (p) => (p.method === 'card' ? ((p.details || {}).cardType === 'credit' ? 'credit_card' : 'debit_card') : p.method === 'online' ? 'other' : p.method);
+  // The receipt saved on the server at the moment the payment counts: who paid, what it paid for, what is left. Later changes never rewrite it.
+  async function issueReceipt(schoolId, paymentId, { by = 'system', kind = 'receipt', preset = '' } = {}) {
+    const pref = S(schoolId, 'payments/' + paymentId); const pd = await pref.get(); if (!pd.exists) return null; const p = { id: pd.id, ...pd.data() };
+    if (p.finReceiptNo && kind === 'receipt') return p.finReceiptNo;
+    const years = await yearsOf(schoolId); const year = years.find((y) => y.id === p.yearId); if (!year) return null;
+    const r = await studentRecords(schoolId, p.studentId, p.yearId); const today = todayIST();
+    const led = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, today });
+    const alloc = led.allocations[p.id] || { items: [], advancePaise: 0 }; const byId = new Map(led.bills.map((b) => [b.id, b]));
+    const [stu, nm, others] = await Promise.all([S(schoolId, 'students/' + p.studentId).get(), names(schoolId), C(schoolId, 'finStudents').where('studentId', '==', p.studentId).get()]);
+    const sv = stu.exists ? stu.data() : {}; const paise = paiseOf(p.amount);
+    const lines = alloc.items.map((x) => { const b = byId.get(x.billId) || {}; return { category: b.name || 'Fee', kind: b.headKey === 'late' ? 'late' : 'other', period: '', originalPaise: b.grossPaise, discountPaise: (b.concessionPaise || 0) - Math.min(0, b.adjustPaise || 0), netPaise: b.netPaise, amountPaise: x.paise, dueOn: b.dueOn }; });
+    if (alloc.advancePaise > 0) lines.push({ category: 'Advance', kind: 'advance', amountPaise: alloc.advancePaise });
+    const previousDuePaise = sum(others.docs.map((x) => x.data()).filter((x) => x.yearId < p.yearId), (x) => Math.max(0, x.balancePaise || 0));
+    const isAck = kind === 'ack';
+    const det = { ...(p.details || {}) }; if (p.method === 'online') { det.description = 'Paid online (Razorpay' + (p.gatewayMethod ? ', ' + p.gatewayMethod : '') + ')'; det.reference = p.gatewayPaymentId || ''; if (p.cardLast4) det.last4 = p.cardLast4; }
+    if (p.method === 'cheque' && p.status !== 'pending') det.chequeStatus = det.chequeStatus || 'cleared';
+    const token = crypto.randomBytes(18).toString('base64url');
+    const number = await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(pref); if (!isAck && fresh.data().finReceiptNo) return fresh.data().finReceiptNo;
+      const no = isAck ? 'ACK-' + p.id : preset || await nextNumber(tx, schoolId, year, 'receipt');
+      const rec = { kind: isAck ? 'ack' : 'receipt', receiptNo: no, paymentId: p.id, studentId: p.studentId, yearId: p.yearId, yearLabel: year.label || year.id, paidOn: p.date, time: '', status: isAck ? 'pending' : 'posted', pendingKind: isAck ? 'clearance' : '',
+        payStatus: led.totals.balancePaise > 0 ? 'partial' : alloc.advancePaise > 0 && !alloc.items.length ? 'advance' : 'paid',
+        studentName: String(sv.name || p.studentId), studentCode: String(sv.admissionNo || ''), admissionNo: String(sv.admissionNo || ''), className: nm.classes[(r.enrollment || {}).classId] || '', batchName: nm.sections[(r.enrollment || {}).sectionId] ? 'Section ' + nm.sections[(r.enrollment || {}).sectionId] : '',
+        guardianName: String(sv.guardianName || ''), guardianMobile: phoneOf(sv.guardianPhone), method: RCPT_METHOD(p), details: det, reference: det.utr || det.chequeNo || det.posRef || det.reference || '', note: clean(p.note, 120), collectedBy: clean(p.recordedByEmail || (p.method === 'online' ? 'Online' : ''), 60),
+        amountPaise: paise, payableBeforePaise: led.totals.balancePaise + sum(alloc.items, (x) => x.paise), previousDuePaise, currentDuePaise: led.totals.balancePaise + sum(alloc.items, (x) => x.paise), balanceAfterPaise: led.totals.balancePaise,
+        nextDueDate: led.totals.nextDueOn || '', lines, verifyToken: token, copies: 0, issuedAt: Timestamp.now(), issuedBy: by, layout: { size: 'a5' } };
+      tx.set(S(schoolId, 'finReceipts/' + no), rec); tx.set(db.doc('finReceiptTokens/' + token), { schoolId, receiptNo: no, at: Timestamp.now() });
+      if (!isAck) tx.update(pref, { finReceiptNo: no }); return no;
+    });
+    return number;
+  }
+  async function recordPayment(ctx, d) {
+    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    const studentId = String(d.studentId || ''); if (!ID.test(studentId)) throw fail('invalid-argument', 'Choose a student.');
+    const years = await yearsOf(ctx.schoolId); const year = years.find((y) => y.id === String(d.yearId || '')) || activeYear(years); if (!year) throw fail('failed-precondition', 'Create an academic year first.');
+    const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) throw fail('invalid-argument', 'Enter the amount in whole rupees.');
+    const date = String(d.date || todayIST()); if (!DATE.test(date) || date > todayIST() || date < '2020-01-01') throw fail('invalid-argument', 'Choose a payment date up to today.');
+    const method = String(d.method || ''); if (!METHODS.includes(method)) throw fail('invalid-argument', 'Choose how it was paid.');
+    const det = detailsOf(method, d.details); if (det.error) throw fail('invalid-argument', det.error);
+    const enr = await S(ctx.schoolId, 'enrollments/' + year.id + '_' + studentId).get(); if (!enr.exists) throw fail('failed-precondition', 'This student is not placed in a class in ' + (year.label || year.id) + '.');
+    // Duplicate check (G010): same student, amount, method and date, or the same reference number anywhere in the school.
+    const [mine, sameRef] = await Promise.all([C(ctx.schoolId, 'payments').where('studentId', '==', studentId).get(), det.refKey ? C(ctx.schoolId, 'payments').where('refKey', '==', det.refKey).get() : Promise.resolve({ docs: [] })]);
+    const dups = [...mine.docs.filter((x) => { const v = x.data(); return v.voided !== true && v.status !== 'bounced' && Number(v.amount) === amount && v.method === method && v.date === date; }), ...sameRef.docs.filter((x) => x.data().voided !== true && x.data().status !== 'bounced')];
+    if (dups.length && d.confirmDuplicate !== true) { const e = fail('already-exists', 'This looks like a payment already recorded: ' + [...new Set(dups.map((x) => (x.data().finReceiptNo || x.data().receiptNo) + ' (' + x.data().date + ', Rs ' + x.data().amount + ')'))].slice(0, 3).join(', ') + '. Check it, then tick "Record anyway" if it is really a second payment.'); throw e; }
+    const pending = method === 'cheque';
+    const id = await db.runTransaction(async (tx) => { const no = await nextNumber(tx, ctx.schoolId, year, 'receipt');
+      tx.create(S(ctx.schoolId, 'payments/' + no), { studentId, yearId: year.id, amount, date, method, receiptNo: no, receivedBy: ctx.uid, status: pending ? 'pending' : 'posted', details: det.details, ...(det.refKey ? { refKey: det.refKey } : {}),
+        note: clean(d.note, 120), recordedByEmail: ctx.email, recordedAt: Timestamp.now(), source: 'finance', ...(dups.length ? { duplicateConfirmed: true } : {}) }); return no; });
+    await recompute(ctx.schoolId, studentId, year.id);
+    await issueReceipt(ctx.schoolId, id, pending ? { by: ctx.uid, kind: 'ack' } : { by: ctx.uid, preset: id });
+    await audit(ctx.schoolId, ctx.uid, 'fee-payment-record', { receiptNo: id, studentId, rupees: amount, method, pending, duplicateConfirmed: dups.length > 0 });
+    return { receiptNo: id, pending, receipt: await receiptData(ctx.schoolId, pending ? 'ACK-' + id : id) };
+  }
+  async function receiptData(schoolId, no, { copy = '' } = {}) {
+    const ref = S(schoolId, 'finReceipts/' + no); const r = await ref.get(); if (!r.exists) throw fail('not-found', 'Receipt not found.');
+    if (copy === 'duplicate') await ref.update({ copies: (r.data().copies || 0) + 1, lastCopyAt: Timestamp.now() });
+    const b = await brandOf(schoolId); const v = r.data();
+    return { ...v, issuedAt: v.issuedAt ? v.issuedAt.toDate().toISOString() : '', brand: b.brand, institutionName: b.brand.name, logo: b.logo, verifyUrl: v.kind === 'receipt' ? 'https://azizschoolmanagementsystem.com/verify#sc.' + v.verifyToken : '', copies: (v.copies || 0) + (copy === 'duplicate' ? 1 : 0) };
+  }
+  async function receipt(ctx, d) {
+    const no = String(d.receiptNo || ''); if (!/^[A-Za-z0-9-]{3,40}$/.test(no)) throw fail('invalid-argument', 'Choose a receipt.');
+    let target = no; const pay = await S(ctx.schoolId, 'payments/' + no).get(); if (pay.exists && pay.data().finReceiptNo) target = pay.data().finReceiptNo; else if (pay.exists && pay.data().status === 'pending') target = 'ACK-' + no;
+    if (!(await S(ctx.schoolId, 'finReceipts/' + target).get()).exists) { if (!pay.exists) throw fail('not-found', 'Receipt not found.'); if (pay.data().voided === true) throw fail('failed-precondition', 'This payment was reversed.'); requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId); target = await issueReceipt(ctx.schoolId, no, { by: ctx.uid }); }
+    return receiptData(ctx.schoolId, target, { copy: d.copy === 'original' ? '' : 'duplicate' });
+  }
+  async function chequeStatus(ctx, d) {
+    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    const ref = S(ctx.schoolId, 'payments/' + String(d.paymentId || '')); const p = await ref.get(); if (!p.exists || p.data().method !== 'cheque') throw fail('not-found', 'Cheque payment not found.');
+    if (p.data().status !== 'pending') throw fail('failed-precondition', 'This cheque is already ' + (p.data().status === 'bounced' ? 'marked bounced.' : 'cleared.'));
+    const to = d.status === 'bounced' ? 'bounced' : 'cleared'; const on = DATE.test(String(d.date || '')) ? d.date : todayIST();
+    await ref.update({ status: to === 'cleared' ? 'posted' : 'bounced', 'details.chequeStatus': to, ['details.' + (to === 'cleared' ? 'clearedOn' : 'bouncedOn')]: on, ...(to === 'bounced' ? { bounceReason: clean(d.reason, 120) } : {}) });
+    await recompute(ctx.schoolId, p.data().studentId, p.data().yearId);
+    let receiptNo = '';
+    if (to === 'cleared') { receiptNo = await issueReceipt(ctx.schoolId, p.id, { by: ctx.uid, preset: p.id }); await S(ctx.schoolId, 'finReceipts/ACK-' + p.id).update({ status: 'cleared' }).catch(() => {}); }
+    else await S(ctx.schoolId, 'finReceipts/ACK-' + p.id).update({ status: 'bounced' }).catch(() => {});
+    await audit(ctx.schoolId, ctx.uid, 'fee-cheque-' + to, { paymentId: p.id, on }); return { status: to, receiptNo };
+  }
+  async function reversePayment(ctx, d) {
+    requireRole(ctx, ['owner'], 'Only the school owner can reverse a payment.'); await requireOn(ctx.schoolId);
+    const reason = clean(d.reason, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write why this payment is reversed.');
+    const ref = S(ctx.schoolId, 'payments/' + String(d.paymentId || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Payment not found.');
+    if (p.data().method === 'online') throw fail('failed-precondition', 'An online payment cannot be reversed here: refund it instead, so the money goes back to the parent.');
+    if (p.data().voided === true) return { already: true };
+    const refunds = await C(ctx.schoolId, 'finRefunds').where('paymentId', '==', p.id).get(); if (refunds.docs.some((x) => x.data().status === 'done')) throw fail('failed-precondition', 'This payment has a refund. Reverse is not possible.');
+    await ref.update({ voided: true, voidReason: reason, voidedBy: ctx.uid, voidedAt: Timestamp.now() });
+    const no = p.data().finReceiptNo; if (no) await S(ctx.schoolId, 'finReceipts/' + no).update({ status: 'reversed', reverseReason: reason }).catch(() => {});
+    await recompute(ctx.schoolId, p.data().studentId, p.data().yearId);
+    await audit(ctx.schoolId, ctx.uid, 'fee-payment-reverse', { paymentId: p.id, receiptNo: no || p.id, rupees: p.data().amount, reason }); return { reversed: true };
+  }
+  // Refunds: anyone who records fees can ask; only the owner approves. An online payment goes back through Razorpay with the school's own keys.
+  async function refundRequest(ctx, d) {
+    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    const ref = S(ctx.schoolId, 'payments/' + String(d.paymentId || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Payment not found.');
+    const v = p.data(); if (v.voided === true || NOT_COLLECTED.includes(v.status)) throw fail('failed-precondition', 'Only a payment that counts can be refunded.');
+    const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1) throw fail('invalid-argument', 'Enter the refund in whole rupees.');
+    const reason = clean(d.reason, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write the reason for the refund.');
+    const prior = await C(ctx.schoolId, 'finRefunds').where('paymentId', '==', p.id).get();
+    const used = sum(prior.docs.map((x) => x.data()).filter((x) => ['requested', 'approved', 'done', 'processing'].includes(x.status)), (x) => x.paise);
+    if (used + amount * 100 > paiseOf(v.amount)) throw fail('failed-precondition', 'The refund is more than what is left of this payment (Rs ' + (paiseOf(v.amount) - used) / 100 + ').');
+    const doc = C(ctx.schoolId, 'finRefunds').doc();
+    await doc.set({ studentId: v.studentId, yearId: v.yearId, paymentId: p.id, receiptNo: v.finReceiptNo || v.receiptNo, paise: amount * 100, reason, status: 'requested', route: v.method === 'online' ? 'razorpay' : 'manual',
+      requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now() });
+    await audit(ctx.schoolId, ctx.uid, 'fee-refund-request', { refundId: doc.id, paymentId: p.id, rupees: amount, reason });
+    if (ctx.role === 'owner' && d.approveNow === true) return refundDecide(ctx, { refundId: doc.id, approve: true, reference: d.reference, paidBy: d.paidBy });
+    return { refundId: doc.id, status: 'requested' };
+  }
+  async function refundDecide(ctx, d) {
+    requireRole(ctx, ['owner'], 'Only the school owner can approve a refund.'); await requireOn(ctx.schoolId);
+    const ref = S(ctx.schoolId, 'finRefunds/' + String(d.refundId || '')); const r = await ref.get(); if (!r.exists) throw fail('not-found', 'Refund not found.');
+    const v = r.data(); if (v.status !== 'requested') throw fail('failed-precondition', 'This refund is already ' + v.status + '.');
+    if (d.approve !== true) { await ref.update({ status: 'rejected', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decisionNote: clean(d.note, 200) }); await audit(ctx.schoolId, ctx.uid, 'fee-refund-reject', { refundId: r.id }); return { status: 'rejected' }; }
+    const pay = (await S(ctx.schoolId, 'payments/' + v.paymentId).get()).data() || {}; const patch = { decidedBy: ctx.uid, decidedAt: Timestamp.now(), date: todayIST() };
+    if (v.route === 'razorpay') {
+      if (!gateway) throw fail('failed-precondition', 'Online refunds are not available.');
+      const gw = await gateway.forSchool(ctx.schoolId);
+      await ref.update({ status: 'processing', ...patch });
+      try {
+        const out = await gw.call('POST', '/payments/' + encodeURIComponent(pay.gatewayPaymentId) + '/refund', { amount: v.paise, speed: 'normal', notes: { kind: 'aziz-fee-refund', refundId: r.id, schoolId: ctx.schoolId }, receipt: r.id.slice(0, 40) });
+        await ref.update({ status: 'done', gatewayRefundId: String(out.id || ''), gatewayStatus: String(out.status || ''), mode: gw.mode });
+      } catch (e) { await ref.update({ status: 'requested', lastError: String(e.message || 'Razorpay refused').slice(0, 200) }); throw fail('failed-precondition', 'Razorpay did not make the refund: ' + String(e.message || 'try again').slice(0, 160)); }
+    } else {
+      const reference = clean(d.reference, 40); const paidBy = ['cash', 'bank', 'upi', 'cheque'].includes(d.paidBy) ? d.paidBy : 'cash';
+      if (paidBy !== 'cash' && reference.length < 4) throw fail('invalid-argument', 'Enter the reference of the money paid back (UTR or cheque number).');
+      await ref.update({ status: 'done', paidBy, reference, ...patch });
+    }
+    await recompute(ctx.schoolId, v.studentId, v.yearId);
+    const note = await creditNote(ctx.schoolId, r.id, ctx.uid);
+    const all = await C(ctx.schoolId, 'finRefunds').where('paymentId', '==', v.paymentId).get();
+    if (pay.finReceiptNo && sum(all.docs.map((x) => x.data()).filter((x) => x.status === 'done'), (x) => x.paise) >= paiseOf(pay.amount)) await S(ctx.schoolId, 'finReceipts/' + pay.finReceiptNo).update({ status: 'refunded' }).catch(() => {});
+    await audit(ctx.schoolId, ctx.uid, 'fee-refund-done', { refundId: r.id, paymentId: v.paymentId, rupees: v.paise / 100, route: v.route, creditNote: note });
+    return { status: 'done', creditNote: note };
+  }
+  // A credit note for every refund that went out (I008): numbered like receipts, kept as it was.
+  async function creditNote(schoolId, refundId, by) {
+    const ref = S(schoolId, 'finRefunds/' + refundId); const r = await ref.get(); const v = r.data(); if (v.creditNoteNo) return v.creditNoteNo;
+    const years = await yearsOf(schoolId); const year = years.find((y) => y.id === v.yearId) || activeYear(years); const stu = await S(schoolId, 'students/' + v.studentId).get();
+    return db.runTransaction(async (tx) => { const fresh = await tx.get(ref); if (fresh.data().creditNoteNo) return fresh.data().creditNoteNo; const no = await nextNumber(tx, schoolId, year, 'credit');
+      tx.set(S(schoolId, 'finReceipts/' + no), { kind: 'credit-note', receiptNo: no, refundId, paymentId: v.paymentId, againstReceipt: v.receiptNo, studentId: v.studentId, yearId: v.yearId, yearLabel: year.label || year.id, studentName: String((stu.data() || {}).name || v.studentId),
+        admissionNo: String((stu.data() || {}).admissionNo || ''), amountPaise: v.paise, reason: v.reason, route: v.route, paidBy: v.paidBy || (v.route === 'razorpay' ? 'razorpay' : ''), reference: v.gatewayRefundId || v.reference || '', paidOn: v.date || todayIST(), status: 'issued', issuedAt: Timestamp.now(), issuedBy: by, copies: 0 });
+      tx.update(ref, { creditNoteNo: no }); return no; });
+  }
+  async function refunds(ctx, d) {
+    const q = await C(ctx.schoolId, 'finRefunds').get(); const nm = await names(ctx.schoolId);
+    return { rows: q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => !d.status || x.status === d.status).map((x) => ({ id: x.id, studentId: x.studentId, name: String((nm.students.get(x.studentId) || {}).name || x.studentId), paymentId: x.paymentId, receiptNo: x.receiptNo,
+      paise: x.paise, reason: x.reason, status: x.status, route: x.route, requestedByEmail: x.requestedByEmail || '', date: x.date || '', requestedAt: x.requestedAt ? x.requestedAt.toDate().toISOString() : '', creditNoteNo: x.creditNoteNo || '', lastError: x.lastError || '', source: x.source || '' }))
+      .sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : -1)) };
+  }
+  // Unified history (G001, G007, G009): payments with their status, refunds, and online attempts that were started but not paid.
+  async function transactions(ctx, d) {
+    await requireOn(ctx.schoolId);
+    const today = todayIST(); const from = DATE.test(String(d.from || '')) ? d.from : addDays(today, -30); const to = DATE.test(String(d.to || '')) ? d.to : today;
+    const [pays, refs, nm, attempts] = await Promise.all([C(ctx.schoolId, 'payments').where('date', '>=', from).get(), C(ctx.schoolId, 'finRefunds').get(), names(ctx.schoolId),
+      gateway ? gateway.orders().where('tenant', '==', 'S_' + ctx.schoolId).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] })]);
+    const nameOf = (id) => String((nm.students.get(id) || {}).name || id);
+    const rows = [];
+    for (const x of pays.docs) { const v = x.data(); if (v.date > to) continue; const st = v.voided === true ? 'reversed' : v.status === 'pending' ? 'pending' : v.status === 'bounced' ? 'bounced' : 'posted';
+      rows.push({ kind: 'payment', id: x.id, date: v.date, receiptNo: v.finReceiptNo || v.receiptNo, studentId: v.studentId, name: nameOf(v.studentId), method: v.method, paise: paiseOf(v.amount), status: st,
+        ref: (v.details || {}).utr || (v.details || {}).chequeNo || (v.details || {}).posRef || v.gatewayPaymentId || '', feePaise: v.gatewayFeePaise || 0, taxPaise: v.gatewayTaxPaise || 0, by: v.recordedByEmail || (v.method === 'online' ? 'Parent (online)' : ''), reason: v.voidReason || v.bounceReason || '' }); }
+    for (const x of refs.docs) { const v = x.data(); const dt = v.date || (v.requestedAt ? new Date(v.requestedAt.toMillis() + 19800000).toISOString().slice(0, 10) : ''); if (dt < from || dt > to) continue;
+      rows.push({ kind: 'refund', id: x.id, date: dt, receiptNo: v.creditNoteNo || v.receiptNo, studentId: v.studentId, name: nameOf(v.studentId), method: v.route === 'razorpay' ? 'online' : v.paidBy || 'cash', paise: -v.paise, status: 'refund-' + v.status, ref: v.gatewayRefundId || v.reference || '', by: v.requestedByEmail || '', reason: v.reason || '' }); }
+    for (const x of attempts.docs) { const v = x.data(); if (v.status === 'paid') continue; const ms = v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0; const dt = new Date(ms + 19800000).toISOString().slice(0, 10); if (dt < from || dt > to) continue;
+      rows.push({ kind: 'attempt', id: x.id, date: dt, receiptNo: '', studentId: v.studentId, name: nameOf(v.studentId), method: 'online', paise: v.amountPaise, status: v.status === 'expired' ? 'abandoned' : v.lastFailReason ? 'failed' : 'pending-online', ref: x.id, reason: v.lastFailReason || '', by: 'Parent (online)' }); }
+    const qq = String(d.q || '').toLowerCase().trim();
+    const out = rows.filter((r) => (!d.method || r.method === d.method) && (!d.status || r.status === d.status || (d.status === 'refund' && r.kind === 'refund')) && (!d.studentId || r.studentId === d.studentId)
+      && (!qq || (r.name + ' ' + r.receiptNo + ' ' + r.ref + ' ' + r.studentId).toLowerCase().includes(qq))).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(a.receiptNo) < String(b.receiptNo) ? 1 : -1));
+    const counted = out.filter((r) => r.kind === 'payment' && r.status === 'posted');
+    return { from, to, rows: out.slice(0, 2000), more: out.length > 2000, totals: { collectedPaise: sum(counted, (r) => r.paise), refundedPaise: -sum(out.filter((r) => r.status === 'refund-done'), (r) => r.paise), pendingPaise: sum(out.filter((r) => r.status === 'pending'), (r) => r.paise),
+      gatewayFeePaise: sum(counted, (r) => r.feePaise), gatewayTaxPaise: sum(counted, (r) => r.taxPaise), count: out.length, failed: out.filter((r) => ['failed', 'abandoned', 'pending-online', 'bounced'].includes(r.status)).length } };
+  }
+  // Razorpay sync (H006): finds captured payments the browser never confirmed, fills in fees and taxes, notes failures, and books refunds made in the Razorpay dashboard.
+  async function syncSchool(schoolId) {
+    if (!gateway) return { skipped: true }; const started = Date.now(); const gwRef = db.doc('payGateways/S_' + schoolId);
+    let gw; try { gw = await gateway.forSchool(schoolId); } catch (e) { return { skipped: true, reason: e.message }; }
+    const out = { checked: 0, recovered: 0, feesFilled: 0, failures: 0, dashboardRefunds: 0 };
+    try {
+      const fromSec = Math.floor(Date.now() / 1000) - 7 * 86400; const items = [];
+      for (let skip = 0; skip < 500; skip += 100) { const page = await gw.call('GET', '/payments?count=100&skip=' + skip + '&from=' + fromSec); const list = (page && page.items) || []; items.push(...list); if (list.length < 100) break; }
+      const mine = items.filter((p) => p.notes && p.notes.kind === 'aziz-fee' && p.notes.tenant === gw.key); out.checked = mine.length;
+      for (const p of mine) {
+        const pref = S(schoolId, 'payments/ON-' + String(p.id).replace(/^pay_/, '').slice(0, 20)); const cur = await pref.get();
+        if ((p.status === 'captured' || p.status === 'authorized') && !cur.exists && p.order_id) { const r = await gateway.applyFromSync(p.order_id, p.id, schoolId); if (r) out.recovered += 1; continue; }
+        if (p.status === 'failed' && p.order_id) { await gateway.orders().doc(p.order_id).set({ lastFailReason: String(p.error_description || p.error_reason || 'Payment failed').slice(0, 120), lastFailedAt: Timestamp.now() }, { merge: true }).catch(() => {}); out.failures += 1; }
+        if (cur.exists) {
+          const v = cur.data(); const patch = {};
+          if (v.gatewayFeePaise === undefined && Number.isInteger(p.fee)) { patch.gatewayFeePaise = p.fee; patch.gatewayTaxPaise = Number(p.tax) || 0; patch.gatewayMethod = String(p.method || '').slice(0, 20); }
+          if (Object.keys(patch).length) { await pref.update(patch); out.feesFilled += 1; }
+          const refundedPaise = Number(p.amount_refunded || 0);
+          if (refundedPaise > 0) { const ours = await C(schoolId, 'finRefunds').where('paymentId', '==', cur.id).get(); const known = sum(ours.docs.map((x) => x.data()).filter((x) => ['done', 'processing'].includes(x.status)), (x) => x.paise);
+            if (refundedPaise > known) { const doc = C(schoolId, 'finRefunds').doc(); await doc.set({ studentId: v.studentId, yearId: v.yearId, paymentId: cur.id, receiptNo: v.finReceiptNo || v.receiptNo, paise: refundedPaise - known, reason: 'Refund made in the Razorpay dashboard', status: 'done', route: 'razorpay', source: 'razorpay-dashboard', date: todayIST(), requestedAt: Timestamp.now() });
+              await recompute(schoolId, v.studentId, v.yearId); await creditNote(schoolId, doc.id, 'sync'); out.dashboardRefunds += 1; } }
+        }
+      }
+      await gwRef.set({ health: { lastSyncAt: Timestamp.now(), ok: true, error: '', ms: Date.now() - started, ...out } }, { merge: true });
+    } catch (e) { await gwRef.set({ health: { lastSyncAt: Timestamp.now(), ok: false, error: String(e.message || 'failed').slice(0, 200), ms: Date.now() - started } }, { merge: true }); out.error = e.message; }
+    return out;
+  }
+  // Public check from the QR code (I006): only the school, number, date, amount, a short name and whether it still stands.
+  async function verifyReceipt(request) {
+    const token = String((request.data || {}).token || ''); const nf = () => fail('not-found', 'We could not find a receipt for this code.');
+    if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) throw nf(); const t = await db.doc('finReceiptTokens/' + token).get(); if (!t.exists) throw nf();
+    const { schoolId, receiptNo } = t.data(); const [r, sc] = await Promise.all([S(schoolId, 'finReceipts/' + receiptNo).get(), db.doc('schools/' + schoolId).get()]); if (!r.exists) throw nf();
+    const v = r.data(); const parts = String(v.studentName || '').split(/\s+/).filter(Boolean);
+    const status = v.status === 'posted' ? 'Paid' : v.status === 'reversed' ? 'Reversed' : v.status === 'refunded' ? 'Refunded' : String(v.status || '');
+    return { valid: v.status === 'posted', status, schoolName: String((sc.data() || {}).name || 'School'), receiptNo: v.receiptNo, paidOn: v.paidOn, amountPaise: v.amountPaise, student: parts.length ? parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '') : '' };
+  }
+  async function gatewaySync(ctx) { requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId); const r = await syncSchool(ctx.schoolId); if (r.skipped) throw fail('failed-precondition', 'Connect Razorpay on the Fees page first.'); await audit(ctx.schoolId, ctx.uid, 'fee-gateway-sync', r); return r; }
+  async function syncAll() { const q = await db.collection('payGateways').get(); let n = 0; for (const x of q.docs) { if (!x.id.startsWith('S_') || x.data().enabled !== true) continue; const schoolId = x.id.slice(2); if (!(await enabledOf(schoolId))) continue; await syncSchool(schoolId); n += 1; } return { schools: n }; }
+  // Health (H010): connection, mode, last sync, open and failed attempts, and (on request) a live key check.
+  async function gatewayHealth(ctx, d) {
+    const g = await db.doc('payGateways/S_' + ctx.schoolId).get(); if (!g.exists) return { connected: false };
+    const v = g.data(); const h0 = v.health || {}; const orders = gateway ? await gateway.orders().where('tenant', '==', 'S_' + ctx.schoolId).get().catch(() => ({ docs: [] })) : { docs: [] };
+    const weekAgo = Date.now() - 7 * 86400000; const recent = orders.docs.map((x) => x.data()).filter((o) => (o.createdAt && o.createdAt.toMillis ? o.createdAt.toMillis() : 0) > weekAgo);
+    const out = { connected: true, keyId: v.keyId, mode: String(v.keyId).startsWith('rzp_live_') ? 'live' : 'test', enabled: v.enabled === true, connectedOn: v.connectedOn || '',
+      lastSyncAt: h0.lastSyncAt ? h0.lastSyncAt.toDate().toISOString() : '', lastSyncOk: h0.ok === true, lastError: h0.error || '', lastResult: { checked: h0.checked || 0, recovered: h0.recovered || 0, feesFilled: h0.feesFilled || 0, failures: h0.failures || 0, dashboardRefunds: h0.dashboardRefunds || 0 },
+      week: { started: recent.length, paid: recent.filter((o) => o.status === 'paid').length, open: recent.filter((o) => o.status === 'created').length, abandoned: recent.filter((o) => o.status === 'expired').length, failed: recent.filter((o) => o.lastFailReason && o.status !== 'paid').length } };
+    out.week.successRate = out.week.started ? Math.round((out.week.paid / out.week.started) * 1000) / 10 : null;
+    if (d.check === true && gateway) { const t0 = Date.now(); try { const gw = await gateway.forSchool(ctx.schoolId); await gw.call('GET', '/payments?count=1'); out.keyCheck = { ok: true, ms: Date.now() - t0 }; } catch (e) { out.keyCheck = { ok: false, error: String(e.message || '').slice(0, 160), ms: Date.now() - t0 }; } }
+    return out;
+  }
+  // Settlements (H007) and charges (H008): what Razorpay paid into the school's bank, its fees and GST on them, matched to our payment records.
+  async function settlements(ctx, d) {
+    await requireOn(ctx.schoolId); if (!gateway) throw fail('failed-precondition', 'Razorpay is not available.');
+    let gw; try { gw = await gateway.forSchool(ctx.schoolId); } catch { throw fail('failed-precondition', 'Connect Razorpay on the Fees page first.'); }
+    const today = todayIST(); const from = DATE.test(String(d.from || '')) ? d.from : addDays(today, -30); const to = DATE.test(String(d.to || '')) ? d.to : today;
+    if (dayNum(to) - dayNum(from) > 93) throw fail('invalid-argument', 'Choose up to three months at a time.');
+    const toSec = (dt, end) => Math.floor(Date.parse(dt + (end ? 'T23:59:59+05:30' : 'T00:00:00+05:30')) / 1000);
+    let list = []; let recon = []; let note = '';
+    try { const page = await gw.call('GET', '/settlements?count=100&from=' + toSec(from) + '&to=' + toSec(to, true)); list = (page && page.items) || []; } catch (e) { note = 'Razorpay did not return settlements: ' + String(e.message || '').slice(0, 120); }
+    for (const m of monthsBetween(from, to)) { try { const r = await gw.call('GET', '/settlements/recon/combined?year=' + m.slice(0, 4) + '&month=' + Number(m.slice(5, 7)) + '&count=1000'); recon.push(...((r && r.items) || [])); } catch { /* recon is optional; the list still shows */ } }
+    const pays = await C(ctx.schoolId, 'payments').where('method', '==', 'online').get(); const ours = new Map(pays.docs.map((x) => [x.data().gatewayPaymentId, { id: x.id, ...x.data() }]));
+    const rows = list.map((st) => { const items = recon.filter((r) => r.settlement_id === st.id); const mine = items.filter((r) => r.type === 'payment' && ours.has(r.entity_id));
+      return { id: st.id, utr: st.utr || '', status: st.status, at: Number(st.created_at || 0) * 1000, amountPaise: Number(st.amount) || 0, feesPaise: Number(st.fees) || 0, taxPaise: Number(st.tax) || 0, items: items.length, ourPayments: mine.length, ourAmountPaise: sum(mine, (r) => Number(r.amount) || 0) }; });
+    const settledIds = new Set(recon.filter((r) => r.type === 'payment' && r.settled).map((r) => r.entity_id));
+    const inRange = [...ours.values()].filter((p) => p.voided !== true && p.date >= from && p.date <= to);
+    const unsettled = inRange.filter((p) => !settledIds.has(p.gatewayPaymentId)).map((p) => ({ receiptNo: p.finReceiptNo || p.receiptNo, date: p.date, paise: paiseOf(p.amount), paymentId: p.gatewayPaymentId }));
+    const refundsQ = await C(ctx.schoolId, 'finRefunds').where('route', '==', 'razorpay').get(); const refunded = sum(refundsQ.docs.map((x) => x.data()).filter((x) => x.status === 'done' && (x.date || '') >= from && (x.date || '') <= to), (x) => x.paise);
+    const grossPaise = sum(inRange, (p) => paiseOf(p.amount)); const feesPaise = sum(inRange, (p) => p.gatewayFeePaise || 0); const taxPaise = sum(inRange, (p) => p.gatewayTaxPaise || 0);
+    return { from, to, mode: gw.mode, note: note || (gw.mode === 'test' && !list.length ? 'Test mode: Razorpay does not settle test payments, so no settlements appear. Live payments are settled to your bank, usually in 2 working days.' : ''),
+      settlements: rows, totals: { grossPaise, refundsPaise: refunded, feesPaise, taxPaise, netExpectedPaise: grossPaise - refunded - feesPaise, settledPaise: sum(rows, (r) => r.amountPaise), unsettledCount: unsettled.length, unsettledPaise: sum(unsettled, (u) => u.paise) }, unsettled: unsettled.slice(0, 200) };
+  }
+
   const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], students: [students, false],
     student: [student, false], classes: [classes, false], structures: [structures, false], structureSave: [structureSave, true], structureApply: [structureApply, true], structureCopy: [structureCopy, true],
-    structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, true] };
+    structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, true],
+    recordPayment: [recordPayment, false], receipt: [receipt, false], chequeStatus: [chequeStatus, false], reversePayment: [reversePayment, false], refundRequest: [refundRequest, false], refundDecide: [refundDecide, false],
+    refunds: [refunds, false], transactions: [transactions, false], gatewaySync: [gatewaySync, false], gatewayHealth: [gatewayHealth, false], settlements: [settlements, false] };
   async function handle(request) {
     const d = request.data || {}; const a = ACTIONS[String(d.action || '')]; if (!a) throw fail('invalid-argument', 'Unknown action.');
     const ctx = await member(request, a[1]); return a[0](ctx, d);
   }
-  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, profileOf, planFrom };
+  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, profileOf, planFrom, issueReceipt, syncAll, syncSchool, receiptData, verifyReceipt };
 }
 const METHOD = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)', card: 'Card' };
 // A stored head back into the shape the owner sends (rupees), for copying a year.

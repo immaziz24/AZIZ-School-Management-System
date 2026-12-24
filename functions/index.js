@@ -11100,15 +11100,24 @@ exports.feeLinkInfo = onCall(gwOpts, (request) => feeGw.linkInfo(request));
 exports.feeLinkBegin = onCall(gwOpts, (request) => feeGw.linkBegin(request));
 exports.feeLinkConfirm = onCall(gwOpts, (request) => feeGw.linkConfirm(request));
 // Financial Intelligence Centre (schools), Batch 1: the bill ledger and its screens. One callable for staff (action names the screen), one for families.
-const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN });
-const finOpts = { memory: '512MiB', timeoutSeconds: 540 };
+const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN,
+  gateway: { forSchool: (schoolId) => feeGw.forSchool(schoolId), applyFromSync: (orderId, paymentId, schoolId) => feeGw.applyFromSync(orderId, paymentId, schoolId), orders: () => feeGw.orders() },
+  phoneOf: require('./fee-gateway').phoneOf });
+const finOpts = { memory: '512MiB', timeoutSeconds: 540, secrets: [FEE_GATEWAY_KEY] };
 exports.schoolFinance = onCall(finOpts, (request) => schoolFin.handle(request));
+// Public receipt check from the QR code (no sign-in; only the token on the receipt opens it).
+exports.schoolReceiptVerify = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => schoolFin.verifyReceipt(request));
+// Razorpay sync for every school with the Financial Centre and online payment on: every 6 hours.
+exports.finGatewaySync = onSchedule({ schedule: '20 */6 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540, secrets: [FEE_GATEWAY_KEY] }, async () => {
+  const r = await schoolFin.syncAll(); logger.info('Finance gateway sync', r);
+});
 exports.schoolFinMine = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => schoolFin.mine(request, feeGw.familyOf));
 // Anything that changes what a student owes updates that student's bills. A repeated event recomputes to the same numbers.
 const finRecalc = (fn) => async (event) => { try { await fn(event); } catch (error) { logger.error('Finance recompute failed', { path: event.document, message: error.message }); } };
 const rowOf = (event) => (event.data.after.exists ? event.data.after.data() : event.data.before.exists ? event.data.before.data() : {}) || {};
 exports.finOnPayment = onDocumentWritten({ document: 'schools/{schoolId}/payments/{paymentId}', memory: '256MiB', timeoutSeconds: 120 }, finRecalc(async (event) => {
-  const r = rowOf(event); await schoolFin.onSourceChange(event.params.schoolId, r.studentId, r.yearId);
+  const r = rowOf(event); const created = !event.data.before.exists && event.data.after.exists;
+  await schoolFin.onSourceChange(event.params.schoolId, r.studentId, r.yearId, { newPayment: created ? { id: event.params.paymentId, data: r } : null });
 }));
 exports.finOnConcession = onDocumentWritten({ document: 'schools/{schoolId}/concessions/{docId}', memory: '256MiB', timeoutSeconds: 120 }, finRecalc(async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null; const after = event.data.after.exists ? event.data.after.data() : null;
