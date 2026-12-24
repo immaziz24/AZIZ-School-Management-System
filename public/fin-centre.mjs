@@ -4,6 +4,7 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { buildPdf, csvText } from './intelligence-export.mjs?v=iq-2';
+import { openReceipt } from './receipt.mjs?v=rx-2';
 
 const fns = getFunctions(app, 'asia-south1');
 const api = (schoolId) => async (action, data) => (await httpsCallable(fns, 'schoolFinance', { timeout: 540000 })({ schoolId, action, ...(data || {}) })).data;
@@ -129,11 +130,11 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   if (onEnabledChange) onEnabledChange(st.enabled);
   if (!st.enabled) { root.replaceChildren(introCard()); return; }
   const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '' };
-  const tabs = [['overview', 'Overview'], ['students', 'Students'], ['classes', 'Classes'], ['structures', 'Fee structures'], ['settings', 'Settings']];
+  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['students', 'Students'], ['classes', 'Classes'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['structures', 'Fee structures'], ['settings', 'Settings']];
   let current = 'overview'; const view = h('div', {});
   const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), onclick: () => go(k) }, label)));
   root.replaceChildren(h('div', { class: 'head' }, h('h4', {}, 'Financial Centre'), h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
-  function go(k, extra) { current = k; [...tabBar.children].forEach((b, i) => b.setAttribute('aria-selected', String(tabs[i][0] === k))); ({ overview, students, classes, structures, settings })[k](extra); }
+  function go(k, extra) { current = k; [...tabBar.children].forEach((b, i) => b.setAttribute('aria-selected', String(tabs[i][0] === k))); ({ overview, collections, transactions, students, classes, refunds, gateway, structures, settings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
@@ -189,7 +190,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       kp('Outstanding', money(k.A003), k.students + ' students', drill('owing')), kp('Collection efficiency', pct(k.A011), 'collected / billed', drill('')),
       kp('Overdue', money(k.A010), k.overdueStudents + ' students past due date', drill('overdue')), kp('Today', money(k.A004), 'yesterday ' + money(k.yesterday)),
       kp('This week', money(k.A005), 'Monday to today'), kp('This month', money(k.A006)), kp('Academic year collection', money(k.A007), 'by payment date'),
-      kp('Online', money(k.A008), rangeText), kp('Offline', money(k.A009), 'cash, UPI, bank, cheque - ' + rangeText), kp('Refunded', money(k.A015), 'refunds are recorded from Batch 2'),
+      kp('Online', money(k.A008), rangeText), kp('Offline', money(k.A009), 'cash, UPI, bank, cheque - ' + rangeText), kp('Refunded', money(k.A015), rangeText, () => go('refunds')),
       kp('Fully paid students', String(k.A012), '', drill('full')), kp('Partly paid students', String(k.A013), '', drill('partial')), kp('Unpaid students', String(k.A014), '', drill('unpaid')),
       kp('Advance held', money(d.totals.advancePaise), 'paid more than billed'));
     const cls = d.classes;
@@ -201,7 +202,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const mParts = Object.entries(d.methods).map(([m, v], i) => ({ label: METHOD[m] || m, value: v, text: short(v), color: SERIES[i % SERIES.length] }));
     const c4 = wrapChart('Payment methods (' + rangeText + ')', donut(mParts, { center: short(mParts.reduce((t, p) => t + p.value, 0)) }), dataTable(['Method', 'Amount'], mParts.map((p) => [p.label, money(p.value)])), 'payment-methods');
     const recent = h('div', { class: 'card' }, h('h5', {}, 'Recent transactions'), d.recent.length ? dataTable(['Receipt', 'Date', 'Student', 'Method', 'Amount'], d.recent.map((r) => [r.receiptNo, dmy(r.date), r.name, METHOD[r.method] || r.method, money(r.paise)])) : h('p', { class: 'mut' }, 'No payments yet.'));
-    const quick = h('div', { class: 'chips', style: 'margin:10px 0' }, h('button', { class: 'b', type: 'button', onclick: () => document.getElementById('payment-form')?.scrollIntoView({ behavior: 'smooth' }) }, 'Record a payment'),
+    const quick = h('div', { class: 'chips', style: 'margin:10px 0' }, h('button', { class: 'b', type: 'button', onclick: () => go('collections') }, 'Record a payment'),
       h('button', { class: 'b', type: 'button', onclick: () => go('students') }, 'Find a student'), st.canWrite ? h('button', { class: 'b', type: 'button', onclick: () => go('structures') }, 'Fee structures') : null,
       h('button', { class: 'b', type: 'button', onclick: () => go('classes') }, 'Class report'));
     view.replaceChildren(bar, quick, k.students ? kpis : h('p', { class: 'mut' }, 'No students are placed in a class for this year yet.'), h('div', { class: 'grid2' }, c1, c2, c3, c4), h('div', { style: 'margin-top:12px' }, recent));
@@ -238,7 +239,10 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   async function profile(studentId) {
     loading(); let p; try { p = await call('student', { studentId }); } catch (e) { failBox(e, () => profile(studentId)); return; }
     view.replaceChildren(h('div', { class: 'chips', style: 'margin-bottom:8px' }, h('button', { class: 'b', type: 'button', onclick: () => go('students') }, 'Back to students'),
-      h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download statement (PDF)')), profileView(p, { canWrite: st.canWrite, onAdjust: (data) => call('adjust', data), reload: () => profile(studentId), categories: st.categories, names: st.categoryNames }));
+      h('button', { class: 'b', type: 'button', onclick: () => go('collections', { studentId }) }, 'Record a payment'),
+      h('button', { class: 'b', type: 'button', onclick: () => go('transactions', { studentId }) }, 'All transactions'),
+      h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download statement (PDF)')), profileView(p, { canWrite: st.canWrite, onAdjust: (data) => call('adjust', data), reload: () => profile(studentId), categories: st.categories, names: st.categoryNames,
+        openReceipt: (no) => showReceipt(() => call('receipt', { receiptNo: no })) }));
   }
 
   // ---------- Classes ----------
@@ -325,6 +329,131 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     paint();
   }
 
+  // ---------- Collections: record a payment (G002 to G006, G010) ----------
+  async function collections(extra) {
+    if (!['owner', 'accountant'].includes(st.role)) { view.replaceChildren(h('p', { class: 'mut' }, 'Only the owner or the fee office records payments.')); return; }
+    loading(); let d; try { d = await call('students', { yearId: filters.yearId }); } catch (e) { failBox(e, () => collections(extra)); return; }
+    const cmsg = h('p', { class: 'msg', role: 'status' }); const info = h('p', { class: 'mut' });
+    const stu = h('select', { 'aria-label': 'Student', onchange: () => showStudent() }, h('option', { value: '' }, 'Choose a student'), d.rows.map((r) => h('option', { value: r.studentId, selected: extra && extra.studentId === r.studentId }, r.name + ' (' + (r.admissionNo || r.studentId) + ') - ' + r.className + ' - owes ' + money(r.balancePaise))));
+    const find = h('input', { type: 'search', placeholder: 'Type to find a student', oninput: () => { const q = find.value.toLowerCase(); [...stu.options].forEach((o, i) => { if (i) o.hidden = q && !o.textContent.toLowerCase().includes(q); }); } });
+    const amount = h('input', { type: 'number', min: 1, step: 1, required: true, 'aria-label': 'Amount in rupees' }); const date = h('input', { type: 'date', value: st.today, max: st.today });
+    const method = h('select', { onchange: () => fields() }, [['cash', 'Cash'], ['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque'], ['card', 'Card (POS machine)'], ['other', 'Other']].map(([v, l]) => h('option', { value: v }, l)));
+    const note = h('input', { placeholder: 'Note (optional)', maxLength: 120 }); const dup = h('input', { type: 'checkbox' }); const dupBox = h('label', { hidden: true }, dup, ' Record anyway (it is really a second payment)');
+    const det = {}; const detBox = h('div', { class: 'chips' });
+    const inp = (k, label, attrs) => { det[k] = h('input', attrs || {}); return h('label', { class: 'f' }, label, det[k]); };
+    const sel = (k, label, opts) => { det[k] = h('select', {}, opts.map(([v, l]) => h('option', { value: v }, l))); return h('label', { class: 'f' }, label, det[k]); };
+    function fields() { for (const k of Object.keys(det)) delete det[k]; const m = method.value;
+      detBox.replaceChildren(...(m === 'upi' ? [inp('utr', 'UPI UTR / reference', { maxLength: 30, placeholder: '12-digit UTR' }), sel('app', 'App', [['', '-'], ['gpay', 'Google Pay'], ['phonepe', 'PhonePe'], ['paytm', 'Paytm'], ['bhim', 'BHIM'], ['bank_app', 'Bank app']]), inp('account', 'Received in (optional)', { maxLength: 40 })]
+        : m === 'bank' ? [inp('utr', 'Transfer reference (UTR)', { maxLength: 30 }), sel('mode', 'Type', [['neft', 'NEFT'], ['rtgs', 'RTGS'], ['imps', 'IMPS'], ['other', 'Other']]), inp('senderBank', 'Sender bank (optional)', { maxLength: 40 })]
+        : m === 'cheque' ? [inp('chequeNo', 'Cheque number', { maxLength: 6, inputMode: 'numeric' }), inp('chequeDate', 'Cheque date', { type: 'date' }), inp('bankName', 'Bank', { maxLength: 40 })]
+        : m === 'card' ? [sel('cardType', 'Card', [['debit', 'Debit card'], ['credit', 'Credit card']]), inp('last4', 'Last 4 digits (optional)', { maxLength: 4, inputMode: 'numeric' }), sel('network', 'Network', [['', '-'], ['visa', 'Visa'], ['mastercard', 'Mastercard'], ['rupay', 'RuPay'], ['amex', 'Amex']]), inp('posRef', 'Machine reference (optional)', { maxLength: 30 })]
+        : m === 'other' ? [inp('description', 'How it was paid', { maxLength: 60 }), inp('reference', 'Reference (optional)', { maxLength: 30 })] : [h('span', { class: 'mut' }, 'Cash: no reference needed.')]));
+      if (m === 'cheque') detBox.append(h('p', { class: 'mut', style: 'width:100%' }, 'A cheque counts only after you mark it cleared in Transactions. The parent gets an acknowledgement now and the receipt when it clears.'));
+    }
+    async function showStudent() { const r = d.rows.find((x) => x.studentId === stu.value); info.textContent = r ? 'Billed ' + money(r.netPaise) + ', paid ' + money(r.paidPaise) + ', balance ' + money(r.balancePaise) + (r.overduePaise ? ' (' + money(r.overduePaise) + ' overdue)' : '') + (r.nextDueOn ? '. Next due ' + dmy(r.nextDueOn) : '') : ''; if (r && !amount.value && r.balancePaise > 0) amount.value = r.balancePaise / 100; }
+    const save = async (ev) => { ev.preventDefault(); const b = ev.submitter || ev.target.querySelector('button'); b.disabled = true; cmsg.className = 'msg'; cmsg.textContent = 'Saving.';
+      try {
+        const r = await call('recordPayment', { studentId: stu.value, yearId: filters.yearId, amount: Number(amount.value), method: method.value, date: date.value, note: note.value, confirmDuplicate: dup.checked, details: Object.fromEntries(Object.entries(det).map(([k, e]) => [k, e.value])) });
+        cmsg.className = 'msg ok'; cmsg.textContent = (r.pending ? 'Cheque saved, waiting to clear. Acknowledgement ' : 'Payment saved. Receipt ') + r.receiptNo + '.'; dup.checked = false; dupBox.hidden = true; amount.value = ''; note.value = '';
+        showReceipt(async () => r.receipt, 'original'); d = await call('students', { yearId: filters.yearId }); showStudent();
+      } catch (e) { cmsg.className = 'msg bad'; cmsg.textContent = errText(e); if (String(e.code) === 'functions/already-exists') dupBox.hidden = false; } finally { b.disabled = false; } };
+    view.replaceChildren(h('div', { class: 'card' }, h('h5', {}, 'Record a payment'), h('form', { onsubmit: save },
+      h('div', { class: 'chips' }, h('label', { class: 'f', style: 'flex:1;min-width:200px' }, 'Find', find), h('label', { class: 'f', style: 'flex:2;min-width:260px' }, 'Student', stu)), info,
+      h('div', { class: 'chips' }, h('label', { class: 'f' }, 'Amount (Rs)', amount), h('label', { class: 'f' }, 'Paid on', date), h('label', { class: 'f' }, 'Method', method), h('label', { class: 'f', style: 'flex:1' }, 'Note', note)), detBox, dupBox,
+      h('div', { class: 'chips', style: 'margin-top:8px' }, h('button', { class: 'b p', type: 'submit' }, 'Save payment and make receipt'))), cmsg,
+      h('p', { class: 'mut' }, 'Every payment gets the next receipt number for this year. The same student, amount, method and date, or a reference number already used, is stopped as a possible duplicate.')));
+    fields(); if (extra && extra.studentId) showStudent();
+  }
+
+  // ---------- Transactions (G001, G007, G008, G009) ----------
+  async function transactions(extra) {
+    const f = { from: '', to: '', method: '', status: '', q: '', studentId: (extra && extra.studentId) || '' };
+    const yearRow = st.years.find((y) => y.id === filters.yearId) || st.years[0]; const [df, dt] = presetRange('month', st.today, yearRow); f.from = extra && extra.studentId ? yearRow.startDate : df; f.to = dt;
+    const out = h('div', {}); const tmsg = h('p', { class: 'msg', role: 'status' });
+    const STATUS_T = { posted: 'Paid', pending: 'Cheque waiting', bounced: 'Cheque bounced', reversed: 'Reversed', 'refund-done': 'Refunded', 'refund-requested': 'Refund asked', 'refund-processing': 'Refund in progress', 'refund-rejected': 'Refund rejected', 'pending-online': 'Online, not finished', abandoned: 'Online, abandoned', failed: 'Online, failed' };
+    const pill = (x) => h('span', { class: 'pill ' + (x === 'posted' || x === 'refund-done' ? 'ok' : ['bounced', 'reversed', 'failed', 'abandoned', 'refund-rejected'].includes(x) ? 'bad' : 'warn') }, STATUS_T[x] || x);
+    async function load() {
+      out.replaceChildren(h('div', { class: 'skel' })); let d; try { d = await call('transactions', f); } catch (e) { out.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); return; }
+      const t = d.totals; const act = (label, fn) => h('button', { class: 'b', type: 'button', style: 'font-size:.78em;padding:3px 8px', onclick: fn }, label);
+      const doIt = async (fn, done) => { tmsg.className = 'msg'; tmsg.textContent = 'Working.'; try { await fn(); tmsg.className = 'msg ok'; tmsg.textContent = done; load(); } catch (e) { tmsg.className = 'msg bad'; tmsg.textContent = errText(e); } };
+      const canRec = ['owner', 'accountant'].includes(st.role);
+      const actions = (r) => { const a = [];
+        if (r.kind === 'payment' && r.status !== 'reversed') a.push(act('Receipt', () => showReceipt(() => call('receipt', { receiptNo: r.id }))));
+        if (r.kind === 'refund' && r.status === 'refund-done' && r.receiptNo && r.receiptNo.startsWith('CN')) a.push(act('Credit note', () => creditNotePdf(call, r.id, schoolName)));
+        if (canRec && r.kind === 'payment' && r.status === 'pending') { a.push(act('Cleared', () => doIt(() => call('chequeStatus', { paymentId: r.id, status: 'cleared' }), 'Cheque cleared. Receipt made.'))); a.push(act('Bounced', () => { const why = prompt('Why did the cheque bounce?', 'Insufficient funds'); if (why !== null) doIt(() => call('chequeStatus', { paymentId: r.id, status: 'bounced', reason: why }), 'Marked bounced. It does not count.'); })); }
+        if (canRec && r.kind === 'payment' && r.status === 'posted') a.push(act('Refund', () => refundDialog(r)));
+        if (st.canWrite && r.kind === 'payment' && r.status === 'posted' && r.method !== 'online') a.push(act('Reverse', () => { const why = prompt('Reverse receipt ' + r.receiptNo + ' for ' + money(r.paise) + '? Write the reason:'); if (why) doIt(() => call('reversePayment', { paymentId: r.id, reason: why }), 'Payment reversed.'); }));
+        return h('span', { class: 'chips' }, a); };
+      function refundDialog(r) {
+        const amt = prompt('Refund how much (whole rupees) of ' + money(r.paise) + '?', String(r.paise / 100)); if (amt === null) return;
+        const why = prompt('Reason for the refund:'); if (!why) return;
+        const data = { paymentId: r.id, amount: Number(amt), reason: why };
+        if (st.canWrite) { if (r.method === 'online') { if (!confirm('Refund ' + money(Number(amt) * 100) + ' to the parent through Razorpay now?')) { doIt(() => call('refundRequest', data), 'Refund request saved.'); return; } data.approveNow = true; }
+          else { const how = prompt('How is the money paid back? Type cash, bank, upi or cheque', 'cash'); if (!how) return; data.approveNow = true; data.paidBy = how.trim().toLowerCase(); if (data.paidBy !== 'cash') { const ref = prompt('Reference of the money paid back (UTR or cheque number):'); if (!ref) return; data.reference = ref; } } }
+        doIt(() => call('refundRequest', data), st.canWrite ? 'Refund done. Credit note made.' : 'Refund request sent to the owner.');
+      }
+      const csv = () => saveBlob(new Blob([csvText(['Date', 'Type', 'Receipt / note', 'Student', 'Method', 'Amount (Rs)', 'Status', 'Reference', 'Gateway fee (Rs)', 'GST on fee (Rs)', 'By', 'Reason'], d.rows.map((r) => [r.date, r.kind, r.receiptNo, r.name, METHOD[r.method] || r.method, r.paise / 100, STATUS_T[r.status] || r.status, r.ref, (r.feePaise || 0) / 100, (r.taxPaise || 0) / 100, r.by, r.reason]))], { type: 'text/csv' }), 'transactions-' + d.from + '-to-' + d.to + '.csv');
+      out.replaceChildren(h('div', { class: 'kpis' }, [['Collected', money(t.collectedPaise)], ['Refunded', money(t.refundedPaise)], ['Cheques waiting', money(t.pendingPaise)], ['Razorpay fees + GST', money(t.gatewayFeePaise + t.gatewayTaxPaise)]].map(([n, v]) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v)))),
+        h('div', { class: 'head', style: 'margin:8px 0' }, h('span', { class: 'mut' }, t.count + ' entries' + (t.failed ? ', ' + t.failed + ' failed, unfinished or bounced' : '') + (d.more ? ' (first 2000 shown; narrow the dates)' : '')), h('button', { class: 'b', type: 'button', onclick: csv }, 'CSV')),
+        d.rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Receipt', 'Student', 'Method', 'Amount', 'Status', 'Reference', ''].map((x, i) => h('th', { class: i === 4 ? 'r' : '' }, x)))),
+          h('tbody', {}, d.rows.map((r) => h('tr', {}, h('td', {}, dmy(r.date)), h('td', {}, r.receiptNo || '-'), h('td', {}, r.name), h('td', {}, METHOD[r.method] || r.method), h('td', { class: 'r', style: r.paise < 0 ? 'color:' + T.ruby : '' }, money(r.paise)),
+            h('td', {}, pill(r.status), r.reason ? h('div', { class: 'mut' }, r.reason) : null), h('td', { class: 'mut' }, r.ref || ''), h('td', {}, actions(r))))))) : h('p', { class: 'mut' }, 'Nothing in these dates.'));
+    }
+    const fromI = h('input', { type: 'date', value: f.from, onchange: (e) => { f.from = e.target.value; load(); } }); const toI = h('input', { type: 'date', value: f.to, onchange: (e) => { f.to = e.target.value; load(); } });
+    let qTimer = null;
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'From', fromI), h('label', { class: 'f' }, 'To', toI),
+      h('label', { class: 'f' }, 'Method', h('select', { onchange: (e) => { f.method = e.target.value; load(); } }, [['', 'All methods'], ...Object.entries(METHOD)].map(([v, l]) => h('option', { value: v }, l)))),
+      h('label', { class: 'f' }, 'Status', h('select', { onchange: (e) => { f.status = e.target.value; load(); } }, [['', 'All'], ['posted', 'Paid'], ['pending', 'Cheques waiting'], ['bounced', 'Bounced'], ['reversed', 'Reversed'], ['refund', 'Refunds'], ['pending-online', 'Online, not finished'], ['abandoned', 'Online, abandoned'], ['failed', 'Online, failed']].map(([v, l]) => h('option', { value: v }, l)))),
+      h('label', { class: 'f', style: 'flex:1;min-width:160px' }, 'Search', h('input', { type: 'search', placeholder: 'Name, receipt, UTR, cheque no', oninput: (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { f.q = e.target.value; load(); }, 350); } })),
+      f.studentId ? h('button', { class: 'b', type: 'button', onclick: () => { f.studentId = ''; load(); } }, 'Show all students') : null), tmsg, out);
+    load();
+  }
+
+  // ---------- Refunds (G008, H009, I008) ----------
+  async function refunds() {
+    loading(); let d; try { d = await call('refunds'); } catch (e) { failBox(e, refunds); return; } const rmsg = h('p', { class: 'msg', role: 'status' });
+    const decide = async (r, approve) => { const data = { refundId: r.id, approve };
+      if (approve && r.route !== 'razorpay') { const how = prompt('How is the money paid back? Type cash, bank, upi or cheque', 'cash'); if (!how) return; data.paidBy = how.trim().toLowerCase(); if (data.paidBy !== 'cash') { const ref = prompt('Reference of the money paid back:'); if (!ref) return; data.reference = ref; } }
+      if (approve && r.route === 'razorpay' && !confirm('Refund ' + money(r.paise) + ' to the parent through Razorpay now?')) return;
+      if (!approve) { data.note = prompt('Why is it rejected?') || ''; }
+      rmsg.className = 'msg'; rmsg.textContent = 'Working.'; try { await call('refundDecide', data); rmsg.className = 'msg ok'; rmsg.textContent = approve ? 'Refund done. Credit note made.' : 'Refund rejected.'; refunds(); } catch (e) { rmsg.className = 'msg bad'; rmsg.textContent = errText(e); } };
+    const S2 = { requested: 'Waiting for owner', processing: 'Razorpay working', done: 'Done', rejected: 'Rejected' };
+    view.replaceChildren(h('p', { class: 'mut' }, 'Ask for a refund from Transactions (Refund button). The owner approves it here. Razorpay payments go back to the parent through Razorpay; others are paid back by you and recorded with a reference. Each refund gets a credit note.'), rmsg,
+      d.rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Asked', 'Student', 'Against receipt', 'Amount', 'Reason', 'Route', 'Status', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, d.rows.map((r) => h('tr', {}, h('td', {}, r.requestedAt ? new Date(r.requestedAt).toLocaleDateString('en-IN') : dmy(r.date)), h('td', {}, r.name), h('td', {}, r.receiptNo), h('td', { class: 'r' }, money(r.paise)), h('td', {}, r.reason, r.lastError ? h('div', { class: 'msg bad' }, r.lastError) : null),
+          h('td', {}, r.route === 'razorpay' ? 'Razorpay' + (r.source ? ' (dashboard)' : '') : 'Paid back by school'), h('td', {}, S2[r.status] || r.status),
+          h('td', {}, h('span', { class: 'chips' }, r.status === 'requested' && st.canWrite ? [h('button', { class: 'b p', type: 'button', onclick: () => decide(r, true) }, 'Approve'), h('button', { class: 'b', type: 'button', onclick: () => decide(r, false) }, 'Reject')] : null,
+            r.creditNoteNo ? h('button', { class: 'b', type: 'button', onclick: () => creditNotePdf(call, r.id, schoolName, r) }, 'Credit note ' + r.creditNoteNo) : null))))))) : h('p', { class: 'mut' }, 'No refunds yet.'));
+  }
+
+  // ---------- Payment gateway (H006, H007, H008, H010) ----------
+  async function gateway() {
+    loading(); let hd; try { hd = await call('gatewayHealth'); } catch (e) { failBox(e, gateway); return; }
+    if (!hd.connected) { view.replaceChildren(h('p', { class: 'mut' }, 'Razorpay is not connected. Connect it in the "Online fee payment (your own Razorpay)" box on this Fees page.')); return; }
+    const gmsg = h('p', { class: 'msg', role: 'status' }); const rep = h('div', {});
+    const canRec = ['owner', 'accountant'].includes(st.role);
+    const health = () => h('div', { class: 'kpis' },
+      [['Mode', hd.mode === 'live' ? 'LIVE (real money)' : 'TEST (no real money)', hd.keyId], ['Online payment', hd.enabled ? 'On' : 'Off', 'connected ' + (hd.connectedOn ? dmy(hd.connectedOn) : '')],
+        ['Last sync', hd.lastSyncAt ? new Date(hd.lastSyncAt).toLocaleString('en-IN') : 'Not yet', hd.lastSyncAt ? (hd.lastSyncOk ? 'OK - ' + hd.lastResult.checked + ' checked, ' + hd.lastResult.recovered + ' recovered' : 'Failed: ' + hd.lastError) : 'runs every 6 hours'],
+        ['Success rate (7 days)', pct(hd.week.successRate), hd.week.paid + ' paid of ' + hd.week.started + ' started, ' + hd.week.abandoned + ' abandoned, ' + hd.week.failed + ' failed'],
+        ...(hd.keyCheck ? [['Key check', hd.keyCheck.ok ? 'Working' : 'Problem', hd.keyCheck.ok ? hd.keyCheck.ms + ' ms' : hd.keyCheck.error]] : [])]
+        .map(([n, v, sub]) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v', style: n === 'Key check' && !hd.keyCheck.ok ? 'color:' + T.ruby : '' }, v), h('div', { class: 's' }, sub))));
+    const hBox = h('div', {}, health());
+    const run = async (label, fn) => { gmsg.className = 'msg'; gmsg.textContent = label; try { await fn(); gmsg.textContent = ''; } catch (e) { gmsg.className = 'msg bad'; gmsg.textContent = errText(e); } };
+    const yr = st.years.find((y) => y.id === filters.yearId) || st.years[0]; const [mf, mt] = presetRange('month', st.today, yr);
+    const fromI = h('input', { type: 'date', value: mf }); const toI = h('input', { type: 'date', value: mt });
+    const report = () => run('Asking Razorpay for settlements.', async () => { const r = await call('settlements', { from: fromI.value, to: toI.value }); const t = r.totals;
+      rep.replaceChildren(r.note ? h('p', { class: 'mut' }, r.note) : null,
+        dataTable(['Online money (' + dmy(r.from) + ' to ' + dmy(r.to) + ')', 'Amount'], [['Gross received online', money(t.grossPaise)], ['Refunded through Razorpay', '-' + money(t.refundsPaise)], ['Razorpay fees', '-' + money(t.feesPaise)], ['GST on Razorpay fees', money(t.taxPaise) + ' (inside the fees)'], ['Expected in your bank', money(t.netExpectedPaise)], ['Settled to your bank (in these dates)', money(t.settledPaise)], ['Payments not settled yet', t.unsettledCount + ' (' + money(t.unsettledPaise) + ')']]),
+        r.settlements.length ? h('div', {}, h('h5', {}, 'Settlements'), dataTable(['Date', 'UTR', 'Amount', 'Fees', 'GST', 'Payments', 'Ours', 'Status'], r.settlements.map((x) => [new Date(x.at).toLocaleDateString('en-IN'), x.utr || '-', money(x.amountPaise), money(x.feesPaise), money(x.taxPaise), x.items, x.ourPayments + ' (' + money(x.ourAmountPaise) + ')', x.status]))) : null,
+        r.unsettled.length ? h('details', {}, h('summary', {}, 'Payments not yet settled (' + r.unsettled.length + ')'), dataTable(['Receipt', 'Date', 'Amount', 'Razorpay id'], r.unsettled.map((u) => [u.receiptNo, dmy(u.date), money(u.paise), u.paymentId]))) : null); });
+    view.replaceChildren(hBox, h('div', { class: 'chips', style: 'margin:10px 0' },
+      canRec ? h('button', { class: 'b p', type: 'button', onclick: () => run('Checking Razorpay.', async () => { const r = await call('gatewaySync'); hd = await call('gatewayHealth'); hBox.replaceChildren(health()); gmsg.className = 'msg ok'; gmsg.textContent = 'Synced: ' + r.checked + ' payment(s) checked, ' + r.recovered + ' recorded that the browser missed, ' + r.feesFilled + ' fee(s) filled in, ' + r.failures + ' failure(s) noted, ' + r.dashboardRefunds + ' dashboard refund(s) booked.'; }) }, 'Sync with Razorpay now') : null,
+      h('button', { class: 'b', type: 'button', onclick: () => run('Checking the keys.', async () => { hd = await call('gatewayHealth', { check: true }); hBox.replaceChildren(health()); }) }, 'Check the keys')), gmsg,
+      h('div', { class: 'card' }, h('h5', {}, 'Settlements and charges'), h('div', { class: 'chips' }, h('label', { class: 'f' }, 'From', fromI), h('label', { class: 'f' }, 'To', toI), h('button', { class: 'b', type: 'button', onclick: report }, 'Show')), rep),
+      h('p', { class: 'mut' }, 'Payments are confirmed by Razorpay\'s own records, never by the browser alone. Every 6 hours AZIZ also checks Razorpay for payments the browser missed, Razorpay fees and refunds made in your Razorpay dashboard. Test payments are never mixed into live totals: test and live keys are separate accounts.'));
+  }
+
   // ---------- Settings ----------
   async function settings() {
     const lf = st.lateFee || {}; const m = h('p', { class: 'msg', role: 'status' });
@@ -345,8 +474,22 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   go('overview');
 }
 
+// Opens a receipt in the receipt designer (A4, A5, A6, thermal, PDF, print, share). load() returns the server's receipt; reprints are counted as duplicate copies.
+async function showReceipt(load, copy = 'duplicate') {
+  try { const r = await load(); if (!r) return; await openReceipt({ h }, { data: r, copy: r.kind === 'ack' ? 'original' : copy }); }
+  catch (e) { alert(errText(e)); }
+}
+async function creditNotePdf(call, refundId, schoolName, row) {
+  try {
+    const d = row || (await call('refunds')).rows.find((x) => x.id === refundId); if (!d) return;
+    const pdf = buildPdf({ centre: schoolName, title: 'Credit note ' + d.creditNoteNo, period: 'Refund against receipt ' + d.receiptNo, generatedAt: istNow(),
+      kpis: [{ name: 'Refunded', value: money(d.paise) }, { name: 'Student', value: d.name }, { name: 'Date', value: dmy(d.date) }, { name: 'Paid back', value: d.route === 'razorpay' ? 'Through Razorpay' : 'By the school' }],
+      sections: [{ title: 'Details', head: ['Item', 'Value'], rows: [['Credit note', d.creditNoteNo], ['Against receipt', d.receiptNo], ['Reason', d.reason], ['Amount', money(d.paise)]] }] });
+    saveBlob(new Blob([pdf], { type: 'application/pdf' }), 'credit-note-' + d.creditNoteNo + '.pdf');
+  } catch (e) { alert(errText(e)); }
+}
 // A student's profile (owner view and family view share it).
-function profileView(p, { canWrite = false, onAdjust, reload, categories = [], names = {}, family = false } = {}) {
+function profileView(p, { canWrite = false, onAdjust, reload, categories = [], names = {}, family = false, openReceipt: openR = null } = {}) {
   const out = h('div', {});
   out.append(h('div', { class: 'head' }, h('h4', {}, p.student.name + (p.student.admissionNo ? ' (' + p.student.admissionNo + ')' : '')), p.student.guardianName ? h('span', { class: 'mut' }, 'Parent: ' + p.student.guardianName) : null));
   if (!p.years.length) { out.append(h('p', { class: 'mut' }, 'No fee records yet.')); return out; }
@@ -365,7 +508,10 @@ function profileView(p, { canWrite = false, onAdjust, reload, categories = [], n
       y.months.length ? h('div', {}, h('h5', {}, 'Months'), tiles) : null,
       y.deadlines.length ? h('p', {}, h('b', {}, 'Next to pay: '), y.deadlines.slice(0, 4).map((x) => x.name + ' ' + money(x.balancePaise) + ' by ' + dmy(x.dueOn) + (x.overdue ? ' (overdue)' : '')).join('; ')) : h('p', { class: 'msg ok' }, 'Nothing left to pay for this year.'),
       h('details', { open: !family }, h('summary', {}, 'Bills'), bills), h('details', {}, h('summary', {}, 'Payment timeline'), timeline),
-      y.payments.length ? h('details', {}, h('summary', {}, 'Receipts'), dataTable(['Receipt', 'Date', 'Method', 'Amount', 'Status'], y.payments.map((x) => [x.receiptNo, dmy(x.date), METHOD[x.method] || x.method, money(x.paise), x.voided ? 'Voided' : 'Paid']))) : null,
+      y.payments.length ? h('details', { open: family }, h('summary', {}, 'Receipts'), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Receipt', 'Date', 'Method', 'Amount', 'Status', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, y.payments.map((x) => h('tr', {}, h('td', {}, x.receiptNo), h('td', {}, dmy(x.date)), h('td', {}, METHOD[x.method] || x.method), h('td', { class: 'r' }, money(x.paise)),
+          h('td', {}, x.voided ? 'Reversed' : x.status === 'pending' ? 'Cheque waiting' : x.status === 'bounced' ? 'Cheque bounced' : 'Paid'),
+          h('td', {}, openR && !x.voided && x.status !== 'bounced' && (!family || x.hasReceipt) ? h('button', { class: 'b', type: 'button', style: 'font-size:.78em;padding:3px 8px', onclick: () => openR(x.id) }, x.status === 'pending' ? 'Acknowledgement' : 'Receipt') : null))))))) : null,
       y.concessions.length ? h('details', {}, h('summary', {}, 'Concessions'), dataTable(['Date', 'Kind', 'Amount'], y.concessions.map((c) => [dmy(c.givenOn), c.kind || '-', money(c.paise)]))) : null,
       !family && y.adjustments.length ? h('details', {}, h('summary', {}, 'Adjustments'), dataTable(['Date', 'Amount', 'Reason', 'By'], y.adjustments.map((a) => [dmy(a.date), money(a.paise), a.reason, a.byEmail]))) : null);
     if (canWrite && onAdjust) {
@@ -405,7 +551,8 @@ export async function mountFinParent(box, { schoolId, studentId, schoolName = 'S
   let p; try { p = (await httpsCallable(fns, 'schoolFinMine')({ schoolId, studentId })).data; } catch { if (onData) onData(false); return; }
   if (!p || !p.enabled) { if (onData) onData(false); return; }
   if (onData) onData(true, p.lifetime.balancePaise);
-  const root = h('div', { class: 'fc' }, h('div', { class: 'chips', style: 'margin-bottom:6px' }, h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download fee statement (PDF)')), profileView(p, { family: true }));
+  const openR = (no) => showReceipt(async () => (await httpsCallable(fns, 'schoolFinMine')({ schoolId, studentId, receiptNo: no })).data.receipt);
+  const root = h('div', { class: 'fc' }, h('div', { class: 'chips', style: 'margin-bottom:6px' }, h('button', { class: 'b', type: 'button', onclick: () => statementPdf(p, schoolName) }, 'Download fee statement (PDF)')), profileView(p, { family: true, openReceipt: openR }));
   box.append(root);
 }
 

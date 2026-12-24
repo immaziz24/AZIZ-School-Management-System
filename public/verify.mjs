@@ -17,8 +17,22 @@ async function runId(code) {
     const dl = el('dl'); const row = (k, v) => { dl.append(el('dt', '', k), el('dd', '', v)); }; row('Name', r.fullName); row('AZIZ ID', r.auid); row('Verification', r.verificationStatus); out.append(dl, el('p', '', r.notice));
   } catch (e) { title.textContent = 'ID card not found'; out.append(el('p', '', 'We could not check this code just now. Try again in a minute.')); }
 }
+// School receipt check (Financial Centre): /verify#sc.CODE. Only the school, number, date, amount, a short name and the status come back.
+const scCode = /^sc\.([A-Za-z0-9_-]{20,40})$/.exec(token);
+async function runSchool(code) {
+  try {
+    const r = (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolReceiptVerify')({ token: code })).data;
+    title.textContent = r.schoolName || 'Fee receipt';
+    out.append(el('span', 'badge ' + (r.valid ? 'ok' : 'bad'), r.valid ? '\u2713 VALID RECEIPT' : '\u2715 ' + String(r.status).toUpperCase()));
+    const dl = el('dl'); const row = (k, v, cls) => { dl.append(el('dt', '', k), el('dd', cls || '', v)); };
+    row('Receipt number', r.receiptNo); row('Payment date', dmy(r.paidOn)); row(r.valid ? 'Confirmed amount' : 'Amount', money(r.amountPaise), r.valid ? 'amt' : ''); if (r.student) row('Student', r.student); row('Payment status', r.status);
+    out.append(dl);
+    if (!r.valid) out.append(el('p', '', 'This receipt was ' + String(r.status).toLowerCase() + ' by the school and is no longer valid as proof of payment.'));
+  } catch (e) { title.textContent = 'Receipt not found'; out.append(el('p', '', 'We could not find a receipt for this code. Check with the school that issued it.')); }
+}
 async function run() {
   if (idCode) return runId(idCode[1]);
+  if (scCode) return runSchool(scCode[1]);
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) { title.textContent = 'Receipt not found'; out.append(el('p', '', 'This link is not a valid receipt code. Scan the QR code on the receipt again.')); return; }
   try {
     const call = httpsCallable(getFunctions(app, 'asia-south1'), 'institutionApi');
