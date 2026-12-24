@@ -8777,6 +8777,15 @@ exports.institutionApi = onCall({ memory: '512MiB', timeoutSeconds: 60, minInsta
 const termsApi = require('./terms').makeTermsApi({ db, requirePlatformAdmin, adminAudit, now: () => Timestamp.now() });
 exports.adminCommercialTermsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.get(request));
 exports.adminCommercialTermsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => termsApi.save(request));
+// Legal & Compliance LC-002: the versioned public business identity (name, proprietor, address, phone, support email) and the owner's checks.
+const businessApi = require('./legal-business').makeBusinessApi({ db, HttpsError, Timestamp, requirePlatformAdmin, adminAudit, sendEmail });
+exports.adminBusinessIdentity = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => businessApi.handle(request));
+// The public pages read the published identity here (GET only, cached), so no Firestore rule has to open for visitors.
+exports.publicBusiness = require('firebase-functions/v2/https').onRequest({ memory: '256MiB', timeoutSeconds: 20, cors: true }, async (req, res) => {
+  if (req.method !== 'GET') { res.status(405).set('Allow', 'GET').send('GET only'); return; }
+  try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await businessApi.publicGet()); }
+  catch (error) { logger.error('publicBusiness failed', error); res.status(503).json({ error: 'unavailable' }); }
+});
 
 // Pricing roadmap, Phase 02: the four-plan configuration. See plancfg.js.
 const planConfigApi = require('./plancfg').makePlanConfigApi({ db, requirePlatformAdmin, adminAudit, today, newId: newEventId, now: () => Timestamp.now(), HttpsError });

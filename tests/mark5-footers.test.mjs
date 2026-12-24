@@ -8,5 +8,5 @@ test('ECO291 no public site page shows the sample address, email or phone number
   assert.deepEqual(bad, []);
 });
 test('ECO291 the contact page lists the real sales and support mailboxes and no invented office or hours', () => {
-  const c = rd('public/site/contact.html'); assert.match(c, /contact@azizschoolmanagementsystem\.com/); assert.match(c, /support@azizschoolmanagementsystem\.com/); assert.doesNotMatch(c, /Head office|Mon – Sat/);
+  const c = rd('public/site/contact.html'); assert.doesNotMatch(c, /contact@azizschoolmanagementsystem\.com/, 'one public email (Legal & Compliance LC-004)'); assert.match(c, /support@azizschoolmanagementsystem\.com/); assert.doesNotMatch(c, /Head office|Mon – Sat/);
 });
