@@ -3,7 +3,7 @@
 // Everything read from the database is shown as plain text, never as HTML.
 import { hostingerAttachSteps } from './gapfix11.mjs?v=gf11-1';
 import {
-  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, sendEmailVerification,
+  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, sendEmailVerification, signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, writeBatch, serverTimestamp, Timestamp,
@@ -126,34 +126,62 @@ async function rememberPick(schoolId) {
   } catch { /* The school is made either way; the plan can be chosen later. */ }
 }
 onAuthStateChanged(auth, (user) => { signup.account.hidden = Boolean(user); });
+// Signup messages: a problem shows as a red box that shakes briefly (still for people who turn motion off) and is read out;
+// a wrong field is outlined in red for a few seconds. Progress messages stay plain.
+(() => { const st = document.createElement('style'); st.textContent = '.su-alert{display:block;margin-top:.8rem;padding:.75rem 1rem;border:1px solid #e5484d;border-radius:10px;background:rgba(229,72,77,.14);color:#ffb4b6;font-weight:600;animation:su-shake .5s ease 2,su-glow 1.6s ease 1}'
+  + '.su-alert a{color:#fff;text-decoration:underline}.su-bad{outline:2px solid #e5484d !important;outline-offset:1px;animation:su-glow 1.6s ease 2}.su-ok{display:block;margin:0 0 1rem;padding:.8rem 1rem;border:1px solid #c9a227;border-radius:10px;background:rgba(201,162,39,.12);color:#f3e2a8}'
+  + '@keyframes su-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}@keyframes su-glow{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 4px rgba(229,72,77,.35)}}'
+  + '@media (prefers-reduced-motion: reduce){.su-alert,.su-bad{animation:none}}'; document.head.append(st); })();
+function signupNote(text) { signup.status.className = ''; signup.status.setAttribute('role', 'status'); signup.status.textContent = text; }
+function signupAlert(text, field, link) {
+  signup.status.className = ''; void signup.status.offsetWidth; signup.status.className = 'su-alert'; signup.status.setAttribute('role', 'alert');
+  signup.status.replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link[1]; a.textContent = link[0]; signup.status.append(' ', a); }
+  const el = field ? signup.form.elements.namedItem(field) : null;
+  if (el) { el.classList.add('su-bad'); el.focus(); setTimeout(() => el.classList.remove('su-bad'), 4000); }
+  signup.status.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+// The web name box tidies what is typed: capitals become small letters, spaces and underscores become dashes, other signs are dropped.
+signup.form.elements.namedItem('slug')?.addEventListener('input', (e) => {
+  const el = e.target; const v = el.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').slice(0, 30);
+  if (v !== el.value) el.value = v;
+});
+// After a new account creates its school, the person is signed out and asked to sign in (the page shows this note once).
+(() => {
+  let done = null; try { done = JSON.parse(sessionStorage.getItem('aziz-signup-done') || 'null'); sessionStorage.removeItem('aziz-signup-done'); } catch { done = null; }
+  const form = document.querySelector('#sign-in'); if (!done || !form || !done.slug) return;
+  const note = document.createElement('p'); note.className = 'su-ok'; note.setAttribute('role', 'status');
+  note.textContent = 'Your school ' + String(done.name || done.slug).slice(0, 120) + ' is ready. Sign in with ' + String(done.email || 'your email').slice(0, 120) + ' and your new password to open it. We have also sent you an email to confirm your address.';
+  form.prepend(note); const box = form.elements.namedItem('email'); if (box && done.email) box.value = String(done.email).slice(0, 120);
+})();
 signup.form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (priceState === 'changed' && !priceTick.checked) { signup.status.textContent = 'The price changed. Tick the box at the top of the form to accept the new price, or go back to the pricing page.'; return; }
+  if (priceState === 'changed' && !priceTick.checked) { signupAlert('The price changed. Tick the box at the top of the form to accept the new price, or go back to the pricing page.'); return; }
   const f = new FormData(signup.form);
   const slug = String(f.get('slug')).trim().toLowerCase();
   const name = String(f.get('name')).trim();
   if (!SLUG.test(slug) || RESERVED.includes(slug)) {
-    signup.status.textContent = 'That web name is not allowed. Use 3 to 30 lowercase letters, numbers or dashes, starting with a letter.';
+    signupAlert('That web name is not allowed. Use 3 to 30 lowercase letters, numbers or dashes, starting with a letter (for example green-valley).', 'slug');
     return;
   }
-  if (!name) { signup.status.textContent = 'Enter the school name.'; return; }
+  if (!name) { signupAlert('Enter the school name.', 'name'); return; }
   // Browser-side abuse guard: a short wait after the page opens, 30 seconds between tries, three new schools a day.
   // It slows careless spam only; real protection needs Firebase App Check, switched on in the console.
   let times = [];
   try { times = JSON.parse(localStorage.getItem('aziz-signup-times') ?? '[]').filter((t) => Number.isFinite(t) && Date.now() - t < 86400000); } catch { /* none */ }
-  if (Date.now() - pageOpenedAt < 4000) { signup.status.textContent = 'Please take a moment to fill in the form, then try again.'; return; }
-  if (times.length >= 3) { signup.status.textContent = 'Too many schools were created from this browser today. Please try again tomorrow or contact us.'; return; }
-  if (times.length && Date.now() - times[times.length - 1] < 30000) { signup.status.textContent = 'Please wait half a minute before trying again.'; return; }
+  if (Date.now() - pageOpenedAt < 4000) { signupAlert('Please take a moment to fill in the form, then try again.'); return; }
+  if (times.length >= 3) { signupAlert('Too many schools were created from this browser today. Please try again tomorrow or contact us.'); return; }
+  if (times.length && Date.now() - times[times.length - 1] < 30000) { signupAlert('Please wait half a minute before trying again.'); return; }
   if (busy) return;
   busy = true;
-  signup.status.textContent = 'Creating your school.';
+  signupNote('Creating your school…');
   try {
-    let user = auth.currentUser;
+    let user = auth.currentUser; let newAccount = false;
     if (!user) {
       const email = String(f.get('email')).trim();
       const password = String(f.get('password'));
-      if (!email || password.length < 8) { signup.status.textContent = 'Enter your email and a password of at least 8 characters.'; busy = false; return; }
-      user = (await createUserWithEmailAndPassword(auth, email, password)).user;
+      if (!email) { signupAlert('Enter your email address.', 'email'); busy = false; return; }
+      if (password.length < 8) { signupAlert('Choose a password of at least 8 characters.', 'password'); busy = false; return; }
+      user = (await createUserWithEmailAndPassword(auth, email, password)).user; newAccount = true;
       sendEmailVerification(user).catch(() => {});
     }
     const batch = writeBatch(db);
@@ -166,14 +194,22 @@ signup.form.addEventListener('submit', async (event) => {
     await batch.commit();
     try { localStorage.setItem("aziz-signup-times", JSON.stringify([...times, Date.now()])); } catch { /* Storage may be off. */ }
     await rememberPick(slug);
-    signup.status.textContent = 'School created. Opening it now.';
+    if (newAccount) {
+      // A new account does not go straight in: it signs out and is asked to sign in with the new email and password.
+      try { sessionStorage.setItem('aziz-signup-done', JSON.stringify({ slug, name, email: user.email || '' })); } catch { /* the note is optional */ }
+      signupNote('School created. Taking you to sign in…');
+      await signOut(auth).catch(() => {});
+      location.href = '/app?school=' + encodeURIComponent(slug) + '#signin';
+      return;
+    }
+    signupNote('School created. Opening it now.');
     location.search = '?school=' + slug;
   } catch (error) {
-    signup.status.textContent = error?.code === 'auth/email-already-in-use'
-      ? 'That email already has an account. Sign in first, then create the school.'
-      : error?.code === 'permission-denied'
-        ? 'That web name is already taken. Try another.'
-        : 'Could not create the school. Check the details and try again.';
+    if (error?.code === 'auth/email-already-in-use') signupAlert('This email is already registered. Use a different email, or sign in first and then create the school.', 'email', ['Sign in', '/app#signin']);
+    else if (error?.code === 'auth/invalid-email') signupAlert('That email address is not valid.', 'email');
+    else if (error?.code === 'auth/weak-password') signupAlert('That password is too weak. Use at least 8 characters with letters and numbers.', 'password');
+    else if (error?.code === 'permission-denied') signupAlert('That web name is already taken. Try another.', 'slug');
+    else signupAlert('Could not create the school. Check the details and try again.');
   } finally {
     busy = false;
   }
