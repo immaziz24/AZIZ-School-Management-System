@@ -8810,7 +8810,7 @@ async function readFlags() {
   } catch { flags.__planGate = ''; }
   return flags;
 }
-const planModules = import('./plan-modules.mjs?v=pm2-1');
+const planModules = import('./plan-modules.mjs?v=pm2-2');
 // Gradual rollout: a flag may also carry pct_<flag> (0-99). The school is in the rollout when a number
 // worked out from its ID, between 0 and 99, is below that percentage. The same school always gets the same answer.
 const rolloutNumber = () => [...SCHOOL_ID].reduce((total, ch) => (total * 31 + ch.charCodeAt(0)) % 100, 7);

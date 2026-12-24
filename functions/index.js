@@ -2842,6 +2842,35 @@ exports.resolveMySchools = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
   for (let i = 0; i < refs.length; i += 100) { const got = refs.length ? await db.getAll(...refs.slice(i, i + 100)) : []; for (const m of got) if (m.exists && m.data().active === true) { const sid = m.ref.parent.parent.id; out.push({ id: sid, name: String((schools.docs.find((x) => x.id === sid) || { get: () => sid }).get('name') || sid).slice(0, 120), role: String(m.data().role || '') }); } }
   return { schools: out.slice(0, 20) };
 });
+// Batch 8: a universal teacher who joined a school by AZIZ ID gets (and loses) the school login with the membership.
+// Only a member record made this way (via: 'aziz-id') is ever changed here; an owner, principal or other staff record is left alone.
+const syncSchoolTeacher = require('./school-teacher').makeSchoolTeacherSync({ db, Timestamp, isLive: (m) => require('./membership').isLive(m), emailOf: async (uid) => (await getAuth().getUser(uid)).email });
+exports.schoolTeacherMemberSync = onDocumentWritten({ document: 'identityMemberships/{id}', memory: '256MiB' }, async (event) => {
+  const after = event.data.after.exists ? event.data.after.data() : null; const before = event.data.before.exists ? event.data.before.data() : null;
+  if (after) await syncSchoolTeacher(after); else if (before) await syncSchoolTeacher({ ...before, active: false, status: 'ended' });
+});
+// The teacher's places to switch between: their own teacher panel, their tuition or coaching accounts, and every school or centre that took them by AZIZ ID.
+exports.teacherWorkspaceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const scopeId = String((request.data || {}).scopeId || ''); if (!SCHOOL_ID_PATTERN.test(scopeId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const m = await db.doc('identityMemberships/' + request.auth.uid + '_' + scopeId).get();
+  if (!m.exists || m.data().scope !== 'school') throw new HttpsError('permission-denied', 'You have not joined this school.');
+  if (!require('./membership').isLive(m.data())) throw new HttpsError('failed-precondition', 'Your place at this school is paused or has ended.');
+  const r = await syncSchoolTeacher(m.data()); if (!r.ok) throw new HttpsError('failed-precondition', 'This school has switched your login off. Contact the school.');
+  return { url: '/app?school=' + encodeURIComponent(scopeId) };
+});
+exports.myWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = request.auth.uid; const MSx = require('./membership'); const out = [];
+  const [prof, idm, mem] = await Promise.all([db.doc('teacherProfiles/' + uid).get(), db.collection('identityMemberships').where('uid', '==', uid).limit(50).get(), db.collection('memberships').where('uid', '==', uid).limit(10).get()]);
+  if (prof.exists) out.push({ kind: 'teacher', id: 'teacher', name: 'My teacher profile and invitations', url: '/teacher' });
+  for (const d of mem.docs) { const x = d.data(); if (x.status !== 'active' || !TENANT_ID.test(String(x.tenantId || ''))) continue; const inst = await db.doc('institutions/' + x.tenantId).get(); if (!inst.exists) continue; const t = String(inst.data().type || ''); if (!['tuition', 'coaching'].includes(t)) continue; out.push({ kind: t, id: x.tenantId, name: String(inst.data().name || (t === 'tuition' ? 'My tuition' : 'Coaching centre')).slice(0, 120), role: x.role, url: '/' + t }); }
+  for (const d of idm.docs) { const x = d.data(); if (!MSx.isLive(x)) continue; if (x.scope === 'school') out.push({ kind: 'school', id: x.scopeId, name: String(x.scopeName || x.scopeId).slice(0, 120), role: x.role, open: true }); else if (!out.some((o) => o.id === x.scopeId)) out.push({ kind: 'coaching', id: x.scopeId, name: String(x.scopeName || 'Coaching centre').slice(0, 120), role: x.role, url: '/coaching' }); }
+  // Schools where this login is a member some other way (owner, principal, staff).
+  const schools = await db.collection('schools').select('name').limit(1000).get(); const refs = schools.docs.map((x) => db.doc('schools/' + x.id + '/members/' + uid));
+  for (let i = 0; i < refs.length; i += 100) { const got = await db.getAll(...refs.slice(i, i + 100)); for (const g of got) if (g.exists && g.data().active === true) { const sid = g.ref.parent.parent.id; if (!out.some((o) => o.kind === 'school' && o.id === sid)) out.push({ kind: 'school', id: sid, name: String(schools.docs.find((x) => x.id === sid).get('name') || sid).slice(0, 120), role: String(g.data().role || ''), url: '/app?school=' + encodeURIComponent(sid) }); } }
+  return { items: out.slice(0, 30) };
+});
 exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const memberships = await db.collection('memberships').where('uid', '==', request.auth.uid).limit(10).get();

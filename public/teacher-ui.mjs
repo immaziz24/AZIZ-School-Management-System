@@ -87,6 +87,8 @@ function invitesBox() {
   const stateText = (w) => (w.state === 'notice' ? 'leaving on ' + when(w.noticeEndsMs - 1) : w.state === 'suspended' ? 'access paused by the institution' : 'active');
   const place = (w) => {
     const line = h('p', {}, (w.name || w.scopeId) + ' · ' + w.role + (w.employmentType ? ' · ' + w.employmentType : '') + ' · ' + stateText(w) + ' ');
+    // Batch 8: open the school or centre from here (the school login is switched on for this teacher).
+    if (['active', 'notice'].includes(w.state || 'active')) line.append(h('button', { class: 'gold', type: 'button', onclick: async () => { try { if (w.scope === 'school') { const r = await call('teacherWorkspaceOpen', { scopeId: w.scopeId }); location.assign(r.url); } else location.assign('/coaching'); } catch (e) { say(msg, oops(e)); } } }, 'Open ' + (w.scope === 'school' ? 'school' : 'centre')), ' ');
     const form = (title, fields, send) => { const m = h('p', { class: 'err', role: 'status' }); box.replaceChildren(h('h2', {}, title), fields.map(([l, el]) => field(l, el)), h('button', { class: 'gold', type: 'button', onclick: async () => { try { await send(); say(m, 'Sent.', true); setTimeout(refresh, 800); } catch (e) { say(m, oops(e)); } } }, 'Send'), h('button', { type: 'button', onclick: refresh }, 'Back'), m); };
     if (w.state === 'active') line.append(h('button', { type: 'button', onclick: () => { const day = h('input', { type: 'date' }); const note = h('textarea', { rows: 3, maxlength: 500 }); form('Request to leave ' + (w.name || 'this institution'), [['Last day (within 90 days)', day], ['Note', note]], () => call('teacherSeparationRequest', { scopeId: w.scopeId, lastDay: day.value || undefined, note: note.value })); } }, 'Request to leave'));
     line.append(h('button', { type: 'button', onclick: () => { const note = h('textarea', { rows: 4, maxlength: 1000 }); form('Report a problem with ' + (w.name || 'this institution'), [['What happened? The platform team will look at it.', note]], () => call('teacherDisputeRaise', { scopeId: w.scopeId, note: note.value })); } }, 'Report a problem'));
@@ -171,6 +173,6 @@ async function start() {
   const u = auth.currentUser; if (!u) return entry();
   await u.reload().catch(() => {}); await u.getIdToken(true).catch(() => {});
   if (!u.emailVerified) return verifyEmail();
-  try { await profile(); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
+  try { await profile(); import('./workspace-switch.mjs?v=ws1-1').then((w) => w.mountWorkspaceSwitch({ current: { kind: 'teacher' }, anchor: root })).catch(() => {}); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
 }
 onAuthStateChanged(auth, () => { start(); });

@@ -131,5 +131,5 @@ test('wiring: callables, the rate bucket, no browser rule, nothing stored but th
   assert.match(read('functions/gate.js'), /'teacher-calendar': \{ max: 120/); assert.ok(!read('firestore.rules').includes('teacherCalendarSettings'), 'Functions only: no browser rule');
   const cal = read('functions/calendar.js'); assert.equal((cal.match(/\btx\.(set|update|create|delete)\(|\.(create|delete)\(/g) || []).length, 1, 'the only write in the whole module is the teacher\'s settings'); assert.match(cal, /teacherCalendarSettings\//);
   const gateway = /^(tuition[A-Z]|coaching[A-Z]|institution(?!Api)[A-Z]|resolveMyInstitutions$|acceptTeacherInvite$|registerInstitution$|sendInstitutionVerification$|verifyInstitutionOtp$)/; assert.ok(gateway.test('institutionTeacherAvailability') && gateway.test('institutionTeacherWorkload'));
-  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-25/); assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-4/);
+  assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-25/); assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-5-ws/);
 });

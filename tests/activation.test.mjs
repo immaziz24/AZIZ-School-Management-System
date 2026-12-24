@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-4/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-120-lock/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-157-lock/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-5/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-121-ws/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-158-ws/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
-  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-3/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-4/);
+  const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -212,7 +212,7 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-160-lock/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-161-ws/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
 
@@ -232,4 +232,34 @@ test('Batch 7: all modules stay on screen; the ones outside the plan are locked 
   assert.match(ui, /'🔒 ' \+ \(PLAN_NAME\[tier\] \|\| tier\)/); assert.match(ui, /attributeFilter: \['hidden', 'data-off', 'data-plan-lock'\]/); assert.match(ui, /See plans and upgrade/);
   assert.doesNotMatch(rd('public/plan-modules.mjs'), /setAttribute\('data-off'/);
   assert.match(rd('public/platform.mjs'), /addEventListener\('aziz-open-plan'/);
+});
+
+test('Batch 8: Starter teachers get 10 screens (Class Tests, Lesson Plans, Homework Submissions added); the owner count stays 36', async () => {
+  const m = await import('../public/plan-modules.mjs'); const t = Object.values(m.TEACHER_MODULES);
+  assert.deepEqual(m.RANK.map((p) => t.filter((x) => m.inPlan(x, p)).length), [5, 10, 19, 20]);
+  assert.deepEqual(m.RANK.map((p) => m.ownerCount(p)), [29, 36, 82, 113]);
+  assert.equal(m.PORTAL_MODULES['portal-submit'], 'starter', 'students can hand in homework on Starter');
+  const idx = rd('functions/index.js'); assert.match(idx, /exports\.schoolTeacherMemberSync = onDocumentWritten\(\{ document: 'identityMemberships\/\{id\}'/); assert.match(idx, /exports\.teacherWorkspaceOpen = onCall/); assert.match(idx, /exports\.myWorkspaces = onCall/);
+  const ws = rd('public/workspace-switch.mjs'); assert.doesNotMatch(ws, /innerHTML/); assert.match(ws, /'Teaching at: '/); assert.match(ws, /Switch account/);
+  assert.match(rd('public/platform.mjs'), /workspace-switch\.mjs\?v=ws1-1/); assert.match(rd('public/teacher-ui.mjs'), /teacherWorkspaceOpen/); assert.match(rd('public/institution.mjs'), /mountWorkspaceSwitch/);
+  assert.match(rd('.htaccess'), /workspace-switch\\\.mjs/);
+});
+
+run('on the emulator (Batch 8): an AZIZ-ID teacher gets the school login while the place is live, loses it when it ends; other records untouched', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' });
+  const db = admin.firestore(app); const { Timestamp } = admin.firestore;
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  const MS = require('../functions/membership.js');
+  const sync = require('../functions/school-teacher.js').makeSchoolTeacherSync({ db, Timestamp, isLive: MS.isLive, emailOf: async () => 'T@X.IN' });
+  const base = { uid: 't9', scope: 'school', scopeId: 'abcd-school', role: 'teacher', status: 'active', active: true, auid: 'TCH123' };
+  assert.equal((await sync(base)).ok, true);
+  let mem = (await db.doc('schools/abcd-school/members/t9').get()).data(); assert.equal(mem.role, 'teacher'); assert.equal(mem.active, true); assert.equal(mem.via, 'aziz-id'); assert.equal(mem.email, 't@x.in');
+  await sync({ ...base, status: 'suspended' }); assert.equal((await db.doc('schools/abcd-school/members/t9').get()).data().active, false, 'paused: login off');
+  await sync({ ...base, status: 'notice', noticeEndsMs: Date.now() + 86400000 }); assert.equal((await db.doc('schools/abcd-school/members/t9').get()).data().active, true, 'notice: still teaching');
+  await sync({ ...base, status: 'ended', active: false }); assert.equal((await db.doc('schools/abcd-school/members/t9').get()).data().active, false, 'ended: login off');
+  await db.doc('schools/abcd-school/members/own').set({ role: 'owner', active: true });
+  const r = await sync({ ...base, uid: 'own', status: 'ended', active: false }); assert.equal(r.kept, true); assert.equal((await db.doc('schools/abcd-school/members/own').get()).data().role, 'owner', 'an owner record is never changed');
+  assert.equal((await sync({ ...base, uid: 'x1', status: 'ended', active: false })).ok, false); assert.equal((await db.doc('schools/abcd-school/members/x1').get()).exists, false, 'nothing made for an ended place');
+  assert.equal((await sync({ ...base, scope: 'institution' })).ok, false, 'coaching places are not school logins');
 });
