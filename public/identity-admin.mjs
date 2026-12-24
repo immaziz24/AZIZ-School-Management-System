@@ -144,9 +144,17 @@ export async function viewIdentity({ h, show, toast, sub }) {
     const open = async (uid) => {
       detail.replaceChildren(h('div', { class: 'card' }, 'Opening the document.'));
       let d; try { d = await call('adminTeacherVerifyGet', { uid }); } catch (e) { detail.replaceChildren(h('div', { class: 'empty' }, failText(e))); return; }
-      const view = !d.dataUrl ? h('p', { class: 'muted' }, 'The file could not be opened.') : d.fileKind === 'pdf'
-        ? (() => { const f = h('iframe', { title: 'ID document', style: 'width:100%;height:520px;border:1px solid #333;border-radius:10px;background:#fff' }); f.src = d.dataUrl; return f; })()
-        : (() => { const im = h('img', { alt: 'ID document', style: 'max-width:100%;max-height:520px;border:1px solid #333;border-radius:10px' }); im.src = d.dataUrl; return im; })();
+      // Chrome shows a blank box for a data: PDF inside a frame, so the file is turned into a private blob address first (it never leaves this browser).
+      const blobUrl = (() => { try { const [head, b64] = String(d.dataUrl || '').split(','); const type = (head.match(/^data:([^;]+)/) || [])[1] || 'application/octet-stream';
+        const bin = atob(b64 || ''); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([bytes], { type })); } catch { return ''; } })();
+      const view = !d.dataUrl || !blobUrl ? h('p', { class: 'muted' }, 'The file could not be opened.') : h('div', {},
+        d.fileKind === 'pdf'
+          ? (() => { const f = h('iframe', { title: 'ID document', style: 'width:100%;height:620px;border:1px solid #333;border-radius:10px;background:#fff' }); f.src = blobUrl; return f; })()
+          : (() => { const im = h('img', { alt: 'ID document', style: 'max-width:100%;max-height:620px;border:1px solid #333;border-radius:10px;background:#fff' }); im.src = blobUrl; return im; })(),
+        h('div', { class: 'row', style: 'gap:.5rem;margin-top:.5rem' },
+          h('a', { class: 'btn', href: blobUrl, target: '_blank', rel: 'noopener' }, 'Open full size'),
+          h('a', { class: 'btn', href: blobUrl, download: 'id-' + (d.auid || 'teacher') + (d.fileKind === 'pdf' ? '.pdf' : d.fileKind === 'png' ? '.png' : '.jpg') }, 'Download')));
       const note = noteBox(); const msg = msgBox();
       const act = (decision, label, cls) => { const b = h('button', { class: 'btn' + (cls ? ' ' + cls : ''), type: 'button' }, label);
         b.addEventListener('click', async () => { b.disabled = true; try { await call('adminTeacherVerifyDecide', { uid, decision, note: note.value }); toast(decision === 'verified' ? 'Green tick given to ' + (d.name || d.auid) + '.' : 'Marked not verified.'); await load(); await open(uid); } catch (e) { msg.textContent = failText(e); b.disabled = false; } }); return b; };
