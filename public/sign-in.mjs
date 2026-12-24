@@ -4024,7 +4024,7 @@ async function loadPortalFees(tools, request, studentId) {
     const payBox = document.querySelector('#portal-fee-pay');
     // Financial Centre bills for the family, when the school switched them on (the old year summary is then hidden).
     const finBox = document.querySelector('#portal-fin');
-    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-3').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
+    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-4').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
       onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
     if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
@@ -11619,7 +11619,7 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && ['owner', 'principal', 'accountant'].includes(viewerRole)) {
       const finBox = document.getElementById('fin-centre');
       const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance', 'fee-old-payment']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
-      if (finBox) import('./fin-centre.mjs?v=fc-3').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
+      if (finBox) import('./fin-centre.mjs?v=fc-4').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
     }
     if (membership.data()?.active === true && viewerRole === 'owner') {
       const feeBox = document.getElementById('fee-online-settings');

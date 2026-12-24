@@ -104,18 +104,56 @@ function transportBillFor({ yearId, year, classId, sectionId, studentId, monthly
 // The ledger for one student and one year. Pure: same records in, same numbers out.
 //   net = gross + adjustments - concessions;  outstanding = net - write-offs - allocated payments;  extra money is an advance credit.
 //   Concessions come off the latest bills first; payments pay the earliest due bills first; failed / voided payments never count.
-function computeLedger({ bills, concessions = [], adjustments = [], writeOffs = [], payments = [], refunds = [], today }) {
+// Discounts (J001 to J007) per bill. A percentage counts on each matching bill; a fixed amount is spread over the matching bills, latest first.
+// rules.stack 'best' keeps only the biggest discount on a bill, otherwise they add up; rules.capPct caps the total (no bill goes below zero).
+function discountsFor(bills, discounts = [], rules = {}) {
+  const out = new Map(); const live = bills.filter((b) => b.status !== 'cancelled');
+  const matches = (d, b) => ((d.billIds && d.billIds.length) ? d.billIds.includes(b.id) : (d.categories && d.categories.length ? d.categories.includes(b.category) : b.category !== 'late'))
+    && (!d.from || b.dueOn >= d.from) && (!d.to || b.dueOn <= d.to);
+  const per = new Map(live.map((b) => [b.id, []]));
+  for (const d of discounts) {
+    const hit = live.filter((b) => matches(d, b)); if (!hit.length) continue;
+    if (d.kind === 'percent') { const pc = Math.max(0, Math.min(100, Number(d.value) || 0)); for (const b of hit) per.get(b.id).push({ id: d.id, paise: Math.round((b.grossPaise * pc) / 100) }); }
+    else { let left = Math.max(0, Math.round((Number(d.value) || 0) * 100)); for (const b of [...hit].sort((x, y) => (x.dueOn < y.dueOn ? 1 : -1))) { if (left <= 0) break; const take = Math.min(left, b.grossPaise); per.get(b.id).push({ id: d.id, paise: take }); left -= take; } }
+  }
+  const cap = Number.isFinite(Number(rules.capPct)) && rules.capPct !== null && rules.capPct !== '' ? Math.max(0, Math.min(100, Number(rules.capPct))) : 100;
+  for (const b of live) { const l = per.get(b.id).filter((x) => x.paise > 0); if (!l.length) continue;
+    const pick = rules.stack === 'best' ? [l.reduce((m, x) => (x.paise > m.paise ? x : m))] : l;
+    out.set(b.id, { paise: Math.min(sum(pick, (x) => x.paise), Math.round((b.grossPaise * cap) / 100)), ids: pick.map((x) => x.id) }); }
+  return out;
+}
+// The ledger with discounts and the early-payment discount: a bill paid in full by (due date - days) gets its early discount; the payment is then re-allocated.
+function computeLedger(args) {
+  const disc = discountsFor(args.bills || [], args.discounts || [], args.rules || {});
+  const first = computeLedgerCore({ ...args, discountByBill: disc });
+  const early = args.early || {}; if (early.on !== true || !(Number(early.pct) > 0)) return first;
+  const days = Math.max(0, Number(early.daysBefore) || 0); const cats = Array.isArray(early.categories) ? early.categories : [];
+  const datesBy = new Map((args.payments || []).map((p) => [p.id || p.receiptNo, String(p.date)]));
+  const paidEarly = (billId, cutoff) => { let t = 0; for (const [pid, a] of Object.entries(first.allocations)) { if ((datesBy.get(pid) || '9999') > cutoff) continue; for (const x of a.items) if (x.billId === billId) t += x.paise; } return t; };
+  const extra = new Map(); const offers = new Map();
+  for (const b of first.bills) {
+    if (b.category === 'late' || (cats.length && !cats.includes(b.category)) || !(b.netPaise > 0)) continue;
+    const cutoff = addDays(b.dueOn, -days); const amt = Math.round((b.netPaise * Number(early.pct)) / 100); if (!amt) continue;
+    if (paidEarly(b.id, cutoff) >= b.netPaise - b.writtenOffPaise - amt) extra.set(b.id, amt); else if (args.today && args.today <= cutoff) offers.set(b.id, { byDate: cutoff, savePaise: amt, payPaise: b.netPaise - amt });
+  }
+  const out = extra.size ? computeLedgerCore({ ...args, discountByBill: disc, earlyByBill: extra }) : first;
+  for (const b of out.bills) { if (offers.has(b.id) && b.balancePaise > 0) b.earlyOffer = offers.get(b.id); }
+  return out;
+}
+function computeLedgerCore({ bills, concessions = [], adjustments = [], writeOffs = [], payments = [], refunds = [], today, discountByBill = new Map(), earlyByBill = new Map() }) {
   const live = (bills || []).filter((b) => b.status !== 'cancelled').map((b) => ({ ...b }));
   for (const b of live) {
     const adj = sum(adjustments.filter((a) => a.billId === b.id), (a) => Math.trunc(Number(a.paise) || 0));
     b.adjustPaise = Math.max(-b.grossPaise, adj); b.concessionPaise = 0; b.writtenOffPaise = 0; b.paidPaise = 0;
+    const room = b.grossPaise + b.adjustPaise; const d = discountByBill.get(b.id); b.discountPaise = Math.min(room, d ? d.paise : 0); b.discountIds = d ? d.ids : [];
+    b.earlyPaise = Math.min(room - b.discountPaise, earlyByBill.get(b.id) || 0);
   }
   const byDueDesc = [...live].sort((a, b) => (a.dueOn < b.dueOn ? 1 : a.dueOn > b.dueOn ? -1 : a.id < b.id ? 1 : -1));
   let concLeft = Math.max(0, sum(concessions, (c) => Math.max(0, Math.trunc(Number(c.amountPaise) || 0))));
   const concGiven = concLeft;
-  for (const b of byDueDesc) { if (concLeft <= 0) break; const room = b.grossPaise + b.adjustPaise; const take = Math.min(room, concLeft); b.concessionPaise = take; concLeft -= take; }
+  for (const b of byDueDesc) { if (concLeft <= 0) break; const room = b.grossPaise + b.adjustPaise - b.discountPaise - b.earlyPaise; const take = Math.min(room, concLeft); b.concessionPaise = take; concLeft -= take; }
   for (const b of live) {
-    b.netPaise = b.grossPaise + b.adjustPaise - b.concessionPaise;
+    b.netPaise = b.grossPaise + b.adjustPaise - b.discountPaise - b.earlyPaise - b.concessionPaise;
     const wo = sum(writeOffs.filter((w) => w.billId === b.id), (w) => Math.max(0, Math.trunc(Number(w.paise) || 0)));
     b.writtenOffPaise = Math.min(b.netPaise, wo);
   }
@@ -140,7 +178,7 @@ function computeLedger({ bills, concessions = [], adjustments = [], writeOffs = 
     b.state = b.balancePaise === 0 ? (b.netPaise === 0 ? 'waived' : 'paid') : b.paidPaise > 0 ? 'part' : 'unpaid';
     b.overduePaise = today && b.dueOn < today ? b.balancePaise : 0;
   }
-  const totals = { grossPaise: sum(live, (b) => b.grossPaise), adjustPaise: sum(live, (b) => b.adjustPaise), concessionPaise: sum(live, (b) => b.concessionPaise), netPaise: sum(live, (b) => b.netPaise),
+  const totals = { grossPaise: sum(live, (b) => b.grossPaise), adjustPaise: sum(live, (b) => b.adjustPaise), discountPaise: sum(live, (b) => b.discountPaise), earlyPaise: sum(live, (b) => b.earlyPaise), concessionPaise: sum(live, (b) => b.concessionPaise), netPaise: sum(live, (b) => b.netPaise),
     writtenOffPaise: sum(live, (b) => b.writtenOffPaise), paidPaise: sum(live, (b) => b.paidPaise), balancePaise: sum(live, (b) => b.balancePaise), overduePaise: sum(live, (b) => b.overduePaise),
     advancePaise: left, receivedPaise: grossPaid, refundedPaise: refunded, unusedConcessionPaise: concLeft, concessionGivenPaise: concGiven, bills: live.length };
   totals.status = totals.netPaise === 0 ? 'none' : totals.balancePaise === 0 ? 'full' : totals.paidPaise > 0 ? 'partial' : 'unpaid';
@@ -372,6 +410,61 @@ function reportOf({ kind, payments, refunds = [], allocs = [], classOfStudent = 
     refunds: refs.map((r) => ({ date: r.date, creditNoteNo: r.creditNoteNo || '', receiptNo: r.receiptNo, student: nameOf(r.studentId), paise: r.paise, reason: r.reason })) };
 }
 
+
+// ================= Batch 4 (pure): aging, priority, promises, recovery, reminder planning =================
+const BUCKETS = [['b1', 1, 15], ['b2', 16, 30], ['b3', 31, 60], ['b4', 61, 100000]];
+// Aging of one student's overdue money (F003): only unpaid balances past their due date, counted from the due date.
+function agingOf(bills, today) {
+  const out = { b1: 0, b2: 0, b3: 0, b4: 0, overduePaise: 0, oldestOn: '', daysLate: 0 };
+  for (const b of bills) { if (!(b.balancePaise > 0) || !(b.dueOn < today) || b.status === 'cancelled') continue; const days = dayNum(today) - dayNum(b.dueOn);
+    const k = BUCKETS.find(([, a, z]) => days >= a && days <= z)[0]; out[k] += b.balancePaise; out.overduePaise += b.balancePaise; if (!out.oldestOn || b.dueOn < out.oldestOn) out.oldestOn = b.dueOn; }
+  out.daysLate = out.oldestOn ? dayNum(today) - dayNum(out.oldestOn) : 0; return out;
+}
+// Priority (F004): older money weighs more. Score = rupees overdue in each bucket x 1, 2, 3, 4, plus earlier-year dues x 4, minus an open promise.
+const priorityOf = (a, priorPaise, promiseOpen) => Math.round((a.b1 + a.b2 * 2 + a.b3 * 3 + a.b4 * 4 + (priorPaise || 0) * 4) / 100) * (promiseOpen ? 0.5 : 1);
+// A promise (F008) is kept when payments on or after the day it was made reach the amount by the promised date; broken when that date passes first.
+function promiseStatus(p, payments, today) {
+  if (p.status === 'cancelled') return { status: 'cancelled', paidPaise: 0 };
+  const paid = sum(collectedOf(payments).filter((x) => x.studentId === p.studentId && x.date >= p.madeOn && x.date <= (p.promisedOn < today ? p.promisedOn : today)), (x) => paiseOf(x.amount));
+  if (paid >= p.amountPaise) return { status: 'kept', paidPaise: paid };
+  return { status: today > p.promisedOn ? 'broken' : 'open', paidPaise: paid };
+}
+// Recovery (F009): each month, how much of the money that was already late got paid.
+function recoveryOf({ bills, allocs, year, today, writeOffs = [], promises = [] }) {
+  const live = bills.filter((b) => b.status !== 'cancelled');
+  const months = monthsBetween(year.startDate, year.endDate).filter((m) => m + '-01' <= today).map((m) => {
+    const start = m + '-01'; const end = monthEnd(m) < today ? monthEnd(m) : today;
+    const lateAtStart = sum(live.filter((b) => b.dueOn < start), (b) => b.netPaise) - sum(allocs.filter((a) => a.dueOn && a.dueOn < start && a.date < start), (a) => a.paise);
+    const recovered = sum(allocs.filter((a) => a.dueOn && a.date >= start && a.date <= end && a.dueOn < a.date), (a) => a.paise);
+    const wo = sum(writeOffs.filter((w) => w.status === 'approved' && String(w.decidedOn || '').slice(0, 7) === m), (w) => w.paise);
+    return { month: m, lateAtStartPaise: Math.max(0, lateAtStart), recoveredPaise: recovered, writtenOffPaise: wo, ratePct: lateAtStart > 0 ? Math.round((recovered / lateAtStart) * 1000) / 10 : null };
+  });
+  const by = (st) => promises.filter((p) => p.status === st);
+  return { months, totals: { recoveredPaise: sum(months, (m) => m.recoveredPaise), writtenOffPaise: sum(months, (m) => m.writtenOffPaise) },
+    promises: { kept: by('kept').length, broken: by('broken').length, open: by('open').length, keptPaise: sum(by('kept'), (p) => p.amountPaise), keptRatePct: by('kept').length + by('broken').length ? Math.round((by('kept').length / (by('kept').length + by('broken').length)) * 1000) / 10 : null } };
+}
+// Which reminder one student gets today (K001 to K003): the strongest one wins: overdue on a set day, then due today, then due in N days.
+function reminderFor(bills, today, rule) {
+  const r = rule || {}; const before = (r.before || []).map(Number); const after = (r.after || []).map(Number); const open = bills.filter((b) => b.balancePaise > 0 && b.status !== 'cancelled' && b.category !== 'late');
+  const late = open.filter((b) => b.dueOn < today && after.includes(dayNum(today) - dayNum(b.dueOn)));
+  if (late.length) { const all = open.filter((b) => b.dueOn < today); return { kind: 'overdue', bills: all, paise: sum(all, (b) => b.balancePaise), daysLate: Math.max(...late.map((b) => dayNum(today) - dayNum(b.dueOn))) }; }
+  const due = open.filter((b) => b.dueOn === today); if (due.length && r.onDue !== false) return { kind: 'due', bills: due, paise: sum(due, (b) => b.balancePaise) };
+  const soon = open.filter((b) => b.dueOn > today && before.includes(dayNum(b.dueOn) - dayNum(today))); if (soon.length) return { kind: 'upcoming', bills: soon, paise: sum(soon, (b) => b.balancePaise), dueOn: soon[0].dueOn };
+  return null;
+}
+function reminderText({ kind, schoolName, studentName, paise, dueOn, daysLate, message, early }) {
+  const rs = 'Rs ' + (paise / 100).toLocaleString('en-IN'); const d = dueOn ? dueOn.split('-').reverse().join('-') : '';
+  const title = { upcoming: 'Fee due soon', due: 'Fee due today', overdue: 'Fee overdue', manual: 'Fee reminder', paid: 'Payment received', failed: 'Online payment did not go through', pending: 'Cheque received' }[kind] || 'Fee reminder';
+  const body = kind === 'upcoming' ? rs + ' for ' + studentName + ' is due on ' + d + '.' + (early ? ' Pay by ' + early.byDate.split('-').reverse().join('-') + ' to save Rs ' + early.savePaise / 100 + '.' : '')
+    : kind === 'due' ? rs + ' for ' + studentName + ' is due today.' : kind === 'overdue' ? rs + ' for ' + studentName + ' is overdue' + (daysLate ? ' (' + daysLate + ' days).' : '.')
+    : kind === 'paid' ? rs + ' received for ' + studentName + '. ' + (message || '') : kind === 'failed' ? 'Your online payment of ' + rs + ' for ' + studentName + ' did not complete. If money was taken, your bank returns it. You can try again in the parent portal.'
+    : kind === 'pending' ? 'Cheque of ' + rs + ' for ' + studentName + ' received. It counts once it clears.' : rs + ' is due for ' + studentName + '.';
+  const extra = message && kind !== 'paid' ? '\n\n' + message : '';
+  return { title, body: body.trim(), email: { subject: title + ' - ' + studentName + ' - ' + schoolName, text: 'Dear parent,\n\n' + body.trim() + extra + '\n\nYou can see the bills and pay in the parent portal.\n\n' + schoolName } };
+}
+// India mobile for a WhatsApp click-to-send link (K007; automatic sending waits for Meta approval).
+function waLink(phone, text) { const d = String(phone || '').replace(/\D/g, ''); const ten = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; return /^[6-9]\d{9}$/.test(ten) ? 'https://wa.me/91' + ten + '?text=' + encodeURIComponent(text) : ''; }
+
 function makeSchoolFinance(deps) {
   const { db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern } = deps;
   const fail = (code, msg) => new HttpsError(code, msg);
@@ -404,10 +497,11 @@ function makeSchoolFinance(deps) {
   // Everything one student-year needs for its ledger.
   async function studentRecords(schoolId, studentId, yearId, tx) {
     const get = (q) => (tx ? tx.get(q) : q.get());
-    const [bills, pays, concs, adjs, wos, refs, years, enr] = await Promise.all([
+    const [bills, pays, concs, adjs, wos, refs, years, enr, discs, setDoc] = await Promise.all([
       get(C(schoolId, 'finBills').where('studentId', '==', studentId)), get(C(schoolId, 'payments').where('studentId', '==', studentId)), get(C(schoolId, 'concessions').where('studentId', '==', studentId)),
       get(C(schoolId, 'finAdjust').where('studentId', '==', studentId)), get(C(schoolId, 'finWriteoffs').where('studentId', '==', studentId)), get(C(schoolId, 'finRefunds').where('studentId', '==', studentId)),
-      get(C(schoolId, 'academicYears')), get(S(schoolId, 'enrollments/' + yearId + '_' + studentId))]);
+      get(C(schoolId, 'academicYears')), get(S(schoolId, 'enrollments/' + yearId + '_' + studentId)), get(C(schoolId, 'finDiscounts').where('studentId', '==', studentId)), get(S(schoolId, 'finSettings/main'))]);
+    const set0 = setDoc.exists ? setDoc.data() : {};
     const yearList = years.docs.map((d) => ({ id: d.id, ...d.data() })); const year = yearList.find((y) => y.id === yearId);
     const concessions = concs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => year && (c.yearId ? c.yearId === yearId : (yearForDate(yearList, String(c.givenOn || '')) || activeYear(yearList) || {}).id === yearId))
       .map((c) => ({ id: c.id, amountPaise: paiseOf(c.amount), givenOn: c.givenOn, kind: c.kind || '' }));
@@ -415,9 +509,11 @@ function makeSchoolFinance(deps) {
       bills: bills.docs.map((d) => ({ id: d.id, ...d.data() })).filter((b) => b.yearId === yearId), billDocs: bills.docs.filter((d) => d.data().yearId === yearId),
       payments: pays.docs.map((d) => ({ id: d.id, ...d.data(), amountPaise: paiseOf(d.data().amount) })).filter((p) => p.yearId === yearId),
       concessions, adjustments: adjs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => a.yearId === yearId),
-      writeOffs: wos.docs.map((d) => d.data()).filter((w) => w.yearId === yearId), refunds: refs.docs.map((d) => d.data()).filter((r) => r.yearId === yearId && r.status === 'done') };
+      writeOffs: wos.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.yearId === yearId && w.status === 'approved'), refunds: refs.docs.map((d) => d.data()).filter((r) => r.yearId === yearId && r.status === 'done'),
+      discounts: discs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.yearId === yearId && x.status === 'approved'), rules: set0.discountRules || {}, early: set0.earlyPay || {},
+      allDiscounts: discs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.yearId === yearId), allWriteOffs: wos.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.yearId === yearId) };
   }
-  const COMPUTED = ['adjustPaise', 'concessionPaise', 'netPaise', 'writtenOffPaise', 'paidPaise', 'balancePaise', 'state', 'overduePaise'];
+  const COMPUTED = ['adjustPaise', 'discountPaise', 'earlyPaise', 'concessionPaise', 'netPaise', 'writtenOffPaise', 'paidPaise', 'balancePaise', 'state', 'overduePaise'];
   function summaryDoc({ studentId, yearId, enrollment, totals, today }) {
     return { studentId, yearId, classId: (enrollment || {}).classId || '', sectionId: (enrollment || {}).sectionId || '', ...totals, asOf: today, updatedAt: Timestamp.now() };
   }
@@ -427,7 +523,7 @@ function makeSchoolFinance(deps) {
     return db.runTransaction(async (tx) => {
       const r = await studentRecords(schoolId, studentId, yearId, tx);
       if (!r.year) return null;
-      const out = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, today });
+      const out = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, discounts: r.discounts, rules: r.rules, early: r.early, today });
       const byId = new Map(out.bills.map((b) => [b.id, b]));
       for (const d of r.billDocs) { const b = byId.get(d.id); if (!b) continue; const now = d.data(); if (COMPUTED.some((k) => now[k] !== b[k])) tx.update(d.ref, Object.fromEntries(COMPUTED.map((k) => [k, b[k]]))); }
       const summaryRef = S(schoolId, 'finStudents/' + yearId + '_' + studentId);
@@ -561,7 +657,7 @@ function makeSchoolFinance(deps) {
     const [s, years] = await Promise.all([settingsOf(ctx.schoolId), yearsOf(ctx.schoolId)]); const act = activeYear(years);
     return { enabled: s.enabled === true, enabledAt: s.enabledAt ? s.enabledAt.toDate().toISOString() : '', backup: s.backup || '', role: ctx.role, canWrite: ctx.role === 'owner',
       years: years.map((y) => ({ id: y.id, label: y.label || y.id, startDate: y.startDate, endDate: y.endDate, status: y.status || '' })).sort((a, b) => (a.startDate < b.startDate ? 1 : -1)),
-      activeYearId: act ? act.id : '', today: todayIST(), lateFee: s.lateFee || { on: false }, categories: CATEGORIES.concat(s.categories || []), categoryNames: { ...CATEGORY_NAMES, ...Object.fromEntries((s.categories || []).map((c) => [c, c])) } };
+      activeYearId: act ? act.id : '', today: todayIST(), lateFee: s.lateFee || { on: false }, discountRules: s.discountRules || { stack: 'all', capPct: 100 }, earlyPay: s.earlyPay || { on: false }, categories: CATEGORIES.concat(s.categories || []), categoryNames: { ...CATEGORY_NAMES, ...Object.fromEntries((s.categories || []).map((c) => [c, c])) } };
   }
   async function requireOn(schoolId) { if (!(await enabledOf(schoolId))) throw fail('failed-precondition', 'Switch on the Financial Centre first.'); }
   async function overview(ctx, d) {
@@ -601,8 +697,8 @@ function makeSchoolFinance(deps) {
     const yearIds = [...new Set(enrs.docs.map((x) => x.data().yearId))].filter((y) => years.some((x) => x.id === y));
     for (const yearId of yearIds.sort().reverse()) {
       const r = await studentRecords(schoolId, studentId, yearId);
-      const led = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, today });
-      const bills = led.bills.map((b) => ({ id: b.id, name: b.name, category: b.category, dueOn: b.dueOn, grossPaise: b.grossPaise, concessionPaise: b.concessionPaise, adjustPaise: b.adjustPaise, netPaise: b.netPaise,
+      const led = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, discounts: r.discounts, rules: r.rules, early: r.early, today });
+      const bills = led.bills.map((b) => ({ id: b.id, name: b.name, category: b.category, dueOn: b.dueOn, grossPaise: b.grossPaise, concessionPaise: b.concessionPaise, discountPaise: b.discountPaise || 0, earlyPaise: b.earlyPaise || 0, earlyOffer: b.earlyOffer || null, adjustPaise: b.adjustPaise, netPaise: b.netPaise,
         writtenOffPaise: b.writtenOffPaise, paidPaise: b.paidPaise, balancePaise: b.balancePaise, overduePaise: b.overduePaise, state: b.state, source: b.source }));
       const timeline = [
         ...bills.map((b) => ({ date: b.dueOn, kind: 'due', text: b.name + ' due', paise: b.netPaise })),
@@ -620,7 +716,9 @@ function makeSchoolFinance(deps) {
         payments: r.payments.map((p) => ({ id: p.id, receiptNo: p.finReceiptNo || p.receiptNo, date: p.date, method: p.method, paise: p.amountPaise, voided: p.voided === true, status: p.status || 'posted', hasReceipt: !!p.finReceiptNo || p.status === 'pending' })).sort((a, b) => (a.date < b.date ? 1 : -1)),
         concessions: r.concessions.map((c) => ({ givenOn: c.givenOn, kind: c.kind, paise: c.amountPaise })),
         adjustments: forFamily ? [] : r.adjustments.map((a) => ({ billId: a.billId, paise: a.paise, reason: a.reason, date: a.date, byEmail: a.byEmail || '' })),
-        deadlines: bills.filter((b) => b.balancePaise > 0).map((b) => ({ name: b.name, dueOn: b.dueOn, balancePaise: b.balancePaise, overdue: b.dueOn < today })) });
+        deadlines: bills.filter((b) => b.balancePaise > 0).map((b) => ({ name: b.name, dueOn: b.dueOn, balancePaise: b.balancePaise, overdue: b.dueOn < today, earlyOffer: b.earlyOffer || null })),
+        discounts: r.allDiscounts.map((x) => ({ id: x.id, type: x.type, kind: x.kind, value: x.value, status: x.status, from: x.from || '', to: x.to || '', reason: forFamily ? '' : x.reason, categories: x.categories || [] })),
+        writeOffs: forFamily ? [] : r.allWriteOffs.map((w) => ({ id: w.id, billName: w.billName || '', paise: w.paise, status: w.status, reason: w.reason })) });
     }
     const s = stu.data();
     const priorDuePaise = sum(out.slice(1), (y) => y.totals.balancePaise);
@@ -755,6 +853,7 @@ function makeSchoolFinance(deps) {
     if (newPayment && newPayment.data && newPayment.data.source !== 'finance' && newPayment.data.voided !== true && !NOT_COLLECTED.includes(newPayment.data.status) && !newPayment.data.finReceiptNo) {
       try { await issueReceipt(schoolId, newPayment.id, { by: 'system' }); } catch (error) { logger.warn('Receipt not issued', { schoolId, paymentId: newPayment.id, message: error.message }); }
     }
+    if (newPayment && newPayment.data && newPayment.data.voided !== true && newPayment.data.status !== 'bounced') { try { await noticeForPayment(schoolId, newPayment); } catch (error) { logger.warn('Payment notice not sent', { schoolId, message: error.message }); } }
     return totals;
   }
   async function onConcession(schoolId, data) {
@@ -776,14 +875,16 @@ function makeSchoolFinance(deps) {
     const f = await familyOf(request);
     if (!(await enabledOf(f.schoolId))) return { enabled: false };
     const want = String((request.data || {}).receiptNo || '');
+    const prefs = (request.data || {}).prefs;
+    if (prefs && typeof prefs === 'object') { await S(f.schoolId, 'finOptOut/' + f.studentId).set({ email: prefs.email !== false, push: prefs.push !== false, at: Timestamp.now(), by: request.auth.uid }); return { enabled: true, prefs: { email: prefs.email !== false, push: prefs.push !== false } }; }
     if (want) {
       if (!/^[A-Za-z0-9-]{3,40}$/.test(want)) throw fail('invalid-argument', 'Choose a receipt.');
       const pay = await S(f.schoolId, 'payments/' + want).get(); const no = pay.exists ? (pay.data().finReceiptNo || (pay.data().status === 'pending' ? 'ACK-' + want : want)) : want;
       const r = await S(f.schoolId, 'finReceipts/' + no).get(); if (!r.exists || r.data().studentId !== f.studentId) throw fail('not-found', 'This receipt is not ready yet. Ask the school office.');
       return { enabled: true, receipt: await receiptData(f.schoolId, no, { copy: 'duplicate' }) };
     }
-    const p = await profileOf(f.schoolId, f.studentId, true);
-    return { enabled: true, ...p };
+    const [p, opt] = await Promise.all([profileOf(f.schoolId, f.studentId, true), S(f.schoolId, 'finOptOut/' + f.studentId).get()]);
+    return { enabled: true, ...p, prefs: { email: !opt.exists || opt.data().email !== false, push: !opt.exists || opt.data().push !== false } };
   }
   // For online payment: what the family owes per year when the ledger is on (rupees, like the old way), or null to use the old way.
   async function owedForGateway(schoolId, studentId) {
@@ -828,7 +929,7 @@ function makeSchoolFinance(deps) {
     if (p.finReceiptNo && kind === 'receipt') return p.finReceiptNo;
     const years = await yearsOf(schoolId); const year = years.find((y) => y.id === p.yearId); if (!year) return null;
     const r = await studentRecords(schoolId, p.studentId, p.yearId); const today = todayIST();
-    const led = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, today });
+    const led = computeLedger({ bills: r.bills, concessions: r.concessions, adjustments: r.adjustments, writeOffs: r.writeOffs, payments: r.payments, refunds: r.refunds, discounts: r.discounts, rules: r.rules, early: r.early, today });
     const alloc = led.allocations[p.id] || { items: [], advancePaise: 0 }; const byId = new Map(led.bills.map((b) => [b.id, b]));
     const [stu, nm, others] = await Promise.all([S(schoolId, 'students/' + p.studentId).get(), names(schoolId), C(schoolId, 'finStudents').where('studentId', '==', p.studentId).get()]);
     const sv = stu.exists ? stu.data() : {}; const paise = paiseOf(p.amount);
@@ -895,7 +996,8 @@ function makeSchoolFinance(deps) {
     await ref.update({ status: to === 'cleared' ? 'posted' : 'bounced', 'details.chequeStatus': to, ['details.' + (to === 'cleared' ? 'clearedOn' : 'bouncedOn')]: on, ...(to === 'bounced' ? { bounceReason: clean(d.reason, 120) } : {}) });
     await recompute(ctx.schoolId, p.data().studentId, p.data().yearId);
     let receiptNo = '';
-    if (to === 'cleared') { receiptNo = await issueReceipt(ctx.schoolId, p.id, { by: ctx.uid, preset: p.id }); await S(ctx.schoolId, 'finReceipts/ACK-' + p.id).update({ status: 'cleared' }).catch(() => {}); }
+    if (to === 'cleared') { receiptNo = await issueReceipt(ctx.schoolId, p.id, { by: ctx.uid, preset: p.id }); await S(ctx.schoolId, 'finReceipts/ACK-' + p.id).update({ status: 'cleared' }).catch(() => {});
+      try { await noticeForPayment(ctx.schoolId, { id: p.id, data: { ...p.data(), status: 'posted' } }, '_cleared'); } catch { /* notice is best effort */ } }
     else await S(ctx.schoolId, 'finReceipts/ACK-' + p.id).update({ status: 'bounced' }).catch(() => {});
     await audit(ctx.schoolId, ctx.uid, 'fee-cheque-' + to, { paymentId: p.id, on }); return { status: to, receiptNo };
   }
@@ -1003,7 +1105,9 @@ function makeSchoolFinance(deps) {
       for (const p of mine) {
         const pref = S(schoolId, 'payments/ON-' + String(p.id).replace(/^pay_/, '').slice(0, 20)); const cur = await pref.get();
         if ((p.status === 'captured' || p.status === 'authorized') && !cur.exists && p.order_id) { const r = await gateway.applyFromSync(p.order_id, p.id, schoolId); if (r) out.recovered += 1; continue; }
-        if (p.status === 'failed' && p.order_id) { await gateway.orders().doc(p.order_id).set({ lastFailReason: String(p.error_description || p.error_reason || 'Payment failed').slice(0, 120), lastFailedAt: Timestamp.now() }, { merge: true }).catch(() => {}); out.failures += 1; }
+        if (p.status === 'failed' && p.order_id) { const oref = gateway.orders().doc(p.order_id); const od = await oref.get().catch(() => null); const before = od && od.exists ? od.data() : null;
+          await oref.set({ lastFailReason: String(p.error_description || p.error_reason || 'Payment failed').slice(0, 120), lastFailedAt: Timestamp.now() }, { merge: true }).catch(() => {}); out.failures += 1;
+          if (before && !before.lastFailReason && before.status !== 'paid' && before.schoolId === schoolId) { try { await noticeForFailed(schoolId, before); } catch { /* notice is best effort */ } } }
         if (cur.exists) {
           const v = cur.data(); const patch = {};
           if (v.gatewayFeePaise === undefined && Number.isInteger(p.fee)) { patch.gatewayFeePaise = p.fee; patch.gatewayTaxPaise = Number(p.tax) || 0; patch.gatewayMethod = String(p.method || '').slice(0, 20); }
@@ -1067,17 +1171,19 @@ function makeSchoolFinance(deps) {
   // ================= Batch 3: analytics, forecasts, reports =================
   // Everything one academic year needs, read in a few queries and computed in memory (each student's ledger gives the dated allocations).
   async function yearData(schoolId, year) {
-    const [bills, pays, concs, adjs, wos, refs, studs] = await Promise.all([C(schoolId, 'finBills').where('yearId', '==', year.id).get(), C(schoolId, 'payments').where('yearId', '==', year.id).get(), C(schoolId, 'concessions').get(),
-      C(schoolId, 'finAdjust').where('yearId', '==', year.id).get(), C(schoolId, 'finWriteoffs').where('yearId', '==', year.id).get().catch(() => ({ docs: [] })), C(schoolId, 'finRefunds').where('yearId', '==', year.id).get(), C(schoolId, 'finStudents').where('yearId', '==', year.id).get()]);
+    const [bills, pays, concs, adjs, wos, refs, studs, discs, set0] = await Promise.all([C(schoolId, 'finBills').where('yearId', '==', year.id).get(), C(schoolId, 'payments').where('yearId', '==', year.id).get(), C(schoolId, 'concessions').get(),
+      C(schoolId, 'finAdjust').where('yearId', '==', year.id).get(), C(schoolId, 'finWriteoffs').where('yearId', '==', year.id).get().catch(() => ({ docs: [] })), C(schoolId, 'finRefunds').where('yearId', '==', year.id).get(), C(schoolId, 'finStudents').where('yearId', '==', year.id).get(),
+      C(schoolId, 'finDiscounts').where('yearId', '==', year.id).get(), settingsOf(schoolId)]);
     const years = await yearsOf(schoolId); const today = todayIST();
     const group = (docs, f) => { const m = new Map(); for (const d of docs) { const v = { id: d.id, ...d.data() }; const k = f(v); if (!m.has(k)) m.set(k, []); m.get(k).push(v); } return m; };
-    const B = group(bills.docs, (v) => v.studentId); const P = group(pays.docs, (v) => v.studentId); const A = group(adjs.docs, (v) => v.studentId); const W = group(wos.docs, (v) => v.studentId); const R = group(refs.docs, (v) => v.studentId);
+    const B = group(bills.docs, (v) => v.studentId); const P = group(pays.docs, (v) => v.studentId); const A = group(adjs.docs, (v) => v.studentId); const W = group(wos.docs.filter((d) => d.data().status === 'approved'), (v) => v.studentId); const R = group(refs.docs, (v) => v.studentId);
+    const D = group(discs.docs.filter((d) => d.data().status === 'approved'), (v) => v.studentId);
     const Cn = group(concs.docs.filter((d) => { const c = d.data(); return c.yearId ? c.yearId === year.id : ((yearForDate(years, String(c.givenOn || '')) || activeYear(years) || {}).id === year.id); }), (v) => v.studentId);
     const students = studs.docs.map((d) => d.data()); const classOf = new Map(students.map((s) => [s.studentId, s.classId])); const sectionOf = new Map(students.map((s) => [s.studentId, s.sectionId]));
     const allBills = []; const allocs = [];
     for (const sid of new Set([...B.keys(), ...P.keys()])) {
       const payments = (P.get(sid) || []).map((p) => ({ ...p, amountPaise: paiseOf(p.amount) }));
-      const led = computeLedger({ bills: B.get(sid) || [], concessions: (Cn.get(sid) || []).map((c) => ({ amountPaise: paiseOf(c.amount) })), adjustments: A.get(sid) || [], writeOffs: W.get(sid) || [], payments, refunds: (R.get(sid) || []).filter((r) => r.status === 'done'), today });
+      const led = computeLedger({ bills: B.get(sid) || [], concessions: (Cn.get(sid) || []).map((c) => ({ amountPaise: paiseOf(c.amount) })), adjustments: A.get(sid) || [], writeOffs: W.get(sid) || [], payments, refunds: (R.get(sid) || []).filter((r) => r.status === 'done'), discounts: D.get(sid) || [], rules: set0.discountRules || {}, early: set0.earlyPay || {}, today });
       allBills.push(...led.bills); allocs.push(...allocationRecords(led, payments, { studentId: sid, classId: classOf.get(sid) || '', sectionId: sectionOf.get(sid) || '' }));
     }
     return { year, today, students, classOf, bills: allBills, allocs, payments: pays.docs.map((d) => ({ id: d.id, ...d.data() })), refunds: refs.docs.map((d) => ({ id: d.id, ...d.data() })) };
@@ -1127,17 +1233,239 @@ function makeSchoolFinance(deps) {
     return { ...out, brand: br.brand, logo: br.logo, yearLabel: year.label || year.id, generatedAt: new Date().toISOString() };
   }
 
+
+  // ================= Batch 4: outstanding fees, discounts, reminders =================
+  const notify = deps.notify || null; const getAuth = deps.getAuth || null;
+  const nameMap = async (schoolId) => names(schoolId);
+  // F001 to F007: the outstanding directory with aging, priority, earlier-year dues, promises and the last reminder.
+  async function outstanding(ctx, d) {
+    await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const [studs, bills, allStuds, nm, proms, logs, pays] = await Promise.all([C(ctx.schoolId, 'finStudents').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'finBills').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'finStudents').get(),
+      names(ctx.schoolId), C(ctx.schoolId, 'finPromises').get(), C(ctx.schoolId, 'finReminderLog').where('date', '>=', addDays(today, -60)).get(), C(ctx.schoolId, 'payments').where('date', '>=', addDays(today, -400)).get()]);
+    const byStu = new Map(); for (const b of bills.docs) { const v = { id: b.id, ...b.data() }; if (!byStu.has(v.studentId)) byStu.set(v.studentId, []); byStu.get(v.studentId).push(v); }
+    const prior = new Map(); for (const x of allStuds.docs) { const v = x.data(); if (v.yearId < year.id && v.balancePaise > 0) prior.set(v.studentId, (prior.get(v.studentId) || 0) + v.balancePaise); }
+    const payments = pays.docs.map((x) => x.data());
+    const promises = proms.docs.map((x) => ({ id: x.id, ...x.data() })).map((p) => ({ ...p, ...promiseStatus(p, payments, today) }));
+    const lastLog = new Map(); for (const x of logs.docs) { const v = x.data(); if (!lastLog.has(v.studentId) || lastLog.get(v.studentId).date < v.date) lastLog.set(v.studentId, v); }
+    const rows = studs.docs.map((x) => x.data()).map((s0) => { const a = agingOf(byStu.get(s0.studentId) || [], today); const st = nm.students.get(s0.studentId) || {}; const pr = prior.get(s0.studentId) || 0;
+      const open = promises.filter((p) => p.studentId === s0.studentId && p.status === 'open').sort((p, q) => (p.promisedOn < q.promisedOn ? -1 : 1))[0];
+      const lg = lastLog.get(s0.studentId);
+      return { studentId: s0.studentId, name: String(st.name || s0.studentId), admissionNo: String(st.admissionNo || ''), guardianName: String(st.guardianName || ''), phone: String(st.guardianPhone || ''), classId: s0.classId, className: nm.classes[s0.classId] || s0.classId,
+        sectionId: s0.sectionId, sectionName: nm.sections[s0.sectionId] || '', netPaise: s0.netPaise, paidPaise: s0.paidPaise, balancePaise: s0.balancePaise, status: s0.status, ...a, priorPaise: pr, score: priorityOf(a, pr, !!open),
+        promise: open ? { id: open.id, amountPaise: open.amountPaise, promisedOn: open.promisedOn, followUpOn: open.followUpOn || '' } : null, lastReminder: lg ? { date: lg.date, kind: lg.kind, status: lg.status } : null }; })
+      .filter((r) => r.balancePaise > 0 || r.priorPaise > 0);
+    const f = rows.filter((r) => (!d.classId || r.classId === d.classId) && (!d.sectionId || r.sectionId === d.sectionId) && (!d.bucket || r[d.bucket] > 0)
+      && (!d.kind || d.kind === 'all' || (d.kind === 'unpaid' ? r.paidPaise === 0 && r.balancePaise > 0 : d.kind === 'partial' ? r.paidPaise > 0 && r.balancePaise > 0 : d.kind === 'overdue' ? r.overduePaise > 0 : d.kind === 'prior' ? r.priorPaise > 0 : d.kind === 'promised' ? !!r.promise : true)));
+    const sorter = { amount: (a, b) => b.balancePaise - a.balancePaise, overdue: (a, b) => b.overduePaise - a.overduePaise, oldest: (a, b) => b.daysLate - a.daysLate, score: (a, b) => b.score - a.score, name: (a, b) => a.name.localeCompare(b.name) }[d.sort] || ((a, b) => b.score - a.score);
+    f.sort(sorter);
+    const followUps = promises.filter((p) => p.status === 'open' && p.followUpOn && p.followUpOn <= today).map((p) => ({ ...p, name: String((nm.students.get(p.studentId) || {}).name || p.studentId) }));
+    return { year: { id: year.id, label: year.label || year.id }, today, rows: f, classes: nm.classOrder,
+      totals: { students: f.length, balancePaise: sum(f, (r) => r.balancePaise), overduePaise: sum(f, (r) => r.overduePaise), priorPaise: sum(f, (r) => r.priorPaise), b1: sum(f, (r) => r.b1), b2: sum(f, (r) => r.b2), b3: sum(f, (r) => r.b3), b4: sum(f, (r) => r.b4),
+        unpaid: rows.filter((r) => r.paidPaise === 0 && r.balancePaise > 0).length, partial: rows.filter((r) => r.paidPaise > 0 && r.balancePaise > 0).length },
+      followUps: followUps.map((p) => ({ id: p.id, studentId: p.studentId, name: p.name, amountPaise: p.amountPaise, promisedOn: p.promisedOn, followUpOn: p.followUpOn, note: p.note || '' })) };
+  }
+  async function promiseSave(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await requireOn(ctx.schoolId);
+    const studentId = String(d.studentId || ''); if (!ID.test(studentId) || !(await S(ctx.schoolId, 'students/' + studentId).get()).exists) throw fail('invalid-argument', 'Choose a student.');
+    const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) throw fail('invalid-argument', 'Enter the promised amount in whole rupees.');
+    const promisedOn = String(d.promisedOn || ''); if (!DATE.test(promisedOn) || promisedOn < todayIST()) throw fail('invalid-argument', 'Choose the date the parent promised to pay (today or later).');
+    const followUpOn = DATE.test(String(d.followUpOn || '')) ? d.followUpOn : promisedOn;
+    const ref = C(ctx.schoolId, 'finPromises').doc(); await ref.set({ studentId, amountPaise: amount * 100, promisedOn, followUpOn, madeOn: todayIST(), note: clean(d.note, 200), via: clean(d.via, 20), status: 'open', by: ctx.uid, byEmail: ctx.email, at: Timestamp.now() });
+    await audit(ctx.schoolId, ctx.uid, 'fee-promise', { studentId, rupees: amount, promisedOn }); return { id: ref.id };
+  }
+  async function promiseUpdate(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant', 'principal']); const ref = S(ctx.schoolId, 'finPromises/' + String(d.id || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Promise not found.');
+    const patch = {}; if (d.cancel === true) { patch.status = 'cancelled'; patch.cancelReason = clean(d.note, 200); } if (DATE.test(String(d.followUpOn || ''))) patch.followUpOn = d.followUpOn;
+    if (d.note && !d.cancel) patch.notes = [...(p.data().notes || []), { at: todayIST(), by: ctx.email, text: clean(d.note, 200) }].slice(-20);
+    await ref.update(patch); await audit(ctx.schoolId, ctx.uid, 'fee-promise-update', { id: p.id, ...patch }); return { saved: true };
+  }
+  async function promises(ctx, d) {
+    const today = todayIST(); const [q, pays, nm] = await Promise.all([C(ctx.schoolId, 'finPromises').get(), C(ctx.schoolId, 'payments').where('date', '>=', addDays(today, -400)).get(), names(ctx.schoolId)]); const payments = pays.docs.map((x) => x.data());
+    return { rows: q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((p) => !d.studentId || p.studentId === d.studentId).map((p) => ({ id: p.id, studentId: p.studentId, name: String((nm.students.get(p.studentId) || {}).name || p.studentId), amountPaise: p.amountPaise, madeOn: p.madeOn,
+      promisedOn: p.promisedOn, followUpOn: p.followUpOn || '', note: p.note || '', notes: p.notes || [], byEmail: p.byEmail || '', ...promiseStatus(p, payments, today) })).sort((a, b) => (a.promisedOn < b.promisedOn ? 1 : -1)) };
+  }
+  async function recovery(ctx, d) {
+    await requireOn(ctx.schoolId); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const [yd, wos, pr] = await Promise.all([yearData(ctx.schoolId, year), C(ctx.schoolId, 'finWriteoffs').where('yearId', '==', year.id).get(), promises(ctx, {})]);
+    return { year: { id: year.id, label: year.label || year.id }, ...recoveryOf({ bills: yd.bills, allocs: yd.allocs, year, today, writeOffs: wos.docs.map((x) => x.data()), promises: pr.rows }) };
+  }
+  // F010: write-offs need a reason; the fee office asks, only the owner approves. Never more than what is still owed on the bill.
+  async function writeoffRequest(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    const bill = await S(ctx.schoolId, 'finBills/' + String(d.billId || '')).get(); if (!bill.exists || bill.data().studentId !== String(d.studentId || '')) throw fail('not-found', 'Bill not found.');
+    const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1) throw fail('invalid-argument', 'Enter the amount in whole rupees.');
+    const reason = clean(d.reason, 200); if (reason.length < 5) throw fail('invalid-argument', 'Write why this money will not be collected.');
+    const pend = await C(ctx.schoolId, 'finWriteoffs').where('billId', '==', bill.id).get(); const asked = sum(pend.docs.map((x) => x.data()).filter((x) => x.status === 'requested'), (x) => x.paise);
+    if (amount * 100 + asked > (bill.data().balancePaise || 0)) throw fail('failed-precondition', 'You can write off at most what is still owed on this bill (Rs ' + ((bill.data().balancePaise || 0) - asked) / 100 + ').');
+    const ref = C(ctx.schoolId, 'finWriteoffs').doc(); await ref.set({ studentId: bill.data().studentId, yearId: bill.data().yearId, billId: bill.id, billName: bill.data().name, paise: amount * 100, reason, status: 'requested', requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now() });
+    await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-request', { id: ref.id, billId: bill.id, rupees: amount, reason });
+    if (ctx.role === 'owner' && d.approveNow === true) return writeoffDecide(ctx, { id: ref.id, approve: true });
+    return { id: ref.id, status: 'requested' };
+  }
+  async function writeoffDecide(ctx, d) {
+    requireRole(ctx, ['owner'], 'Only the school owner can approve a write-off.'); const ref = S(ctx.schoolId, 'finWriteoffs/' + String(d.id || '')); const w = await ref.get(); if (!w.exists) throw fail('not-found', 'Write-off not found.');
+    const v = w.data(); if (d.reverse === true) { if (v.status !== 'approved') throw fail('failed-precondition', 'Only an approved write-off can be reversed.'); const reason = clean(d.note, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write why it is reversed.');
+      await ref.update({ status: 'reversed', reversedBy: ctx.uid, reversedAt: Timestamp.now(), reverseReason: reason }); await recompute(ctx.schoolId, v.studentId, v.yearId); await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-reverse', { id: w.id, reason }); return { status: 'reversed' }; }
+    if (v.status !== 'requested') throw fail('failed-precondition', 'This write-off is already ' + v.status + '.');
+    if (d.approve !== true) { await ref.update({ status: 'rejected', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decisionNote: clean(d.note, 200) }); await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-reject', { id: w.id }); return { status: 'rejected' }; }
+    const bill = (await S(ctx.schoolId, 'finBills/' + v.billId).get()).data() || {}; if (v.paise > (bill.balancePaise || 0)) throw fail('failed-precondition', 'The bill now owes less than this write-off. Ask again with the right amount.');
+    await ref.update({ status: 'approved', decidedBy: ctx.uid, decidedAt: Timestamp.now(), decidedOn: todayIST() }); await recompute(ctx.schoolId, v.studentId, v.yearId);
+    await audit(ctx.schoolId, ctx.uid, 'fee-writeoff-approve', { id: w.id, rupees: v.paise / 100, billId: v.billId }); return { status: 'approved' };
+  }
+  async function writeoffs(ctx) {
+    const [q, nm] = await Promise.all([C(ctx.schoolId, 'finWriteoffs').get(), names(ctx.schoolId)]);
+    return { rows: q.docs.map((x) => ({ id: x.id, ...x.data() })).map((w) => ({ id: w.id, studentId: w.studentId, name: String((nm.students.get(w.studentId) || {}).name || w.studentId), billName: w.billName || '', paise: w.paise, reason: w.reason, status: w.status,
+      requestedByEmail: w.requestedByEmail || '', requestedAt: w.requestedAt ? w.requestedAt.toDate().toISOString() : '', decidedOn: w.decidedOn || '', reverseReason: w.reverseReason || '' })).sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : -1)) };
+  }
+
+  // ---------- J001 to J008: discounts and scholarships with approval ----------
+  const DISCOUNT_TYPES = ['sibling', 'merit', 'assistance', 'staff', 'early', 'other'];
+  async function discountSave(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    const studentId = String(d.studentId || ''); if (!ID.test(studentId) || !(await S(ctx.schoolId, 'students/' + studentId).get()).exists) throw fail('invalid-argument', 'Choose a student.');
+    const years = await yearsOf(ctx.schoolId); const year = years.find((y) => y.id === String(d.yearId || '')) || activeYear(years);
+    const kind = d.kind === 'percent' ? 'percent' : 'fixed'; const value = Number(d.value);
+    if (kind === 'percent' && !(value > 0 && value <= 100 && Math.round(value * 100) === value * 100)) throw fail('invalid-argument', 'Enter a percentage from 0.01 to 100.');
+    if (kind === 'fixed' && !(Number.isInteger(value) && value >= 1 && value <= 10000000)) throw fail('invalid-argument', 'Enter the discount in whole rupees.');
+    const type = DISCOUNT_TYPES.includes(d.type) ? d.type : 'other'; const reason = clean(d.reason, 200); if (reason.length < 3) throw fail('invalid-argument', 'Write the reason for this discount.');
+    const s0 = await settingsOf(ctx.schoolId); const cats = (Array.isArray(d.categories) ? d.categories : []).filter((c) => CATEGORIES.includes(c) || (s0.categories || []).includes(c)).slice(0, 20);
+    const from = DATE.test(String(d.from || '')) ? d.from : ''; const to = DATE.test(String(d.to || '')) ? d.to : ''; if (from && to && from > to) throw fail('invalid-argument', 'The start date is after the end date.');
+    const approved = ctx.role === 'owner' && d.approveNow !== false;
+    const ref = C(ctx.schoolId, 'finDiscounts').doc(); await ref.set({ studentId, yearId: year.id, kind, value, type, categories: cats, from, to, reason, status: approved ? 'approved' : 'requested', requestedBy: ctx.uid, requestedByEmail: ctx.email, requestedAt: Timestamp.now(),
+      ...(approved ? { decidedBy: ctx.uid, decidedByEmail: ctx.email, decidedAt: Timestamp.now() } : {}), history: [{ at: new Date().toISOString(), by: ctx.email, action: approved ? 'created and approved' : 'requested' }] });
+    if (approved) await recompute(ctx.schoolId, studentId, year.id);
+    await audit(ctx.schoolId, ctx.uid, 'fee-discount-' + (approved ? 'approve' : 'request'), { id: ref.id, studentId, kind, value, type, reason }); return { id: ref.id, status: approved ? 'approved' : 'requested' };
+  }
+  async function discountDecide(ctx, d) {
+    requireRole(ctx, ['owner'], 'Only the school owner can approve or end a discount.'); const ref = S(ctx.schoolId, 'finDiscounts/' + String(d.id || '')); const x = await ref.get(); if (!x.exists) throw fail('not-found', 'Discount not found.'); const v = x.data();
+    const hist = (action) => [...(v.history || []), { at: new Date().toISOString(), by: ctx.email, action, note: clean(d.note, 200) }].slice(-30);
+    if (d.end === true) { if (v.status !== 'approved') throw fail('failed-precondition', 'Only an approved discount can be ended.'); const on = DATE.test(String(d.endOn || '')) ? d.endOn : todayIST();
+      await ref.update({ to: v.to && v.to < on ? v.to : on, endedBy: ctx.uid, endedOn: on, history: hist('ended from ' + on) }); }
+    else { if (v.status !== 'requested') throw fail('failed-precondition', 'This discount is already ' + v.status + '.'); await ref.update({ status: d.approve === true ? 'approved' : 'rejected', decidedBy: ctx.uid, decidedByEmail: ctx.email, decidedAt: Timestamp.now(), history: hist(d.approve === true ? 'approved' : 'rejected') }); }
+    await recompute(ctx.schoolId, v.studentId, v.yearId); await audit(ctx.schoolId, ctx.uid, 'fee-discount-' + (d.end ? 'end' : d.approve ? 'approve' : 'reject'), { id: x.id }); return { saved: true };
+  }
+  async function discounts(ctx, d) {
+    const [q, nm] = await Promise.all([C(ctx.schoolId, 'finDiscounts').get(), names(ctx.schoolId)]);
+    return { rows: q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => (!d.yearId || x.yearId === d.yearId) && (!d.studentId || x.studentId === d.studentId)).map((x) => ({ id: x.id, studentId: x.studentId, name: String((nm.students.get(x.studentId) || {}).name || x.studentId),
+      yearId: x.yearId, kind: x.kind, value: x.value, type: x.type, categories: x.categories || [], from: x.from || '', to: x.to || '', reason: x.reason, status: x.status, requestedByEmail: x.requestedByEmail || '', decidedByEmail: x.decidedByEmail || '', endedOn: x.endedOn || '', history: x.history || [],
+      requestedAt: x.requestedAt ? x.requestedAt.toDate().toISOString() : '' })).sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : -1)) };
+  }
+  // Stacking, cap and the early-payment discount apply to every student, so the year is recalculated after a change.
+  async function discountRulesSave(ctx, d) {
+    const patch = {};
+    if (d.rules) { const capPct = d.rules.capPct === '' || d.rules.capPct == null ? 100 : Number(d.rules.capPct); if (!(capPct >= 0 && capPct <= 100)) throw fail('invalid-argument', 'The cap must be 0 to 100%.'); patch.discountRules = { stack: d.rules.stack === 'best' ? 'best' : 'all', capPct }; }
+    if (d.early) { const e = d.early; const pct = Number(e.pct || 0); const days = Number(e.daysBefore || 0); if (e.on === true && !(pct > 0 && pct <= 50)) throw fail('invalid-argument', 'The early-payment discount must be above 0 and at most 50%.');
+      if (!Number.isInteger(days) || days < 0 || days > 60) throw fail('invalid-argument', 'Days before the due date must be 0 to 60.'); patch.earlyPay = { on: e.on === true, pct, daysBefore: days, categories: (Array.isArray(e.categories) ? e.categories : []).filter((c) => typeof c === 'string').slice(0, 20) }; }
+    await S(ctx.schoolId, 'finSettings/main').set(patch, { merge: true }); await audit(ctx.schoolId, ctx.uid, 'fee-discount-rules', patch);
+    const years = await yearsOf(ctx.schoolId); const year = activeYear(years); let n = 0;
+    if (year) { const enr = await C(ctx.schoolId, 'enrollments').where('yearId', '==', year.id).get(); for (const x of enr.docs) { await recompute(ctx.schoolId, x.data().studentId, year.id); n += 1; } }
+    return { saved: true, recalculated: n };
+  }
+  // J003: brothers and sisters found by the same guardian mobile number in this year's classes.
+  async function siblings(ctx, d) {
+    const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const [enr, nm, disc] = await Promise.all([C(ctx.schoolId, 'enrollments').where('yearId', '==', year.id).get(), names(ctx.schoolId), C(ctx.schoolId, 'finDiscounts').where('yearId', '==', year.id).get()]);
+    const has = new Set(disc.docs.map((x) => x.data()).filter((x) => x.type === 'sibling' && ['approved', 'requested'].includes(x.status)).map((x) => x.studentId));
+    const groups = new Map();
+    for (const x of enr.docs) { const e = x.data(); const st = nm.students.get(e.studentId) || {}; if (st.status && st.status !== 'active') continue; const ph = phoneOf(st.guardianPhone); if (!ph) continue;
+      if (!groups.has(ph)) groups.set(ph, []); groups.get(ph).push({ studentId: e.studentId, name: String(st.name || e.studentId), admissionNo: String(st.admissionNo || ''), className: nm.classes[e.classId] || e.classId, order: (nm.classOrder.find((c) => c.id === e.classId) || {}).order || 0, hasDiscount: has.has(e.studentId) }); }
+    return { year: { id: year.id, label: year.label || year.id }, groups: [...groups.entries()].filter(([, l]) => l.length > 1).map(([phone, l]) => ({ phoneEnd: phone.slice(-4), members: l.sort((a, b) => b.order - a.order || a.admissionNo.localeCompare(b.admissionNo)) })) };
+  }
+
+  // ---------- K001 to K008: reminders and notices ----------
+  async function familyContacts(schoolId, studentId) {
+    const [stu, fa1, fa2, opt] = await Promise.all([S(schoolId, 'students/' + studentId).get(), C(schoolId, 'familyAccess').where('studentId', '==', studentId).get(), C(schoolId, 'familyAccess').where('extraStudentIds', 'array-contains', studentId).get().catch(() => ({ docs: [] })), S(schoolId, 'finOptOut/' + studentId).get()]);
+    const st = stu.exists ? stu.data() : {}; const o = opt.exists ? opt.data() : {}; const emails = new Set();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(st.guardianEmail || ''))) emails.add(String(st.guardianEmail).toLowerCase());
+    for (const x of [...fa1.docs, ...fa2.docs]) { const v = x.data(); if (v.active !== true || v.relation === 'student') continue; if (getAuth) { try { const u = await getAuth().getUser(x.id); if (u.email) emails.add(u.email.toLowerCase()); } catch { /* account gone */ } } }
+    return { name: String(st.name || studentId), phone: String(st.guardianPhone || ''), emails: o.email === false ? [] : [...emails], push: o.push !== false, optedOutEmail: o.email === false, optedOutPush: o.push === false };
+  }
+  // Sends one message to a family on the chosen channels and logs it once (the log id stops duplicates). test sends only to the staff member's own email.
+  async function sendFamily(schoolId, studentId, kind, info, { key, channels = { email: true, push: true }, test = null, by = 'system' } = {}) {
+    const logRef = S(schoolId, 'finReminderLog/' + key); const prev = await logRef.get(); if (prev.exists && prev.data().status === 'sent' && !test) return { skipped: 'already sent', key };
+    const sc = await db.doc('schools/' + schoolId).get(); const schoolName = String((sc.data() || {}).name || 'School'); const fam = await familyContacts(schoolId, studentId);
+    const t = reminderText({ kind, schoolName, studentName: fam.name, ...info }); const out = { email: [], push: 0 };
+    if (test) { const r = notify ? await notify.email({ to: test, subject: '[TEST] ' + t.email.subject, text: '[This is a test. It was sent only to you, not to the parent.]\n\n' + t.email.text }) : { ok: false, error: 'no mail' }; return { test: true, to: test, ok: r.ok === true, error: r.error || r.hint || '' }; }
+    if (channels.push !== false && fam.push && notify) { try { const r = await notify.push(schoolId, studentId, { title: t.title, body: t.body.slice(0, 160), url: './' }, 'FIN-' + key); out.push = Number((r && (r.sent ?? r.delivered)) || 0); out.pushHeld = !!(r && (r.held || r.queued)); } catch (e) { out.pushError = String(e.message || '').slice(0, 120); } }
+    if (channels.email !== false && notify) for (const to of fam.emails) { const r = await notify.email({ to, subject: t.email.subject, text: t.email.text }); out.email.push({ to: to.replace(/^(.).*(@.*)$/, '$1***$2'), ok: r.ok === true, error: String(r.error || r.hint || '').slice(0, 120) }); }
+    const reached = out.push > 0 || out.pushHeld || out.email.some((e) => e.ok);
+    const status = reached ? 'sent' : (fam.emails.length || fam.push) ? 'failed' : 'no-contact';
+    await logRef.set({ studentId, kind, date: todayIST(), status, channels: out, amountPaise: info.paise || 0, attempts: ((prev.exists && prev.data().attempts) || 0) + 1, optedOutEmail: fam.optedOutEmail, optedOutPush: fam.optedOutPush, by, at: Timestamp.now() });
+    return { key, status, ...out };
+  }
+  async function remindersRun(schoolId, { retry = false } = {}) {
+    const s0 = await settingsOf(schoolId); const r = s0.reminders || {}; if (s0.enabled !== true || r.on !== true) return { skipped: true };
+    const today = todayIST(); const years = await yearsOf(schoolId); const year = activeYear(years); if (!year) return { skipped: true };
+    if (retry) { const failed = await C(schoolId, 'finReminderLog').where('date', '==', today).get(); let n = 0; for (const x of failed.docs) { const v = x.data(); if (v.status !== 'failed' || (v.attempts || 0) >= 3) continue; await logRetry(schoolId, x.id, v); n += 1; } return { retried: n }; }
+    const bills = await C(schoolId, 'finBills').where('yearId', '==', year.id).get(); const by = new Map(); for (const b of bills.docs) { const v = { id: b.id, ...b.data() }; if (!by.has(v.studentId)) by.set(v.studentId, []); by.get(v.studentId).push(v); }
+    const early = s0.earlyPay || {}; let sent = 0; let failed = 0; let none = 0; const rule = { before: r.before || [7, 1], onDue: r.onDue !== false, after: r.after || [1, 7, 15, 30] };
+    for (const [studentId, list] of by) {
+      const plan = reminderFor(list, today, rule); if (!plan || plan.paise < (r.minPaise || 100)) continue;
+      const offer = early.on && plan.kind === 'upcoming' ? { byDate: addDays(plan.dueOn, -(early.daysBefore || 0)), savePaise: Math.round(plan.paise * (early.pct || 0) / 100) } : null;
+      const res = await sendFamily(schoolId, studentId, plan.kind, { paise: plan.paise, dueOn: plan.dueOn, daysLate: plan.daysLate, message: r.message || '', early: offer && offer.byDate >= today ? offer : null }, { key: today + '_' + studentId + '_auto', channels: r.channels || {} });
+      if (res.status === 'sent') sent += 1; else if (res.status === 'failed') failed += 1; else if (res.status === 'no-contact') none += 1;
+    }
+    await S(schoolId, 'finSettings/main').set({ reminderLastRun: { at: Timestamp.now(), date: today, sent, failed, noContact: none } }, { merge: true });
+    return { sent, failed, noContact: none };
+  }
+  async function logRetry(schoolId, key, v) { const fake = { paise: v.amountPaise }; return sendFamily(schoolId, v.studentId, v.kind, fake, { key, channels: {} }); }
+  async function remindersAll({ retry = false } = {}) { const q = await db.collection('finSchools').where('enabled', '==', true).get(); const out = []; for (const x of q.docs) { try { out.push({ schoolId: x.id, ...(await remindersRun(x.id, { retry })) }); } catch (e) { logger.warn('Reminder run failed', { schoolId: x.id, message: e.message }); } } return out; }
+  async function remindSettingsSave(ctx, d) {
+    const r = d.reminders || {}; const days = (l, max) => [...new Set((Array.isArray(l) ? l : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= max))].sort((a, b) => a - b).slice(0, 6);
+    const out = { on: r.on === true, before: days(r.before, 30), onDue: r.onDue !== false, after: days(r.after, 120), paymentNotice: r.paymentNotice !== false, failedNotice: r.failedNotice !== false, channels: { email: (r.channels || {}).email !== false, push: (r.channels || {}).push !== false }, message: clean(r.message, 300), minPaise: 100 };
+    await S(ctx.schoolId, 'finSettings/main').set({ reminders: out }, { merge: true }); await audit(ctx.schoolId, ctx.uid, 'fee-reminder-settings', out); return { saved: true, reminders: out };
+  }
+  // F007 / K008: send now to chosen students (once per student per day), or a test to yourself.
+  async function remind(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    const ids = [...new Set((Array.isArray(d.studentIds) ? d.studentIds : []).map(String).filter((x) => ID.test(x)))].slice(0, 300); if (!ids.length) throw fail('invalid-argument', 'Choose at least one student.');
+    const today = todayIST(); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const out = [];
+    if (d.test === true) { if (!ctx.email) throw fail('failed-precondition', 'Your account has no email address for the test.'); const studs = await S(ctx.schoolId, 'finStudents/' + year.id + '_' + ids[0]).get();
+      return { results: [await sendFamily(ctx.schoolId, ids[0], 'manual', { paise: studs.exists ? studs.data().balancePaise : 0, message: clean(d.message, 300) }, { test: ctx.email, key: 'test' })] }; }
+    for (const sid of ids) { const s1 = await S(ctx.schoolId, 'finStudents/' + year.id + '_' + sid).get(); const bal = s1.exists ? s1.data().balancePaise : 0; if (!(bal > 0)) { out.push({ studentId: sid, status: 'nothing owed' }); continue; }
+      const res = await sendFamily(ctx.schoolId, sid, 'manual', { paise: bal, message: clean(d.message, 300) }, { key: today + '_' + sid + '_manual', channels: d.channels || {}, by: ctx.uid }); out.push({ studentId: sid, ...res }); }
+    await audit(ctx.schoolId, ctx.uid, 'fee-reminder-send', { students: ids.length, sent: out.filter((x) => x.status === 'sent').length }); return { results: out };
+  }
+  async function whatsappLinks(ctx, d) {
+    requireRole(ctx, ['owner', 'accountant', 'principal']); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const sc = await db.doc('schools/' + ctx.schoolId).get(); const schoolName = String((sc.data() || {}).name || 'School');
+    const ids = [...new Set((Array.isArray(d.studentIds) ? d.studentIds : []).map(String).filter((x) => ID.test(x)))].slice(0, 300); const out = [];
+    for (const sid of ids) { const [st, s1] = await Promise.all([S(ctx.schoolId, 'students/' + sid).get(), S(ctx.schoolId, 'finStudents/' + year.id + '_' + sid).get()]); const v = st.data() || {}; const bal = s1.exists ? s1.data().balancePaise : 0;
+      const t = reminderText({ kind: s1.exists && s1.data().overduePaise > 0 ? 'overdue' : 'manual', schoolName, studentName: String(v.name || sid), paise: bal, message: clean(d.message, 300) });
+      out.push({ studentId: sid, name: String(v.name || sid), url: bal > 0 ? waLink(v.guardianPhone, t.body + (d.message ? '\n' + clean(d.message, 300) : '') + '\n- ' + schoolName) : '', reason: bal > 0 ? (waLink(v.guardianPhone, 'x') ? '' : 'No valid mobile number') : 'Nothing owed' }); }
+    return { links: out };
+  }
+  async function reminderLog(ctx, d) {
+    const today = todayIST(); const from = DATE.test(String(d.from || '')) ? d.from : addDays(today, -14); const [q, nm, s0] = await Promise.all([C(ctx.schoolId, 'finReminderLog').where('date', '>=', from).get(), names(ctx.schoolId), settingsOf(ctx.schoolId)]);
+    return { lastRun: s0.reminderLastRun ? { ...s0.reminderLastRun, at: s0.reminderLastRun.at && s0.reminderLastRun.at.toDate ? s0.reminderLastRun.at.toDate().toISOString() : '' } : null, settings: s0.reminders || { on: false, before: [7, 1], onDue: true, after: [1, 7, 15, 30], paymentNotice: true, failedNotice: true, channels: { email: true, push: true } },
+      rows: q.docs.map((x) => ({ id: x.id, ...x.data() })).map((v) => ({ id: v.id, date: v.date, studentId: v.studentId, name: String((nm.students.get(v.studentId) || {}).name || v.studentId), kind: v.kind, status: v.status, amountPaise: v.amountPaise || 0, push: (v.channels || {}).push || 0,
+        pushHeld: !!(v.channels || {}).pushHeld, emails: ((v.channels || {}).email || []).map((e) => e.to + (e.ok ? ' sent' : ' failed')), attempts: v.attempts || 1, optedOut: [v.optedOutEmail ? 'email' : '', v.optedOutPush ? 'push' : ''].filter(Boolean) })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) };
+  }
+  // K004 / K005: payment notices, once per payment or failed attempt.
+  async function noticeForPayment(schoolId, payment, suffix = '') {
+    const s0 = await settingsOf(schoolId); if (s0.enabled !== true || !(s0.reminders || {}).on || (s0.reminders || {}).paymentNotice === false) return null;
+    const p = payment.data || {}; if (p.voided === true) return null; const pending = p.status === 'pending';
+    const fresh = (await S(schoolId, 'payments/' + payment.id).get()).data() || {}; const st = await S(schoolId, 'finStudents/' + p.yearId + '_' + p.studentId).get();
+    return sendFamily(schoolId, p.studentId, pending ? 'pending' : 'paid', { paise: paiseOf(p.amount), message: (fresh.finReceiptNo ? 'Receipt ' + fresh.finReceiptNo + '. ' : '') + (st.exists ? 'Balance now Rs ' + (Math.max(0, st.data().balancePaise) / 100).toLocaleString('en-IN') + '.' : '') }, { key: 'pay_' + payment.id + suffix });
+  }
+  async function noticeForFailed(schoolId, order) {
+    const s0 = await settingsOf(schoolId); if (s0.enabled !== true || !(s0.reminders || {}).on || (s0.reminders || {}).failedNotice === false) return null;
+    return sendFamily(schoolId, order.studentId, 'failed', { paise: order.amountPaise }, { key: 'fail_' + order.orderId, channels: { email: true, push: true } });
+  }
+
   const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], students: [students, false],
     student: [student, false], classes: [classes, false], structures: [structures, false], structureSave: [structureSave, true], structureApply: [structureApply, true], structureCopy: [structureCopy, true],
     structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, true],
     recordPayment: [recordPayment, false], receipt: [receipt, false], chequeStatus: [chequeStatus, false], reversePayment: [reversePayment, false], refundRequest: [refundRequest, false], refundDecide: [refundDecide, false],
     refunds: [refunds, false], transactions: [transactions, false], gatewaySync: [gatewaySync, false], gatewayHealth: [gatewayHealth, false], settlements: [settlements, false],
-    analytics: [analytics, false], forecast: [forecast, false], targetsSave: [targetsSave, true], report: [report, false] };
+    analytics: [analytics, false], forecast: [forecast, false], targetsSave: [targetsSave, true], report: [report, false],
+    outstanding: [outstanding, false], promiseSave: [promiseSave, false], promiseUpdate: [promiseUpdate, false], promises: [promises, false], recovery: [recovery, false],
+    writeoffRequest: [writeoffRequest, false], writeoffDecide: [writeoffDecide, false], writeoffs: [writeoffs, false],
+    discountSave: [discountSave, false], discountDecide: [discountDecide, false], discounts: [discounts, false], discountRulesSave: [discountRulesSave, true], siblings: [siblings, false],
+    remindSettingsSave: [remindSettingsSave, true], remind: [remind, false], whatsappLinks: [whatsappLinks, false], reminderLog: [reminderLog, false] };
   async function handle(request) {
     const d = request.data || {}; const a = ACTIONS[String(d.action || '')]; if (!a) throw fail('invalid-argument', 'Unknown action.');
     const ctx = await member(request, a[1]); return a[0](ctx, d);
   }
-  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, profileOf, planFrom, issueReceipt, syncAll, syncSchool, receiptData, verifyReceipt };
+  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, profileOf, planFrom, issueReceipt, syncAll, syncSchool, receiptData, verifyReceipt, remindersRun, remindersAll, noticeForPayment, noticeForFailed, sendFamily };
 }
 const METHOD = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)', card: 'Card' };
 // A stored head back into the shape the owner sends (rupees), for copying a year.
@@ -1149,4 +1477,4 @@ function headToInput(h) {
   return x;
 }
 
-module.exports = { analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
+module.exports = { agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };

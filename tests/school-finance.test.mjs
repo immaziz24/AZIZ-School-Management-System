@@ -145,3 +145,42 @@ test('Batch 3: daily report groups by method, person and class; reversed and pen
   assert.equal(r.totals.grossPaise, 150000); assert.equal(r.totals.netPaise, 130000); assert.equal(r.totals.pendingPaise, 30000); assert.equal(r.totals.reversedPaise, 70000); assert.equal(r.totals.gatewayFeePaise, 1000);
   assert.deepEqual(r.byPerson.map((x) => x.key).sort(), ['Online (parent)', 'acc@x']); assert.equal(r.byClass.length, 2); assert.equal(r.rows.length, 4); assert.equal(r.refunds.length, 1);
 });
+
+test('Batch 4: aging buckets, priority, promises, recovery and reminder planning', () => {
+  const bills = [{ dueOn: '2026-12-20', balancePaise: 100 }, { dueOn: '2026-12-01', balancePaise: 200 }, { dueOn: '2026-11-10', balancePaise: 300 }, { dueOn: '2026-09-01', balancePaise: 400 }, { dueOn: '2026-12-30', balancePaise: 999 }, { dueOn: '2026-08-01', balancePaise: 0 }];
+  const a = sf.agingOf(bills, '2026-12-24'); assert.deepEqual([a.b1, a.b2, a.b3, a.b4], [100, 200, 300, 400]); assert.equal(a.overduePaise, 1000); assert.equal(a.oldestOn, '2026-09-01'); assert.equal(a.daysLate, 114);
+  assert.ok(sf.priorityOf(a, 0, false) > sf.priorityOf(a, 0, true));
+  const pays = [{ studentId: 's', amount: 300, date: '2026-12-10' }, { studentId: 's', amount: 300, date: '2026-12-12' }, { studentId: 's', amount: 999, date: '2026-11-01' }];
+  assert.equal(sf.promiseStatus({ studentId: 's', madeOn: '2026-12-05', promisedOn: '2026-12-15', amountPaise: 50000 }, pays, '2026-12-24').status, 'kept');
+  assert.equal(sf.promiseStatus({ studentId: 's', madeOn: '2026-12-05', promisedOn: '2026-12-11', amountPaise: 50000 }, pays, '2026-12-24').status, 'broken');
+  assert.equal(sf.promiseStatus({ studentId: 's', madeOn: '2026-12-20', promisedOn: '2026-12-30', amountPaise: 50000 }, pays, '2026-12-24').status, 'open');
+  const rule = { before: [7, 1], onDue: true, after: [1, 7, 15, 30] };
+  assert.equal(sf.reminderFor([{ dueOn: '2026-12-31', balancePaise: 100, category: 'tuition' }], '2026-12-24', rule).kind, 'upcoming');
+  assert.equal(sf.reminderFor([{ dueOn: '2026-12-24', balancePaise: 100, category: 'tuition' }], '2026-12-24', rule).kind, 'due');
+  const od = sf.reminderFor([{ dueOn: '2026-12-17', balancePaise: 100, category: 'tuition' }, { dueOn: '2026-12-01', balancePaise: 50, category: 'tuition' }], '2026-12-24', rule); assert.equal(od.kind, 'overdue'); assert.equal(od.paise, 150);
+  assert.equal(sf.reminderFor([{ dueOn: '2026-12-21', balancePaise: 100, category: 'tuition' }], '2026-12-24', rule), null);
+  assert.equal(sf.reminderFor([{ dueOn: '2026-12-31', balancePaise: 0, category: 'tuition' }], '2026-12-24', rule), null);
+  const t = sf.reminderText({ kind: 'overdue', schoolName: 'ABCD', studentName: 'Kid', paise: 150000, daysLate: 7 }); assert.match(t.body, /Rs 1,500 for Kid is overdue \(7 days\)/); assert.match(t.email.subject, /ABCD/);
+  assert.match(sf.waLink('+91 98300 12345', 'hi there'), /^https:\/\/wa\.me\/919830012345\?text=hi%20there$/); assert.equal(sf.waLink('+91 00000 58155', 'x'), '');
+  const Y = { id: 'y26', startDate: '2026-04-01', endDate: '2027-03-31' };
+  const rec = sf.recoveryOf({ bills: [{ id: 'b', dueOn: '2026-10-10', netPaise: 100000 }], allocs: [{ billId: 'b', dueOn: '2026-10-10', date: '2026-11-20', paise: 60000 }], year: Y, today: '2026-12-24', promises: [{ status: 'kept', amountPaise: 1 }, { status: 'broken', amountPaise: 1 }] });
+  const nov = rec.months.find((m) => m.month === '2026-11'); assert.equal(nov.lateAtStartPaise, 100000); assert.equal(nov.recoveredPaise, 60000); assert.equal(nov.ratePct, 60); assert.equal(rec.promises.keptRatePct, 50);
+});
+
+test('Batch 4: discounts (percent, fixed, categories, dates, stacking, cap), early payment and write-offs in the ledger', () => {
+  const bills = [{ id: 't1', dueOn: '2026-04-10', grossPaise: 1000000, category: 'tuition' }, { id: 't2', dueOn: '2026-10-10', grossPaise: 1000000, category: 'tuition' }, { id: 'e1', dueOn: '2026-09-01', grossPaise: 200000, category: 'exam' }, { id: 'l1', dueOn: '2026-11-01', grossPaise: 10000, category: 'late' }];
+  const sib = { id: 'd1', kind: 'percent', value: 10, categories: ['tuition'] }; const merit = { id: 'd2', kind: 'fixed', value: 3000, categories: [] }; const staff = { id: 'd3', kind: 'percent', value: 50, from: '2026-10-01' };
+  const all = sf.discountsFor(bills, [sib, merit]); assert.equal(all.get('t1').paise, 100000); assert.equal(all.get('t2').paise, 100000 + 300000); assert.ok(!all.has('l1'), 'late fees get no discount unless named');
+  const best = sf.discountsFor(bills, [sib, merit], { stack: 'best' }); assert.equal(best.get('t2').paise, 300000);
+  const capped = sf.discountsFor(bills, [sib, merit, staff], { capPct: 40 }); assert.equal(capped.get('t2').paise, 400000); assert.equal(capped.get('t1').paise, 100000);
+  const led = sf.computeLedger({ bills, discounts: [sib], concessions: [{ amountPaise: 50000 }], writeOffs: [{ billId: 'e1', paise: 20000 }], payments: [], today: '2026-12-24' });
+  const t1 = led.bills.find((b) => b.id === 't1'); assert.equal(t1.discountPaise, 100000); assert.equal(t1.netPaise, 900000);
+  assert.equal(led.totals.discountPaise, 200000); assert.equal(led.totals.writtenOffPaise, 20000); assert.equal(led.totals.netPaise, 2210000 - 200000 - 50000);
+  // Early payment: 5% off when paid in full 10 days before the due date.
+  const early = { on: true, pct: 5, daysBefore: 10, categories: ['tuition'] };
+  const paidEarly = sf.computeLedger({ bills: [bills[1]], payments: [{ id: 'p', amountPaise: 950000, date: '2026-09-25' }], early, today: '2026-12-24' });
+  assert.equal(paidEarly.bills[0].earlyPaise, 50000); assert.equal(paidEarly.bills[0].balancePaise, 0); assert.equal(paidEarly.totals.status, 'full');
+  const paidLate = sf.computeLedger({ bills: [bills[1]], payments: [{ id: 'p', amountPaise: 950000, date: '2026-10-05' }], early, today: '2026-12-24' });
+  assert.equal(paidLate.bills[0].earlyPaise, 0); assert.equal(paidLate.bills[0].balancePaise, 50000);
+  const offer = sf.computeLedger({ bills: [bills[1]], payments: [], early, today: '2026-09-01' }); assert.deepEqual(offer.bills[0].earlyOffer, { byDate: '2026-09-30', savePaise: 50000, payPaise: 950000 });
+});

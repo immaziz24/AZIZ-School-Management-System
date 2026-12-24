@@ -11102,7 +11102,8 @@ exports.feeLinkConfirm = onCall(gwOpts, (request) => feeGw.linkConfirm(request))
 // Financial Intelligence Centre (schools), Batch 1: the bill ledger and its screens. One callable for staff (action names the screen), one for families.
 const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN,
   gateway: { forSchool: (schoolId) => feeGw.forSchool(schoolId), applyFromSync: (orderId, paymentId, schoolId) => feeGw.applyFromSync(orderId, paymentId, schoolId), orders: () => feeGw.orders() },
-  phoneOf: require('./fee-gateway').phoneOf });
+  phoneOf: require('./fee-gateway').phoneOf, getAuth,
+  notify: { email: (m) => sendEmail(m), push: (schoolId, studentId, data, key) => gate.pushOrQueue(schoolId, { kind: 'student', studentId }, data, sendAudience, key) } });
 const finOpts = { memory: '512MiB', timeoutSeconds: 540, secrets: [FEE_GATEWAY_KEY] };
 exports.schoolFinance = onCall(finOpts, (request) => schoolFin.handle(request));
 // Public receipt check from the QR code (no sign-in; only the token on the receipt opens it).
@@ -11130,6 +11131,9 @@ exports.finOnEnrollment = onDocumentWritten({ document: 'schools/{schoolId}/enro
 exports.finOnRider = onDocumentWritten({ document: 'schools/{schoolId}/transportRiders/{studentId}', memory: '256MiB', timeoutSeconds: 120 }, finRecalc(async (event) => {
   await schoolFin.onRider(event.params.schoolId, event.params.studentId);
 }));
+// Fee reminders (K001 to K008): every morning for schools that switched them on; failed sends are tried again in the afternoon (at most 3 times).
+exports.finReminders = onSchedule({ schedule: '15 9 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => { const r = await schoolFin.remindersAll(); logger.info('Fee reminders', { schools: r.length }); });
+exports.finRemindersRetry = onSchedule({ schedule: '15 15 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 540 }, async () => { const r = await schoolFin.remindersAll({ retry: true }); logger.info('Fee reminder retries', { schools: r.length }); });
 exports.finLateFees = onSchedule({ schedule: '15 1 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
   const r = await schoolFin.lateSweep(); if (r.changed) logger.info('Late fees applied', r);
 });
