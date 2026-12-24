@@ -140,14 +140,20 @@ export async function viewIdentity({ h, show, toast, sub }) {
   async function verification() {
     let want = 'pending';
     const listBox = h('div', {}); const detail = h('div', {});
-    const filter = h('div', { class: 'row', style: 'gap:.5rem;margin:.4rem 0' }, ...[['pending', 'Waiting'], ['verified', 'Verified'], ['rejected', 'Not verified']].map(([k, l]) => h('button', { class: 'btn' + (k === want ? ' gold' : ''), 'data-k': k, type: 'button', onclick: async () => { want = k; await load(); } }, l)));
+    const filter = h('div', { class: 'row', style: 'gap:.5rem;margin:.4rem 0' }, ...[['pending', 'Waiting'], ['verified', 'Verified'], ['rejected', 'Not verified']].map(([k, l]) => h('button', { class: 'btn' + (k === want ? ' gold' : ''), 'data-k': k, type: 'button', onclick: async () => { want = k; close(); await load(); } }, l)));
+    // Only one document is open at a time; switching tab, deciding or pressing Close hides it.
+    let openUid = ''; let openUrl = '';
+    const close = () => { if (openUrl) { try { URL.revokeObjectURL(openUrl); } catch { /* ignore */ } } openUrl = ''; openUid = ''; detail.replaceChildren(); };
     const open = async (uid) => {
+      if (openUid === uid) { close(); await load(); return; }
+      close(); openUid = uid; await load();
       detail.replaceChildren(h('div', { class: 'card' }, 'Opening the document.'));
       let d; try { d = await call('adminTeacherVerifyGet', { uid }); } catch (e) { detail.replaceChildren(h('div', { class: 'empty' }, failText(e))); return; }
       // Chrome shows a blank box for a data: PDF inside a frame, so the file is turned into a private blob address first (it never leaves this browser).
       const blobUrl = (() => { try { const [head, b64] = String(d.dataUrl || '').split(','); const type = (head.match(/^data:([^;]+)/) || [])[1] || 'application/octet-stream';
         const bin = atob(b64 || ''); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return URL.createObjectURL(new Blob([bytes], { type })); } catch { return ''; } })();
+      openUrl = blobUrl;
       const view = !d.dataUrl || !blobUrl ? h('p', { class: 'muted' }, 'The file could not be opened.') : h('div', {},
         d.fileKind === 'pdf'
           ? (() => { const f = h('iframe', { title: 'ID document', style: 'width:100%;height:620px;border:1px solid #333;border-radius:10px;background:#fff' }); f.src = blobUrl; return f; })()
@@ -157,16 +163,16 @@ export async function viewIdentity({ h, show, toast, sub }) {
           h('a', { class: 'btn', href: blobUrl, download: 'id-' + (d.auid || 'teacher') + (d.fileKind === 'pdf' ? '.pdf' : d.fileKind === 'png' ? '.png' : '.jpg') }, 'Download')));
       const note = noteBox(); const msg = msgBox();
       const act = (decision, label, cls) => { const b = h('button', { class: 'btn' + (cls ? ' ' + cls : ''), type: 'button' }, label);
-        b.addEventListener('click', async () => { b.disabled = true; try { await call('adminTeacherVerifyDecide', { uid, decision, note: note.value }); toast(decision === 'verified' ? 'Green tick given to ' + (d.name || d.auid) + '.' : 'Marked not verified.'); await load(); await open(uid); } catch (e) { msg.textContent = failText(e); b.disabled = false; } }); return b; };
+        b.addEventListener('click', async () => { b.disabled = true; try { await call('adminTeacherVerifyDecide', { uid, decision, note: note.value }); toast(decision === 'verified' ? 'Green tick given to ' + (d.name || d.auid) + '. Moved to the Verified tab.' : 'Marked not verified. Moved to the Not verified tab.'); want = decision; close(); await load(); } catch (e) { msg.textContent = failText(e); b.disabled = false; } }); return b; };
       detail.replaceChildren(h('div', { class: 'card' }, h('h3', {}, (d.name || 'Teacher') + ' · ' + d.auid), h('p', { class: 'muted' }, (d.email || '') + ' · ' + (d.idTypeName || d.idType) + ' · sent ' + dmy(d.requestedAtMs) + ' · now: ' + d.status),
-        view, h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.8rem;align-items:center' }, act('verified', '✓ Verify (green tick)', 'gold'), act('rejected', 'Not verified'), note, msg),
+        view, h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.8rem;align-items:center' }, d.status === 'verified' ? null : act('verified', '✓ Verify (green tick)', 'gold'), d.status === 'rejected' ? null : act('rejected', d.status === 'verified' ? 'Remove green tick (not verified)' : 'Not verified'), h('button', { class: 'btn', type: 'button', onclick: async () => { close(); await load(); } }, 'Close'), note, msg),
         h('p', { class: 'muted' }, 'Check that the name and photo match the teacher, and that the document is real and readable. The note is shown to the teacher only when you choose Not verified.')));
     };
     const load = async () => {
       for (const b of filter.querySelectorAll('button')) b.className = 'btn' + (b.getAttribute('data-k') === want ? ' gold' : '');
       const r = await call('adminTeacherVerifyList', { status: want });
       listBox.replaceChildren(table(['Teacher', 'AZIZ ID', 'ID type', 'Sent', 'Status', ''], r.items.map((x) => h('tr', {}, h('td', {}, x.name || x.email || '-'), h('td', {}, x.auid), h('td', {}, x.idTypeName || x.idType), h('td', {}, dmy(x.requestedAtMs)), h('td', {}, x.status),
-        h('td', {}, h('button', { class: 'btn', type: 'button', onclick: () => open(x.uid) }, 'Open')))), want === 'pending' ? 'No teacher is waiting for verification.' : 'Nothing here yet.'));
+        h('td', {}, h('button', { class: 'btn' + (openUid === x.uid ? ' gold' : ''), type: 'button', onclick: () => open(x.uid) }, openUid === x.uid ? 'Hide' : 'Open')))), want === 'pending' ? 'No teacher is waiting for verification.' : 'Nothing here yet.'));
     };
     show(lead, tabs('verify'), h('p', { class: 'muted' }, 'Free verification: each teacher sends one government photo ID from their tuition Settings › Get verified.'), filter, listBox, detail);
     await load();

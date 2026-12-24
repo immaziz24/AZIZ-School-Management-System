@@ -2335,7 +2335,7 @@ async function route() {
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister();
     else if (name === 'schools') await viewSchools();
-    else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-4-doc'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
+    else if (name === 'identity') { setCrumbs('Teachers, IDs and release'); const m = await import('./identity-admin.mjs?v=m5-5-tabs'); await m.viewIdentity({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'institutions') { const m = await import('./institutions-admin.mjs?v=m3b11-3'); await m.viewInstitutions({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'directory') { const m = await import('./directory-admin.mjs?v=b5-2'); await m.viewDirectory({ h, show, toast, sub: parts[1] || '' }); }
     else if (name === 'explorer') { const m = await import('./explorer-admin.mjs?v=b6-2'); await m.viewExplorer({ h, show, toast, parts }); }
