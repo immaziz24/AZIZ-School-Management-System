@@ -196,6 +196,6 @@ async function start() {
 onAuthStateChanged(auth, (user) => {
   start();
   // Account Centre: the same account menu and saved preferences as every other page.
-  if (user) { import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {}); import('./account-menu.mjs?v=am2-5').then((m) => m.mountAccountMenu({ user, role: 'Teacher', signOut: () => signOut(auth) })).catch(() => {}); }
-  else import('./account-menu.mjs?v=am2-5').then((m) => m.mountAccountMenu({ user: null })).catch(() => {});
+  if (user) { import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {}); import('./account-menu.mjs?v=am2-6').then((m) => m.mountAccountMenu({ user, role: 'Teacher', signOut: () => signOut(auth) })).catch(() => {}); }
+  else import('./account-menu.mjs?v=am2-6').then((m) => m.mountAccountMenu({ user: null })).catch(() => {});
 });

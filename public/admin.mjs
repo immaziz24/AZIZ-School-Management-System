@@ -2451,7 +2451,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) { location.replace('/app'); return; }
   // Account Centre: the shared account menu replaces the old Account button (sign out and the audit note stay inside it).
   import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {});
-  import('./account-menu.mjs?v=am2-5').then((m) => { const old = $('menu'); m.mountAccountMenu({ user, anchor: old, role: 'Super Admin', signOut: () => $('out').click() }); if (old) old.hidden = true; }).catch(() => {});
+  import('./account-menu.mjs?v=am2-6').then((m) => { const old = $('menu'); m.mountAccountMenu({ user, anchor: old, role: 'Super Admin', signOut: () => $('out').click() }); if (old) old.hidden = true; }).catch(() => {});
   let role = null; let staffData = null; let revoked = false; let invite = null;
   // Speed (Batch 121): the admin record, the staff record and the locale are asked at the same time, not one after another.
   const [adminDoc, staffDoc, localeDoc] = await Promise.all([

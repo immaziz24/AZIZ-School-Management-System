@@ -83,6 +83,7 @@ export function mountAccountMenu(opts) {
         pt.button ? el('button', { type: 'button', onclick: () => { close(); document.dispatchEvent(new CustomEvent('aziz-open-plan')); } }, pt.button) : null) : null,
       item('My account and settings', go('profile')),
       item('Switch workspace', go('workspaces')),
+      item('My teaching places (join or resign)', () => { close(); location.href = '/teacher'; }), // Batch 21k: the teacher page with Your places and Resign
       !pt && typeof opts.upgrade === 'function' ? item('My subscription', () => { close(); opts.upgrade(); }) : null,
       p && p.owner && document.getElementById('act-profile-open') ? item('School profile', () => { close(); document.getElementById('act-profile-open').click(); }) : null,
       item('Security', go('security')),

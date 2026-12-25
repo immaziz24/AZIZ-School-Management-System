@@ -8,7 +8,7 @@ import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBefo
 import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-2';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-2';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-5';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-6';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
