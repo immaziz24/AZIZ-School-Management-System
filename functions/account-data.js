@@ -188,13 +188,16 @@ function makeAccountData(deps) {
     const uid = need(request); const ws = await workspacesOf(uid); const v = legalVersions(); const accepted = [];
     for (const w of ws.filter((x) => x.kind === 'school' && x.role === 'owner').slice(0, 10)) {
       const c = await one('schools/' + w.id + '/registration/consent'); const reg = await one('schools/' + w.id + '/registration/main');
-      if (c) accepted.push({ place: w.name, scope: 'School owner agreement', terms: c.termsVersion || '', privacy: c.privacyVersion || '', atMs: msOf(c.at), current: c.termsVersion === v.terms && c.privacyVersion === v.privacy, url: '/app?school=' + encodeURIComponent(w.id) });
-      else if (reg && reg.consent) accepted.push({ place: w.name, scope: 'School owner agreement', terms: '', privacy: '', atMs: 0, current: false, pending: true, url: '/app?school=' + encodeURIComponent(w.id) });
+      if (c) accepted.push({ place: w.name, schoolId: w.id, scope: 'School owner agreement', terms: c.termsVersion || '', privacy: c.privacyVersion || '', atMs: msOf(c.at), current: c.termsVersion === v.terms && c.privacyVersion === v.privacy, canAccept: true });
+      else accepted.push({ place: w.name, schoolId: w.id, scope: 'School owner agreement', terms: '', privacy: '', atMs: 0, current: false, pending: true, canAccept: true, required: !!(reg && reg.consent) });
     }
     for (const w of ws.filter((x) => (x.kind === 'tuition' || x.kind === 'coaching')).slice(0, 5)) {
       const i = await one('institutions/' + w.id); const c = i && i.consent;
       if (c) accepted.push({ place: w.name, scope: (w.kind === 'coaching' ? 'Coaching centre' : 'Tuition') + ' registration', terms: String(c.terms === true ? 'accepted' : c.terms || ''), privacy: String(c.privacy === true ? 'accepted' : c.privacy || ''), atMs: msOf(c.acceptedAt), current: null });
     }
+    const mine = await one('accountLegal/' + uid);
+    accepted.unshift(mine ? { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: mine.termsVersion || '', privacy: mine.privacyVersion || '', atMs: msOf(mine.at), current: mine.termsVersion === v.terms && mine.privacyVersion === v.privacy, personal: true }
+      : { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: '', privacy: '', atMs: 0, current: false, pending: true, personal: true });
     const biz = await businessConfig();
     return { versions: v, accepted, policies: [
       { id: 'privacy', name: 'Privacy Policy', url: '/privacy-policy', version: v.privacy, updated: '24 December 2026' },
@@ -202,6 +205,16 @@ function makeAccountData(deps) {
       { id: 'refund', name: 'Refund and Cancellation Policy', url: '/refund-policy', updated: '24 December 2026', note: 'Covers what a school, tuition or coaching centre pays AZIZ. Fees that parents pay to a school follow that school\'s own rules.' },
       { id: 'delivery', name: 'Digital Service Delivery Policy', url: '/delivery-policy', updated: '24 December 2026' }],
     language: 'The policies are published in English. AZIZ does not have approved translations yet.', support: biz.supportEmail || 'support@azizschoolmanagementsystem.com', grievanceDays: 30 };
+  }
+  // ACC116: the person accepts the current Terms and Privacy Policy for their own account. Recorded with the versions and time, never filled in for them.
+  async function acceptPolicies(request) {
+    const uid = need(request); const d = request.data || {}; const v = legalVersions();
+    if (d.terms !== true || d.privacy !== true) throw bad('Tick both boxes to accept.');
+    if (d.termsVersion !== v.terms || d.privacyVersion !== v.privacy) throw no('The documents were updated. Reload and read them again.');
+    await db.runTransaction(async (tx) => { const ref = db.doc('accountLegal/' + uid); const s = await tx.get(ref); const old = s.exists ? s.data() : {};
+      tx.set(ref, { termsVersion: v.terms, privacyVersion: v.privacy, at: Timestamp.fromMillis(nowMs()), email: emailOf(request), history: [...(Array.isArray(old.history) ? old.history : []), { termsVersion: v.terms, privacyVersion: v.privacy, atMs: nowMs() }].slice(-20) });
+      accessAudit(tx, uid, emailOf(request), 'account-policies-accepted', '', 'Accepted terms ' + v.terms + ' and privacy ' + v.privacy, {}); });
+    return { ok: true };
   }
   // ACC118: a privacy complaint goes to the same restricted list as other privacy requests.
   async function grievance(request) {
@@ -220,10 +233,11 @@ function makeAccountData(deps) {
     const launchMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(biz.appLaunchAt || '')) ? Date.parse(biz.appLaunchAt + ':00+05:30') : 0;
     const url = status === 'available' && /^https:\/\/play\.google\.com\/[^\s]{5,180}$/.test(String(biz.appUrl || '')) ? biz.appUrl : '';
     const mobiles = devs.docs.map((d) => d.data()).filter((x) => /AZIZ One/i.test(String(x.label || '')) && x.revoked !== true).map((x) => ({ label: x.label, lastMs: Number(x.last) || 0, version: line(x.appVersion, 30), versionAtMs: Number(x.appVersionAt) || 0 }));
-    return { name: biz.appName || 'AZIZ One', status, launchMs, serverNowMs: nowMs(), url, mobiles };
+    const admin = (await workspacesOf(uid)).some((w) => w.kind === 'admin');
+    return { name: biz.appName || 'AZIZ One', status, launchMs, serverNowMs: nowMs(), url, mobiles, admin };
   }
 
-  const ACTIONS = { overview, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, grievance, app };
+  const ACTIONS = { overview, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, acceptPolicies, grievance, app };
   async function handle(request) {
     const a = String((request.data || {}).action || ''); if (!Object.prototype.hasOwnProperty.call(ACTIONS, a)) throw bad('Unknown action.');
     return ACTIONS[a](request);

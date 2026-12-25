@@ -2764,12 +2764,12 @@ exports.acceptSchoolConsent = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
   if (d.terms !== true || d.privacy !== true) throw new HttpsError('invalid-argument', 'Tick both boxes to accept.');
   if (d.termsVersion !== LEGAL_VERSIONS.terms || d.privacyVersion !== LEGAL_VERSIONS.privacy) throw new HttpsError('failed-precondition', 'The documents were updated. Reload and read them again.');
   const reg = await db.doc('schools/' + schoolId + '/registration/main').get();
-  if (!reg.exists) throw new HttpsError('failed-precondition', 'This school has no registration record.');
+  // Account Centre ACC116: a school made before registration records existed can accept too; then only the acceptance itself is written.
   const now = Timestamp.now();
   const auditId = 'A-' + Date.now().toString(36).toUpperCase() + nodeCrypto.randomBytes(3).toString('hex').toUpperCase();
   const batch = db.batch();
   batch.set(db.doc('schools/' + schoolId + '/registration/consent'), { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy, acceptedBy: request.auth.uid, acceptedEmail: String(request.auth.token.email || ''), at: now, source: 'owner-app' });
-  batch.set(db.doc('schools/' + schoolId + '/registration/main'), { consent: { status: 'accepted', requiredTermsVersion: LEGAL_VERSIONS.terms, requiredPrivacyVersion: LEGAL_VERSIONS.privacy, acceptedAt: now } }, { merge: true });
+  if (reg.exists) batch.set(db.doc('schools/' + schoolId + '/registration/main'), { consent: { status: 'accepted', requiredTermsVersion: LEGAL_VERSIONS.terms, requiredPrivacyVersion: LEGAL_VERSIONS.privacy, acceptedAt: now } }, { merge: true });
   batch.set(db.doc('platformAudit/' + auditId), { actor: request.auth.uid, actorEmail: String(request.auth.token.email || ''), action: 'owner-consent', schoolId, reason: 'Owner accepted the terms and privacy agreement',
     detail: JSON.stringify({ terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy }), at: now });
   await batch.commit();
@@ -11362,7 +11362,7 @@ const accountDataApi = require('./account-data').makeAccountData({ db, Timestamp
   },
   legalHoldOn: async (schoolId) => { const h = await db.doc('platformHolds/' + schoolId).get(); return h.exists && h.data().active === true; },
   businessConfig: async () => { const b = await db.doc('platformConfig/business').get(); return b.exists ? b.data() : {}; } });
-const ACD_WRITES = ['exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
+const ACD_WRITES = ['acceptPolicies', 'exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
 exports.accountData = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => {
   if (request.auth && ACD_WRITES.includes(String((request.data || {}).action || ''))) {
     let r; try { r = await gate.takeRate('user:' + request.auth.uid, 'account-centre'); } catch { r = { ok: true }; }

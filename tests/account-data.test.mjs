@@ -28,7 +28,8 @@ test('wiring: one call, existing privacy list reused, launch date setting, secti
   for (const k of ['data-export', 'deletion-requested', 'account-deactivated']) assert.match(rd('functions/authaudit.js'), new RegExp("'" + k + "'"));
   assert.match(rd('functions/legal-business.js'), /appLaunchAt: ''/); assert.match(rd('public/legal-admin.mjs'), /'appLaunchAt'/); assert.match(rd('public/privacy-admin.mjs'), /grievance: 'Privacy complaint'/);
   const page = rd('public/account.mjs'); assert.match(page, /'notifications', 'data', 'privacy', 'aziz-one'\]\)/);
-  for (const a of ["action: 'exportMine'", "action: 'activityCsv'", "action: 'correction'", "action: 'deletionRequest'", "action: 'deactivate'", "action: 'withdraw'", "action: 'consentSave'", "action: 'orgExport'", "action: 'legal'", "action: 'grievance'", "action: 'app'"]) assert.ok(page.includes(a), a);
+  assert.match(page, /acceptSchoolConsent/); assert.match(page, /reauth\.mjs\?v=ra-2/); assert.match(rd('public/reauth.mjs'), /background:#131b29/);
+  for (const a of ["action: 'acceptPolicies'", "action: 'exportMine'", "action: 'activityCsv'", "action: 'correction'", "action: 'deletionRequest'", "action: 'deactivate'", "action: 'withdraw'", "action: 'consentSave'", "action: 'orgExport'", "action: 'legal'", "action: 'grievance'", "action: 'app'"]) assert.ok(page.includes(a), a);
   assert.match(page, /setInterval\(tick, 1000\)/, 'the countdown runs in the browser'); assert.doesNotMatch(page, /mpin\s*[:=]\s*['"0-9]/i);
   for (const f of ['public/site/index.html', 'public/account.html', 'public/index.html']) assert.doesNotMatch(rd(f), /googletagmanager|gtag\(|fbq\(|clarity\.ms/, f);
   assert.match(rd('public/account-menu.mjs'), /item\('AZIZ One app', go\('aziz-one'\)\)/);
@@ -86,12 +87,20 @@ run('on the emulator: export, activity, correction, deletion with blockers, with
   assert.ok(audits.some((a) => a[0] === 'owner-data-export' && a[1] === 'green'));
   // ACC116-ACC118: only recorded acceptances; a newer version is flagged; complaint into the privacy list; a student needs a guardian
   await db.doc('schools/green/registration/consent').set({ termsVersion: '2026-10-1', privacyVersion: '2026-11-1', at: Timestamp.fromMillis(now - 86400000) });
-  const lg = await call('own', { action: 'legal' }); assert.equal(lg.accepted.length, 1); assert.equal(lg.accepted[0].current, false); assert.equal(lg.policies.length, 4);
-  assert.equal((await call('par', { action: 'legal' })).accepted.length, 0, 'no made-up acceptance for a parent');
+  const lg = await call('own', { action: 'legal' }); assert.equal(lg.accepted.length, 2); assert.equal(lg.accepted[0].personal, true); assert.equal(lg.accepted[0].pending, true, 'nothing filled in for the person');
+  assert.equal(lg.accepted[1].current, false); assert.equal(lg.accepted[1].canAccept, true); assert.equal(lg.policies.length, 4);
+  const pl = await call('par', { action: 'legal' }); assert.deepEqual(pl.accepted.map((a) => [a.personal, a.pending]), [[true, true]], 'no made-up acceptance for a parent');
+  // ACC116: accepting records the versions and time; an old version cannot be accepted
+  await assert.rejects(call('par', { action: 'acceptPolicies', terms: true, privacy: false, termsVersion: '2026-11-1', privacyVersion: '2026-11-1' }), /Tick both/);
+  await assert.rejects(call('par', { action: 'acceptPolicies', terms: true, privacy: true, termsVersion: '2026-01-1', privacyVersion: '2026-11-1' }), /updated/);
+  await call('par', { action: 'acceptPolicies', terms: true, privacy: true, termsVersion: '2026-11-1', privacyVersion: '2026-11-1' });
+  const pa = (await call('par', { action: 'legal' })).accepted[0]; assert.equal(pa.current, true); assert.equal(pa.atMs, now);
+  // a school with no record yet is listed with an Accept, not hidden
+  await db.doc('schools/green/registration/consent').delete(); const ns = (await call('own', { action: 'legal' })).accepted[1]; assert.equal(ns.pending, true); assert.equal(ns.canAccept, true);
   await assert.rejects(call('stu', { action: 'grievance', key: 'school:green', summary: 'My photo was shown to other parents in a group.' }), /parent or guardian/);
   const g = await call('stu', { action: 'grievance', key: 'school:green', summary: 'My photo was shown to other parents in a group.', guardianAware: true }); assert.equal((await db.doc('platformPrivacyRequests/' + g.id).get()).data().kind, 'grievance');
   // ACC121, ACC129: launch time from the one setting; no download link until the app is released
-  const ap = await call('par', { action: 'app' }); assert.equal(ap.launchMs, Date.parse('2027-03-01T10:00:00+05:30')); assert.equal(ap.url, '', 'coming soon: no link even with a URL set'); assert.deepEqual(ap.mobiles, []);
+  const ap = await call('par', { action: 'app' }); assert.equal(ap.launchMs, Date.parse('2027-03-01T10:00:00+05:30')); assert.equal(ap.url, '', 'coming soon: no link even with a URL set'); assert.deepEqual(ap.mobiles, []); assert.equal(ap.admin, false);
   // ACC106: switches sign-in off and signs out everywhere; records a completed request
   await assert.rejects(call('own', { action: 'deactivate', confirmed: true }, true), /You own Green/);
   const dz = await call('par', { action: 'deactivate', confirmed: true }, true); assert.deepEqual(disabled, ['par']); assert.deepEqual(revoked, ['par']);
