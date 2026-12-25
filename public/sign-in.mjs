@@ -4792,9 +4792,14 @@ async function readBySlot(schoolRef, name, classIds) {
   return results.flatMap((result) => result.docs.map((record) => record.data()));
 }
 
+// Mark 04 (ATS112, ATS113): the published timetable from the planner, with this week's changes (covers, cancellations, make-ups). Shown above the older routine list.
+function mountPlannerTimetable(section) {
+  let box = section.querySelector('.sp-mine'); if (!box) { box = document.createElement('div'); box.className = 'sp-mine'; section.prepend(box); }
+  import('./schedule-ui.mjs?v=sp-6').then((m) => m.mountMyTimetable({ box, api: (action, data) => restoreCall('schoolScheduleView', { action, ...(data || {}) }) })).catch(() => box.remove());
+}
 async function loadTeacherTimetable(request, schoolRef, uid) {
   const { collection, query, where, getDocsFromServer } = firestoreTools;
-  teacherTimetableSection.hidden = false;
+  teacherTimetableSection.hidden = false; mountPlannerTimetable(teacherTimetableSection);
   teacherTimetableStatus.textContent = 'Loading timetable.';
   try {
     const mine = await getDocsFromServer(query(collection(schoolRef, 'classTeachers'), where('teacherUid', '==', uid)));
@@ -4819,7 +4824,7 @@ async function loadTeacherTimetable(request, schoolRef, uid) {
 async function loadPortalSchoolwork(tools, request, studentId) {
   const { schoolRef, collection, getDocsFromServer, query, where } = tools;
   portalHomeworkSection.hidden = false;
-  portalTimetableSection.hidden = false;
+  portalTimetableSection.hidden = false; mountPlannerTimetable(portalTimetableSection);
   portalHomeworkStatus.textContent = 'Loading homework.';
   portalTimetableStatus.textContent = 'Loading timetable.';
   try {

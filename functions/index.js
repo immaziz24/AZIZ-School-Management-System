@@ -11530,6 +11530,9 @@ async function schedBusyElsewhere(uid, selfPath) {
 }
 async function schedBusyMap(teachers, selfPath) { const busy = {}; for (const t of teachers) if (t.uid) { try { const b = await schedBusyElsewhere(t.uid, selfPath); if (b.length) busy[t.id] = b; } catch { /* busy time is optional */ } } return busy; }
 const scheduleCore = require('./schedule');
+// Mark 04: who runs the timetable at a centre (they get escalations and teachers' requests).
+async function schedInstOwners(ctx) { if (ctx.inst && ctx.inst.ownerUid) return [ctx.inst.ownerUid]; const q = await db.collection('memberships').where('tenantId', '==', ctx.tenantId).where('role', '==', 'owner').limit(5).get().catch(() => ({ docs: [] })); return q.docs.map((d) => d.data().uid).filter(Boolean); }
+const schedInstCtx = async (tenantId) => { const i = await db.doc('institutions/' + tenantId).get(); if (!i.exists) return null; return { uid: 'system', tenantId, role: 'owner', teacherId: '', teacherClasses: [], inst: i.data(), ref: i.ref, col: (n) => db.collection('institutions/' + tenantId + '/' + n), doc: (p) => db.doc('institutions/' + tenantId + '/' + p) }; };
 const schedSlug = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 // Coaching centre and tuition: the owner edits; groups are the active batches; teachers are the teacher list (a tuition also has its owner).
 const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId,
@@ -11551,7 +11554,7 @@ const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRe
     const [st, ex] = await Promise.all([ctx.col('students').where('status', '==', 'active').select('batchId').limit(3000).get().catch(() => ({ docs: [] })), ctx.col('exams').limit(500).get().catch(() => ({ docs: [] }))]);
     const size = {}; for (const d of st.docs) { const b = d.data().batchId; if (b) size[b] = (size[b] || 0) + 1; } for (const g of groups) g.size = size[g.id] || 0;
     const exams = ex.docs.map((d) => ({ id: d.id, date: d.data().date || '', groupId: d.data().batchId || '', name: String(d.data().name || 'Exam') + (d.data().subject ? ' · ' + d.data().subject : '') })).filter((e) => e.date);
-    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects, busy: await schedBusyMap(teachers, ctx.ref.path), leave: {}, exams, holidays: [], calEvents: [], placeName: String(ctx.inst.name || p.name || '') };
+    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects, busy: await schedBusyMap(teachers, ctx.ref.path), leave: {}, exams, holidays: [], calEvents: [], placeName: String(ctx.inst.name || p.name || ''), ownerUids: await schedInstOwners(ctx) };
   } });
 exports.tuitionSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => instSchedule.handle(request));
 // School: the owner or principal edits; groups are sections (or a class with no sections); teachers are the school's active teacher logins.
@@ -11573,12 +11576,39 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     const teachers = act.map((d) => { const x = d.data(); const pr = prof[d.id] || {}; return { id: d.id, uid: d.id, name: pr.fullName || x.name || x.email || 'Teacher', ref: x.auid || pr.auid || d.id.slice(0, 6), auid: x.auid || pr.auid || '', qualification: pr.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : [] }; });
     const y = yr.docs.map((d) => ({ id: d.id, ...d.data() })).find((x) => x.status === 'active') || null;
     // Mark 03: section sizes from this year's enrolments; exams, events and meetings from the school calendar; the school's name
-    const [en, ce, sdoc] = await Promise.all([y ? R('enrollments').where('yearId', '==', y.id).select('sectionId', 'classId').limit(5000).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }), R('calendar').where('kind', 'in', ['exam', 'event', 'meeting']).limit(400).get().catch(() => ({ docs: [] })), db.doc('schools/' + sc.schoolId).get()]);
+    const [en, ce, sdoc] = await Promise.all([y ? R('enrollments').where('yearId', '==', y.id).select('sectionId', 'classId', 'studentId').limit(5000).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }), R('calendar').where('kind', 'in', ['exam', 'event', 'meeting']).limit(400).get().catch(() => ({ docs: [] })), db.doc('schools/' + sc.schoolId).get()]);
     const size = {}; for (const d of en.docs) { const k = d.data().sectionId || d.data().classId; if (k) size[k] = (size[k] || 0) + 1; } for (const g of groups) g.size = size[g.id] || 0;
     const exams = ce.docs.filter((d) => d.data().kind === 'exam').map((d) => ({ id: d.id, date: d.data().date, groupId: '', name: d.data().title || 'Exam' }));
     const calEvents = ce.docs.filter((d) => d.data().kind !== 'exam').map((d) => ({ date: d.data().date, kind: d.data().kind, title: d.data().title || '' }));
-    return { exams, calEvents, placeName: String((sdoc.exists && (sdoc.data().name || (sdoc.data().profile || {}).name)) || ''), year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })),
+    const owners = await R('members').where('role', 'in', ['owner', 'principal']).limit(10).get().catch(() => ({ docs: [] }));
+    const familiesOf = async (gids) => { if (!y || !gids.length) return []; const sec = new Set(gids); const stu = en.docs.filter((d) => sec.has(d.data().sectionId || d.data().classId)).map((d) => d.data().studentId).filter(Boolean); const out = new Set(); // ATS110: families of the class, for dated changes
+      for (let i = 0; i < stu.length && i < 300; i += 30) { const q = await R('familyAccess').where('studentId', 'in', stu.slice(i, i + 30)).get().catch(() => ({ docs: [] })); for (const d of q.docs) if (d.data().active === true) out.add(d.id); } return [...out]; };
+    return { exams, calEvents, ownerUids: owners.docs.filter((d) => d.data().active === true).map((d) => d.id), familiesOf, placeName: String((sdoc.exists && (sdoc.data().name || (sdoc.data().profile || {}).name)) || ''), year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })),
       leave: lv.docs.reduce((o, d) => { const x = d.data(); if (!x.staffUid || !x.fromDate) return o; (o[x.staffUid] = o[x.staffUid] || []).push({ from: x.fromDate, to: x.toDate || x.fromDate, reason: String(x.reason || 'approved leave').slice(0, 80) }); return o; }, {}),
       busy: await schedBusyMap(teachers, 'schools/' + sc.schoolId) };
   } });
 exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolSchedule.handle(request));
+// Mark 04 ATS112, ATS113: a teacher's own timetable and a family's class timetable at a school. Published lessons only (never the draft), only their own.
+const schoolScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, sourceOf: (sc) => schoolSchedule.sourceOf(sc),
+  scopeOf: async (request) => { if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); const schoolId = String((request.data || {}).schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+    const uid = request.auth.uid; const m = await db.doc('schools/' + schoolId + '/members/' + uid).get(); if (!m.exists || m.data().active !== true) throw new HttpsError('permission-denied', 'You do not have access to this school.');
+    const base = { kind: 'school', root: db.doc('schools/' + schoolId), uid, canEdit: false, viewOnly: true, schoolId };
+    if (['teacher', 'owner', 'principal'].includes(m.data().role)) return { ...base, teacherId: uid };
+    const fa = await db.doc('schools/' + schoolId + '/familyAccess/' + uid).get(); if (!fa.exists || fa.data().active !== true) throw new HttpsError('permission-denied', 'Your account is not linked to a student.');
+    const y = (await db.collection('schools/' + schoolId + '/academicYears').where('status', '==', 'active').limit(1).get()).docs[0];
+    const en = y ? (await db.collection('schools/' + schoolId + '/enrollments').where('studentId', '==', fa.data().studentId).where('yearId', '==', y.id).limit(1).get()).docs[0] : null;
+    return { ...base, groupId: en ? en.data().sectionId || en.data().classId : '' }; } });
+exports.schoolScheduleView = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolScheduleViewApi.handle(request));
+// The same for a coaching teacher (through the institution gateway).
+const coachScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, sourceOf: (sc) => instSchedule.sourceOf(sc),
+  scopeOf: async (request) => { const ctx = await requireCoaching(request, request.data, ['teacher']); if (!ctx.teacherId) throw new HttpsError('permission-denied', 'Your teacher record is not linked yet.'); return { kind: 'coaching', root: ctx.ref, uid: ctx.uid, canEdit: false, viewOnly: true, teacherId: ctx.teacherId, ctx }; } });
+exports.coachingMySchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => coachScheduleViewApi.handle(request));
+// ATS116, ATS122: every night, due scheduled publications are checked again and published (or refused), and tomorrow's lessons with nobody to cover are escalated.
+exports.scheduleDaily = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {
+  const scopeFor = async (path) => { if (path.startsWith('schools/')) { const schoolId = path.split('/')[1]; return { api: schoolSchedule, sc: { kind: 'school', root: db.doc(path), uid: 'system', canEdit: true, schoolId } }; }
+    const ctx = await schedInstCtx(path.split('/')[1]); return ctx ? { api: instSchedule, sc: { kind: ctx.inst.type === 'coaching' ? 'coaching' : 'tuition', root: ctx.ref, uid: 'system', canEdit: true, ctx } } : null; };
+  const q = await db.collection('schedQueueIndex').where('status', '==', 'queued').limit(300).get(); const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); const seen = new Set();
+  for (const d of q.docs) { const x = d.data(); if (x.effectiveFrom > today || seen.has(x.path)) continue; seen.add(x.path); try { const r = await scopeFor(x.path); if (r) await r.api.activateDue(r.sc); } catch (e) { console.error('scheduleDaily publish', { path: x.path, message: String(e && e.message).slice(0, 200) }); } }
+  const places = await db.collection('schedPlaces').limit(500).get(); const tomorrow = new Date(Date.now() + 29.5 * 3600000).toISOString().slice(0, 10);
+  for (const d of places.docs) { try { const r = await scopeFor(d.data().path); if (r) await r.api.absences(r.sc, { from: tomorrow, days: 1 }); } catch (e) { console.error('scheduleDaily cover', { path: d.data().path, message: String(e && e.message).slice(0, 200) }); } }
+});

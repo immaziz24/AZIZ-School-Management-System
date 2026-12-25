@@ -8,7 +8,7 @@ const isoDow = (date) => ((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7) +
 const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
-const KINDS = { event: 'Special event', closure: 'Closure', short: 'Short day', exam: 'Exam', cancel: 'Lesson cancelled', makeup: 'Make-up lesson' };
+const KINDS = { event: 'Special event', closure: 'Closure', short: 'Short day', exam: 'Exam', cancel: 'Lesson cancelled', makeup: 'Make-up lesson', sub: 'Substitute' };
 
 // ATS075: week A or B for a date. Week A starts on the chosen Monday; weeks before it alternate the same way.
 function weekOf(config, date) { const ab = config.abWeeks || {}; if (!ab.enabled || !ab.weekAStart) return ''; const w = Math.floor(daysBetween(ab.weekAStart, date) / 7); return ((w % 2) + 2) % 2 === 0 ? 'A' : 'B'; }
@@ -16,7 +16,7 @@ function dayKeyFor(config, date) { const d = isoDow(date); if (!config.workingDa
 
 // ATS076, ATS077, ATS092-ATS094: one dated override. known = { groups:Set, exams:Map(id -> exam) }.
 function cleanOverride(v, known) {
-  v = v || {}; const kind = String(v.kind || ''); if (!KINDS[kind]) return { error: 'Choose what kind of change this is.' };
+  v = v || {}; const kind = String(v.kind || ''); if (!KINDS[kind] || kind === 'sub') return { error: kind === 'sub' ? 'Choose substitutes in the Substitutes tab.' : 'Choose what kind of change this is.' };
   const date = String(v.date || ''); if (!DATE.test(date)) return { error: 'Choose the date.' };
   const groupIds = [...new Set((Array.isArray(v.groupIds) ? v.groupIds : []).map(String))].slice(0, 200);
   if (groupIds.some((g) => !known.groups.has(g))) return { error: 'Choose your own classes or batches.' };
@@ -42,7 +42,8 @@ function dayPlan({ config, cells, groups, date, overrides, holidays, exams }) {
   const { buildSlots } = S1(); const out = { date, weekday: isoDow(date), week: weekOf(config, date), holiday: null, groups: {}, events: [] };
   const hol = [...(config.holidays || []), ...(holidays || [])].find((h) => h && h.date === date); if (hol) out.holiday = hol.label || 'Holiday'; // ATS078
   const todays = (overrides || []).filter((o) => o.date === date && o.kind !== 'makeup'); const key = dayKeyFor(config, date);
-  for (const o of todays) if (['event', 'closure', 'exam', 'short'].includes(o.kind)) out.events.push({ id: o.id, kind: o.kind, title: o.title, from: o.from || '', to: o.to || '', groupIds: o.groupIds || [] });
+  for (const o of todays) if (['event', 'closure', 'exam', 'short'].includes(o.kind)) // subs and single cancels show on the lesson itself
+    out.events.push({ id: o.id, kind: o.kind, title: o.title, from: o.from || '', to: o.to || '', groupIds: o.groupIds || [] });
   const exOf = (exams || []).filter((e) => e.date === date);
   for (const e of exOf) out.events.push({ id: 'exam-' + e.id, kind: 'exam', title: e.name, from: '', to: '', groupIds: e.groupId ? [e.groupId] : [], fromRecords: true }); // ATS077: read from the exam records, never copied
   for (const g of groups) {
@@ -54,6 +55,8 @@ function dayPlan({ config, cells, groups, date, overrides, holidays, exams }) {
       const exam = todays.find((o) => o.kind === 'exam' && hits(o, g.id) && overlaps(o, s)) || (exOf.find((e) => !e.groupId || e.groupId === g.id) ? { title: exOf.find((e) => !e.groupId || e.groupId === g.id).name } : null);
       const ev = todays.find((o) => o.kind === 'event' && hits(o, g.id) && overlaps(o, s)); const cl = todays.find((o) => o.kind === 'closure' && hits(o, g.id) && overlaps(o, s));
       const cn = todays.find((o) => o.kind === 'cancel' && hits(o, g.id) && o.slotId === s.slotId);
+      const sub = todays.find((o) => o.kind === 'sub' && o.groupIds && o.groupIds[0] === g.id && o.slotId === s.slotId && o.originalTeacherId === it.teacherId); // Mark 04 ATS105: a cover for this date only
+      if (sub) Object.assign(it, { subFor: it.teacherId, teacherId: sub.substituteId, subId: sub.id });
       if (out.holiday) Object.assign(it, { status: 'cancelled', reason: out.holiday });
       else if (cl) Object.assign(it, { status: 'cancelled', reason: cl.title }); // ATS094: closures flag the lessons they cover
       else if (exam) Object.assign(it, { status: 'exam', reason: 'Exam: ' + exam.title });

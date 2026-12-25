@@ -162,7 +162,8 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
     let limits = { schoolTeaching: MS.DEFAULT_LIMITS.schoolTeaching, coaching: MS.DEFAULT_LIMITS.coaching };
     try { const e = await MS.makeLimits({ db, clock }).effective(uid); limits = { schoolTeaching: e.limits.schoolTeaching, coaching: e.limits.coaching }; } catch { /* defaults */ }
     const tp = await one('teacherProfiles/' + uid);
-    return { timetableNotices: notices.filter((n) => n.kind === 'timetable').map((n) => ({ place: n.place || '', version: n.version, effectiveFrom: n.effectiveFrom || '', atMs: n.at || 0 })), shareBusyFree: !!(tp && tp.shareBusyFree === true), hasTeacherProfile: !!tp, workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
+    return { timetableNotices: notices.filter((n) => n.kind === 'timetable').map((n) => ({ place: n.place || '', version: n.version, effectiveFrom: n.effectiveFrom || '', atMs: n.at || 0 })),
+      timetableDays: notices.filter((n) => n.kind === 'timetable-day').map((n) => ({ id: n.id, place: n.place || '', date: n.date, lines: (n.lines || []).slice(-10), atMs: n.at || 0, ackAt: n.ackAt || 0 })), /* Mark 04 digest */ shareBusyFree: !!(tp && tp.shareBusyFree === true), hasTeacherProfile: !!tp, workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
   }
   async function leave(request) {
     const uid = need(request); requireRecentSignIn(request); await limit(uid, 'account-centre');
@@ -194,7 +195,11 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
     // Academic Scheduling ATS067: the teacher chooses whether their places may see the times they teach elsewhere (times only, never where or what).
     async function busyShare(request) { const uid = need(request); const on = (request.data || {}).on === true; const p = db.doc('teacherProfiles/' + uid); const s0 = await p.get(); if (!s0.exists) throw bad('You do not have a teacher profile yet.');
       await p.set({ shareBusyFree: on, shareBusyFreeAt: clock() }, { merge: true }); await note(uid, on ? 'busy-share-on' : 'busy-share-off', {}); return { on }; }
-    const map = { security: overview, confirmChange, recoverySend, recoveryVerify, recoveryRemove, recover, workspaces: workspaceView, leave, declineSchoolInvite, busyShare };
+    // Mark 04 ATS115: "I have seen this" on a timetable notice. It records that the person saw it, nothing more.
+    async function noticeAck(request) { const uid = need(request); const id = String((request.data || {}).id || ''); if (!/^day-[a-f0-9]{16}-\d{4}-\d{2}-\d{2}$/.test(id)) throw bad('Unknown notice.');
+      const ref = db.doc('userNotices/' + uid + '/items/' + id); const s0 = await ref.get(); if (!s0.exists) throw bad('Unknown notice.'); const at = Date.now(); await ref.update({ ackAt: at, read: true });
+      const log = String(s0.data().log || ''); if (/^(schools|institutions)\/[A-Za-z0-9_-]+\/schedNoticeLog\/[A-Za-z0-9_-]+$/.test(log)) { const l = await db.doc(log).get(); if (l.exists && l.data().uid === uid) await l.ref.update({ ackAt: at }); } return { ok: true, ackAt: at }; }
+    const map = { security: overview, noticeAck, confirmChange, recoverySend, recoveryVerify, recoveryRemove, recover, workspaces: workspaceView, leave, declineSchoolInvite, busyShare };
     if (!map[a]) throw bad('Unknown action.');
     return map[a](request);
   }

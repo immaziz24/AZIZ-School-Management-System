@@ -101,7 +101,7 @@ test('Phase 09 gate (ATS090-ATS099): compare two drafts, simulate a closure and 
 
 test('wiring: actions, screens, notices', () => {
   const s = rd('functions/schedule.js'); for (const a of ['copyDay', 'copyGroup', 'versionGet', 'versionToDraft', 'combine', 'overrideSave', 'overrideRemove', 'calendar', 'plan', 'progress', 'scenarioSave', 'scenarioCompare', 'scenarioUse', 'scenarioDelete', 'cloneYear']) assert.match(s, new RegExp('ACTIONS = \\{[\\s\\S]*?' + a + '[\\s\\S]*?\\}'), a);
-  assert.match(s, /tx\.create\(sc\.root\.collection\('schedEvents'\)/, 'one publish event per version'); assert.match(s, /userNotices\/' \+ t\.uid/);
+  assert.match(s, /tx\.create\(sc\.root\.collection\('schedEvents'\)/, 'one publish event per version'); assert.match(s, /userNotices\/' \+ uid/);
   assert.match(rd('functions/index.js'), /R\('calendar'\)\.where\('kind', 'in', \['exam', 'event', 'meeting'\]\)/); assert.match(rd('functions/account-security.js'), /timetableNotices/);
   const u = rd('public/schedule-ui.mjs'); for (const k of ["'Weekly view'", "'Calendar'", "'Progress'", "'Scenarios'", "'⧉ Copy this day'", "'Start a new draft from this version'", "'🖨 Print'", "'Preview (nothing saved)'", "'Plan a make-up'", "'Use A/B weeks'", "'Copy the timetable into this year…'", "'Combine'", "'Move or swap with…'"]) assert.ok(u.includes(k), k);
   assert.doesNotMatch(u, /innerHTML/); assert.doesNotMatch(u, /type: 'range'/, 'no slider (it showed as bars)');
