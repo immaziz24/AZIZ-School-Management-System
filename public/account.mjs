@@ -776,6 +776,8 @@ function diagnostics() {
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
   return { browser: b + (os ? ' on ' + os : ''), screen: screen.width + 'x' + screen.height, page: location.pathname + location.hash, language: navigator.language || '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '', online: navigator.onLine !== false };
 }
+// A quiet live count, so the limit is visible before it is reached (not read out on every key).
+function counter(box, max) { const c = el('p', { class: 'hint', style: 'margin:2px 0 8px;text-align:right' }, '0 / ' + max); box.addEventListener('input', () => { c.textContent = box.value.length + ' / ' + max; }); return c; }
 async function helpView() {
   const r = await sup({ action: 'mine' }); const ws = (data && data.workspaces) || [];
   const roles = new Set(ws.map((w) => (w.kind === 'family' ? (w.relation === 'student' ? 'student' : 'parent') : w.kind === 'school' ? (w.role === 'owner' ? 'owner' : 'staff') : w.kind)));
@@ -803,15 +805,15 @@ async function helpView() {
     try { const x = await sup({ action: 'submit', category: cat.value, place: place.value, key, subject: subj.value, message: body.value, reference: refBox.hidden ? '' : ref.value, shareDiagnostics: !diagBox.hidden && share.checked, diagnostics: diagnostics() });
       ok(m, 'Sent. Your reference is ' + x.ref + '. A copy is on its way to your email.'); subj.value = body.value = ref.value = ''; setTimeout(render, 1500); } catch (e) { fail(m, say(e)); } finally { go.disabled = false; } });
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Ask AZIZ'), el('p', { class: 'hint' }, 'For a problem, a bill question, a demonstration or an idea. The team replies here and by email.'),
-    el('div', { class: 'grid' }, field('What it is about', cat), field('Which place', place)), field('Subject', subj), field('Your message', body, 'At least 20 characters.'), refBox, diagBox, go, m));
+    el('div', { class: 'grid' }, field('What it is about', cat), field('Which place', place)), field('Subject', subj), field('Your message', body), counter(body, 3000), refBox, diagBox, go, m));
   // ACC132-ACC133
   const rm = msg();
   out.push(el('div', { class: 'card' }, el('h3', {}, 'My requests'), r.items.length ? el('div', { class: 'list' }, ...r.items.map((t) => {
-    const reply = el('textarea', { rows: '2', maxlength: '3000', 'aria-label': 'Add a message to ' + t.ref }); const send = el('button', { type: 'button', onclick: async () => { try { await sup({ action: 'reply', ref: t.ref, text: reply.value }); ok(rm, 'Added to ' + t.ref + '.'); setTimeout(render, 900); } catch (e) { fail(rm, say(e)); } } }, 'Add message');
+    const reply = el('textarea', { rows: '3', maxlength: '3000', 'aria-label': 'Add a message to ' + t.ref }); const send = el('button', { type: 'button', onclick: async () => { try { await sup({ action: 'reply', ref: t.ref, text: reply.value }); ok(rm, 'Added to ' + t.ref + '.'); setTimeout(render, 900); } catch (e) { fail(rm, say(e)); } } }, 'Add message');
     return el('details', { class: 'li', style: 'display:block' }, el('summary', { style: 'cursor:pointer' }, el('b', {}, t.ref + ' · ' + t.subject), ' ', el('span', { class: 'chip ' + (t.status === 'resolved' || t.status === 'closed' ? 'ok' : t.status === 'waiting' ? 'off' : '') }, TICKET_STATUS[t.status] || t.status)),
       el('div', { class: 'hint', style: 'margin:4px 0' }, t.categoryLabel + ' · sent ' + when(t.createdAtMs) + (t.reference ? ' · ' + t.reference : '')),
       el('ol', { style: 'margin:6px 0;padding-left:18px' }, ...t.events.map((e) => el('li', { style: 'margin:4px 0' }, el('span', { class: 'hint', style: 'margin:0' }, when(e.atMs) + ' · '), e.type === 'status' ? 'Status: ' + (TICKET_STATUS[e.status] || e.status) : e.type === 'created' ? 'Request received' : el('span', {}, el('b', {}, e.byCustomer ? 'You: ' : 'AZIZ: '), el('span', { style: 'white-space:pre-wrap' }, e.text))))),
-      t.status === 'closed' ? el('p', { class: 'hint' }, 'Closed. Send a new request if you need more help and mention ' + t.ref + '.') : el('div', {}, reply, send));
+      t.status === 'closed' ? el('p', { class: 'hint' }, 'Closed. Send a new request if you need more help and mention ' + t.ref + '.') : el('div', {}, reply, counter(reply, 3000), send));
   })) : el('p', { class: 'hint' }, 'No requests yet.'), rm));
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Other ways to reach AZIZ'), el('p', {}, 'Email ', el('a', { href: 'mailto:support@azizschoolmanagementsystem.com' }, 'support@azizschoolmanagementsystem.com'), ' or call ', el('a', { href: 'tel:+919242298694' }, '+91 92422 98694'), '.'),
     el('p', { class: 'hint' }, 'AZIZ never asks for your password, OTP, card PIN, CVV or UPI PIN, by phone, email or here.')));

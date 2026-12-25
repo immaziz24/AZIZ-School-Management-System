@@ -130,8 +130,8 @@ async function enquiriesTab({ h, box, toast }) {
     const act = async (payload, done) => { try { const r = await desk({ ref, ...payload }); toast(done); open(ref, r); load(); return r; } catch (err) { toast(failText(err)); return null; } };
     const who = h('select', { 'aria-label': 'Assign to' }, h('option', { value: '' }, 'Nobody'), ...people.map((p) => h('option', { value: p.uid }, p.email)));
     const cur = people.find((p) => p.email === e.assignedEmail); if (cur) who.value = cur.uid;
-    const note = h('textarea', { class: 'lc-text', maxlength: '2000', placeholder: 'Internal note (the customer never sees this)', 'aria-label': 'Internal note' });
-    const reply = h('textarea', { class: 'lc-text', maxlength: '4000', placeholder: 'Reply to the customer (emailed to ' + e.email + ')', 'aria-label': 'Reply to the customer' });
+    const note = h('textarea', { class: 'lc-text', maxlength: '2000', placeholder: 'Internal note (the customer never sees this) · up to 2000 letters', 'aria-label': 'Internal note' });
+    const reply = h('textarea', { class: 'lc-text', maxlength: '4000', placeholder: 'Reply to the customer (emailed to ' + e.email + ') · any length up to 4000 letters', 'aria-label': 'Reply to the customer' });
     const then = h('select', { 'aria-label': 'After replying' }, h('option', { value: 'waiting' }, 'then wait for the customer'), h('option', { value: 'resolved' }, 'then mark resolved'));
     const fileBtn = e.attachment ? h('button', { class: 'btn', type: 'button', onclick: async () => {
       try { const f = await desk({ action: 'attachment', ref }); const bin = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
