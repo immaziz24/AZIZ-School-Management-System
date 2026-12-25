@@ -20,7 +20,7 @@ const OWNER_CATS = [
   ['Staff', ['people', 'staffdir', 'staffdocs', 'staff-profiles', 'teacher assignment', 'staff directory', 'staff-attendance', 'checkins', 'qr-screen', 'disputes', 'hours', 'leave-review', 'payroll', 'bulk-cards', 'payslip', 'appraisals', 'trainings', 'workload']],
   ['Transport and campus', ['routes', 'riders', 'vehicles', 'activities', 'members', 'inventory', 'assets', 'tickets', 'vendors', 'lostfound', 'storage']],
   ['Parents and website', ['website', 'siteextras', 'ptm', 'eventregs', 'consents', 'complaints', 'minutes']],
-  ['Settings and data', ['school profile', 'prefs', 'principal-access', 'backup', 'audit-log', 'plan-section', 'invite-accept']],
+  ['Plan and support', ['plan-section', 'invite-accept']],
 ];
 const TEACHER_CATS = [
   ['Teaching', ['attendance-mark', 'exam-marks', 'teacher-homework', 'teacher-assessments', 'teacher-submissions', 'teacher-lessons', 'teacher-materials', 'teacher-studentleave']],
@@ -32,6 +32,16 @@ const PORTAL_CATS = [
   ['Fees and safety', ['portal-fees', 'portal-reminders', 'portal-push', 'portal-pickup', 'portal-idcard', 'portal-life']],
   ['School and messages', ['portal-notices', 'portal-calendar', 'portal-ptm', 'portal-events', 'portal-consents', 'portal-messages', 'portal-leave', 'portal-profile']],
 ];
+// Batch 21: "Set up your school". These owner modules move into one Settings page with a menu on the left (like the tuition and
+// coaching Settings). They are the same screens, moved, not copies; the "Settings and data" group is gone from the module tabs.
+// [key, menu label] for a moved module; [key, label, 'link'] opens somewhere else (the module stays where it is).
+const SETUP_ITEMS = [
+  ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
+  ['setup-curriculum', 'Curriculum templates'], ['setup-admission', 'Admission preferences'], ['grading', 'Pass marks and grades'], ['setup-receipt', 'Fee settings and receipts'],
+  ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['principal-access', 'Principal access'],
+  ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security', 'link'], ['plan-section', 'Plan and billing', 'link'],
+];
+const SETUP_KEYS = new Set(SETUP_ITEMS.filter((x) => !x[2]).map((x) => x[0]));
 const REST_NAME = 'More';
 const FAV_NAME = '★ Favourites';
 const COLLAPSE_KEY = 'aziz-collapsed-groups';
@@ -99,6 +109,7 @@ function prepare(dash, label) {
   document.addEventListener('aziz-prefs', () => { showPin(); lastSig = ''; schedule(); });
   const first = dash.querySelector(':scope > .mod');
   (first ?? dash).before(bar, launcher);
+  const hub = dash === owner ? setupHub(dash, launcher, (section) => open(section), keyOf, (s) => titleOf(s)) : null;
   const search = launcher.querySelector('input');
   const tiles = launcher.querySelector('.cats');
   const catList = dash === owner ? OWNER_CATS : dash === teacher ? TEACHER_CATS : dash === portal ? PORTAL_CATS : null;
@@ -122,6 +133,7 @@ function prepare(dash, label) {
     if (!key) { if (dash.dataset.open) close(true); return; }
     const target = [...dash.querySelectorAll(':scope > .mod')].find((m) => !m.hidden && keyOf(m) === key);
     if (target) open(target, true);
+    else if (hub && hub.has(key)) hub.show(key, true);
   });
   const open = (section, fromHash) => {
     if (section.hasAttribute('data-plan-lock')) { wanted = ''; lockNotice(section, dash); return; } // Batch 7: not in the school's plan
@@ -152,6 +164,7 @@ function prepare(dash, label) {
     if (wanted && !dash.dataset.open) {
       const target = modules.find((m) => keyOf(m) === wanted);
       if (target) { wanted = ''; open(target, true); return; }
+      if (hub && hub.has(wanted)) { const k = wanted; wanted = ''; hub.show(k, true); return; }
     }
     const savedTab = readCollapsed()[dash.id] || 'All';
     const sig = modules.map((m) => keyOf(m) + titleOf(m) + (m.getAttribute('data-plan-lock') || '')).join('|') + '#' + words + '#' + savedTab + '#' + (tiles.children.length ? 1 : 0) + '#' + favs().join(',');
@@ -176,7 +189,7 @@ function prepare(dash, label) {
     const lockRank = (s) => { const t = s.getAttribute('data-plan-lock'); return t ? 1 + Math.max(0, ['light', 'starter', 'elite', 'growth'].indexOf(t)) : 0; };
     const az = (a, b) => lockRank(a) - lockRank(b) || titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
     const openCount = (list) => { const n = list.filter((x) => !x.hasAttribute('data-plan-lock')).length; return n === list.length ? String(n) : n + '/' + list.length; };
-    const shown = modules.filter((section) => !words || titleOf(section).toLowerCase().includes(words)).sort(az);
+    const shown = modules.filter((section) => !section.hasAttribute('data-notile') && (!words || titleOf(section).toLowerCase().includes(words))).sort(az);
     if (!catList || modules.length <= 8) {
       const grid = document.createElement('div'); grid.className = 'tiles';
       for (const section of shown) grid.append(makeTile(section));
@@ -215,6 +228,9 @@ function prepare(dash, label) {
       for (const section of list) grid.append(makeTile(section));
       if (grid.children.length) tiles.append(grid);
     }
+    if (hub && words) { const found = hub.matches(words); if (found.length) { const head = document.createElement('p'); head.className = 'su-found'; head.textContent = 'In Set up your school'; const grid = document.createElement('div'); grid.className = 'tiles';
+      for (const [key, label] of found) { const tile = document.createElement('button'); tile.type = 'button'; tile.className = 'tile'; const ic = document.createElement('span'); ic.className = 'ti'; ic.textContent = '⚙️'; const nm = document.createElement('span'); nm.className = 'tt'; nm.textContent = label; tile.append(ic, nm); tile.addEventListener('click', () => hub.show(key)); grid.append(tile); }
+      tiles.append(head, grid); } }
     if (!tiles.children.length) { const none = document.createElement('p'); none.textContent = words ? 'No module matches.' : 'Loading your modules.'; none.style.color = 'var(--mut)'; tiles.append(none); }
     refreshShell();
   };
@@ -225,7 +241,71 @@ function prepare(dash, label) {
   search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { try { sessionStorage.setItem(SEARCH_KEY, search.value); } catch { /* ignore */ } rebuild(); }, 120); });
   new MutationObserver(schedule).observe(dash, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
   schedule();
-  dash.addEventListener('ui-open', (e) => { const target = dash.querySelector(':scope > #' + e.detail); if (target) open(target); });
+  dash.addEventListener('ui-open', (e) => { const target = dash.querySelector(':scope > #' + e.detail); if (target) open(target); else if (hub && hub.has(e.detail)) hub.show(e.detail); });
+}
+
+// Batch 21: the Settings page. Each menu item shows one moved module on the right; the module gets its usual "mod-open" event.
+function setupHub(dash, launcher, openModule, keyOf, titleOf) {
+  const section = document.createElement('section'); section.id = 'school-setup'; section.className = 'mod su-hub'; section.setAttribute('data-notile', '');
+  section.innerHTML = '<h3>Set up your school</h3><p class="su-lead">Everything about how your school is set up, in one place. Choose a part from the menu.</p><div class="su-wrap"><nav class="su-nav" aria-label="Set up your school"></nav><div class="su-pane"></div></div>';
+  const nav = section.querySelector('.su-nav'); const pane = section.querySelector('.su-pane');
+  // New parts (filled by school-setup.mjs once the school is known; hidden until then).
+  for (const [id, title] of [['setup-curriculum', 'Curriculum templates'], ['setup-admission', 'Admission preferences'], ['setup-receipt', 'Fee settings and receipts']]) {
+    const s = document.createElement('section'); s.id = id; s.className = 'mod'; s.hidden = true; const h = document.createElement('h3'); h.textContent = title; const box = document.createElement('div'); box.className = 'su-box'; s.append(h, box); pane.append(s);
+  }
+  const moved = new Map();
+  const find = (key) => [...dash.querySelectorAll(':scope > section')].find((m) => keyOf(m) === key) || pane.querySelector(':scope > #' + CSS.escape(key));
+  for (const [key, , kind] of SETUP_ITEMS) { if (kind) continue; const m = find(key); if (m) { m.classList.add('mod'); pane.append(m); moved.set(key, m); } }
+  dash.append(section);
+  // The button above "Search modules".
+  const cta = document.createElement('button'); cta.type = 'button'; cta.className = 'su-cta'; cta.innerHTML = '<span class="su-ico" aria-hidden="true">⚙️</span><span><b>Set up your school</b><small>Profile, classes, curriculum, admissions, fees and receipts, branding, data</small></span><span aria-hidden="true">›</span>';
+  const head = launcher.querySelector('.launch-head'); head.querySelector('h3').after(cta);
+  let current = '';
+  const usable = (m) => m && !m.hasAttribute('data-off');
+  const visible = () => SETUP_ITEMS.filter(([key, , kind]) => kind || (moved.get(key) && !moved.get(key).hidden && usable(moved.get(key))));
+  const draw = () => {
+    nav.replaceChildren(...visible().map(([key, label, kind]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label + (kind ? ' ↗' : ''); b.dataset.key = key;
+      const lock = moved.get(key) && moved.get(key).getAttribute('data-plan-lock'); if (lock) b.textContent += ' 🔒';
+      if (key === current) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => show(key)); return b; }));
+  };
+  const select = (key) => {
+    const m = moved.get(key); if (!m) return;
+    if (m.hasAttribute('data-plan-lock')) { lockNotice(m, dash); return; }
+    current = key; for (const x of moved.values()) x.classList.toggle('su-on', x === m);
+    draw(); m.dispatchEvent(new CustomEvent('mod-open', { bubbles: true }));
+    if (matchMedia('(max-width: 760px)').matches) pane.scrollIntoView({ block: 'start' });
+  };
+  function show(key, fromHash) {
+    const item = SETUP_ITEMS.find((x) => x[0] === key); if (!item) return;
+    if (item[2]) { if (key === 'account') location.href = '/account'; else document.dispatchEvent(new CustomEvent('aziz-open-plan')); return; }
+    if (!dash.querySelector(':scope > #school-setup.mod-open')) openModule(section);
+    if (!fromHash && hashKey() !== key) history.replaceState(null, '', '#m=' + encodeURIComponent(key));
+    select(key);
+  }
+  section.addEventListener('mod-open', (e) => { if (e.target !== section) return; const first = visible().find((x) => !x[2]); const k = moved.has(hashKey()) ? hashKey() : current && moved.get(current) && !moved.get(current).hidden ? current : first && first[0]; if (k) select(k); else draw(); });
+  cta.addEventListener('click', () => openModule(section));
+  document.addEventListener('aziz-open-setup', (e) => show(e.detail || 'checklist'));
+  new MutationObserver(() => { draw(); cta.hidden = !visible().some((x) => !x[2]); }).observe(pane, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
+  draw(); cta.hidden = !visible().some((x) => !x[2]);
+  return {
+    has: (key) => moved.has(key),
+    show,
+    matches: (words) => visible().filter(([key, label]) => label.toLowerCase().includes(words) || (moved.get(key) && titleOf(moved.get(key)).toLowerCase().includes(words))),
+  };
+}
+if (!document.getElementById('su-style')) {
+  const st = document.createElement('style'); st.id = 'su-style';
+  st.textContent = '.su-cta{order:2;flex:1 1 100%;display:flex;align-items:center;gap:14px;width:100%;padding:14px 18px;border:1px solid rgba(201,162,74,.55);border-radius:18px;background:linear-gradient(135deg,rgba(201,162,74,.20),rgba(201,162,74,.05));color:var(--ink);text-align:left;cursor:pointer}'
+    + '.su-cta:hover{border-color:var(--gold);transform:translateY(-1px)}.su-cta b{display:block;font:600 1.3rem "Cormorant Garamond",serif;color:var(--gold2)}.su-cta small{display:block;color:var(--mut);font-size:.85rem;margin-top:2px}.su-cta>span:last-child{margin-left:auto;font-size:1.6rem;color:var(--gold2)}'
+    + '.su-ico{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;font-size:1.4rem;background:linear-gradient(145deg,rgba(201,162,74,.32),rgba(201,162,74,.05));border:1px solid var(--line)}'
+    + '.launch-head input{order:3}.su-found{margin:18px 0 8px;color:var(--mut)}'
+    + '.su-lead{color:var(--mut);margin-top:-.3em}.su-wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}'
+    + '.su-nav{position:sticky;top:150px;display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:18px;background:rgba(8,13,28,.55)}'
+    + '.su-nav button{width:100%;text-align:left;padding:10px 14px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font-size:.95rem}'
+    + '.su-nav button:hover{color:var(--ink);border-color:var(--line)}.su-nav button[aria-current]{background:linear-gradient(135deg,rgba(216,180,95,.22),rgba(216,180,95,.08));color:var(--gold2);border-color:var(--gold)}'
+    + '.su-pane>.mod{display:none;margin:0;padding:0;border:0;background:none;box-shadow:none;animation:none}.su-pane>.mod::before{display:none}.su-pane>.mod.su-on:not([hidden]){display:block}'
+    + '@media(max-width:760px){.su-wrap{grid-template-columns:1fr}.su-nav{position:static;flex-direction:row;flex-wrap:wrap}.su-nav button{width:auto;flex:1 1 calc(50% - 6px)}}';
+  document.head.append(st);
 }
 
 // Batch 7: a module outside the school's plan. The owner gets a button to the plan board; everyone else is told who can upgrade.

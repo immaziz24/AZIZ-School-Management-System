@@ -1,9 +1,9 @@
-// Fees & Finance for a coaching centre (owner only): Overview, Class-wise Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
+// Fees & Finance for a coaching centre or a tuition teacher (owner only): Overview, Class-wise Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
 // Every number comes from the server (coachingFeesByClass, coachingStudentLedger, tuitionPayments, tuitionReport). This file only draws screens.
 import { pdfFromJpegs } from './coaching-ui.mjs?v=tc-17';
 import { accountsTab } from './accounts-ui.mjs?v=ac-1';
 import { insightTab } from './insight-ui.mjs?v=in-1';
-import { controlsTab, reportCentre, refundsPanel, refundForm, accessCard, openReminder } from './controls-ui.mjs?v=ct-1';
+import { controlsTab, reportCentre, refundsPanel, refundForm, accessCard, openReminder } from './controls-ui.mjs?v=ct-2';
 import { xlsxBlob } from './reports-ui.mjs?v=rp-1';
 
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -83,10 +83,12 @@ function printCanvas(cv) {
 }
 
 export function mountFees({ inst, call, h, body, go, section }) {
-  const tenantId = inst.tenantId; const profile = inst.profile || {}; const centre = inst.name || profile.centreName || 'our coaching centre';
+  const tenantId = inst.tenantId; const profile = inst.profile || {}; const centre = inst.name || profile.centreName || (inst.type === 'tuition' ? 'our tuition' : 'our coaching centre');
   if (S.tenant !== tenantId) { S.tenant = tenantId; S.data = null; S.ledger = ''; S.cls = ''; S.tab = 'Overview'; }
   // Salaries and day-to-day expenses live in their own sidebar section (Expenses); everything else stays in Fees & Finance.
-  const EXP_TABS = ['Salaries', 'Expenses']; const tabs = section === 'Expenses' ? EXP_TABS : TABS.filter((t) => !EXP_TABS.includes(t));
+  // A tuition teacher has no Expenses section and no staff: Expenses stays inside Fees & Finance and Salaries is left out.
+  const tuition = inst.type === 'tuition';
+  const EXP_TABS = ['Salaries', 'Expenses']; const tabs = tuition ? TABS.filter((t) => t !== 'Salaries') : section === 'Expenses' ? EXP_TABS : TABS.filter((t) => !EXP_TABS.includes(t));
   if (!tabs.includes(S.tab)) { S.tab = tabs[0]; S.ledger = ''; }
   if (section === 'Expenses') S.ledger = '';
   const api = (name, data) => call(name, { tenantId, ...(data || {}) });
@@ -327,7 +329,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
       h('button', { type: 'button', onclick: () => feeForm(out, null, classes) }, 'Add exam or other fee for a class')));
     put(out, f, accessCard(kit));
   }
-  const kit = { load, pill, kindLabel, centre, profile, pdfFromJpegs, tenantId, api, h, put, field, inp, sel, card, table, say, failText, money, rupees, dmy, monthLabel, newKey, METHODS, methodName, today, dl, csv, run, S, bar, monthBar, ist, safe, blobOf, saveBlob, receiptPdf, printCanvas, loadImage, SERIF, SANS, shiftMonth, compareRows };
+  const kit = { tuition, load, pill, kindLabel, centre, profile, pdfFromJpegs, tenantId, api, h, put, field, inp, sel, card, table, say, failText, money, rupees, dmy, monthLabel, newKey, METHODS, methodName, today, dl, csv, run, S, bar, monthBar, ist, safe, blobOf, saveBlob, receiptPdf, printCanvas, loadImage, SERIF, SANS, shiftMonth, compareRows };
   draw();
   return true;
 }

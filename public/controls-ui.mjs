@@ -71,7 +71,8 @@ function parts(kit, out) {
   }
 
   // ---------- Reports: premium PDF and Excel ----------
-  const REPORTS = [['month', 'Monthly financial statement'], ['year', 'Yearly financial summary (April to March)'], ['day', 'Daily cash register'], ['classes', 'Class-wise fee collection'], ['owing', 'Outstanding fees'], ['expenses', 'Expense report'], ['income', 'Other income report'], ['salary', 'Teacher salary report']];
+  const REPORTS_ALL = [['month', 'Monthly financial statement'], ['year', 'Yearly financial summary (April to March)'], ['day', 'Daily cash register'], ['classes', 'Class-wise fee collection'], ['owing', 'Outstanding fees'], ['expenses', 'Expense report'], ['income', 'Other income report'], ['salary', 'Teacher salary report']];
+  const REPORTS = kit.tuition ? REPORTS_ALL.filter((r) => r[0] !== 'salary') : REPORTS_ALL;
   async function logoOf() { try { return (await api('institutionLogoGet', {})).dataUrl || ''; } catch { return ''; } }
   // Each report becomes one description: PDF tables show text, Excel sheets get real numbers. A money column is { m: true }.
   const T = (title, cols, items, total) => { const fmt = (x, c) => (c.m ? money(c.v(x)) : String(c.v(x) ?? '')); const tbl = { title, head: cols.map((c) => c.h), align: cols.map((c) => (c.m || c.n ? 'r' : 'l')), rows: items.map((x) => cols.map((c) => fmt(x, c))), total: !!total };
