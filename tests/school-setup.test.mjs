@@ -113,7 +113,7 @@ test('SU-08 school Fees & Finance uses the coaching tabs; extras sit under More;
 test('SU-09 "Set up your school": button above the search, moved modules, no Settings and data group', () => {
   const ui = rd('public/ui.mjs');
   assert.doesNotMatch(ui, /\['Settings and data'/);
-  assert.match(ui, /head\.querySelector\('h3'\)\.after\(cta\)/); assert.match(ui, /\.launch-head input\{order:3\}/);
+  assert.match(ui, /head\.querySelector\('h3'\)\.after\(cta, brk\)/); assert.match(ui, /\.launch-head input\{order:3\}/);
   for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
   assert.match(ui, /hub && hub\.has\(wanted\)/); assert.match(ui, /data-notile/);
   assert.match(rd('.htaccess'), /school-setup\\\.mjs/);
