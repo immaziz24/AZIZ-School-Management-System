@@ -17,9 +17,14 @@ test('people: plan tier rules and wiring', async () => {
   assert.equal(filterPeople(items, 'asha').length, 1); assert.equal(filterPeople(items, 'b2').length, 1); assert.equal(filterPeople(items, '', (x) => x.status === 'active').length, 1);
   assert.deepEqual(splitStaff([{ role: 'teacher' }, { role: 'principal' }, { role: 'owner' }]).teachers.length, 1);
   assert.match(rd('functions/index.js'), /exports\.schoolPeople = onCall/);
-  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-1/);
+  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-2/);
   assert.match(rd('.htaccess'), /people-hub\\\.mjs/);
-  assert.match(rd('public/index.html'), /<h3 id="profile360-title">People and profiles<\/h3>/);
+  const html = rd('public/index.html'); assert.match(html, /<h3 id="profile360-title">Student profiles<\/h3>/);
+  for (const id of ['people-teachers', 'people-staff', 'people-parents']) assert.ok(html.includes('<section id="' + id + '"'), id);
+  const ui = rd('public/ui.mjs'); assert.match(ui, /\['People', \['profile360', 'people-teachers', 'people-staff', 'people-parents'\]\]/);
+  assert.doesNotMatch(ui.split("['Students and admissions'")[1].split(']]')[0], /profile360/, 'Students and admissions holds no people profiles');
+  const { PEOPLE_TILES } = await import('../public/people-hub.mjs'); assert.deepEqual(PEOPLE_TILES.map((t) => t[1]), ['students', 'teachers', 'staff', 'parents']);
+  const pm = await import('../public/plan-modules.mjs'); assert.deepEqual(pm.RANK.map((x) => pm.ownerCount(x)), [29, 36, 82, 113], 'plan module counts unchanged');
   assert.doesNotMatch(rd('public/people-hub.mjs'), /innerHTML/);
 });
 
