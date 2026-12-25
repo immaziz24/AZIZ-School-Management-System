@@ -56,6 +56,19 @@ function makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, new
   }
   // Search by name, mobile or email. Candidates are every teacher AZIZ ID (auidOwners), with the name, email and mobile from the
   // teacher profile and the sign-in account. Names missing from both come from the preview (tuition owners without a profile).
+  async function centreMobiles(uid) {
+    const out = [];
+    try {
+      const mem = await db.collection('memberships').where('uid', '==', uid).limit(10).get();
+      for (const m of mem.docs) {
+        const x = m.data(); if (x.status !== 'active' || x.role !== 'owner' || typeof x.tenantId !== 'string') continue;
+        const [inst, studio] = await db.getAll(db.doc('institutions/' + x.tenantId), db.doc('institutions/' + x.tenantId + '/config/studio'));
+        const pr = inst.exists ? (inst.data().profile || {}) : {}; const pro = studio.exists ? ((studio.data() || {}).pro || {}) : {};
+        for (const v of [pr.mobile, pr.whatsapp, pro.mobile, pro.whatsapp]) { const t = tenOf(v); if (t) out.push(t); }
+      }
+    } catch { /* not a centre owner */ }
+    return out;
+  }
   async function search(q) {
     const owners = await db.collection('auidOwners').where('type', '==', 'teacher').limit(5000).get();
     const cands = owners.docs.map((d) => d.data()).filter((x) => typeof x.uid === 'string' && typeof x.auid === 'string');
@@ -72,7 +85,11 @@ function makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, new
       if (p.status && p.status !== 'active') continue;
       let ok = false;
       if (q.kind === 'email') ok = [p.email, u.email].some((e) => String(e || '').toLowerCase() === q.value);
-      else if (q.kind === 'mobile') ok = [p.mobile, u.phoneNumber].some((m) => tenOf(m) === q.value);
+      else if (q.kind === 'mobile') {
+        ok = [p.mobile, u.phoneNumber].some((m) => tenOf(m) === q.value);
+        // A tuition or coaching owner's number is kept in their centre profile (Settings > Centre Profile), not on the account.
+        if (!ok && previews < 300) { previews++; ok = (await centreMobiles(c.uid)).includes(q.value); }
+      }
       else {
         let name = String(p.fullName || u.displayName || '').toLowerCase();
         if (!name && previews < 300) { previews++; try { const pv = await lookupPreview(c.auid); name = String((pv && pv.fullName) || '').toLowerCase(); if (pv) c.preview = pv; } catch { /* skip */ } }

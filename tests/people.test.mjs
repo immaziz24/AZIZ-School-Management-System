@@ -94,8 +94,9 @@ test('teacher search: by name, mobile or email as well as the AZIZ ID; ID-only t
   const profiles = { u1: { fullName: 'Munna Aziz', mobile: '98765 43210', email: 'munna@x.in' }, u2: { fullName: 'Munni Das', visibility: { findable: false } } };
   const logs = [];
   const doc = (path) => ({ path, id: path.split('/').pop(), get: async () => ({ exists: false, data: () => ({}) }), set: async (v) => { if (path.startsWith('teacherLookups/')) logs.push(v); } });
-  const db = { doc, collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs: owners.map((o) => ({ data: () => o })) }) }) }) }),
-    getAll: async (...refs) => refs.map((r) => ({ id: r.id, exists: !!profiles[r.id], data: () => profiles[r.id] })) };
+  const centre = { 'institutions/ins-9': { profile: { mobile: '' } }, 'institutions/ins-9/config/studio': { pro: { mobile: '91264 30090' } } };
+  const db = { doc, collection: (name) => ({ where: (f, op, v) => ({ limit: () => ({ get: async () => ({ docs: name === 'memberships' ? (v === 'u3' ? [{ data: () => ({ uid: 'u3', role: 'owner', status: 'active', tenantId: 'ins-9' }) }] : []) : owners.map((o) => ({ data: () => o })) }) }) }) }),
+    getAll: async (...refs) => refs.map((r) => (centre[r.path] ? { id: r.id, exists: true, data: () => centre[r.path] } : { id: r.id, exists: !!profiles[r.id], data: () => profiles[r.id] })) };
   const previews = { TCHAAAAAAAA1: { auid: 'TCHAAAAAAAA1', fullName: 'Munna Aziz' }, TCHBBBBBBBB2: { auid: 'TCHBBBBBBBB2', fullName: 'Munni Das' }, TCHCCCCCCCC3: { auid: 'TCHCCCCCCCC3', fullName: 'Munna Khan' } };
   class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
   const api = ts.makeTeacherSearchApi({ db, gate: { takeRate: async () => ({ ok: true }) }, requireMember: async () => ({ uid: 'own', tenantId: 'ins-1' }), HttpsError, logger: { warn() {} }, newEventId: (p) => p + Math.random(),
@@ -104,6 +105,7 @@ test('teacher search: by name, mobile or email as well as the AZIZ ID; ID-only t
   const byName = await q('munna'); assert.deepEqual(byName.results.map((x) => x.auid), ['TCHAAAAAAAA1', 'TCHCCCCCCCC3'], 'name finds both Munnas, the tuition owner too');
   assert.equal((await q('munni')).results.length, 0, 'a teacher who chose ID-only is not found by name');
   assert.equal((await q('9876543210')).preview.auid, 'TCHAAAAAAAA1'); assert.equal((await q('khan@x.in')).preview.auid, 'TCHCCCCCCCC3'); assert.equal((await q('+91 99999 00000')).preview.auid, 'TCHCCCCCCCC3');
+  assert.equal((await q('9126430090')).preview.auid, 'TCHCCCCCCCC3', 'mobile from the tuition Centre Profile');
   assert.ok(logs.every((l) => !('query' in l) && typeof l.kind === 'string'), 'the log keeps the kind of search, not what was typed');
   const card = rd('public/auid-card.mjs'); assert.match(card, /export function teacherCards/); assert.match(card, /getElementById\('people-teachers'\)/); assert.match(card, /find\(\{ schoolId, query \}\)/);
   assert.match(rd('public/coaching-ui.mjs'), /institutionTeacherLookup', \{ query: input\.value \}/);
