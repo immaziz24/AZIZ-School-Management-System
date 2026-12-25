@@ -7,7 +7,7 @@ import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-44-verify';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-32-res';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-33-own';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-11';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
@@ -171,6 +171,13 @@ function render(mode) {
   window.__azizAccount = { inst, go }; // read by the Account menu (session-guard.mjs)
   // AZIZ ID (AZIZ One): owners see it at the top of Settings, coaching teachers on their Dashboard.
   if (!mode && current === (isTeacher ? 'Dashboard' : 'Settings')) mountAuidCard({ inst, call, h, body });
+  // Batch 21r: a coaching teacher sees what this centre added about them. It is shown only here, never in their main teacher profile.
+  if (!mode && isTeacher && inst.type === 'coaching' && current === 'Dashboard') { const card = h('div', { class: 'card', style: 'margin:0 0 1rem;padding:1rem 1.2rem' }); body.append(card);
+    call('coachingMyTeacherDetails', { tenantId: inst.tenantId }).then((r) => { if (!r || !r.found) { card.remove(); return; }
+      const line = (k, v) => (v ? h('p', { style: 'margin:.25rem 0' }, h('span', { style: 'color:var(--mut)' }, k + ': '), v) : null);
+      card.replaceChildren(h('h3', { style: 'margin:0 0 .3rem' }, 'Your details at ' + (r.centre || 'this centre')), h('p', { style: 'color:var(--mut);margin:0 0 .6rem;font-size:.9rem' }, 'Added by ' + (r.centre || 'this centre') + '. Only you and this centre see these; they are not part of your main teacher profile.'),
+        line('Subjects here', (r.subjects || []).join(', ')), line('Classes here', (r.classes || []).join(', ')), line('Joined on', r.joiningDate), line('Notes', r.notes), ...(r.extra || []).map((x) => line(x.label, x.value)),
+        !(r.subjects || []).length && !(r.classes || []).length && !r.joiningDate && !r.notes && !(r.extra || []).length ? h('p', { style: 'color:var(--mut);margin:0' }, 'Nothing added yet.') : null); }).catch(() => card.remove()); }
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });

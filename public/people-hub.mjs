@@ -135,6 +135,19 @@ function tile(sec, tab, title, call, loadList) {
     shell(head, parts);
   }
 
+  function placeBox(uid, pn) {
+    const wrap = el('div', {}); const rows = el('div', {}); const msg = el('p', { class: 'ph-empty', role: 'status' });
+    const add = (it) => { const r = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:6px 0' },
+      el('input', { type: 'text', 'data-k': 'label', value: (it && it.label) || '', maxlength: '40', placeholder: 'Detail, for example Room', 'aria-label': 'Detail name', style: 'flex:1;min-width:140px' }),
+      el('input', { type: 'text', 'data-k': 'value', value: (it && it.value) || '', maxlength: '300', placeholder: 'What it says', 'aria-label': 'Detail value', style: 'flex:2;min-width:180px' }),
+      el('button', { type: 'button', style: 'width:auto', onclick: () => r.remove() }, 'Delete')); r.dataset.id = (it && it.id) || ''; rows.append(r); };
+    wrap.append(el('p', { class: 'ph-empty', style: 'text-align:left' }, (pn.ownProfile ? 'This teacher joined with an AZIZ ID: their name, photo, qualifications and contact details belong to them and only they can change them. ' : '') + 'Details added here stay with this school. Only this school and the person (when they open this school) see them; they never go to the teacher\'s main profile or to any other school or centre.'));
+    if (!pn.canEdit) { wrap.append(pn.extra.length ? kv(pn.extra.map((x) => [x.label, x.value])) : el('p', { class: 'ph-empty' }, 'Nothing added yet.')); return wrap; }
+    pn.extra.forEach(add); if (!pn.extra.length) add(null);
+    wrap.append(rows, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, el('button', { type: 'button', style: 'width:auto', onclick: () => add(null) }, '＋ Add a detail'),
+      el('button', { type: 'button', class: 'gold', style: 'width:auto', onclick: async () => { msg.textContent = 'Saving.'; try { const r = await call({ action: 'staffNotesSave', uid, extra: [...rows.children].map((x) => ({ id: x.dataset.id || undefined, label: x.querySelector('[data-k=label]').value, value: x.querySelector('[data-k=value]').value })) }); pn.extra = r.extra; msg.textContent = 'Saved.'; } catch (e) { msg.textContent = say(e); } } }, 'Save')), msg);
+    return wrap;
+  }
   async function person(uid) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
     let r; try { r = await call({ action: 'staff', uid }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← Back to the list')); return; }
@@ -154,6 +167,8 @@ function tile(sec, tab, title, call, loadList) {
       ['payroll', 'Payroll', () => (locked(p.payroll) ? lock(p.payroll) : table(['Month', 'Basic', 'Allowances', 'Deductions', 'Net pay', 'Paid on'], p.payroll.map((x) => [x.month, rs(x.basic), rs(x.allowances), rs(x.deductions), rs(x.net), dmy(x.paidOn)]), 'No salary records yet.'))],
       ['documents', 'Documents', () => (locked(p.documents) ? lock(p.documents) : table(['Document', 'Kind', 'Uploaded', 'Expires'], p.documents.map((d) => [d.title, d.kind, dmy(d.uploadedOn), dmy(d.expiryOn)]), 'No documents in the staff vault yet.'))],
       ['checkins', 'Check-ins', () => (locked(p.checkins) ? lock(p.checkins) : table(['Date', 'In or out', 'Status'], p.checkins.map((c) => [dmy(c.date), c.kind, c.status]), 'No check-ins yet.'))],
+      // Batch 21r: details this school adds about the person (add, change, delete). Only this school and the person, inside this school, see them.
+      ...(p.placeNotes ? [['added', 'Added by this school', () => placeBox(uid, p.placeNotes)]] : []),
     ];
     shell(head, parts);
   }
