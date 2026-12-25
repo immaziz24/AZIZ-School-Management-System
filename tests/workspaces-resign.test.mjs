@@ -49,3 +49,9 @@ run('WR-05 on the emulator: a teaching place carries Resign data, an open resign
   const d = w.workspaces.find((x) => x.key === 'coaching:' + D); assert.equal(d.teach.state, 'notice');
   assert.deepEqual(w.places, { usage: { schoolTeaching: 0, coaching: 2 }, limits: { schoolTeaching: 1, coaching: 3 } });
 });
+test('WR-06: invitation and resignation ids made by the live id maker (with a dash) are accepted', () => {
+  const live = (p) => p + '-' + Date.now().toString(36).toUpperCase() + 'A1B2C3'; // same shape as index.js newEventId
+  const inv = /INVITE_ID = (\/.+?\/);/.exec(rd('functions/teacherinvite.js'))[1]; const emp = /const ID = (\/.+?\/);/.exec(rd('functions/employment.js'))[1];
+  assert.ok(eval(inv).test(live('TI')), 'invitation id'); assert.ok(eval(emp).test(live('TS')), 'resignation id'); assert.ok(eval(emp).test(live('SD')), 'dispute id');
+  assert.ok(!eval(inv).test('TI-../x'), 'odd ids are still refused');
+});

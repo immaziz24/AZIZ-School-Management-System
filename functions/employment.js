@@ -6,7 +6,7 @@
 // Collections (Functions only): teacherEmploymentEvents/{TV..} (history), teacherAccess/{uid} (access marker with a counter that changes on every state change),
 // teacherSeparations/{TS..}, teacherSeparationLocks/{uid}_{scopeId} (one open request), separationDisputes/{SD..}, disputeLocks/{uid}_{scopeId} (one open dispute).
 const MS = require('./membership');
-const DAY = 86400000; const SCOPE_ID = /^[A-Za-z0-9_-]{1,60}$/; const ID = /^(TS|SD)[A-Za-z0-9]{4,40}$/;
+const DAY = 86400000; const SCOPE_ID = /^[A-Za-z0-9_-]{1,60}$/; const ID = /^(TS|SD)-?[A-Za-z0-9]{4,40}$/; // Batch 21m: real ids carry a dash
 const EMPLOYMENT = ['full-time', 'part-time', 'visiting', 'contract'];
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const list = (v, max, len, label) => { if (v === undefined) return { skip: true }; if (!Array.isArray(v) || v.length > max || !v.every((x) => typeof x === 'string')) return { error: label + ': give a list of at most ' + max + ' items.' }; return { value: [...new Set(v.map((x) => clean(x, len)).filter(Boolean))] }; };

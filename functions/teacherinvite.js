@@ -10,7 +10,7 @@ const DAY = 86400000; const EXPIRY_MS = 14 * DAY;
 const ROLES = ['teacher', 'head-teacher', 'coordinator'];
 const EMPLOYMENT = ['full-time', 'part-time', 'visiting', 'contract'];
 const ROLE_LABEL = { teacher: 'Teacher', 'head-teacher': 'Head teacher', coordinator: 'Coordinator' };
-const SCOPE_ID = /^[A-Za-z0-9_-]{1,60}$/; const INVITE_ID = /^TI[A-Za-z0-9]{4,40}$/;
+const SCOPE_ID = /^[A-Za-z0-9_-]{1,60}$/; const INVITE_ID = /^TI-?[A-Za-z0-9]{4,40}$/; // Batch 21m: real ids are "TI-" + letters (newEventId adds a dash)
 
 const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 function list(v, maxItems, maxLen, label) {
