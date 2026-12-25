@@ -86,7 +86,7 @@ test('class-wise summary: billed, collected, pending, earlier dues, status count
 });
 
 test('server: new functions exist, are owner-only coaching, use transactions and write the audit trail', () => {
-  for (const n of ['coachingChargeRelief', 'coachingChargeAdd', 'coachingFeesByClass', 'coachingStudentLedger']) assert.match(bodyOf(n), /requireCoaching\(request, data, \['owner'\]\)/, n);
+  for (const n of ['coachingChargeRelief', 'coachingChargeAdd', 'coachingFeesByClass', 'coachingStudentLedger']) assert.match(bodyOf(n), /require(?:Coaching|FinanceInst)\(request, data, \['owner'\]\)/, n);
   assert.match(bodyOf('coachingChargeRelief'), /runTransaction/); assert.match(bodyOf('coachingChargeRelief'), /audit\//); assert.match(bodyOf('coachingChargeAdd'), /idempotencyKey/);
   assert.match(bodyOf('tuitionPaymentRecord'), /allocatePayment\(charges, p\.amountPaise, target, true\)/); assert.match(bodyOf('tuitionPaymentRecord'), /advancePaise/);
   assert.match(bodyOf('tuitionPaymentReverse'), /advance-use/); assert.match(bodyOf('tuitionPaymentReverse'), /already been used|since been used/);

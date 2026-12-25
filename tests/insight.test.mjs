@@ -31,7 +31,7 @@ test('day book: each day split in and out, by payment method, newest data kept a
   assert.deepEqual([d.inPaise, d.outPaise, d.netPaise], [7000, 1500, 5500]); assert.deepEqual(d.methods.cash, { inPaise: 5000, outPaise: 1500 }); assert.equal(b.totals.netPaise, -3500);
 });
 test('server: owner-only, read-only, advance credit and reversed entries are not counted, long periods refused', () => {
-  for (const n of ['coachingFinanceSeries', 'coachingDayBook']) { const b = bodyOf(n); assert.match(b, /requireCoaching\(request, data, \['owner'\]\)/); assert.doesNotMatch(b, /\.(set|update|create|delete)\(/, n + ' must not write'); }
+  for (const n of ['coachingFinanceSeries', 'coachingDayBook']) { const b = bodyOf(n); assert.match(b, /require(?:Coaching|FinanceInst)\(request, data, \['owner'\]\)/); assert.doesNotMatch(b, /\.(set|update|create|delete)\(/, n + ' must not write'); }
   const all = src.slice(src.indexOf('async function financeParts'), src.indexOf('exports.institutionProfileSave'));
   assert.match(all, /status === 'posted'/); assert.match(all, /advance-use/); assert.match(bodyOf('coachingDayBook'), /93 \* 86400000/); assert.match(bodyOf('coachingFinanceSeries'), /cyclesBetween/);
 });

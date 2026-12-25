@@ -1,0 +1,122 @@
+// Batch 21: "Set up your school", tuition Fees & Finance and the school Fees & Finance in the coaching layout.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { checkTemplates, checkAdmission, nextAdmissionNo, makeSchoolSetup } = require('../functions/school-setup.js');
+const rd = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+
+test('SU-01 curriculum templates: names, subjects and limits are checked', () => {
+  assert.match(checkTemplates('x').error, /list/);
+  assert.match(checkTemplates([{ name: '', subjects: ['maths'] }]).error, /name/);
+  assert.match(checkTemplates([{ name: 'Primary', subjects: [] }]).error, /no subjects/);
+  assert.match(checkTemplates([{ name: 'Primary', subjects: ['maths'] }, { name: 'primary', subjects: ['english'] }]).error, /Two templates/);
+  assert.match(checkTemplates([{ name: 'Primary', subjects: ['Bad Id!'] }]).error, /unknown subject/);
+  const ok = checkTemplates([{ name: 'Primary (1 to 5)', subjects: ['maths', 'english', 'maths'] }, { name: 'Primary 1 to 5', subjects: ['evs'] }]);
+  assert.equal(ok.templates[0].subjects.length, 2, 'repeated subjects are kept once');
+  assert.notEqual(ok.templates[0].id, ok.templates[1].id, 'two templates never share an id');
+});
+
+test('SU-02 admission preferences: a hidden field cannot be required; prefix and digits are checked', () => {
+  const a = checkAdmission({ show: { dob: false }, required: { dob: true } });
+  assert.equal(a.ok, false); assert.ok(a.errors.dob);
+  const b = checkAdmission({ admissionPrefix: 'adm-2026-', numberDigits: 3, autoNumber: true, required: { guardianPhone: true } });
+  assert.equal(b.ok, true); assert.equal(b.clean.admissionPrefix, 'ADM-2026-'); assert.equal(b.clean.numberDigits, 3); assert.equal(b.clean.autoNumber, true); assert.equal(b.clean.required.guardianPhone, true);
+  assert.equal(checkAdmission({ autoNumber: true }).clean.autoNumber, false, 'automatic numbers need a prefix');
+  assert.equal(checkAdmission({ admissionPrefix: 'A B' }).ok, false);
+  assert.equal(checkAdmission({}).clean.show.photo, true, 'every field is shown until the owner hides it');
+});
+
+test('SU-03 the next admission number follows the highest number with the prefix', () => {
+  assert.equal(nextAdmissionNo('ADM-', ['ADM-0007', 'ADM-0012', 'X-99', 'ADM-12A'], 4), 'ADM-0013');
+  assert.equal(nextAdmissionNo('ADM-', [], 4), 'ADM-0001');
+  assert.equal(nextAdmissionNo('', ['1']), '');
+});
+
+// A small in-memory database for the server actions.
+function fakeDb(seed) {
+  const docs = new Map(Object.entries(seed));
+  const snap = (path) => ({ id: path.split('/').pop(), exists: docs.has(path), data: () => docs.get(path) });
+  const ref = (path) => ({ path, id: path.split('/').pop(), get: async () => snap(path), set: async (v) => { docs.set(path, v); } });
+  const col = (path) => {
+    const q = { _w: [], where(f, op, v) { this._w.push([f, op, v]); return this; }, limit() { return this; },
+      async get() { const out = [...docs.keys()].filter((k) => k.startsWith(path + '/') && k.split('/').length === path.split('/').length + 1).map(snap)
+        .filter((s) => this._w.every(([f, op, v]) => { const x = s.data()[f]; return op === '>=' ? x >= v : op === '<' ? x < v : x === v; })); return { docs: out, empty: !out.length }; } };
+    return { ...q, _w: [], add: async (v) => { docs.set(path + '/A' + docs.size, v); } };
+  };
+  return { docs, doc: ref, collection: col, getAll: async (...refs) => refs.map((r) => snap(r.path)), batch: () => { const ops = []; return { set: (r, v) => ops.push([r.path, v]), commit: async () => { ops.forEach(([p, v]) => docs.set(p, v)); } }; } };
+}
+class HttpsError extends Error { constructor(code, message, details) { super(message); this.code = code; this.details = details; } }
+const Timestamp = { now: () => 'now' };
+const setup = (db, owner = true) => makeSchoolSetup({ db, HttpsError, Timestamp, schoolIdPattern: /^[A-Za-z0-9_-]+$/, crypto: require('crypto'),
+  requireOwner: async (req) => { if (!owner) throw new HttpsError('permission-denied', 'Only the school owner can do this.'); return req.data.schoolId; },
+  checkReceiptSettings: (v) => ({ ok: true, errors: {}, clean: { displayName: v.displayName || '', prefix: v.prefix || '', verify: v.verify !== false } }), checkLogo: (d) => ({ dataUrl: d, mime: 'image/png', bytes: 10 }) });
+const base = () => ({ 'schools/S1/members/u1': { role: 'owner', active: true }, 'schools/S1/members/p1': { role: 'principal', active: true }, 'schools/S1/members/t1': { role: 'teacher', active: true },
+  'schools/S1/subjects/maths': { name: 'Maths' }, 'schools/S1/subjects/english': { name: 'English' }, 'schools/S1/classes/class-1': { name: 'Class 1', order: 1 }, 'schools/S1/classes/class-2': { name: 'Class 2', order: 2 },
+  'schools/S1/classSubjects/class-1_maths': { classId: 'class-1', subjectId: 'maths' }, 'schools/S1/students/A': { admissionNo: 'ADM-0004' }, 'schools/S1': { name: 'ABCD School' } });
+const req = (uid, action, extra) => ({ auth: { uid }, data: { schoolId: 'S1', action, ...(extra || {}) } });
+
+test('SU-04 a template is saved, then applied: only missing subjects are added and nothing is removed', async () => {
+  const db = fakeDb(base()); const su = setup(db);
+  const saved = await su.handle(req('u1', 'templatesSave', { templates: [{ name: 'Primary', subjects: ['maths', 'english'] }] }));
+  const r = await su.handle(req('u1', 'templateApply', { templateId: saved.templates[0].id, classIds: ['class-1', 'class-2'] }));
+  assert.equal(r.added, 3); assert.equal(r.already, 1);
+  assert.ok(db.docs.has('schools/S1/classSubjects/class-2_english')); assert.deepEqual(db.docs.get('schools/S1/classSubjects/class-1_maths'), { classId: 'class-1', subjectId: 'maths' });
+  await assert.rejects(su.handle(req('u1', 'templatesSave', { templates: [{ name: 'X', subjects: ['science'] }] })), /no longer exists/);
+  await assert.rejects(su.handle(req('u1', 'templateApply', { templateId: saved.templates[0].id, classIds: ['class-9'] })), /no longer exists/);
+});
+
+test('SU-05 who can read and who can save; the next admission number comes from the students', async () => {
+  const db = fakeDb(base());
+  await setup(db).handle(req('u1', 'admissionSave', { values: { admissionPrefix: 'ADM-', autoNumber: true, defaultClassId: 'class-2' } }));
+  const g = await setup(db).handle(req('p1', 'get'));
+  assert.equal(g.nextAdmissionNo, 'ADM-0005'); assert.equal(g.canWrite, false); assert.equal(g.admission.defaultClassId, 'class-2');
+  await assert.rejects(setup(db).handle(req('t1', 'get')), /school team/);
+  await assert.rejects(setup(db, false).handle(req('p1', 'admissionSave', { values: {} })), /owner/);
+  await assert.rejects(setup(db).handle(req('u1', 'admissionSave', { values: { defaultClassId: 'class-9' } })), /no longer exists/);
+  await assert.rejects(setup(db).handle(req('u1', 'nope')), /Unknown action/);
+});
+
+test('SU-06 receipt design: numbering and the QR code stay fixed; the finance receipt uses the design', async () => {
+  const db = fakeDb(base()); const su = setup(db);
+  await su.handle(req('u1', 'receiptSave', { values: { displayName: 'ABCD Public School', prefix: 'HACK', verify: false }, images: { sign: 'data:image/png;base64,AAAA' } }));
+  const v = db.docs.get('schools/S1/settings/receiptLook'); assert.equal(v.prefix, ''); assert.equal(v.verify, true); assert.ok(v.signId.startsWith('RA-'));
+  const look = await su.receiptLook('S1'); assert.equal(look.settings.displayName, 'ABCD Public School'); assert.equal(look.sign, 'data:image/png;base64,AAAA');
+  const g = await su.handle(req('p1', 'receiptGet')); assert.equal('prefix' in g.settings, false); assert.equal(g.defaults.displayName, 'ABCD School');
+  const fin = rd('functions/school-finance.js'); assert.match(fin, /deps\.receiptLook/); assert.match(fin, /sign: b\.sign/);
+  assert.match(rd('functions/index.js'), /exports\.schoolSetup = onCall/);
+});
+
+test('SU-07 tuition opens the coaching Fees & Finance (same screens, same server calls); Salaries stays coaching-only', () => {
+  const idx = rd('functions/index.js');
+  assert.match(idx, /async function requireFinanceInst[\s\S]{0,200}'coaching' && ctx\.inst\.type !== 'tuition'/);
+  for (const name of ['coachingFeesByClass', 'coachingStudentLedger', 'coachingExpenseAdd', 'coachingIncomeAdd', 'coachingDayBook', 'coachingFinanceSeries', 'coachingAuditList', 'coachingReminderMark', 'coachingRefund']) {
+    const at = idx.indexOf('exports.' + name + ' = '); assert.ok(at > 0, name); assert.match(idx.slice(at, at + 400), /requireFinanceInst\(/, name);
+  }
+  const at = idx.indexOf('exports.coachingSalaryPay = '); assert.match(idx.slice(at, at + 400), /requireCoaching\(/, 'paying a salary stays coaching-only');
+  const inst = rd('public/institution.mjs'); assert.match(inst, /inst\.type === 'tuition' && args\.section === 'Fees'/); assert.match(inst, /'Fees & Finance'/);
+  const fees = rd('public/fees-ui.mjs'); assert.match(fees, /tuition \? TABS\.filter\(\(t\) => t !== 'Salaries'\)/);
+  assert.match(rd('public/controls-ui.mjs'), /kit\.tuition \? REPORTS_ALL\.filter/);
+});
+
+test('SU-08 school Fees & Finance uses the coaching tabs; extras sit under More; nothing switches on by itself', () => {
+  const fc = rd('public/fin-centre.mjs');
+  const names = ['Overview', 'Class-wise Fees', 'Payments', 'Daily Register', 'Profit & Loss', 'Reminders', 'Reports', 'Audit History', 'Fee Settings'];
+  let last = -1; for (const n of names) { const i = fc.indexOf("'" + n + "']"); assert.ok(i > last, n); last = i; }
+  assert.match(fc, /const PRIMARY = 9;/); assert.match(fc, /function basicView\(\)/); assert.match(fc, /if \(!st\.enabled\) \{ basicView\(\); return; \}/);
+  assert.match(fc, /\.fc \.tab\[aria-selected=true\]\{background:linear-gradient\(135deg,rgba\(216,180,95,\.22\)/);
+  assert.match(fc, /Previous month/); assert.doesNotMatch(fc.slice(fc.indexOf('function basicView'), fc.indexOf('function introCard')), /call\('enable'\)/, 'the basic view never switches on');
+  assert.match(rd('public/index.html'), /<h3 id="fees-title">Fees &amp; Finance<\/h3>/);
+});
+
+test('SU-09 "Set up your school": button above the search, moved modules, no Settings and data group', () => {
+  const ui = rd('public/ui.mjs');
+  assert.doesNotMatch(ui, /\['Settings and data'/);
+  assert.match(ui, /head\.querySelector\('h3'\)\.after\(cta\)/); assert.match(ui, /\.launch-head input\{order:3\}/);
+  for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
+  assert.match(ui, /hub && hub\.has\(wanted\)/); assert.match(ui, /data-notile/);
+  assert.match(rd('.htaccess'), /school-setup\\\.mjs/);
+  assert.match(rd('public/sign-in.mjs'), /school-setup\.mjs\?v=su-1/);
+  const r = rd('public/receipt.mjs'); assert.match(r, /kit\.names \|\| \{ get: 'tuitionReceiptSettingsGet'/);
+});

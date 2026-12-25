@@ -6,10 +6,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordRe
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
-import { mountTuition } from './tuition-ui.mjs?v=tc-39-verify';
+import { mountTuition } from './tuition-ui.mjs?v=tc-40-verify';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-28-find';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
-import { mountFees } from './fees-ui.mjs?v=fx-8';
+import { mountFees } from './fees-ui.mjs?v=fx-9';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
@@ -152,7 +152,7 @@ function render(mode) {
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
   const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
   const layout = h('div', { class: 'layout' });
-  const label = (n) => (n === 'Fees' && inst.type === 'coaching' && !isTeacher ? 'Fees & Finance' : n);
+  const label = (n) => (n === 'Fees' && (inst.type === 'coaching' || inst.type === 'tuition') && !isTeacher ? 'Fees & Finance' : n);
   const side = h('nav', { class: 'side', id: 'side-nav', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, obs ? [icon(NAV_ICONS[n] || 'dashboard', 18), h('span', {}, label(n))] : label(n))));
   const body = h('main', {});
   const title = h('h1', {}, current === 'Dashboard' ? inst.name : label(current));
@@ -171,7 +171,7 @@ function render(mode) {
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });
-  const finance = inst.type === 'coaching' && !isTeacher && (args.section === 'Fees' || args.section === 'Expenses');
+  const finance = !isTeacher && ((inst.type === 'coaching' && (args.section === 'Fees' || args.section === 'Expenses')) || (inst.type === 'tuition' && args.section === 'Fees'));
   // The owner of a coaching centre sees AZIZ Intelligence on the Dashboard; the earlier dashboard stays below it, folded away.
   const intel = inst.type === 'coaching' && !isTeacher && args.section === 'Dashboard' && !mode;
   let handled;

@@ -28,7 +28,7 @@ test('audit actions include money events and refunds', () => {
 test('server: every money callable is owner only', () => {
   const names = [...src.matchAll(/^exports\.(coaching(?:Refund|RefundReverse|RefundList|AuditList|ReminderMark|Salary\w+|Expense\w+|Income\w+|Template\w+|Category\w+|Recurring\w+|FinanceSeries|DayBook|FeesByClass|StudentLedger|ChargeRelief|ChargeAdd))\s*=/gm)].map((m) => m[1]);
   assert.ok(names.length >= 25, 'found ' + names.length);
-  for (const n of names) assert.match(bodyOf(n), /requireCoaching\(request,[^)]*\['owner'\]\)/, n);
+  for (const n of names) assert.match(bodyOf(n), /require(?:Coaching|FinanceInst)\(request,[^)]*\['owner'\]\)/, n);
   for (const n of ['coachingRefund', 'coachingRefundReverse']) assert.match(bodyOf(n), /transaction|runTransaction/, n);
   assert.doesNotMatch(bodyOf('coachingRefundReverse'), /\.delete\(/);
 });

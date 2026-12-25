@@ -4,7 +4,7 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { buildPdf, buildXlsx, csvText } from './intelligence-export.mjs?v=iq-2';
-import { openReceipt } from './receipt.mjs?v=rx-2';
+import { openReceipt } from './receipt.mjs?v=rx-3';
 
 const fns = getFunctions(app, 'asia-south1');
 const api = (schoolId) => async (action, data) => (await httpsCallable(fns, 'schoolFinance', { timeout: 540000 })({ schoolId, action, ...(data || {}) })).data;
@@ -57,6 +57,13 @@ const CSS = `
 .fc .rows .row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr auto;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line);cursor:pointer}.fc .rows .row:hover{background:var(--navy2)}
 .fc .head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}.fc .chips{display:flex;gap:6px;flex-wrap:wrap}
 .fc .hd{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 1.4fr auto;gap:6px;align-items:end;padding:8px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+.fc .tabs{border-bottom:0;gap:.45rem;padding:.2rem 0 .8rem}.fc .tab{white-space:nowrap;padding:.5rem 1rem;background:rgba(20,29,45,.9);border:1px solid rgba(216,180,95,.22);color:#94A3B8;font-size:.95em;transition:background .15s,color .15s,border-color .15s}
+.fc .tab:hover{color:#F5F0E6;border-color:rgba(216,180,95,.5)}.fc .tab[aria-selected=true]{background:linear-gradient(135deg,rgba(216,180,95,.22),rgba(216,180,95,.08));color:#EACB80;border-color:#D8B45F;font-weight:500}
+.fc .tabmore{border-radius:99px;padding:.5rem 1rem}.fc .kpis{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem}
+.fc .kpi{background:linear-gradient(160deg,#18233A,#111A2B);border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.1rem;transition:transform .15s,border-color .15s}.fc .kpi:hover{transform:translateY(-2px);border-color:rgba(216,180,95,.45)}
+.fc .kpi .n{font-size:.82rem}.fc .kpi .v{font-size:1.55rem;line-height:1.25;margin:.15rem 0}.fc .kpi .s{font-size:.78rem}.fc .kpi.good .v{color:#34D399}.fc .kpi.warn .v{color:#FBBF24}.fc .kpi.bad .v{color:#F87171}.fc .kpi.info .v{color:#60A5FA}
+.fc .card{background:#141D2D;border-color:rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.2rem}.fc .mbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}.fc .mbar b{font-size:1.15rem;color:#EACB80;min-width:9.5em;text-align:center}
+.fc .mbar button{border-radius:99px;min-width:38px}.fc .fc-old h4{color:#EACB80}.fc .fc-old form p{margin:.5rem 0}.fc .sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 .8rem}
 @media (max-width:900px){.fc .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fc .grid2{grid-template-columns:1fr}.fc .hd{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){.fc .rows .row{grid-template-columns:1fr 1fr}.fc .rows .row .hide-s{display:none}.fc .kpi .v{font-size:1.1em}}
 `;
@@ -153,21 +160,43 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   root.append(h('p', { class: 'mut' }, 'Loading the Financial Centre.'));
   try { st = await call('status'); } catch (e) { root.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: () => mountFinOwner(box, { schoolId, schoolName, onEnabledChange }) }, 'Retry')); return; }
   if (onEnabledChange) onEnabledChange(st.enabled);
-  if (!st.enabled) { root.replaceChildren(introCard()); return; }
-  const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '' };
-  const tabs = [['overview', 'Overview'], ['collections', 'Collections'], ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['classes', 'Classes'], ['income', 'Income & expenses'], ['approvals', 'Approvals'],
-    ['discounts', 'Discounts'], ['reminders', 'Reminders'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['reports', 'Reports'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway'], ['control', 'Audit & control'], ['structures', 'Fee structures'], ['settings', 'Settings']];
-  const PRIMARY = 8;
+  if (!st.enabled) { basicView(); return; }
+  const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '', month: '' };
+  // Batch 21: the same tabs, in the same order, as Fees & Finance of a coaching centre. School-only parts sit under More.
+  const tabs = [['overview', 'Overview'], ['classes', 'Class-wise Fees'], ['collections', 'Payments'], ['daybook', 'Daily Register'], ['income', 'Profit & Loss'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['control', 'Audit History'], ['feesettings', 'Fee Settings'],
+    ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['approvals', 'Approvals'], ['discounts', 'Discounts'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway']];
+  const PRIMARY = 9;
   let current = 'overview'; const view = h('div', {});
   const tabBtn = ([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), 'data-tab': k, onclick: () => go(k) }, label);
   const moreRow = h('div', { class: 'tabs', role: 'tablist', hidden: true, style: 'margin-top:-4px' }, tabs.slice(PRIMARY).map(tabBtn));
   const moreBtn = h('button', { class: 'tabmore b', type: 'button', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
   const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
-  root.replaceChildren(h('div', { class: 'head' }, h('h4', {}, 'Financial Centre'), h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
-  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview, collections, transactions, outstanding, students, classes, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings })[k](extra); }
+  root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
+  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview, collections, transactions, outstanding, students, classes, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
+
+  // Batch 21: before the Financial Centre is switched on, Fees & Finance still uses the coaching tab layout. The existing fee screens
+  // (fee amounts, record a payment, student balance, online payments) are moved into the tabs as they are; the switch-on stays the owner's choice.
+  function basicView() {
+    const parts = [['overview', 'Overview', () => introCard()], ['amounts', 'Class-wise Fees', 'fee-old-structures'], ['payment', 'Payments', 'fee-old-payment'], ['balance', 'Student balance', 'fee-old-balance'],
+      ...(st.canWrite ? [['online', 'Online payments', 'fee-online-settings'], ['feesettings', 'Fee Settings', null]] : [])];
+    const panes = new Map(); const bview = h('div', {});
+    for (const [k, , src] of parts) {
+      let pane;
+      if (typeof src === 'function') pane = h('div', {}, src());
+      else if (src) { const el = document.getElementById(src); pane = h('div', { class: 'card fc-old' }); if (el) pane.append(el); }
+      else pane = h('div', { class: 'card' }, h('h5', {}, 'Fee Settings'), h('p', { class: 'mut' }, 'Set the amount for each class in Class-wise Fees. The logo, signature, seal and wording of receipts are set in Set up your school.'),
+        h('button', { class: 'b p', type: 'button', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-setup', { detail: 'setup-receipt' })) }, 'Open the receipt design'));
+      pane.hidden = true; panes.set(k, pane); bview.append(pane);
+    }
+    const bar = h('div', { class: 'tabs', role: 'tablist' }, parts.map(([k, l]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': 'false', onclick: () => pick(k) }, l)));
+    function pick(k) { bar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); for (const [key, p] of panes) p.hidden = key !== k; }
+    const note = document.getElementById('fee-old-note'); if (note) note.hidden = true;
+    root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office' : 'Principal')), bar, bview, msg);
+    pick(st.canWrite ? 'amounts' : 'payment');
+  }
 
   function introCard() {
     const out = h('div', {}); const pmsg = h('p', { class: 'msg', role: 'status' });
@@ -197,6 +226,24 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     return card;
   }
 
+  // ---------- Daily Register and Fee Settings (Batch 21, coaching layout) ----------
+  const shiftDay = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  let regDay = '';
+  async function daybook() {
+    regDay = regDay || st.today;
+    const nav = h('div', { class: 'mbar' }, h('button', { class: 'b', type: 'button', 'aria-label': 'Previous day', onclick: () => { regDay = shiftDay(regDay, -1); daybook(); } }, '\u2039'), h('b', {}, new Date(regDay + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })),
+      h('button', { class: 'b', type: 'button', 'aria-label': 'Next day', disabled: regDay >= st.today, onclick: () => { regDay = shiftDay(regDay, 1); daybook(); } }, '\u203a'), regDay !== st.today ? h('button', { class: 'b', type: 'button', onclick: () => { regDay = st.today; daybook(); } }, 'Today') : null,
+      h('span', { class: 'mut' }, 'Every receipt and refund of the day, with totals by method.'));
+    await transactions({ from: regDay, to: regDay }); view.prepend(nav);
+  }
+  async function feesettings(which) {
+    const part = typeof which === 'string' ? which : 'structures';
+    const sub = h('div', { class: 'sub', role: 'tablist' }, [['structures', 'Fee structures'], ['settings', 'Finance settings'], ['receipt', 'Receipt design']].map(([k, l]) => h('button', { class: 'tab', type: 'button', 'aria-selected': String(k === part), onclick: () => feesettings(k) }, l)));
+    if (part === 'receipt') { view.replaceChildren(sub, h('div', { class: 'card' }, h('h5', {}, 'Receipt design'), h('p', { class: 'mut' }, 'The logo, signature, seal and wording on receipts are set in Set up your school, so they are kept in one place.'),
+      h('button', { class: 'b p', type: 'button', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-setup', { detail: 'setup-receipt' })) }, 'Open the receipt design'))); return; }
+    await (part === 'settings' ? settings() : structures()); view.prepend(sub);
+  }
+
   // ---------- Overview ----------
   async function overview() {
     loading(); const year = st.years.find((y) => y.id === filters.yearId) || st.years[0];
@@ -207,13 +254,24 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       h('label', { class: 'f' }, 'From', h('input', { type: 'date', value: from, onchange: (e) => { filters.from = e.target.value; } })), h('label', { class: 'f' }, 'To', h('input', { type: 'date', value: to, onchange: (e) => { filters.to = e.target.value; } })),
       h('button', { class: 'b', type: 'button', onclick: overview }, 'Apply'));
     const bar = h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()),
-      h('label', { class: 'f' }, 'Payment dates', h('select', { onchange: (e) => { filters.preset = e.target.value; if (e.target.value === 'custom') { custom.style.display = 'contents'; filters.from = from; filters.to = to; } else overview(); } }, PRESETS.map(([k, l]) => h('option', { value: k, selected: k === filters.preset }, l)))),
+      h('label', { class: 'f' }, 'Payment dates', h('select', { onchange: (e) => { filters.preset = e.target.value; filters.month = ''; if (e.target.value === 'custom') { custom.style.display = 'contents'; filters.from = from; filters.to = to; } else overview(); } }, PRESETS.map(([k, l]) => h('option', { value: k, selected: k === filters.preset }, l)))),
       custom, h('label', { class: 'f' }, 'Class', h('select', { onchange: (e) => { filters.classId = e.target.value; overview(); } }, classOpts.map(([v, l]) => h('option', { value: v, selected: v === filters.classId }, l)))),
       h('label', { class: 'f' }, 'Method', h('select', { onchange: (e) => { filters.method = e.target.value; overview(); } }, [['', 'All methods'], ...Object.entries(METHOD)].map(([v, l]) => h('option', { value: v, selected: v === filters.method }, l)))),
       h('span', { class: 'mut', style: 'margin-left:auto' }, 'Updated ' + new Date(d.refreshedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })),
       h('button', { class: 'b', type: 'button', onclick: overview, 'aria-label': 'Refresh' }, 'Refresh'));
     const k = d.kpi; const drill = (status, extra) => () => go('students', { status, ...extra });
-    const kp = (name, value, sub, onclick) => h('button', { class: 'kpi', type: 'button', onclick, title: onclick ? 'Open the matching students' : '' }, h('div', { class: 'n' }, name), h('div', { class: 'v' }, value), sub ? h('div', { class: 's' }, sub) : null);
+    // Coloured figures, like the coaching cards: money in is green, money owed red, overdue amber, advance blue.
+    const TONE = { 'Collected against bills': 'good', 'Outstanding': 'bad', 'Overdue': 'warn', 'Advance held': 'info', 'Collection efficiency': 'good', 'Refunded': 'bad', 'Fully paid students': 'good', 'Unpaid students': 'bad', 'Partly paid students': 'warn' };
+    const kp = (name, value, sub, onclick) => h('button', { class: 'kpi' + (TONE[name] ? ' ' + TONE[name] : ''), type: 'button', onclick, title: onclick ? 'Open the matching students' : '' }, h('div', { class: 'n' }, name), h('div', { class: 'v' }, value), sub ? h('div', { class: 's' }, sub) : null);
+    // The month picker of the coaching Fees & Finance: ‹ Month › limits the payment dates to that month; Whole year goes back.
+    const ym = (c, n) => { const [yy, mm] = c.split('-').map(Number); return new Date(Date.UTC(yy, mm - 1 + n, 1)).toISOString().slice(0, 7); };
+    const monthEnd = (c) => new Date(Date.UTC(Number(c.slice(0, 4)), Number(c.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    const setMonth = (c) => { filters.month = c; if (c) { filters.preset = 'custom'; filters.from = c + '-01'; const e = monthEnd(c); filters.to = e > st.today ? st.today : e; } else { filters.preset = 'year'; filters.from = ''; filters.to = ''; } overview(); };
+    const curM = filters.month || '';
+    const mbar = h('div', { class: 'mbar' }, h('button', { class: 'b', type: 'button', 'aria-label': 'Previous month', onclick: () => setMonth(ym(curM || st.today.slice(0, 7), curM ? -1 : 0)) }, '\u2039'),
+      h('b', {}, curM ? new Date(curM + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'Whole academic year'),
+      h('button', { class: 'b', type: 'button', 'aria-label': 'Next month', disabled: !curM || curM >= st.today.slice(0, 7), onclick: () => setMonth(ym(curM, 1)) }, '\u203a'),
+      curM ? h('button', { class: 'b', type: 'button', onclick: () => setMonth('') }, 'Whole year') : h('button', { class: 'b', type: 'button', onclick: () => setMonth(st.today.slice(0, 7)) }, 'This month'));
     const rangeText = dmy(d.range[0]) + ' to ' + dmy(d.range[1]);
     const kpis = h('div', { class: 'kpis' },
       kp('Total fees billed', money(k.A001), 'after ' + money(d.totals.concessionPaise) + ' concessions', drill('')), kp('Collected against bills', money(k.A002), 'this year\'s bills', drill('full')),
@@ -235,7 +293,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const quick = h('div', { class: 'chips', style: 'margin:10px 0' }, h('button', { class: 'b', type: 'button', onclick: () => go('collections') }, 'Record a payment'),
       h('button', { class: 'b', type: 'button', onclick: () => go('students') }, 'Find a student'), st.canWrite ? h('button', { class: 'b', type: 'button', onclick: () => go('structures') }, 'Fee structures') : null,
       h('button', { class: 'b', type: 'button', onclick: () => go('classes') }, 'Class report'));
-    view.replaceChildren(bar, quick, k.students ? kpis : h('p', { class: 'mut' }, 'No students are placed in a class for this year yet.'), h('div', { class: 'grid2' }, c1, c2, c3, c4), h('div', { style: 'margin-top:12px' }, recent));
+    view.replaceChildren(mbar, bar, quick, k.students ? kpis : h('p', { class: 'mut' }, 'No students are placed in a class for this year yet.'), h('div', { class: 'grid2' }, c1, c2, c3, c4), h('div', { style: 'margin-top:12px' }, recent));
   }
 
   // ---------- Students ----------

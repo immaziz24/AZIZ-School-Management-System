@@ -980,8 +980,14 @@ function makeSchoolFinance(deps) {
     return { details: out, refKey: ref ? method + ':' + ref.toLowerCase() : '' };
   }
   async function brandOf(schoolId) {
-    const [sc, br] = await Promise.all([db.doc('schools/' + schoolId).get(), S(schoolId, 'settings/branding').get().catch(() => null)]); const v = sc.exists ? sc.data() : {};
-    return { brand: { name: String(v.name || 'School'), address: String(v.address || ''), phone: String(v.phone || ''), email: String(v.contactEmail || v.email || ''), website: String(v.website || '') }, logo: br && br.exists ? String(br.data().logo || '') : '' };
+    const [sc, br, look] = await Promise.all([db.doc('schools/' + schoolId).get(), S(schoolId, 'settings/branding').get().catch(() => null), deps.receiptLook ? deps.receiptLook(schoolId).catch(() => null) : null]); const v = sc.exists ? sc.data() : {};
+    const base = { name: String(v.name || 'School'), address: String(v.address || ''), phone: String(v.phone || ''), email: String(v.contactEmail || v.email || ''), website: String(v.website || '') };
+    const logo = br && br.exists ? String(br.data().logo || '') : '';
+    if (!look) return { brand: base, logo };
+    // Batch 21: the owner's receipt design. An empty box falls back to the school profile.
+    const s = look.settings;
+    return { brand: { name: s.displayName || base.name, tagline: s.tagline || '', address: s.address || base.address, phone: s.phone || base.phone, email: s.email || base.email, website: s.website || base.website },
+      logo: look.logo || logo, sign: look.sign || '', seal: look.seal || '', layout: { signName: s.signName, signTitle: s.signTitle, thanks: s.thanks, guardianMobile: s.guardianMobile, showStudentId: s.showStudentId, showBatch: s.showBatch, showGuardian: s.showGuardian, size: s.defaultSize } };
   }
   const RCPT_METHOD = (p) => (p.method === 'card' ? ((p.details || {}).cardType === 'credit' ? 'credit_card' : 'debit_card') : p.method === 'online' ? 'other' : p.method);
   // The receipt saved on the server at the moment the payment counts: who paid, what it paid for, what is left. Later changes never rewrite it.
@@ -1041,7 +1047,7 @@ function makeSchoolFinance(deps) {
     const ref = S(schoolId, 'finReceipts/' + no); const r = await ref.get(); if (!r.exists) throw fail('not-found', 'Receipt not found.');
     if (copy === 'duplicate') await ref.update({ copies: (r.data().copies || 0) + 1, lastCopyAt: Timestamp.now() });
     const b = await brandOf(schoolId); const v = r.data();
-    return { ...v, issuedAt: v.issuedAt ? v.issuedAt.toDate().toISOString() : '', brand: b.brand, institutionName: b.brand.name, logo: b.logo, verifyUrl: v.kind === 'receipt' ? 'https://azizschoolmanagementsystem.com/verify#sc.' + v.verifyToken : '', copies: (v.copies || 0) + (copy === 'duplicate' ? 1 : 0) };
+    return { ...v, issuedAt: v.issuedAt ? v.issuedAt.toDate().toISOString() : '', brand: b.brand, institutionName: b.brand.name, logo: b.logo, ...(b.sign ? { sign: b.sign } : {}), ...(b.seal ? { seal: b.seal } : {}), ...(b.layout ? { layout: b.layout } : {}), verifyUrl: v.kind === 'receipt' ? 'https://azizschoolmanagementsystem.com/verify#sc.' + v.verifyToken : '', copies: (v.copies || 0) + (copy === 'duplicate' ? 1 : 0) };
   }
   async function receipt(ctx, d) {
     const no = String(d.receiptNo || ''); if (!/^[A-Za-z0-9-]{3,40}$/.test(no)) throw fail('invalid-argument', 'Choose a receipt.');

@@ -212,7 +212,7 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-172-acc5/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-173-su/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
 

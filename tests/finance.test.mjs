@@ -57,7 +57,7 @@ test('totals by category are sorted by amount', () => {
 test('every new callable is for the coaching owner only, and the gateway can reach them', () => {
   const names = ['coachingCategoryList', 'coachingCategorySave', 'coachingSalarySet', 'coachingSalaryOverview', 'coachingSalaryLedger', 'coachingSalaryAdjust', 'coachingSalaryPay', 'coachingSalaryReverse', 'coachingSalaryReceipt', 'coachingExpenseList', 'coachingExpenseAdd', 'coachingExpenseReverse', 'coachingIncomeList', 'coachingIncomeAdd', 'coachingIncomeReverse', 'coachingTemplateSave', 'coachingTemplateStatus', 'coachingRecurringRun'];
   const gate = /\/\^\(\?:[^\n]*coaching\[A-Z\]/.test(src) || /coaching\[A-Z\]/.test(src); assert.ok(gate, 'the gateway pattern must cover coaching* names');
-  for (const n of names) { const b = bodyOf(n); assert.match(b, /requireCoaching\(|addEntry\(await requireCoaching|reverseEntry\(await requireCoaching/, n + ' must check coaching ownership'); assert.doesNotMatch(b, /\['owner', 'teacher'\]/, n + ' must not allow teachers'); }
+  for (const n of names) { const b = bodyOf(n); assert.match(b, /require(?:Coaching|FinanceInst)\(|addEntry\(await require(?:Coaching|FinanceInst)|reverseEntry\(await require(?:Coaching|FinanceInst)/, n + ' must check coaching ownership'); assert.doesNotMatch(b, /\['owner', 'teacher'\]/, n + ' must not allow teachers'); }
 });
 test('money moves only inside a transaction, receipts count up in the same transaction, and nothing is deleted', () => {
   const pay = bodyOf('coachingSalaryPay'); assert.match(pay, /runTransaction/); assert.match(pay, /counters\.salaryReceipt/); assert.match(pay, /idempotencyKey|paymentId/); assert.doesNotMatch(pay, /\.delete\(/);

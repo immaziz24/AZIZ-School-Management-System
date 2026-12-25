@@ -2983,6 +2983,12 @@ async function requireCoaching(request, data, roles = ['owner'], feature) {
   if (ctx.inst.type !== 'coaching') throw new HttpsError('failed-precondition', 'This feature is for coaching centres.');
   return ctx;
 }
+// Fees & Finance (the coaching screens) also serve a tuition teacher: both keep students, fees and payments in the same institution records.
+async function requireFinanceInst(request, data, roles = ['owner'], feature) {
+  const ctx = await requireMember(request, data, roles, feature);
+  if (ctx.inst.type !== 'coaching' && ctx.inst.type !== 'tuition') throw new HttpsError('failed-precondition', 'Fees & Finance is for coaching centres and tuition teachers.');
+  return ctx;
+}
 // A teacher reaches a batch only if the owner assigned them to it. The owner reaches every batch.
 const canReachBatch = (ctx, batch) => ctx.role === 'owner' || (ctx.role === 'teacher' && ((Array.isArray(batch.teacherIds) && batch.teacherIds.includes(ctx.teacherId)) || (Array.isArray(ctx.teacherClasses) && ctx.teacherClasses.includes(batch.className))));
 const newRecordId = (prefix) => prefix + '-' + Date.now().toString(36).toUpperCase() + nodeCrypto.randomBytes(2).toString('hex').toUpperCase();
@@ -3566,7 +3572,7 @@ async function useAdvance(ctx, studentId) {
 // A discount or waiver on one charge. The reason is required and kept in the audit trail; the first amount is kept on the charge.
 exports.coachingChargeRelief = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
-  const ctx = await requireCoaching(request, data, ['owner']);
+  const ctx = await requireFinanceInst(request, data, ['owner']);
   const chargeId = text(data.chargeId, 60); const type = data.type === 'waiver' ? 'waiver' : data.type === 'discount' ? 'discount' : ''; const reason = text(data.reason, 200);
   if (!/^ST-[A-Z0-9]{6,20}_[A-Za-z0-9-]{3,10}$/.test(chargeId)) throw new HttpsError('invalid-argument', 'Unknown charge.');
   if (!type) throw new HttpsError('invalid-argument', 'Choose discount or waiver.');
@@ -3587,7 +3593,7 @@ exports.coachingChargeRelief = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
 // Exam fee or any other fee, for one student or for every active student of a class. Sending the same request twice makes nothing twice.
 exports.coachingChargeAdd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
-  const ctx = await requireCoaching(request, data, ['owner']);
+  const ctx = await requireFinanceInst(request, data, ['owner']);
   const checked = checkCharge(data); if (!checked.ok) throw invalid(checked); const c = checked.clean;
   let studs;
   if (c.studentId) { const d = await ctx.doc('students/' + c.studentId).get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown student.'); studs = [d]; }
@@ -3607,7 +3613,7 @@ exports.coachingChargeAdd = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
 // The whole fees picture for one month: totals, ageing, a card for each class and a row for each active student (search and filters happen on the screen).
 exports.coachingFeesByClass = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
-  const ctx = await requireCoaching(request, data, ['owner']);
+  const ctx = await requireFinanceInst(request, data, ['owner']);
   const today = todayIST(); const current = cycleOf(today); const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : current;
   if (cycle === current) await ensureCharges(ctx, current);
   const [stu, cyc, open, bat] = await Promise.all([ctx.col('students').where('status', '==', 'active').limit(600).get(), ctx.col('feeCharges').where('cycle', '==', cycle).limit(900).get(),
@@ -3619,7 +3625,7 @@ exports.coachingFeesByClass = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
 // One student's complete money history: every charge with its discounts and waivers, every payment, the advance credit and the lifetime totals.
 exports.coachingStudentLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
-  const ctx = await requireCoaching(request, data, ['owner']);
+  const ctx = await requireFinanceInst(request, data, ['owner']);
   const studentId = text(data.studentId, 30); if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Unknown student.');
   const today = todayIST(); const grace = graceOf(ctx);
   const [s, cs, ps] = await Promise.all([ctx.doc('students/' + studentId).get(), ctx.col('feeCharges').where('studentId', '==', studentId).limit(300).get(), ctx.col('payments').where('studentId', '==', studentId).limit(300).get()]);
@@ -3663,7 +3669,7 @@ exports.coachingCategoryList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
 });
 // Add or remove one of the owner's own categories. The built-in ones stay. Old entries keep the name they were saved with.
 exports.coachingCategorySave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']);
   const kind = data.kind === 'income' ? 'income' : data.kind === 'expense' ? 'expense' : ''; if (!kind) throw new HttpsError('invalid-argument', 'Choose expense or income.');
   const defaults = kind === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES; const ref = ctx.doc('config/financeCategories');
   return db.runTransaction(async (tx) => {
@@ -3690,7 +3696,7 @@ exports.coachingSalarySet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asy
   return { ok: true };
 });
 exports.coachingSalaryOverview = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']);
   const today = todayIST(); const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : cycleOf(today);
   const ts = await ctx.col('teachers').limit(60).get(); await Promise.all(ts.docs.map((d) => ensureSalaryDues(ctx, d.id, d.data())));
   const [mon, open, paid] = await Promise.all([ctx.col('salaryDues').where('cycle', '==', cycle).limit(100).get(), ctx.col('salaryDues').where('balancePaise', '>', 0).limit(400).get(), ctx.col('salaryPayments').where('paidOn', '>=', cycle + '-01').where('paidOn', '<=', cycle + '-31').limit(400).get()]);
@@ -3796,21 +3802,21 @@ async function reverseEntry(ctx, data, coll, kind, idPattern) {
 }
 const tplOut = (d, today) => { const x = d.data(); const due = x.status === 'active' ? templateCycles(x, today) : []; return { id: d.id, category: x.category, title: x.title, amountPaise: x.amountPaise, dayOfMonth: x.dayOfMonth, method: x.method, party: x.party || '', startCycle: x.startCycle, lastPostedCycle: x.lastPostedCycle || '', status: x.status, due }; };
 exports.coachingExpenseList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const today = todayIST();
   const [r, cats, ts] = await Promise.all([listEntries(ctx, 'expenses', data), categoriesOf(ctx), ctx.col('expenseTemplates').limit(60).get()]);
   const templates = ts.docs.map((d) => tplOut(d, today)).sort((a, b) => (a.title < b.title ? -1 : 1)); const pending = templates.reduce((a, t) => a + t.due.length, 0);
   return { ...r, categories: cats.expense, customCategories: cats.customExpense, templates, pendingCount: pending, pendingPaise: templates.reduce((a, t) => a + t.due.length * t.amountPaise, 0) };
 });
-exports.coachingExpenseAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireCoaching(request, data, ['owner']), data, 'expenses', 'expense', 'XP'); });
-exports.coachingExpenseReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireCoaching(request, data, ['owner']), data, 'expenses', 'expense', /^(XP-[A-F0-9]{20}|RX-RT-[A-Z0-9]{6,20}_[0-9]{4}-[0-9]{2})$/); });
+exports.coachingExpenseAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireFinanceInst(request, data, ['owner']), data, 'expenses', 'expense', 'XP'); });
+exports.coachingExpenseReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireFinanceInst(request, data, ['owner']), data, 'expenses', 'expense', /^(XP-[A-F0-9]{20}|RX-RT-[A-Z0-9]{6,20}_[0-9]{4}-[0-9]{2})$/); });
 exports.coachingIncomeList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const [r, cats] = await Promise.all([listEntries(ctx, 'incomes', data), categoriesOf(ctx)]);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const [r, cats] = await Promise.all([listEntries(ctx, 'incomes', data), categoriesOf(ctx)]);
   return { ...r, categories: cats.income, customCategories: cats.customIncome };
 });
-exports.coachingIncomeAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireCoaching(request, data, ['owner']), data, 'incomes', 'income', 'IN'); });
-exports.coachingIncomeReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireCoaching(request, data, ['owner']), data, 'incomes', 'income', /^IN-[A-F0-9]{20}$/); });
+exports.coachingIncomeAdd = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return addEntry(await requireFinanceInst(request, data, ['owner']), data, 'incomes', 'income', 'IN'); });
+exports.coachingIncomeReverse = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const data = request.data || {}; return reverseEntry(await requireFinanceInst(request, data, ['owner']), data, 'incomes', 'income', /^IN-[A-F0-9]{20}$/); });
 exports.coachingTemplateSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const cats = await categoriesOf(ctx);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const cats = await categoriesOf(ctx);
   const editing = text(data.templateId, 30); if (editing && !/^RT-[A-Z0-9]{6,20}$/.test(editing)) throw new HttpsError('invalid-argument', 'Unknown template.');
   const checked = checkTemplate(data.values || {}, cats.expense); if (!checked.ok) throw invalid(checked); const now = Timestamp.now();
   if (editing) { const ref = ctx.doc('expenseTemplates/' + editing); const d = await ref.get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown template.'); await ref.update({ ...checked.clean, updatedAt: now }); await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-edited', templateId: editing, at: now }); return { templateId: editing }; }
@@ -3819,13 +3825,13 @@ exports.coachingTemplateSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
   await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-added', templateId, amountPaise: checked.clean.amountPaise, at: now }); return { templateId };
 });
 exports.coachingTemplateStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const id = text(data.templateId, 30); const status = data.status === 'paused' ? 'paused' : data.status === 'active' ? 'active' : '';
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const id = text(data.templateId, 30); const status = data.status === 'paused' ? 'paused' : data.status === 'active' ? 'active' : '';
   if (!/^RT-[A-Z0-9]{6,20}$/.test(id) || !status) throw new HttpsError('invalid-argument', 'Unknown template.'); const ref = ctx.doc('expenseTemplates/' + id); const d = await ref.get(); if (!d.exists) throw new HttpsError('not-found', 'Unknown template.');
   await ref.update({ status, updatedAt: Timestamp.now() }); await ctx.doc('audit/' + newEventId('A')).create({ actor: ctx.uid, action: 'template-' + status, templateId: id, at: Timestamp.now() }); return { ok: true };
 });
 // Posts every due month of every active template. One expense per template per month with a fixed id, so pressing the button twice never doubles anything.
 exports.coachingRecurringRun = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST(); const ts = await ctx.col('expenseTemplates').where('status', '==', 'active').limit(60).get(); let posted = 0;
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const today = todayIST(); const ts = await ctx.col('expenseTemplates').where('status', '==', 'active').limit(60).get(); let posted = 0;
   for (const d of ts.docs) {
     const t = d.data(); const due = templateCycles(t, today); if (!due.length) continue;
     for (const c of due) {
@@ -3850,7 +3856,7 @@ async function financeParts(ctx, from, to) {
 }
 // Month by month (up to 24 months): fees collected, other income, salaries and expenses paid, the cash surplus, and the category breakdowns.
 exports.coachingFinanceSeries = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']);
   const cycles = cyclesBetween(String(data.from || ''), String(data.to || ''), 24); if (!cycles.length) throw new HttpsError('invalid-argument', 'Choose the first and last month.');
   const parts = await financeParts(ctx, cycles[0] + '-01', cycles[cycles.length - 1] + '-31'); const f = foldSeries(cycles, parts); const byMethod = {};
   for (const x of parts.fees) byMethod[x.method] = (byMethod[x.method] || 0) + x.amountPaise;
@@ -3858,7 +3864,7 @@ exports.coachingFinanceSeries = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 });
 // The register: one row for each day with activity. With a single date it also lists every entry of that day.
 exports.coachingDayBook = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const today = todayIST();
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const today = todayIST();
   const to = validDate(data.to) ? data.to : today; const from = validDate(data.from) ? data.from : to.slice(0, 8) + '01'; if (from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.');
   if (Date.parse(to) - Date.parse(from) > 93 * 86400000) throw new HttpsError('invalid-argument', 'Choose a period of up to 3 months.');
   const parts = await financeParts(ctx, from, to);
@@ -3875,7 +3881,7 @@ exports.coachingDayBook = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async
 
 // ---- Fees & Finance Phase 4: refunds, audit history, reminders. Owner only. ----
 exports.coachingRefund = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']);
   const checked = checkRefund(data); if (!checked.ok) throw invalid(checked); const r = checked.clean; const id = idFrom(ctx, 'RF', 'refund:' + r.idempotencyKey); const ref = ctx.doc('refunds/' + id);
   return db.runTransaction(async (tx) => {
     const [dup, st, ch] = await Promise.all([tx.get(ref), tx.get(ctx.doc('students/' + r.studentId)), r.source === 'fee' ? tx.get(ctx.doc('feeCharges/' + r.chargeId)) : Promise.resolve(null)]);
@@ -3887,7 +3893,7 @@ exports.coachingRefund = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async 
   });
 });
 exports.coachingRefundReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const id = text(data.id, 40); const reason = text(data.reason, 200);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const id = text(data.id, 40); const reason = text(data.reason, 200);
   if (!/^RF-[A-F0-9]{20}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown refund.'); if (reason.length < 5) throw new HttpsError('invalid-argument', 'Write the reason for the reversal (at least 5 characters).');
   const ref = ctx.doc('refunds/' + id);
   await db.runTransaction(async (tx) => {
@@ -3899,14 +3905,14 @@ exports.coachingRefundReverse = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   return { ok: true };
 });
 exports.coachingRefundList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const { from, to } = dateRange(data);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const { from, to } = dateRange(data);
   const s = await ctx.col('refunds').where('date', '>=', from).where('date', '<=', to).limit(400).get();
   const items = s.docs.map((d) => { const x = d.data(); return { id: d.id, studentId: x.studentId, studentName: x.studentName || '', source: x.source, chargeId: x.chargeId || '', amountPaise: x.amountPaise, method: x.method, date: x.date, reference: x.reference || '', reason: x.reason, status: x.status, reverseReason: x.reverseReason || '' }; }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
   return { from, to, items, totalPaise: items.filter((i) => i.status === 'posted').reduce((a, i) => a + i.amountPaise, 0) };
 });
 // Every money action with who did it, when and why. Read only. Newest first.
 exports.coachingAuditList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const t = todayIST(); const to = validDate(data.to) ? data.to : t; const from = validDate(data.from) ? data.from : addDays(to, -30);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const t = todayIST(); const to = validDate(data.to) ? data.to : t; const from = validDate(data.from) ? data.from : addDays(to, -30);
   if (from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.'); if (Date.parse(to) - Date.parse(from) > 366 * 86400000) throw new HttpsError('invalid-argument', 'Choose a period of up to one year.');
   const lo = Timestamp.fromMillis(Date.parse(from + 'T00:00:00+05:30')); const hi = Timestamp.fromMillis(Date.parse(to + 'T23:59:59.999+05:30'));
   const [snap, st, tc] = await Promise.all([ctx.col('audit').where('at', '>=', lo).where('at', '<=', hi).limit(1500).get(), ctx.col('students').limit(600).get(), ctx.col('teachers').limit(60).get()]);
@@ -3916,7 +3922,7 @@ exports.coachingAuditList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
 });
 // The owner sent a reminder by WhatsApp (the app opens WhatsApp; the owner presses send). This only keeps a record of it.
 exports.coachingReminderMark = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']); const studentId = text(data.studentId, 30); const tone = ['friendly', 'overdue', 'final'].includes(data.tone) ? data.tone : 'friendly';
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data, ['owner']); const studentId = text(data.studentId, 30); const tone = ['friendly', 'overdue', 'final'].includes(data.tone) ? data.tone : 'friendly';
   if (!STUDENT_ID.test(studentId)) throw new HttpsError('invalid-argument', 'Unknown student.'); const ref = ctx.doc('students/' + studentId);
   await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown student.'); tx.update(ref, { lastReminderOn: todayIST(), reminderCount: (s.data().reminderCount || 0) + 1 }); audit(tx, ctx, 'reminder-sent', { studentId, tone }); });
   return { ok: true };
@@ -4405,7 +4411,7 @@ exports.coachingNoticeList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, as
 
 // Fee structure by batch: what each batch bills, collects and still owes for a month (owner only).
 exports.coachingFeesByBatch = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data);
+  const data = request.data || {}; const ctx = await requireFinanceInst(request, data);
   const cycle = CYCLE.test(String(data.cycle || '')) ? data.cycle : cycleOf(todayIST());
   await ensureCharges(ctx, cycle);
   const [b, s, c] = await Promise.all([ctx.col('batches').where('status', '==', 'active').limit(100).get(), ctx.col('students').where('status', '==', 'active').limit(600).get(), ctx.col('feeCharges').where('cycle', '==', cycle).limit(900).get()]);
@@ -11260,7 +11266,10 @@ exports.feeLinkInfo = onCall(gwOpts, (request) => feeGw.linkInfo(request));
 exports.feeLinkBegin = onCall(gwOpts, (request) => feeGw.linkBegin(request));
 exports.feeLinkConfirm = onCall(gwOpts, (request) => feeGw.linkConfirm(request));
 // Financial Intelligence Centre (schools), Batch 1: the bill ledger and its screens. One callable for staff (action names the screen), one for families.
-const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN,
+// Batch 21: "Set up your school" (curriculum templates, admission preferences, receipt design).
+const schoolSetup = require('./school-setup').makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner: (request) => requireOwner(request), schoolIdPattern: SCHOOL_ID_PATTERN, checkReceiptSettings, checkLogo, crypto: nodeCrypto });
+exports.schoolSetup = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => schoolSetup.handle(request));
+const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN, receiptLook: (schoolId) => schoolSetup.receiptLook(schoolId),
   gateway: { forSchool: (schoolId) => feeGw.forSchool(schoolId), applyFromSync: (orderId, paymentId, schoolId) => feeGw.applyFromSync(orderId, paymentId, schoolId), orders: () => feeGw.orders() },
   phoneOf: require('./fee-gateway').phoneOf, getAuth,
   notify: { email: (m) => sendEmail(m), push: (schoolId, studentId, data, key) => gate.pushOrQueue(schoolId, { kind: 'student', studentId }, { ...data, cat: 'fees' }, sendAudience, key) } });

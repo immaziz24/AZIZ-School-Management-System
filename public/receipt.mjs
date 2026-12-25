@@ -417,13 +417,15 @@ async function shrinkImage(file, maxBytes = 95 * 1024) {
 }
 export async function mountReceiptSettings(box, kit) {
   const { h, api, say, failText } = kit; css();
+  // Batch 21: schools use the same designer with their own server calls; numbering and the QR code stay fixed for schools.
+  const N = kit.names || { get: 'tuitionReceiptSettingsGet', save: 'tuitionReceiptSettingsSave' }; const school = !!kit.school;
   box.replaceChildren(h('p', { class: 'empty' }, 'Loading.'));
-  let d; try { d = await api('tuitionReceiptSettingsGet'); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); return; }
+  let d; try { d = await api(N.get); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); return; }
   const s = { ...d.settings }; const img = { logo: d.logo || d.liveLogo || '', sign: d.sign, seal: d.seal }; const changed = {}; const def = d.defaults || {};
   const msg = h('p', { class: 'msg err', role: 'alert' }); const prev = h('div', { class: 'rx-set-prev' }); let timer = 0;
   const brand = () => ({ name: s.displayName || def.displayName, tagline: s.tagline || def.tagline, address: s.address || def.address, phone: s.phone || def.phone, email: s.email || def.email, website: s.website || def.website });
   const repaint = () => { clearTimeout(timer); timer = setTimeout(async () => { const r = { ...SAMPLE(brand()), receiptNo: (s.prefix ? s.prefix + '-' + new Date().getFullYear() + '-' : 'R-') + String(d.nextNo || 1).padStart(6, '0'), logo: img.logo, sign: img.sign, seal: img.seal,
-    verifyUrl: s.verify ? 'https://azizschoolmanagementsystem.com/verify#SAMPLE' : '', layout: { ...s, size: s.defaultSize } }; const pages = await renderReceipt(r, { size: s.defaultSize || 'a5', copy: 'original' }); prev.replaceChildren(...pages.slice(0, 1).map((p) => { p.canvas.className = 'rx-page'; return p.canvas; })); }, 250); };
+    verifyUrl: school || s.verify ? 'https://azizschoolmanagementsystem.com/verify#SAMPLE' : '', layout: { ...s, size: s.defaultSize, ...(school ? { showBatch: false } : {}) } }; if (school) { r.receiptNo = 'PAY-2026-0123'; r.batchName = ''; } const pages = await renderReceipt(r, { size: s.defaultSize || 'a5', copy: 'original' }); prev.replaceChildren(...pages.slice(0, 1).map((p) => { p.canvas.className = 'rx-page'; return p.canvas; })); }, 250); };
   const text = (key, label, ph, max = 100) => h('label', { 'data-field': key }, label, h('input', { type: 'text', name: key, value: s[key] || '', maxlength: max, placeholder: ph || def[key] || '', oninput: (e) => { s[key] = e.target.value; repaint(); } }), h('span', { class: 'ferr', 'data-err': key }));
   const check = (key, label) => h('label', { class: 'rx-check' }, h('input', { type: 'checkbox', ...(s[key] !== false ? { checked: true } : {}), onchange: (e) => { s[key] = e.target.checked; repaint(); } }), ' ' + label);
   const pic = (key, label, hint) => { const thumb = h('img', { alt: '', class: 'rx-thumb' }); const sync = () => { thumb.src = img[key] || ''; thumb.style.display = img[key] ? '' : 'none'; }; sync();
@@ -432,21 +434,21 @@ export async function mountReceiptSettings(box, kit) {
   const sizeSel = h('select', { onchange: (e) => { s.defaultSize = e.target.value; repaint(); } }, SIZE_KEYS.map((k) => h('option', { value: k, ...(k === (s.defaultSize || 'a5') ? { selected: true } : {}) }, RECEIPT_SIZES[k].label)));
   const mob = h('select', { onchange: (e) => { s.guardianMobile = e.target.value; repaint(); } }, [['mask', 'Show last 4 digits only'], ['show', 'Show full number'], ['hide', 'Do not show']].map(([v, l]) => h('option', { value: v, ...(v === (s.guardianMobile || 'mask') ? { selected: true } : {}) }, l)));
   const save = async () => { say(msg, 'Saving.'); box.querySelectorAll('[data-err]').forEach((n) => { n.textContent = ''; });
-    try { await api('tuitionReceiptSettingsSave', { values: s, images: changed }); Object.keys(changed).forEach((k) => delete changed[k]); say(msg, 'Saved. New receipts use these settings; receipts already issued keep how they were.', true); }
+    try { await api(N.save, { values: s, images: changed }); Object.keys(changed).forEach((k) => delete changed[k]); say(msg, 'Saved. New receipts use these settings; receipts already issued keep how they were.', true); }
     catch (e) { const errs = (e && e.details && e.details.errors) || {}; box.querySelectorAll('[data-err]').forEach((n) => { n.textContent = errs[n.dataset.err] || ''; }); say(msg, failText(e)); } };
   box.replaceChildren(h('div', { class: 'rx-set' },
     h('div', { class: 'scard rx-set-form' },
-      h('p', { class: 'hint' }, 'One design: Royal Executive. Empty boxes use your Centre Profile and Profile Studio details shown in grey.'),
-      h('h3', { class: 'fsec' }, 'Centre on the receipt'), text('displayName', 'Receipt display name'), text('tagline', 'Tagline'), text('address', 'Address', '', 200),
+      h('p', { class: 'hint' }, school ? 'One design: Royal Executive. Empty boxes use your School profile details shown in grey.' : 'One design: Royal Executive. Empty boxes use your Centre Profile and Profile Studio details shown in grey.'),
+      h('h3', { class: 'fsec' }, school ? 'School on the receipt' : 'Centre on the receipt'), text('displayName', 'Receipt display name'), text('tagline', 'Tagline'), text('address', 'Address', '', 200),
       h('div', { class: 'two' }, text('phone', 'Phone', '', 40), text('email', 'Email')), text('website', 'Website'),
       pic('logo', 'Logo', 'PNG with a clear background looks best. Under 100 KB (we shrink it for you).'),
-      h('h3', { class: 'fsec' }, 'Numbering and size'),
-      h('div', { class: 'two' }, text('prefix', 'Receipt number prefix (optional)', 'For example AZT', 6), h('label', {}, 'Default receipt size', sizeSel)),
-      h('p', { class: 'hint' }, 'With a prefix, new receipts read like AZT-' + new Date().getFullYear() + '-000124. Receipts already issued keep their numbers, and a number is never used twice.'),
+      h('h3', { class: 'fsec' }, school ? 'Receipt size' : 'Numbering and size'),
+      school ? h('label', {}, 'Default receipt size', sizeSel) : h('div', { class: 'two' }, text('prefix', 'Receipt number prefix (optional)', 'For example AZT', 6), h('label', {}, 'Default receipt size', sizeSel)),
+      school ? h('p', { class: 'hint' }, 'Receipt numbers and the QR code that proves a receipt are set by AZIZ and cannot be changed.') : h('p', { class: 'hint' }, 'With a prefix, new receipts read like AZT-' + new Date().getFullYear() + '-000124. Receipts already issued keep their numbers, and a number is never used twice.'),
       h('h3', { class: 'fsec' }, 'Signature and seal'), h('div', { class: 'two' }, text('signName', 'Authorised signatory name', def.signName || '', 60), text('signTitle', 'Designation', 'Director', 60)),
       pic('sign', 'Signature', 'Transparent PNG recommended.'), pic('seal', 'Seal / stamp', 'Transparent PNG recommended.'),
       h('h3', { class: 'fsec' }, 'Message and privacy'), text('thanks', 'Thank-you message', 'Thank you for your payment.', 150),
-      h('label', {}, 'Guardian contact on receipt', mob), check('showGuardian', 'Show guardian name and contact'), check('showStudentId', 'Show student ID'), check('showBatch', 'Show batch'), check('verify', 'Add a QR code to verify the receipt online'),
+      h('label', {}, 'Guardian contact on receipt', mob), check('showGuardian', 'Show guardian name and contact'), check('showStudentId', 'Show student ID'), school ? null : check('showBatch', 'Show batch'), school ? null : check('verify', 'Add a QR code to verify the receipt online'),
       msg, h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'button', onclick: save }, 'Save receipt settings'))),
     h('div', { class: 'rx-set-side' }, h('b', {}, 'Live preview'), prev)));
   if (!document.getElementById('rx-set-css')) { const st = document.createElement('style'); st.id = 'rx-set-css'; st.textContent = '.rx-set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:1rem;align-items:start}.rx-set-side{position:sticky;top:1rem;display:flex;flex-direction:column;gap:.5rem}.rx-set-prev .rx-page{max-width:100%}.rx-pic{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.5rem 0}.rx-pic b{width:100%}.rx-pic input[type=file]{flex:1 1 220px;min-width:0;max-width:100%}.rx-set-form{min-width:0}.rx-thumb{max-height:56px;max-width:140px;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/12px 12px;border-radius:6px}.rx-pic input[type=file]{width:auto}.rx-check{display:flex!important;flex-direction:row!important;align-items:center;gap:.5rem}.rx-check input{width:auto!important}@media(max-width:900px){.rx-set{grid-template-columns:1fr}.rx-set-side{position:static}}'; document.head.append(st); }

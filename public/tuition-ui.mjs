@@ -1,8 +1,8 @@
 // Tuition and coaching shared screens (Phase 2): dashboard numbers, students, batches, fees, payments, receipts, attendance, reports, settings.
 // Every record is read and written through server functions that check the signed-in owner; this file only draws screens.
-import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS, requestSettingsView } from './academic-ui.mjs?v=ac-18-verify';
+import { mountSettings, subjectsCard, prefsOf, ALL_CLASSES, ALL_SUBJECTS, requestSettingsView } from './academic-ui.mjs?v=ac-19-verify';
 import { mountSetupChecklist, SETUP_TARGETS } from './setup-checklist.mjs?v=sc-1';
-import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-2';
+import { openReceipt, bulkPdf } from './receipt.mjs?v=rx-3';
 import { icon } from './obsidian-icons.mjs?v=ob-4';
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const money = (p) => '₹' + (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: Number(p || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
