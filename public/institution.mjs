@@ -6,7 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordRe
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
-import { mountTuition } from './tuition-ui.mjs?v=tc-43-verify';
+import { mountTuition } from './tuition-ui.mjs?v=tc-44-verify';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-28-find';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-11';

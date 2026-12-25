@@ -221,8 +221,8 @@ export function mountTuition(args) {
         h('button', { class: 'gold' + (obsUI ? ' ob-primary' : ''), type: 'button', onclick: () => form(null) }, 'Add student')), list, ...datalists());
       try {
         const r = await api('tuitionStudentList', state); const bname = Object.fromEntries(bl.map((b) => [b.id, b.name]));
-        list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
-          h('td', {}, bname[s.batchId] || '–'), h('td', {}, money(s.monthlyFeePaise)), h('td', {}, h('span', { class: 'pill ' + s.status }, s.status)),
+        list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', ...(isTeacher ? [] : ['Fees']), 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
+          h('td', {}, bname[s.batchId] || '–'), h('td', {}, money(s.monthlyFeePaise)), isTeacher ? null : h('td', {}, feeTag(s.fee)), h('td', {}, h('span', { class: 'pill ' + s.status }, s.status)),
           // Batch 21c: the row keeps the everyday actions (Record payment, Student 360, Edit). Pause, Leave / schedule and Archive are inside Student 360.
           h('td', { class: 'row-actions' }, !isTeacher && s.status !== 'archived' ? h('button', { type: 'button', class: 'gold', onclick: () => { window.__azizPayFor = { tenantId, studentId: s.id }; go('Fees'); } }, 'Record payment') : null,
             h('button', { type: 'button', onclick: () => open360(s) }, 'Student 360'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null,
@@ -241,6 +241,10 @@ export function mountTuition(args) {
         s.status !== 'active' ? [s.status === 'archived' ? 'Restore' : 'Resume', () => lc(s, s.status === 'archived' ? 'restore' : 'resume')] : null, s.status !== 'archived' ? ['Archive', () => lc(s, 'archive'), 'danger'] : null] }))
       .catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.')))); };
     // Batch 21d: ⬇ Receipt opens the receipt viewer (PDF, PNG, JPG, Print, WhatsApp, Email). With several receipts, pick one first; newest on top.
+    // Batch 21f: the fee status on each row: Paid (green), Part paid with the amount due (amber), Unpaid with the amount due (red), and Overdue.
+    const feeTag = (f) => { if (!f || f.state === 'none') return h('span', { style: 'color:var(--mut)' }, '—');
+      const tag = (text, col) => h('span', { style: 'display:inline-block;white-space:nowrap;margin:0 .25rem .2rem 0;padding:.15rem .6rem;border-radius:99px;font-size:.82rem;font-weight:600;border:1px solid ' + col + ';color:' + col + ';background:' + col + '1f' }, text);
+      return h('span', {}, f.state === 'paid' ? tag('✓ Paid', '#34D399') : f.state === 'partial' ? tag('Part paid · ' + money(f.dueP) + ' due', '#FBBF24') : tag('Unpaid · ' + money(f.dueP), '#F87171'), f.overdue ? tag('Overdue', '#F87171') : null); };
     const receiptsOf = async (s, btn) => {
       const old = btn.textContent; btn.disabled = true; btn.textContent = 'Opening…';
       try {
