@@ -34,25 +34,34 @@ export function filterPeople(items, q, extra) {
 }
 export const splitStaff = (items) => ({ teachers: items.filter((x) => x.role === 'teacher'), others: items.filter((x) => x.role !== 'teacher') });
 
-export function mountPeopleHub({ app, schoolId, root }) {
-  const sec = root || document.getElementById('profile360'); if (!sec || sec.dataset.phDone) return; sec.dataset.phDone = '1';
+// The People group on the module screen has one tile per kind of person. Each tile shows only its own people.
+export const PEOPLE_TILES = [['profile360', 'students', 'Student profiles'], ['people-teachers', 'teachers', 'Teacher profiles'], ['people-staff', 'staff', 'Principal and staff profiles'], ['people-parents', 'parents', 'Parent profiles']];
+
+export function mountPeopleHub({ app, schoolId }) {
   if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE));
-  const h3 = sec.querySelector('h3'); if (h3) h3.textContent = 'People and profiles';
-  for (const old of sec.querySelectorAll(':scope > p, :scope > ul')) old.hidden = true; // the old one-line profile is replaced by this screen
-  const box = el('div', { class: 'ph' }); sec.append(box);
   let fnCall = null;
   const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
-  const cache = {}; let tab = 'students'; let role = ''; let full = true;
+  const lists = {}; // one request per list, shared by the tiles
+  const load = (kind) => { if (!lists[kind]) lists[kind] = call({ action: 'list', tab: kind }).catch((e) => { delete lists[kind]; throw e; }); return lists[kind]; };
+  for (const [id, kind, title] of PEOPLE_TILES) { const sec = document.getElementById(id); if (sec && !sec.dataset.phDone) { sec.dataset.phDone = '1'; tile(sec, kind, title, call, load); } }
+}
 
-  async function load(kind) { if (!cache[kind]) cache[kind] = await call({ action: 'list', tab: kind }); role = cache[kind].role; full = cache[kind].full; return cache[kind]; }
+function tile(sec, tab, title, call, loadList) {
+  const h3 = sec.querySelector('h3'); if (h3) h3.textContent = title;
+  for (const old of sec.querySelectorAll(':scope > p, :scope > ul')) old.hidden = true; // the old one-line student profile is replaced by this screen
+  const box = el('div', { class: 'ph' }); sec.append(box);
+  let role = ''; let full = true;
+  async function load(kind) { const r = await loadList(kind); role = r.role; full = r.full; return r; }
   async function list() {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Loading people.'));
-    let st; try { st = await load('students'); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e))); return; }
-    let staff = { items: [] }; let par = { items: [] };
-    if (full) { try { [staff, par] = await Promise.all([load('staff'), load('parents')]); } catch { /* lists below stay empty */ } }
+    let st; let staff = { items: [] }; let par = { items: [] };
+    try {
+      if (tab === 'students') st = await load('students');
+      else if (tab === 'parents') par = await load('parents');
+      else staff = await load('staff');
+    } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e))); return; }
+    st = st || { items: [], classes: [] };
     const sp = splitStaff(staff.items || []);
-    const tabs = [['students', 'Students', st.items.length], ...(full ? [['teachers', 'Teachers', sp.teachers.length], ['staff', 'Principal and staff', sp.others.length], ['parents', 'Parents', par.items.length]] : [])];
-    if (!tabs.some((t) => t[0] === tab)) tab = 'students';
     const q = el('input', { type: 'search', placeholder: 'Search by name, ID, email or class', 'aria-label': 'Search people' });
     const filt = el('select', { 'aria-label': 'Filter' }); const count = el('span', { class: 'ph-count' }); const grid = el('div', { class: 'ph-grid' });
     const opts = tab === 'students' ? [['', 'All classes'], ...st.classes.map((c) => [c.id, c.name]), ['__left', 'Left or archived']]
@@ -66,9 +75,7 @@ export function mountPeopleHub({ app, schoolId, root }) {
       grid.replaceChildren(...(shown.length ? shown.map(card) : [el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : tab === 'students' ? 'No students yet. Add them in Students.' : tab === 'parents' ? 'No parent logins yet. Give them in Family Access.' : 'No one here yet. Invite them in People and roles.')]));
     };
     q.addEventListener('input', draw); filt.addEventListener('change', draw);
-    box.replaceChildren(
-      el('div', { class: 'ph-tabs', role: 'tablist' }, ...tabs.map(([k, l, n]) => el('button', { type: 'button', role: 'tab', class: k === tab ? 'on' : '', 'aria-selected': String(k === tab), onclick: () => { tab = k; list(); } }, l, el('span', { class: 'n' }, n)))),
-      el('div', { class: 'ph-bar' }, q, filt, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
+    box.replaceChildren(el('div', { class: 'ph-bar' }, q, filt, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
     draw();
   }
   function card(x) {
@@ -93,14 +100,14 @@ export function mountPeopleHub({ app, schoolId, root }) {
     const draw = () => { bar.replaceChildren(...parts.map(([k, l]) => el('button', { type: 'button', role: 'tab', class: k === cur ? 'on' : '', 'aria-selected': String(k === cur), onclick: () => { cur = k; draw(); } }, l)));
       body.replaceChildren(...parts.map(([k, l, fn]) => { const s = el('section', { class: 'ph-sec', style: k === cur ? '' : 'display:none' }, el('h4', { class: 'ph-noprint', style: 'display:none' }, l), fn()); return s; })); };
     draw();
-    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => list() }, '← All people'),
+    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => list() }, '← Back to the list'),
       el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => window.print() }, 'Print or Save as PDF')), head, bar, body);
     try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
   }
 
   async function student(id) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
-    let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← All people')); return; }
+    let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← Back to the list')); return; }
     const p = r.profile; const o = p.overview; const a = p.attendance;
     const head = el('div', { class: 'ph-head' }, av(o.photo, o.name), el('div', {}, el('h3', {}, o.name),
       el('div', { class: 's', style: 'color:#9ca7c0' }, [o.admissionNo, o.className ? 'Class ' + o.className + (o.section ? ' ' + o.section : '') : '', o.rollNo ? 'Roll ' + o.rollNo : '', o.year].filter(Boolean).join(' · ')),
@@ -130,7 +137,7 @@ export function mountPeopleHub({ app, schoolId, root }) {
 
   async function person(uid) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
-    let r; try { r = await call({ action: 'staff', uid }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← All people')); return; }
+    let r; try { r = await call({ action: 'staff', uid }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← Back to the list')); return; }
     const p = r.profile; const o = p.overview; const a = p.attendance;
     const head = el('div', { class: 'ph-head' }, av(o.photo, o.name || o.email), el('div', {}, el('h3', {}, o.name || o.email),
       el('div', { class: 's', style: 'color:#9ca7c0' }, [o.roleName, o.auid, o.email].filter(Boolean).join(' · ')),
