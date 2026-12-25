@@ -49,7 +49,7 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
   assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-6/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-126-acc3/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-169-acc7/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-126-sw1/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-169-acc7/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
   assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
@@ -241,7 +241,7 @@ test('Batch 8: Starter teachers get 10 screens (Class Tests, Lesson Plans, Homew
   assert.equal(m.PORTAL_MODULES['portal-submit'], 'starter', 'students can hand in homework on Starter');
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.schoolTeacherMemberSync = onDocumentWritten\(\{ document: 'identityMemberships\/\{id\}'/); assert.match(idx, /exports\.teacherWorkspaceOpen = onCall/); assert.match(idx, /exports\.myWorkspaces = onCall/);
   const ws = rd('public/workspace-switch.mjs'); assert.doesNotMatch(ws, /innerHTML/); assert.match(ws, /'Teaching at: '/); assert.match(ws, /Switch account/);
-  assert.match(rd('public/platform.mjs'), /workspace-switch\.mjs\?v=ws1-1/); assert.match(rd('public/teacher-ui.mjs'), /teacherWorkspaceOpen/); assert.match(rd('public/institution.mjs'), /mountWorkspaceSwitch/);
+  assert.match(rd('public/platform.mjs'), /workspace-switch\.mjs\?v=ws1-\d+/); assert.match(rd('public/teacher-ui.mjs'), /teacherWorkspaceOpen/); assert.match(rd('public/institution.mjs'), /mountWorkspaceSwitch/);
   assert.match(rd('.htaccess'), /workspace-switch\\\.mjs/);
 });
 

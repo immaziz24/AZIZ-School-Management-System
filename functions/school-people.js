@@ -155,7 +155,12 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
       rows(C(ctx.schoolId, 'staffAttendance').where('staffUid', '==', uid).limit(1500)), rows(C(ctx.schoolId, 'leaveRequests').where('staffUid', '==', uid).limit(100)), rows(C(ctx.schoolId, 'subjects'))]);
     const u = who.get(uid) || {}; const p = prof || {};
     let photo = '';
-    if (p.hasPhoto !== false && bucket) { try { const [buf] = await bucket().file('teacherPhotos/' + uid).download(); if (buf.length < 800000) { const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])); photo = 'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + buf.toString('base64'); } } catch { /* no picture */ } }
+    const hidden = p.visibility && p.visibility.photo === false; // Batch 21q: a teacher who hides their photo is respected
+    if (!hidden && p.hasPhoto !== false && bucket) { try { const [buf] = await bucket().file('teacherPhotos/' + uid).download(); if (buf.length < 800000) { const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])); photo = 'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + buf.toString('base64'); } } catch { /* no picture */ } }
+    // Batch 21q: no teacher-profile photo? use the teacher's tuition photo, the same way coaching centres do.
+    if (!photo && !hidden) { try { const mem = await rows(db.collection('memberships').where('uid', '==', uid).limit(10));
+      for (const x of mem) { if (x.status !== 'active' || x.role !== 'owner' || typeof x.tenantId !== 'string') continue; const ph = await one(db.doc('institutions/' + x.tenantId + '/config/studioPhoto')); const d = ph ? String(ph.dataUrl || '') : '';
+        if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length < 1100000) { photo = d; break; } } } catch { /* no tuition photo */ } }
     const subName = new Map(subjects.map((x) => [x.id, x.name || x.id]));
     const asgList = asg && Array.isArray(asg.assignments) ? asg.assignments : asg && asg.className ? [asg] : [];
     const st = { present: 0, absent: 0, late: 0, leave: 0 }; const months = new Map();

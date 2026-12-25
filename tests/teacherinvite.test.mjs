@@ -188,7 +188,7 @@ test('wiring: callables, gateway, rate buckets, Functions-only data, screens and
   const rules = read('firestore.rules'); for (const c of ['teacherInvites', 'teacherInviteLocks', 'teacherSeatLocks', 'teacherInviteAudit', 'teacherAlerts', 'teacherDevices']) assert.ok(!rules.includes('match /' + c), c + ' has no browser rule');
   assert.match(read('public/institution.mjs'), /coaching-ui\.mjs\?v=tc-\d+/); const c = read('public/coaching-ui.mjs'); assert.match(c, /institutionTeacherInvite/); assert.match(c, /institutionInviteCancel/); assert.ok(!/innerHTML/.test(c.slice(c.indexOf('const inviteForm'), c.indexOf('const batchesFull'))));
   const t = read('public/teacher-ui.mjs'); for (const n of ['teacherInviteList', 'teacherInviteGet', 'teacherInviteRespond', 'teacherWorkspaces']) assert.ok(t.includes("'" + n + "'"), n); assert.match(t, /I have read and accept these terms/); assert.ok(!/innerHTML/.test(t.slice(t.indexOf('function invitesBox'), t.indexOf('async function profile'))));
-  assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-14-ws/);
+  assert.match(read('public/teacher.html'), /teacher-ui\.mjs\?v=treg-15-sw/);
 });
 
 test('a hand-added teacher record gets the AZIZ ID once the teacher accepts', async () => {

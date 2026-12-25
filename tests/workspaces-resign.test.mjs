@@ -21,7 +21,7 @@ test('WR-03: tuition and coaching show one "Switch account" button in the header
   const g = rd('public/session-guard.mjs'); assert.match(g, /if \(\/\^\\\/\(tuition\|coaching\)\\\/\?\$\/\.test\(location\.pathname\)\) return;/); assert.doesNotMatch(g, /fillSwitch|⇄ Switch/);
   assert.match(g, /go\('Passkeys'/, 'the admin details still keep Passkeys');
   const w = rd('public/workspace-switch.mjs'); assert.match(w, /dock = ''/); assert.match(w, /class: 'ws-dock'/); assert.match(w, /'Switch account ▾'/); assert.match(w, /you are here/);
-  assert.match(rd('public/institution.mjs'), /workspace-switch\.mjs\?v=ws1-2'\)\.then\(\(w\) => w\.mountWorkspaceSwitch\(\{[^}]+\}, anchor: root, dock: '\.bar-actions' \}\)\)/);
+  assert.match(rd('public/institution.mjs'), /workspace-switch\.mjs\?v=ws1-3'\)\.then\(\(w\) => w\.mountWorkspaceSwitch\(\{[^}]+\}, anchor: root, dock: '\.bar-actions' \}\)\)/);
 });
 test('WR-04: a coaching centre joined as a teacher is listed as a workspace', () => {
   const c = rd('functions/account-centre.js');
@@ -86,4 +86,9 @@ test('WR-09: a teacher who joined by invitation gets a row in the coaching teach
   assert.match(i, /async function syncLinkedTeachers\(tenantId\)/); assert.match(i, /await syncLinkedTeachers\(ctx\.tenantId\);/);
   assert.match(i, /source: 'aziz-id'/); assert.match(i, /!rowed\.has\(d\.data\(\)\.uid\)/, 'not counted twice in the limit of 10');
   assert.match(i, /linkedTeacherPhoto\(t\.data\(\)\.linkedUid\)/); assert.match(i, /photo === false\) return ''/, 'a teacher who hides their photo is respected');
+});
+test('WR-11: the school app and the teacher panel also have "Switch account" beside the Account button, not a bar above the page', () => {
+  assert.match(rd('public/platform.mjs'), /dock: 'beside-account'/); assert.match(rd('public/teacher-ui.mjs'), /dock: 'beside-account'/);
+  const w = rd('public/workspace-switch.mjs'); assert.match(w, /dock === 'beside-account'/); assert.match(w, /c\.style\.right = /, 'the clock moves left to make room');
+  const sp = rd('functions/school-people.js'); assert.match(sp, /visibility\.photo === false/); assert.match(sp, /studioPhoto/, 'a school shows the tuition photo when the teacher profile has none');
 });

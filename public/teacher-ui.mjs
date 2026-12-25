@@ -191,7 +191,7 @@ async function start() {
   const u = auth.currentUser; if (!u) return entry();
   await u.reload().catch(() => {}); await u.getIdToken(true).catch(() => {});
   if (!u.emailVerified) return verifyEmail();
-  try { await profile(); import('./workspace-switch.mjs?v=ws1-1').then((w) => w.mountWorkspaceSwitch({ current: { kind: 'teacher' }, anchor: root })).catch(() => {}); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
+  try { await profile(); import('./workspace-switch.mjs?v=ws1-3').then((w) => w.mountWorkspaceSwitch({ current: { kind: 'teacher' }, anchor: root, dock: 'beside-account' })).catch(() => {}); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
 }
 onAuthStateChanged(auth, (user) => {
   start();
