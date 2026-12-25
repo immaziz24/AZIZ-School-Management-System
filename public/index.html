@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-99-acc4"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-177-res"><link rel="modulepreload" href="./platform.mjs?v=batch-126-acc3"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-99-acc4"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-178-inv"><link rel="modulepreload" href="./platform.mjs?v=batch-126-acc3"><link rel="modulepreload" href="./firebase-client.mjs">
 <style>
 /* School sign-in shares the coaching layout. Keep all dashboard styles intact. */
 /* Signed-in school app uses the full width of the screen, like the tuition and coaching pages. */
@@ -2465,7 +2465,7 @@ body:not(.signed-in) #signup>summary{font:400 1rem/1.6 Inter,system-ui,sans-seri
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-177-res');
+      await import('./sign-in.mjs?v=batch-178-inv');
       const loginForm = document.getElementById('sign-in');
       const keep = loginForm.querySelector('#keep-signed-in')?.closest('label');
       if (keep) loginForm.querySelector('button[type=submit]').before(keep);
