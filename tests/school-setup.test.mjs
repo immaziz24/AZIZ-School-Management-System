@@ -145,7 +145,7 @@ test('SU-12 Students row has a ⬇ Receipt button after Edit that opens the rece
   const row = t.slice(t.indexOf('Batch 21c: the row keeps'), t.indexOf("'No students match."));
   assert.ok(row.indexOf("'⬇ Receipt'") > row.indexOf("'Edit'"), 'after Edit');
   assert.match(t, /const receiptsOf = async \(s, btn\)/); assert.match(t, /api\('tuitionPayments', \{ studentId: s\.id \}\)/); assert.match(t, /showReceipt\(list\[0\]\.receiptNo\)/);
-  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-43-verify/);
+  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-44-verify/);
 });
 
 test('SU-13 premium receipt: one design everywhere, QR kept, stamp, frame, watermark, security line, half-page size', () => {
@@ -154,4 +154,13 @@ test('SU-13 premium receipt: one design everywhere, QR kept, stamp, frame, water
   assert.match(r, /rubber stamp/); assert.match(r, /double gold border/); assert.match(r, /GENUINE RECEIPT/); assert.match(r, /watermark of the centre's initials/);
   assert.match(r, /qrMatrix\(r\.verifyUrl\)/, 'the QR code stays'); assert.match(r, /Fully paid\. Nothing is due\./); assert.match(r, /NEXT PAYMENT DUE/); assert.doesNotMatch(r, /DUPLICATE COPY|'ORIGINAL'/, 'R2: no copy labels');
   assert.match(rd('public/fees-ui.mjs'), /async function showReceipt\(receiptNo\) \{ const m = await import\('\.\/receipt\.mjs\?v=rx-4'\); await m\.openReceipt/);
+});
+
+test('SU-14 fee status on the Students list (tuition, coaching, school) and the school row matches tuition', () => {
+  const idx = rd('functions/index.js');
+  assert.match(idx, /function feeStatusOf\(charges, cycle, today, grace = 0\)/); assert.match(idx, /r\.fee = feeStatusOf\(/);
+  const t = rd('public/tuition-ui.mjs'); assert.match(t, /'✓ Paid'/); assert.match(t, /'Part paid · '/); assert.match(t, /'Unpaid · '/);
+  const s = rd('public/sign-in.mjs'); assert.match(s, /function studentFeeTags\(studentId, yearId, classId\)/); assert.match(s, /btn\('Record payment'/); assert.match(s, /btn\('Student 360'/); assert.match(s, /btn\('⬇ Receipt'/);
+  assert.match(s, /sum\.textContent = 'More ▾'/);
+  const f = rd('public/fin-centre.mjs'); assert.match(f, /export async function finStatusMap\(schoolId\)/); assert.match(f, /export async function openStudentReceipts\(schoolId, studentId, name\)/); assert.match(f, /'aziz-fin-pay'/);
 });

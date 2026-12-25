@@ -1653,6 +1653,15 @@ function chargeStatus(charge, today, graceDays = 0) {
   return addDays(charge.dueDate, Math.max(0, graceDays | 0)) < today ? 'overdue' : 'unpaid';
 }
 const WORST = { overdue: 3, unpaid: 2, paid: 1, waived: 1 };
+// Batch 21f: one student's fee status from their charges. 'paid' when nothing is due; 'partial' when something is due but part of the open fees was paid;
+// 'unpaid' when nothing of the open fees was paid; 'none' when the student has no fee charges yet. dueP is the total still due; overdue says whether any is late.
+function feeStatusOf(charges, cycle, today, grace = 0) {
+  const live = charges.filter((c) => (c.amountPaise || 0) > 0); if (!live.length) return { state: 'none', dueP: 0, overdue: false };
+  const open = live.filter((c) => (c.amountPaise || 0) - (c.paidPaise || 0) > 0); const dueP = open.reduce((t, c) => t + (c.amountPaise || 0) - (c.paidPaise || 0), 0);
+  const overdue = open.some((c) => chargeStatus(c, today, grace) === 'overdue');
+  if (!dueP) return { state: 'paid', dueP: 0, overdue: false };
+  return { state: open.some((c) => (c.paidPaise || 0) > 0) ? 'partial' : 'unpaid', dueP, overdue };
+}
 const worstStatus = (statuses) => statuses.reduce((a, b) => (WORST[b] > WORST[a] ? b : a), 'paid');
 // Spreads a payment over charges. With a target charge it goes only there; otherwise oldest due date first. Overpayment is refused.
 function allocatePayment(charges, amountPaise, targetId = '', allowAdvance = false) {
@@ -3093,6 +3102,12 @@ exports.tuitionStudentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, as
   rows = rows.slice((page - 1) * size, page * size).map((s) => ({ id: s.id, gender: s.gender || '', name: s.name, className: s.className, schoolName: s.schoolName, guardianName: s.guardianName, guardianMobile: s.guardianMobile, studentMobile: s.studentMobile,
     address: s.address, subject: s.subject, subjects: s.subjects || [], batchId: s.batchId, joiningDate: s.joiningDate, joiningTime: s.joiningTime, monthlyFeePaise: s.monthlyFeePaise, dueDay: s.dueDay, admissionFeePaise: s.admissionFeePaise,
     openingBalancePaise: s.openingBalancePaise, monthlyDiscountPaise: s.monthlyDiscountPaise || 0, advancePaise: s.advancePaise || 0, feePlan: s.feePlan || [], status: s.status, lifecycleKind: s.lifecycleKind || '', notes: s.notes }));
+  // Batch 21f: the fee status of each student on this page (owner only): Paid / Partly paid / Unpaid, the amount still due and whether any of it is overdue.
+  if (ctx.role === 'owner' && rows.length) {
+    const ids = rows.map((r) => r.id); const today = todayIST(); const cycle = cycleOf(today); const grace = graceOf(ctx); const by = {};
+    for (let i = 0; i < ids.length; i += 30) { const part = await ctx.col('feeCharges').where('studentId', 'in', ids.slice(i, i + 30)).limit(1500).get(); part.docs.forEach((d) => { const c = d.data(); (by[c.studentId] = by[c.studentId] || []).push(c); }); }
+    rows.forEach((r) => { r.fee = feeStatusOf(by[r.id] || [], cycle, today, grace); });
+  }
   return { items: rows, total, page, pages };
 });
 

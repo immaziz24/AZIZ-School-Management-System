@@ -749,6 +749,25 @@ function fillStudentFilters() {
 studentClassFilter.addEventListener('change', () => { fillSectionFilter(); studentStatus.textContent = ''; renderStudents(); renderPlacements(); });
 studentSectionFilter.addEventListener('change', () => { studentStatus.textContent = ''; renderStudents(); renderPlacements(); });
 
+// Batch 21f: fee status tags on the Students list. With the Financial Centre on, its numbers are used (window.__azizFinMap); otherwise the Fees page amounts.
+function studentFeeTags(studentId, yearId, classId) {
+  const tag = (text, col) => { const t = document.createElement('span'); t.className = 'st-tag'; t.style.cssText = 'border-color:' + col + ';color:' + col + ';background:' + col + '1f'; t.textContent = text; return t; };
+  const inr = (rupee) => '₹' + Number(rupee || 0).toLocaleString('en-IN');
+  let f = null; const fm = window.__azizFinMap;
+  if (fm) f = fm.get(studentId) || { state: 'none' };
+  else { const x = feeSummaryFor(studentId, yearId, classId); f = x.due <= 0 ? { state: x.paid > 0 ? 'paid' : 'none' } : x.balance <= 0 ? { state: 'paid' } : { state: x.paid > 0 ? 'partial' : 'unpaid', dueP: Math.round(x.balance * 100), overdue: x.overdue > 0 }; }
+  if (!f || f.state === 'none') return [];
+  const due = inr((f.dueP || 0) / 100);
+  return [f.state === 'paid' ? tag('✓ Paid', '#34D399') : f.state === 'partial' ? tag('Part paid · ' + due + ' due', '#FBBF24') : tag('Unpaid · ' + due, '#F87171'), f.overdue ? tag('Overdue', '#F87171') : null].filter(Boolean);
+}
+if (!document.getElementById('st-row-css')) { const st = document.createElement('style'); st.id = 'st-row-css';
+  st.textContent = '#student-list{list-style:none;padding:0}#student-list li.st-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;margin:0 0 10px;background:rgba(8,13,28,.45)}'
+    + '.st-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;flex:1 1 320px}.st-info b{font-size:1.05rem}.st-info small{color:var(--mut);flex-basis:100%}'
+    + '.st-tag{display:inline-block;white-space:nowrap;padding:2px 10px;border-radius:99px;font-size:.8rem;font-weight:600;border:1px solid var(--line)}.st-tag.ok{color:#34D399;border-color:#34D399}.st-tag.mut{color:var(--mut)}'
+    + '.st-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.st-acts button{width:auto}.st-acts .gold{background:linear-gradient(135deg,#d7b66c,#eacb80);color:#120d02;font-weight:700;border-color:#d7b66c}'
+    + '.st-more{position:relative}.st-more summary{cursor:pointer;list-style:none;padding:8px 14px;border:1px solid var(--line);border-radius:12px}.st-more summary::-webkit-details-marker{display:none}'
+    + '.st-more>div{position:absolute;right:0;z-index:5;display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:12px;background:#0d1426;min-width:180px}.st-more>div button{width:100%;text-align:left}';
+  document.head.append(st); }
 function renderStudents() {
   studentList.replaceChildren();
   const term = studentSearch.value.trim().toLowerCase();
@@ -778,12 +797,26 @@ function renderStudents() {
     const placed = map.get(record.id);
     const row = document.createElement('li');
     if (photoMap.has(record.id)) { const thumb = document.createElement('img'); thumb.className = 'thumb'; thumb.alt = ''; thumb.src = photoMap.get(record.id); row.append(thumb); }
-    row.append((placed ? className(placed.classId) + ' ' + sectionName(placed.sectionId) + ', roll ' + placed.rollNo + ' - ' : 'Not placed - ')
-      + student.name + ' - ' + student.admissionNo + ' - ' + student.guardianName
-      + (student.guardianPhone ? ' (' + student.guardianPhone + ')' : '') + ' - ' + student.status + ' ');
+    // Batch 21f: the same row as tuition and coaching. Main line: name, admission no, class, guardian, status and the fee status.
+    row.className = 'st-row';
+    const info = document.createElement('div'); info.className = 'st-info';
+    const nm = document.createElement('b'); nm.textContent = student.name; const meta = document.createElement('small');
+    meta.textContent = [student.admissionNo, placed ? className(placed.classId) + ' ' + sectionName(placed.sectionId) + ', roll ' + placed.rollNo : 'Not placed', student.guardianName + (student.guardianPhone ? ' (' + student.guardianPhone + ')' : '')].filter(Boolean).join(' · ');
+    const stTag = document.createElement('span'); stTag.className = 'st-tag ' + (student.status === 'active' ? 'ok' : 'mut'); stTag.textContent = student.status;
+    info.append(nm, meta, stTag);
+    const money = ['owner', 'principal', 'accountant'].includes(viewerRole);
+    if (money && placed && year) info.append(...studentFeeTags(record.id, year.id, placed.classId));
+    row.append(info);
+    const acts = document.createElement('div'); acts.className = 'st-acts';
+    const btn = (text, label, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label); if (cls) b.className = cls; b.addEventListener('click', fn); return b; };
+    if (money && student.status === 'active' && ['owner', 'accountant'].includes(viewerRole)) acts.append(btn('Record payment', 'Record a payment for ' + student.name, () => document.dispatchEvent(new CustomEvent('aziz-fin-pay', { detail: { studentId: record.id } })), 'gold'));
+    acts.append(btn('Student 360', 'Student 360 of ' + student.name, () => {
+      document.querySelector('#owner-dashboard')?.dispatchEvent(new CustomEvent('ui-open', { detail: 'profile360' }));
+      setTimeout(() => { const sel = document.querySelector('#profile360-student'); if (!sel) return; sel.dispatchEvent(new Event('focus')); sel.value = record.id; document.querySelector('#profile360-show')?.click(); }, 200);
+    }));
     const edit = document.createElement('button');
     edit.type = 'button';
-    edit.textContent = 'Edit ' + student.name;
+    edit.textContent = 'Edit'; edit.setAttribute('aria-label', 'Edit ' + student.name);
     edit.addEventListener('click', () => {
       studentEditingId = record.id;
       for (const field of studentFields) studentForm.elements.namedItem(field).value = student[field] ?? '';
@@ -796,14 +829,15 @@ function renderStudents() {
       if (photoMap.has(record.id)) studentPhotoPreview.src = photoMap.get(record.id);
       studentForm.elements.namedItem('name').focus();
     });
+    edit.addEventListener('click', () => studentForm.scrollIntoView({ block: 'start' }));
     const history = document.createElement('button');
     history.type = 'button';
-    history.textContent = 'History of ' + student.name;
+    history.textContent = 'History'; history.setAttribute('aria-label', 'History of ' + student.name);
     history.addEventListener('click', () => showStudentHistory(record.id, student.name));
     const toggle = document.createElement('button');
     toggle.type = 'button';
     const next = student.status === 'active' ? 'inactive' : 'active';
-    toggle.textContent = (next === 'inactive' ? 'Mark inactive ' : 'Mark active ') + student.name;
+    toggle.textContent = next === 'inactive' ? 'Mark inactive' : 'Mark active'; toggle.setAttribute('aria-label', (next === 'inactive' ? 'Mark inactive ' : 'Mark active ') + student.name);
     toggle.addEventListener('click', () => runSetupAction(
       async () => {
         await academic.save('students', record.id, { ...student, status: next });
@@ -811,11 +845,16 @@ function renderStudents() {
       },
       'Student marked ' + next + '.', studentStatus,
     ));
-    row.append(edit, toggle, history);
+    acts.append(edit);
+    if (money) acts.append(btn('⬇ Receipt', 'Receipts of ' + student.name, async (e) => { const b = e.currentTarget; const old = b.textContent; b.disabled = true; b.textContent = 'Opening…';
+      try { const m = await import('./fin-centre.mjs?v=fc-8'); await m.openStudentReceipts(SCHOOL_ID, record.id, student.name); } catch (er) { window.alert(er && er.message ? er.message : 'Could not open the receipt.'); } finally { b.disabled = false; b.textContent = old; } }));
+    // Less frequent actions sit under More, so the row stays short.
+    const more = document.createElement('details'); more.className = 'st-more'; const sum = document.createElement('summary'); sum.textContent = 'More ▾'; sum.setAttribute('aria-label', 'More actions for ' + student.name); const box = document.createElement('div');
+    box.append(toggle, history); more.append(sum, box); acts.append(more); row.append(acts);
     if (year && student.status === 'active') {
       const move = document.createElement('button');
       move.type = 'button';
-      move.textContent = (placed ? 'Change class of ' : 'Place ') + student.name;
+      move.textContent = placed ? 'Change class' : 'Place in a class'; move.setAttribute('aria-label', (placed ? 'Change class of ' : 'Place ') + student.name);
       move.addEventListener('click', () => {
         placementForm.elements.namedItem('yearId').value = year.id;
         placementForm.elements.namedItem('studentId').value = record.id;
@@ -824,7 +863,7 @@ function renderStudents() {
         placementStatus.textContent = 'Choose the class, section and roll number below, then press Place student.';
         placementForm.scrollIntoView({ block: 'center' });
       });
-      row.append(move);
+      box.append(move);
     }
     studentList.append(row);
   }
@@ -3847,6 +3886,7 @@ async function loadFees(request) {
     feesSection.hidden = false;
     feesStatus.textContent = '';
     renderFees();
+    renderStudents(); // Batch 21f: the Students list shows each student's fee status
   } catch {
     if (request === schoolRequest) {
       feesSection.hidden = false;
@@ -4024,7 +4064,7 @@ async function loadPortalFees(tools, request, studentId) {
     const payBox = document.querySelector('#portal-fee-pay');
     // Financial Centre bills for the family, when the school switched them on (the old year summary is then hidden).
     const finBox = document.querySelector('#portal-fin');
-    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-7').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
+    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-8').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
       onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
     if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
@@ -11633,7 +11673,7 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && ['owner', 'principal', 'accountant'].includes(viewerRole)) {
       const finBox = document.getElementById('fin-centre');
       const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance', 'fee-old-payment']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
-      if (finBox) import('./fin-centre.mjs?v=fc-7').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
+      if (finBox) import('./fin-centre.mjs?v=fc-8').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { window.__azizFinMap = null; if (on && request === schoolRequest) m.finStatusMap(SCHOOL_ID).then((mp) => { if (request === schoolRequest) { window.__azizFinMap = mp; renderStudents(); } }).catch(() => {}); if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
     }
     // Batch 21: "Set up your school" (curriculum templates, admission preferences, receipt design) and the admission form preferences.
     if (membership.data()?.active === true && ['owner', 'principal', 'office', 'accountant'].includes(viewerRole)) {

@@ -154,6 +154,33 @@ function presetRange(key, today, year) {
 const PRESETS = [['year', 'Academic year'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['month', 'This month'], ['quarter', 'This quarter'], ['half', 'This half-year'], ['custom', 'Custom']];
 
 // ================= owner / principal / fee office =================
+// Batch 21f: helpers for the school Students list (same row as tuition and coaching: Record payment, Student 360, Edit, Receipt and the fee status).
+// Fee status of every student this year from the Financial Centre, or null when it is switched off (the Students list then uses the Fees page amounts).
+export async function finStatusMap(schoolId) {
+  const call = api(schoolId); const st = await call('status'); if (!st.enabled) return null;
+  const d = await call('students', { yearId: st.activeYearId }); const map = new Map();
+  for (const r of d.rows) map.set(r.studentId, { state: r.status === 'full' ? 'paid' : r.status === 'partial' ? 'partial' : r.status === 'unpaid' ? 'unpaid' : 'none', dueP: r.balancePaise || 0, overdue: (r.overduePaise || 0) > 0 });
+  return map;
+}
+// Opens a student's receipt (one: straight away; several: a short list first, newest on top) in the premium receipt viewer.
+export async function openStudentReceipts(schoolId, studentId, name) {
+  const call = api(schoolId); const st = await call('status');
+  if (!st.enabled) { window.alert('Receipts with the QR code come from the Financial Centre. The school owner can switch it on in Fees & Finance → Overview.'); return; }
+  const year = st.years.find((y) => y.id === st.activeYearId) || st.years[0];
+  const d = await call('transactions', { studentId, from: year.startDate, to: st.today, method: '', status: '', q: '' });
+  const list = (d.rows || []).filter((r) => r.receiptNo && r.status === 'posted');
+  if (!list.length) { window.alert('No receipt yet for ' + name + '. Record a payment first.'); return; }
+  const show = async (no) => { style(); await openReceipt({ h }, { data: await call('receipt', { receiptNo: no }), copy: 'duplicate' }); };
+  if (list.length === 1) { await show(list[0].receiptNo); return; }
+  const close = () => wrap.remove();
+  const wrap = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Receipts of ' + name, style: 'position:fixed;inset:0;z-index:9999;background:rgba(3,6,14,.72);display:flex;align-items:center;justify-content:center;padding:16px', onclick: (e) => { if (e.target === wrap) close(); }, onkeydown: (e) => { if (e.key === 'Escape') close(); } },
+    h('div', { style: 'width:min(560px,100%);max-height:80vh;overflow:auto;background:#0f1626;border:1px solid rgba(216,180,95,.45);border-radius:18px;padding:18px 20px;color:#F5F0E6' },
+      h('h3', { style: 'margin:0 0 4px' }, 'Receipts of ' + name), h('p', { style: 'margin:0 0 12px;color:#94A3B8;font-size:.9rem' }, 'Choose a receipt. It opens with Download PDF, PNG or JPG, Print, WhatsApp and Email.'),
+      list.map((r) => h('button', { type: 'button', style: 'display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;margin:0 0 8px;padding:10px 14px;border-radius:12px', onclick: () => { close(); show(r.receiptNo); } }, h('span', {}, h('b', {}, r.receiptNo), ' · ' + dmy(r.date)), h('b', {}, money(r.paise)))),
+      h('button', { type: 'button', style: 'margin-top:6px', onclick: close }, 'Close')));
+  document.body.append(wrap); wrap.querySelector('button')?.focus();
+}
+let payHook = null; // the open Fees & Finance screen answers "Record payment" from the Students list
 export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEnabledChange } = {}) {
   style(); const call = api(schoolId); const root = h('div', { class: 'fc' }); box.replaceChildren(root);
   let st; const msg = h('p', { class: 'msg', role: 'status' });
@@ -172,6 +199,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   const moreBtn = h('button', { class: 'tabmore b', type: 'button', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
   const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
   root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
+  payHook = (studentId) => go('collections', { studentId });
   function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview, collections, transactions, outstanding, students, classes, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
@@ -196,6 +224,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const note = document.getElementById('fee-old-note'); if (note) note.hidden = true;
     root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office' : 'Principal')), bar, bview, msg);
     pick(st.canWrite ? 'amounts' : 'payment');
+    payHook = (studentId) => { pick('payment'); const sel = document.querySelector('#payment-form [name="studentId"]'); if (sel) { sel.focus(); sel.value = studentId; sel.dispatchEvent(new Event('change', { bubbles: true })); } document.querySelector('#payment-form [name="amount"]')?.focus(); };
   }
 
   function introCard() {
@@ -1012,3 +1041,6 @@ export async function mountFinParent(box, { schoolId, studentId, schoolName = 'S
 }
 
 export const _test = { presetRange, money, short, pct };
+
+// Batch 21f: Students list → Record payment. Opens Fees & Finance with this student in the payment form.
+document.addEventListener('aziz-fin-pay', (e) => { const id = e.detail && e.detail.studentId; if (!id) return; const go = () => (payHook ? payHook(id) : null); document.querySelector('#owner-dashboard')?.dispatchEvent(new CustomEvent('ui-open', { detail: 'fees' })); setTimeout(go, 250); });
