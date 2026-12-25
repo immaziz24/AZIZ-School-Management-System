@@ -8,7 +8,7 @@ import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBefo
 import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-1';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-3';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-4';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
@@ -44,9 +44,9 @@ let data = null; let dirty = false; let current = 'profile';
 const setDirty = (v) => { dirty = v; };
 addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications']);
-// Sections that are not built yet stay off the list (Privacy and legal and Help already show useful links, so they stay).
-const SHOWN = new Set([...BUILT, 'privacy', 'help']);
+const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one']);
+// Sections that are not built yet stay off the list (Help already shows useful links, so it stays).
+const SHOWN = new Set([...BUILT, 'help']);
 function nav() {
   const box = $('#cats');
   box.replaceChildren(...SECTIONS.filter(([id]) => SHOWN.has(id)).map(([id, label]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label)));
@@ -61,8 +61,8 @@ addEventListener('hashchange', () => go(location.hash.slice(1)));
 function render() {
   const main = $('#main'); const title = SECTIONS.find((s) => s[0] === current);
   const head = [el('button', { type: 'button', class: 'mob-back', onclick: () => { $('#wrap').classList.remove('detail'); history.replaceState(null, '', '/account'); } }, '← All settings'), el('h2', {}, title[1])];
-  if (['security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current;
-    const view = current === 'workspaces' ? workspacesView() : current === 'subscription' ? subscriptionView() : current === 'billing' ? billingView() : current === 'notifications' ? notificationsView() : securityView(want);
+  if (['security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current;
+    const view = current === 'workspaces' ? workspacesView() : current === 'subscription' ? subscriptionView() : current === 'billing' ? billingView() : current === 'notifications' ? notificationsView() : current === 'data' ? dataView() : current === 'privacy' ? privacyView() : current === 'aziz-one' ? azizOneView() : securityView(want);
     view.then((b) => { if (current === want) main.replaceChildren(...head, ...[b].flat().filter(Boolean)); }).catch((e) => { if (current === want) main.replaceChildren(...head, el('div', { class: 'card' }, el('p', {}, 'This could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => render() }, 'Try again'))); }); return; }
   const body = current === 'profile' ? profile() : current === 'general' ? general() : current === 'personalization' ? personalization() : later(current);
   main.replaceChildren(...head, ...[body].flat());
@@ -614,7 +614,7 @@ async function notificationsView() {
   const p = JSON.parse(JSON.stringify(n.prefs)); const pm = msg();
   const rows = Object.entries(n.cats).map(([k, c]) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('div', {}, el('b', {}, c.name), el('div', { class: 'hint', style: 'margin:0' }, c.who + (c.required ? ' · always on: security alerts cannot be switched off' : c.optIn ? ' · only if you want them' : ''))),
     el('div', { class: 'row' }, ...['push', 'email'].map((ch) => { const id = 'n-' + k + '-' + ch; const box = el('input', { type: 'checkbox', id, checked: p.cats[k][ch] ? true : null, disabled: c.required && ch === 'email' ? true : null, onchange: (e) => { p.cats[k][ch] = e.target.checked; setDirty(true); } });
-      return el('label', { for: id, style: 'display:flex;gap:6px;align-items:center' }, box, ch === 'push' ? 'Phone' : 'Email'); })))));
+      return el('label', { for: id, style: 'display:flex;gap:6px;align-items:center;white-space:nowrap' }, box, ch === 'push' ? 'Phone' : 'Email'); })))));
   const qOn = el('input', { type: 'checkbox', id: 'q-on', checked: p.quiet.on ? true : null, onchange: (e) => { p.quiet.on = e.target.checked; setDirty(true); } });
   const qFrom = el('input', { type: 'time', value: p.quiet.from, 'aria-label': 'Quiet from', onchange: (e) => { p.quiet.from = e.target.value; setDirty(true); } }); const qTo = el('input', { type: 'time', value: p.quiet.to, 'aria-label': 'Quiet until', onchange: (e) => { p.quiet.to = e.target.value; setDirty(true); } });
   out.push(el('div', { class: 'card' }, el('h3', {}, 'How you hear about things'), el('div', { class: 'list' }, ...rows),
@@ -623,5 +623,135 @@ async function notificationsView() {
     el('p', { class: 'hint' }, 'Phone notifications work on a phone where you switched them on in the school app (' + (n.phones ? n.phones + ' phone address on record' : 'none on record now') + '). Turning every phone box off removes your phone address, and signing out on that phone does too.'),
     el('p', { class: 'hint' }, 'Today AZIZ sends email only for security alerts. Fee and attendance messages for parents come from each school, which decides how it sends them. More email choices come later; your choices here are kept for them.'),
     el('button', { type: 'button', class: 'gold', onclick: async () => { try { const r = await bill({ action: 'notifyPrefsSave', prefs: p, baseRev: n.rev }); if (!r.ok && r.conflict) { fail(pm, 'These were changed on another device. The page now shows the latest; check and save again.'); setDirty(false); setTimeout(render, 1500); return; } setDirty(false); ok(pm, 'Saved.' + (r.removedPhones ? ' Your phone address was removed, so no phone notifications are sent.' : '')); n.rev = r.rev; } catch (e) { fail(pm, say(e)); } } }, 'Save'), pm));
+  return out;
+}
+
+
+// ---------- Mark 04: shared ----------
+const dataPlain = httpsCallable(fns, 'accountData'); const dataSafe = reauthCallable(fns, 'accountData');
+const acd = async (data) => (await dataPlain(data)).data; const acdSensitive = async (data) => (await dataSafe(data)).data;
+const downloadAny = (r, type) => { const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)); const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type })), download: r.fileName }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+const REQ_KIND = { access: 'Copy of my data', correction: 'Correct a detail', deletion: 'Delete my account', deactivation: 'Account switched off', grievance: 'Privacy complaint' };
+const REQ_STATUS = { received: 'Received', verified: 'Checked it is you', 'in-progress': 'Being done', completed: 'Done', rejected: 'Closed' };
+function placeSelect(ws, withPersonal) {
+  return el('select', { 'aria-label': 'Which place' }, ...(withPersonal ? [el('option', { value: '' }, 'My personal AZIZ account')] : []), ...ws.filter((w) => w.kind !== 'admin').map((w) => el('option', { value: w.key }, w.name + (w.roleName ? ' (' + w.roleName + ')' : ''))));
+}
+
+// ---------- Data controls (ACC102-ACC111) ----------
+async function dataView() {
+  const o = await acd({ action: 'overview' }); const out = [el('p', { class: 'lead' }, 'See, download and correct what AZIZ keeps about you, choose what is optional, and close your account if you want to.')];
+  // ACC102-ACC103
+  const dm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Download your data'), el('p', { class: 'hint' }, 'One file with your profile, settings, choices, AZIZ IDs, places, devices and sign-in history. It is made when you press the button and comes straight to you; AZIZ does not keep a copy or a link.'),
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'gold', onclick: async () => { dm.className = 'msg'; dm.textContent = 'Preparing your file.'; try { downloadAny(await acdSensitive({ action: 'exportMine' }), 'application/json'); ok(dm, 'Downloaded.'); } catch (e) { fail(dm, say(e)); } } }, 'Download my data'),
+      el('button', { type: 'button', onclick: async () => { try { const r = await acd({ action: 'activityCsv' }); downloadAny(r, 'text/csv'); ok(dm, r.rows + ' events downloaded.'); } catch (e) { fail(dm, say(e)); } } }, 'Download my sign-in activity')),
+    el('p', { class: 'hint' }, 'School records (attendance, marks, fees, certificates) belong to each school. Ask the school office for those.'), dm));
+  // ACC104
+  const cm = msg(); const csel = placeSelect(o.workspaces, true); const what = el('input', { maxlength: '120', placeholder: 'For example: date of birth' }); const wanted = el('input', { maxlength: '300', placeholder: 'What it should say' });
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Correct a detail'), el('p', { class: 'hint' }, 'Your name, photo, mobile and short bio you change yourself in ', el('a', { href: '#profile' }, 'Personal profile'), '. A detail a school keeps (class, date of birth, marks, fee records) is checked by that school before it changes.'),
+    el('div', { class: 'grid' }, field('Where', csel), field('Which detail', what), field('What it should be', wanted)),
+    el('button', { type: 'button', onclick: async () => { try { await acd({ action: 'correction', key: csel.value, what: what.value, wanted: wanted.value }); ok(cm, 'Sent. Its progress shows under Your requests.'); what.value = wanted.value = ''; setTimeout(render, 1200); } catch (e) { fail(cm, say(e)); } } }, 'Send correction request'), cm));
+  // ACC108-ACC109
+  const om = msg(); const mk = el('input', { type: 'checkbox', id: 'c-mk', checked: o.consents.marketing ? true : null }); const ea = el('input', { type: 'checkbox', id: 'c-ea', checked: o.consents.earlyAccess ? true : null });
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Optional choices'), el('p', { class: 'hint' }, 'These are only what you choose. They are separate from the terms a school owner accepts to use AZIZ, which are shown in Privacy and legal.'),
+    el('div', { class: 'list' }, el('label', { for: 'c-mk', class: 'li', style: 'justify-content:flex-start;gap:10px' }, mk, el('span', {}, el('b', {}, 'AZIZ news and offers'), el('div', { class: 'hint', style: 'margin:0' }, 'Messages about new features. Saying no stops them in the app, on the phone and by email.'))),
+      el('label', { for: 'c-ea', class: 'li', style: 'justify-content:flex-start;gap:10px' }, ea, el('span', {}, el('b', {}, 'Tell me first when AZIZ One opens'), el('div', { class: 'hint', style: 'margin:0' }, 'Early access to the AZIZ One Android app.')))),
+    el('p', { class: 'hint' }, o.consents.atMs ? 'Last changed ' + when(o.consents.atMs) + ' · wording version ' + o.consents.version : 'You have not made these choices yet; both are off.'),
+    el('button', { type: 'button', class: 'gold', onclick: async () => { try { await acd({ action: 'consentSave', consents: { marketing: mk.checked, earlyAccess: ea.checked } }); ok(om, 'Saved.'); } catch (e) { fail(om, say(e)); } } }, 'Save choices'), om));
+  // ACC110
+  const r = o.retention;
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'How long AZIZ keeps things'), el('div', { class: 'list' }, ...r.rows.map((x) => el('div', { class: 'li' }, el('span', {}, x.what), el('b', {}, x.days >= 365 && x.days % 365 === 0 ? (x.days / 365) + (x.days === 365 ? ' year' : ' years') : x.days + ' days')))),
+    el('p', { class: 'hint' }, r.keptByLaw), el('p', { class: 'hint' }, r.published ? 'This is the schedule AZIZ has set.' : 'These are AZIZ\'s standard periods; no other schedule has been set.'), el('p', { class: 'hint' }, 'Questions: ', el('a', { href: 'mailto:support@azizschoolmanagementsystem.com' }, 'support@azizschoolmanagementsystem.com'))));
+  // ACC111
+  for (const w of o.workspaces.filter((x) => x.kind === 'school' && x.role === 'owner')) {
+    const box = el('div'); const em = msg(); out.push(el('div', { class: 'card' }, el('h3', {}, 'Export ' + w.name + ' data'), el('p', { class: 'hint' }, 'For the school owner only: chosen parts of the school, from last night\'s copy, for a reason you give. The file comes straight to you and is not kept.'), box, em));
+    acd({ action: 'orgExportInfo', key: w.key }).then((inf) => {
+      if (inf.held) { box.replaceChildren(el('p', { class: 'msg err' }, 'Exports are paused: this school is under a legal hold.')); return; }
+      if (!inf.backupDate) { box.replaceChildren(el('p', { class: 'hint' }, 'There is no nightly copy of the school yet. Try again tomorrow.')); return; }
+      const ticks = inf.areas.map((a) => { const t = el('input', { type: 'checkbox', id: 'ex-' + w.key + a.id, value: a.id }); return [t, el('label', { for: 'ex-' + w.key + a.id, style: 'display:flex;gap:8px;align-items:center' }, t, a.name)]; });
+      const why = el('input', { maxlength: '300', placeholder: 'For example: moving records to the new office computer' });
+      box.replaceChildren(el('p', { class: 'hint' }, 'Copy of ' + dmy(inf.backupDate) + '.'), el('div', { class: 'grid' }, ...ticks.map((t) => t[1])), field('What is it for', why),
+        el('button', { type: 'button', onclick: async () => { const areas = ticks.filter((t) => t[0].checked).map((t) => t[0].value); if (!areas.length) { fail(em, 'Choose at least one area.'); return; }
+          if (!(await confirmBox(['Download ' + areas.length + ' area(s) of ' + w.name + '?', 'The file holds personal details of students, parents or staff. Keep it safe and delete it when you no longer need it. The export is recorded.'], 'I need this for the reason I gave and will keep it safe.'))) return;
+          em.className = 'msg'; em.textContent = 'Preparing the file.'; try { downloadAny(await acdSensitive({ action: 'orgExport', key: w.key, areas, purpose: why.value, confirmed: true }), 'application/json'); ok(em, 'Downloaded.'); } catch (e) { fail(em, say(e)); } } }, 'Export'));
+    }).catch((e) => box.replaceChildren(el('p', { class: 'hint' }, say(e))));
+  }
+  // ACC107
+  const rm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Your requests'), o.requests.length ? el('div', { class: 'list' }, ...o.requests.map((q) => el('div', { class: 'li', style: 'display:block' },
+    el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, (REQ_KIND[q.kind] || q.kind) + ' · ' + q.id), el('span', { class: 'chip ' + (q.status === 'completed' ? 'ok' : q.status === 'rejected' ? 'off' : '') }, REQ_STATUS[q.status] || q.status)),
+    el('div', { class: 'hint', style: 'margin:2px 0' }, 'Sent ' + when(q.createdAtMs) + (['received', 'verified', 'in-progress'].includes(q.status) ? ' · AZIZ answers by ' + formatDate(q.dueAtMs) + (q.overdue ? ' (late: AZIZ will tell you why)' : '') : '')),
+    ...q.events.filter((e) => e.note).map((e) => el('div', { class: 'hint', style: 'margin:0' }, (REQ_STATUS[e.status] || e.status) + ' ' + when(e.atMs) + ': ' + e.note)),
+    q.canWithdraw ? el('button', { type: 'button', onclick: async () => { if (!confirm('Withdraw this request?')) return; try { await acd({ action: 'withdraw', id: q.id }); render(); } catch (e) { fail(rm, say(e)); } } }, 'Withdraw') : null))) : el('p', { class: 'hint' }, 'No requests yet.'), rm));
+  // ACC105-ACC106
+  const im = o.impact; const xm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Close your account'),
+    el('p', {}, 'What goes:'), el('ul', { class: 'checks', style: 'display:block' }, ...im.removes.map((x) => el('li', {}, '✕ ' + x))),
+    el('p', {}, 'What stays (it belongs to the school or is needed by law):'), el('ul', { class: 'checks', style: 'display:block' }, ...[...im.keeps, 'Invoices, payments and audit records, as the law needs.'].map((x) => el('li', {}, '• ' + x))),
+    im.blockers.length ? el('div', {}, ...im.blockers.map((b) => el('p', { class: 'msg err' }, b))) : el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'ruby', onclick: async () => {
+        const why = el('input', { maxlength: '200', 'aria-label': 'Reason' });
+        if (!(await confirmBox(['Ask AZIZ to delete your account?', 'AZIZ checks it is you and which records the law needs kept, then deletes your personal account within 30 days. You can withdraw the request until AZIZ starts.', field('Why (optional)', why)], 'I understand what goes and what stays.'))) return;
+        try { await acdSensitive({ action: 'deletionRequest', confirmed: true, reason: why.value }); ok(xm, 'Sent. Its progress shows under Your requests.'); setTimeout(render, 1200); } catch (e) { fail(xm, say(e)); } } }, 'Ask to delete my account'),
+      el('button', { type: 'button', onclick: async () => {
+        if (!(await confirmBox(['Switch your account off now?', 'You are signed out everywhere at once and cannot sign in. Nothing is deleted. To come back, write to AZIZ support from your sign-in email; support checks it is you first.'], 'I want to switch my account off now.'))) return;
+        try { await acdSensitive({ action: 'deactivate', confirmed: true }); ok(xm, 'Your account is switched off. Signing you out.'); setTimeout(() => signOut(auth).finally(() => location.assign('/')), 1800); } catch (e) { fail(xm, say(e)); } } }, 'Switch my account off')), xm));
+  return out;
+}
+
+// ---------- Privacy and legal (ACC112-ACC119) ----------
+async function privacyView() {
+  const [l, o] = await Promise.all([acd({ action: 'legal' }), acd({ action: 'overview' })]); const out = [el('p', { class: 'lead' }, 'The policies AZIZ works by, what you accepted, and how to raise a privacy problem.')];
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Policies'), el('div', { class: 'list' }, ...l.policies.map((p) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('a', { href: p.url, target: '_blank', rel: 'noopener' }, p.name), el('span', { class: 'hint', style: 'margin:0' }, (p.version ? 'Version ' + p.version + ' · ' : '') + 'updated ' + p.updated)), p.note ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, p.note) : null))),
+    el('p', { class: 'hint' }, l.language)));
+  // ACC116-ACC117
+  const stale = l.accepted.filter((a) => a.current === false);
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'What you accepted'), l.accepted.length ? el('div', { class: 'list' }, ...l.accepted.map((a) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, a.place + ' · ' + a.scope), el('span', { class: 'chip ' + (a.current === false ? 'off' : 'ok') }, a.pending ? 'Not accepted yet' : a.current === false ? 'A newer version is out' : 'Accepted')),
+    el('div', { class: 'hint', style: 'margin:2px 0 0' }, a.pending ? 'Open the school app to read and accept.' : 'Terms ' + (a.terms || '—') + ' · Privacy ' + (a.privacy || '—') + (a.atMs ? ' · ' + when(a.atMs) : '')),
+    a.current === false && a.url ? el('a', { class: 'chip', href: a.url }, 'Open to read and accept') : null))) : el('p', { class: 'hint' }, 'No acceptance is recorded for you. Students, parents and staff use AZIZ under their school\'s agreement with AZIZ.'),
+    stale.length ? el('p', { class: 'msg err' }, 'AZIZ updated its terms or privacy policy. The school owner is asked to accept the new version when opening the school app.') : null,
+    el('p', { class: 'hint' }, 'Only acceptances AZIZ recorded are shown. Current versions: terms ' + l.versions.terms + ', privacy ' + l.versions.privacy + '.')));
+  // ACC118
+  const gm = msg(); const gsel = placeSelect(o.workspaces, true); const gtext = el('textarea', { rows: '4', maxlength: '500', 'aria-label': 'The problem' }); const gok = el('input', { type: 'checkbox', id: 'g-ok' });
+  const student = (o.workspaces || []).some((w) => w.kind === 'family' && w.role === 'student');
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Privacy complaint'), el('p', { class: 'hint' }, 'Something about your personal data does not look right? This goes only to the people at AZIZ who handle privacy. They answer within ' + l.grievanceDays + ' days.'),
+    field('About', gsel), field('What happened', gtext), student ? el('label', { for: 'g-ok', style: 'display:flex;gap:8px;align-items:center' }, gok, 'My parent or guardian knows about this complaint') : null,
+    el('button', { type: 'button', onclick: async () => { try { await acd({ action: 'grievance', key: gsel.value, summary: gtext.value, guardianAware: gok.checked }); ok(gm, 'Sent. Its progress shows in Data controls under Your requests.'); gtext.value = ''; } catch (e) { fail(gm, say(e)); } } }, 'Send complaint'),
+    el('p', { class: 'hint' }, 'You can also write to ', el('a', { href: 'mailto:' + l.support }, l.support), '.'), gm));
+  // ACC119
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Cookies and tracking'), el('p', {}, 'AZIZ uses no advertising, analytics or tracking cookies, so there is nothing optional to switch off.'),
+    el('p', { class: 'hint' }, 'What AZIZ keeps in this browser, only so it works: your sign-in, a private number for this device (for Devices and sessions), your theme and language, and the phone-notification address if you switched those on.'),
+    el('p', { class: 'hint' }, 'If AZIZ ever adds optional tracking, it stays off until you agree here.')));
+  return out;
+}
+
+// ---------- AZIZ One (ACC120-ACC129, website side) ----------
+async function azizOneView() {
+  const [a, o] = await Promise.all([acd({ action: 'app' }), acd({ action: 'overview' })]); const out = [el('p', { class: 'lead' }, a.name + ' is the AZIZ Android app for owners, staff, parents and students.')];
+  const roles = (o.workspaces || []).map((w) => w.kind === 'family' ? (w.role === 'student' ? 'student' : 'parent') : w.kind === 'school' ? w.role : w.kind);
+  const roleLine = roles.includes('owner') ? 'Run your school from your phone: attendance, fees and notices in one place.' : roles.includes('teacher') ? 'Take attendance and post homework from your phone.' : roles.includes('parent') ? 'See your child\'s attendance, homework, results and fees on your phone.' : roles.includes('student') ? 'See your homework, timetable and results on your phone.' : 'Your schools and centres on your phone.';
+  const STATUS = { 'coming-soon': 'Coming soon', beta: 'In testing', available: 'Available' };
+  const left = el('b', { 'aria-live': 'off' }); const offset = a.serverNowMs - Date.now();
+  // ACC121: one date set by AZIZ; the page counts down locally from it and never asks the server every second.
+  const tick = () => { const ms = a.launchMs - (Date.now() + offset); if (!left.isConnected && tick.started) { clearInterval(tick.t); return; } tick.started = true; if (ms <= 0) { left.textContent = a.status === 'available' ? '' : 'The launch time has passed. The download appears here once AZIZ releases the app.'; clearInterval(tick.t); return; } const d = Math.floor(ms / 86400000); const h = Math.floor(ms / 3600000) % 24; const m = Math.floor(ms / 60000) % 60; const s = Math.floor(ms / 1000) % 60; left.textContent = d + ' days ' + h + ' h ' + m + ' min ' + s + ' s'; };
+  out.push(el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, a.name), el('span', { class: 'chip ' + (a.status === 'available' ? 'ok' : '') }, STATUS[a.status])), el('p', {}, roleLine),
+    a.launchMs && a.status !== 'available' ? el('p', {}, 'Opens on ' + formatDate(a.launchMs) + ' · ' + formatTime(a.launchMs) + ': ', left) : a.status !== 'available' ? el('p', { class: 'hint' }, 'The launch date has not been announced yet.') : null,
+    a.url ? el('a', { class: 'chip ok', href: a.url, target: '_blank', rel: 'noopener' }, 'Get it on Google Play') : el('p', { class: 'hint' }, 'The download link appears here only when AZIZ releases the app on Google Play.'),
+    el('p', { class: 'hint' }, 'A preview of the app with made-up data will be shown here when AZIZ publishes one.')));
+  if (a.launchMs && a.status !== 'available') { tick(); tick.t = setInterval(tick, 1000); }
+  // ACC123
+  const em = msg(); const ea = el('input', { type: 'checkbox', id: 'one-ea', checked: o.consents.earlyAccess ? true : null });
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Early access'), el('label', { for: 'one-ea', style: 'display:flex;gap:8px;align-items:center' }, ea, 'Tell me first when ' + a.name + ' opens'),
+    el('p', { class: 'hint' }, 'Only your choice is kept, with your account. Nothing about children is asked or stored.'),
+    el('button', { type: 'button', onclick: async () => { try { await acd({ action: 'consentSave', consents: { marketing: o.consents.marketing, earlyAccess: ea.checked } }); o.consents.earlyAccess = ea.checked; ok(em, 'Saved.'); } catch (e) { fail(em, say(e)); } } }, 'Save'), em));
+  // ACC124 and ACC128
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Phones with ' + a.name), a.mobiles.length ? el('div', { class: 'list' }, ...a.mobiles.map((m) => el('div', { class: 'li' }, el('span', {}, m.label), el('span', { class: 'hint', style: 'margin:0' }, (m.version ? 'App ' + m.version + ' (reported by the phone' + (m.versionAtMs ? ', ' + formatDate(m.versionAtMs) : '') + ') · ' : '') + 'last used ' + when(m.lastMs))))) : el('p', { class: 'hint' }, 'No phone has signed in with ' + a.name + ' yet.'),
+    el('p', { class: 'hint' }, 'To sign a phone out, use ', el('a', { href: '#devices' }, 'Devices and sessions'), '.')));
+  // ACC125-ACC127
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'App PIN and fingerprint'), el('p', {}, 'In the app you can set a short app PIN and use your fingerprint or face to open it.'),
+    el('ul', { class: 'checks', style: 'display:block' }, el('li', {}, '• The app PIN is set, changed and reset only on the phone, after you sign in again with your password. It never comes to this website and AZIZ never stores it.'),
+      el('li', {}, '• Fingerprint and face are checked by Android itself. AZIZ never receives or stores a fingerprint or face picture; the phone only tells the app yes or no.'),
+      el('li', {}, '• If your phone has no fingerprint or face unlock, use the app PIN or your password.')),
+    el('p', { class: 'hint' }, 'Your theme, language, date and time format and notification choices are kept with your account, so the app can use the same ones. Settings that protect one phone (app PIN, fingerprint) stay on that phone.')));
   return out;
 }

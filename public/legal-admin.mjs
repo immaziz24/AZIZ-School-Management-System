@@ -19,7 +19,7 @@ export const FORM = [
   ['businessType', 'Type of business'], ['addressLine', 'Address (village, area, street)'], ['district', 'District or city'], ['state', 'State'], ['pin', 'PIN code'], ['country', 'Country'],
   ['phone', 'Customer support phone'], ['supportEmail', 'Support email (one address for every page)'], ['website', 'Website address'],
   ['businessModel', 'What the business sells'], ['gateway', 'Payment gateway'], ['currency', 'Currency'],
-  ['appName', 'Android app name'], ['appStatus', 'Android app status'], ['appUrl', 'Google Play link (https://play.google.com/..., only when available)'],
+  ['appName', 'Android app name'], ['appStatus', 'Android app status'], ['appUrl', 'Google Play link (https://play.google.com/..., only when available)'], ['appLaunchAt', 'AZIZ One launch date and time, India time (for the countdown; leave empty if not announced)'],
 ];
 const APP = [['coming-soon', 'Coming soon'], ['beta', 'Beta testing'], ['available', 'Available on Play Store']];
 
@@ -39,7 +39,7 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
   function draw() {
     const inputs = {};
     const fields = FORM.map(([k, label]) => {
-      const el = k === 'appStatus' ? h('select', {}, ...APP.map(([v, t]) => h('option', { value: v }, t))) : h('input', { type: k === 'supportEmail' ? 'email' : 'text', maxlength: '200', autocomplete: 'off' });
+      const el = k === 'appStatus' ? h('select', {}, ...APP.map(([v, t]) => h('option', { value: v }, t))) : h('input', { type: k === 'supportEmail' ? 'email' : k === 'appLaunchAt' ? 'datetime-local' : 'text', maxlength: '200', autocomplete: 'off' });
       el.value = s.draft[k] ?? ''; if (k === 'currency' || k === 'country') el.readOnly = true; inputs[k] = el;
       return h('label', {}, label, el);
     });
