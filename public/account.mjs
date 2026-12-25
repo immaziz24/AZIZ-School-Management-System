@@ -8,7 +8,7 @@ import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBefo
 import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-1';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-2';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-3';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
@@ -44,10 +44,12 @@ let data = null; let dirty = false; let current = 'profile';
 const setDirty = (v) => { dirty = v; };
 addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces']);
+const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications']);
+// Sections that are not built yet stay off the list (Privacy and legal and Help already show useful links, so they stay).
+const SHOWN = new Set([...BUILT, 'privacy', 'help']);
 function nav() {
   const box = $('#cats');
-  box.replaceChildren(...SECTIONS.map(([id, label, mark]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label, BUILT.has(id) ? null : el('span', { class: 'm' }, 'Mark 0' + mark))));
+  box.replaceChildren(...SECTIONS.filter(([id]) => SHOWN.has(id)).map(([id, label]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label)));
 }
 function go(id) {
   if (!SECTIONS.some((s) => s[0] === id)) id = 'profile';
@@ -59,7 +61,9 @@ addEventListener('hashchange', () => go(location.hash.slice(1)));
 function render() {
   const main = $('#main'); const title = SECTIONS.find((s) => s[0] === current);
   const head = [el('button', { type: 'button', class: 'mob-back', onclick: () => { $('#wrap').classList.remove('detail'); history.replaceState(null, '', '/account'); } }, '← All settings'), el('h2', {}, title[1])];
-  if (['security', 'devices', 'workspaces'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current; (current === 'workspaces' ? workspacesView() : securityView(want)).then((b) => { if (current === want) main.replaceChildren(...head, ...[b].flat()); }).catch((e) => { if (current === want) main.replaceChildren(...head, el('div', { class: 'card' }, el('p', {}, 'This could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => render() }, 'Try again'))); }); return; }
+  if (['security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current;
+    const view = current === 'workspaces' ? workspacesView() : current === 'subscription' ? subscriptionView() : current === 'billing' ? billingView() : current === 'notifications' ? notificationsView() : securityView(want);
+    view.then((b) => { if (current === want) main.replaceChildren(...head, ...[b].flat().filter(Boolean)); }).catch((e) => { if (current === want) main.replaceChildren(...head, el('div', { class: 'card' }, el('p', {}, 'This could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => render() }, 'Try again'))); }); return; }
   const body = current === 'profile' ? profile() : current === 'general' ? general() : current === 'personalization' ? personalization() : later(current);
   main.replaceChildren(...head, ...[body].flat());
 }
@@ -230,7 +234,7 @@ function personalization() {
 
 // ---------- Sections built in later marks ----------
 function later(id) {
-  const mark = SECTIONS.find((s) => s[0] === id)[2]; const box = [el('div', { class: 'card' }, el('p', {}, 'This section is built in Mark 0' + mark + ' of the Account Centre.'), el('p', { class: 'hint' }, 'Until then, here is what already works:'))];
+  const box = [el('div', { class: 'card' }, ...(['privacy', 'help'].includes(id) ? [] : [el('p', {}, 'This part of your account is coming soon.'), el('p', { class: 'hint' }, 'Until then, here is what already works:')]))];
   const links = { devices: [el('button', { type: 'button', onclick: () => openDevices() }, 'Open devices and sessions')],
     workspaces: [(data.workspaces || []).length ? el('div', { class: 'list' }, ...data.workspaces.map((w) => el('div', { class: 'li' }, el('div', {}, el('b', {}, w.name), el('div', { class: 'hint', style: 'margin:0' }, w.roleName || '')), el('a', { href: w.url }, 'Open')))) : el('p', { class: 'hint' }, 'No workspaces yet.')],
     privacy: [el('div', { class: 'list' }, ...[['/privacy-policy', 'Privacy Policy'], ['/terms', 'Terms and Conditions'], ['/refund-policy', 'Refund and Cancellation Policy'], ['/delivery-policy', 'Digital Service Delivery Policy']].map(([h, l]) => el('a', { class: 'li', href: h }, l)))],
@@ -430,3 +434,194 @@ onAuthStateChanged(auth, async (user) => {
   try { data = await call({ action: 'get' }); adopt(data.prefs); render(); }
   catch (e) { $('#main').replaceChildren(el('div', { class: 'card' }, el('p', {}, 'Your account could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => location.reload() }, 'Try again'))); }
 });
+
+
+// ---------- Mark 03: shared ----------
+const billPlain = httpsCallable(fns, 'accountBilling'); const billSafe = reauthCallable(fns, 'accountBilling');
+const bill = async (data) => (await billPlain(data)).data; const billSensitive = async (data) => (await billSafe(data)).data;
+const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const dmy = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? formatDate(Date.parse(d + 'T12:00:00+05:30')) : '');
+let billKey = '';
+function placePicker(places) {
+  if (!places || places.length < 2) return null;
+  const sel = el('select', { 'aria-label': 'Choose the place', onchange: () => { billKey = sel.value; render(); } }, ...places.map((p) => el('option', { value: p.key, selected: p.key === billKey ? true : null }, p.name + (p.kind === 'school' ? '' : p.kind === 'coaching' ? ' (coaching)' : ' (tuition)'))));
+  return el('div', { class: 'card' }, field('Show the plan of', sel));
+}
+const download = (r) => { const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)); const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), download: r.fileName }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+function confirmBox(text, tick) {
+  return new Promise((resolve) => {
+    const box = el('dialog', { style: 'max-width:520px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
+    const t = el('input', { type: 'checkbox', id: 'cb-ok' }); const go = el('button', { type: 'button', class: 'gold', disabled: true, onclick: () => done(true) }, 'Confirm');
+    t.addEventListener('change', () => { go.disabled = !t.checked; });
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    box.append(...[text].flat().map((x) => (typeof x === 'string' ? el('p', {}, x) : x)), el('label', { for: 'cb-ok', style: 'display:flex;gap:8px;align-items:flex-start;margin:10px 0' }, t, tick), el('div', { class: 'row' }, go, el('button', { type: 'button', onclick: () => done(false) }, 'Cancel')));
+    box.addEventListener('cancel', () => done(false)); document.body.append(box); box.showModal();
+  });
+}
+
+// ---------- Subscription (ACC068-ACC079) ----------
+function meter(c) {
+  const val = c.unlimited ? c.used + (c.unit ? ' ' + c.unit : '') + ' · no limit' : c.used + ' of ' + c.limit + (c.unit ? ' ' + c.unit : '') + ' (' + c.pct + '%)';
+  return el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, c.what), el('span', { class: c.over ? 'chip off' : 'chip' }, val)),
+    c.unlimited ? null : el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.min(100, c.pct)), 'aria-label': c.what }, el('i', { style: 'width:' + Math.min(100, c.pct) + '%' + (c.pct >= 90 ? ';background:#d9534f' : '') })),
+    c.method ? el('p', { class: 'hint', style: 'margin:4px 0 0' }, c.method + (c.measuredOn ? ' · last counted ' + dmy(c.measuredOn) : '')) : null);
+}
+async function subscriptionView() {
+  const r = await bill({ action: 'subscription', key: billKey });
+  if (!r.current) return [el('p', { class: 'lead' }, 'The plan of a school, tuition or coaching centre you own shows here.'), el('div', { class: 'card' }, el('p', {}, 'You do not own a school or centre, so there is no plan to show.'), el('p', { class: 'hint' }, 'Your school pays for AZIZ. Students, parents and staff never pay AZIZ and never see its bills.'))];
+  const c = r.current; billKey = c.key; const m = msg(); const out = [el('p', { class: 'lead' }, 'Your plan, what it opens and how much of it you use, read from AZIZ billing records.'), placePicker(r.places)];
+  const tone = { active: 'ok', trial: 'ok', free: 'ok', past_due: 'off', grace: 'off', suspended: 'off', 'trial-ended': 'off', cancelled: 'off' }[c.status] || '';
+  const per = c.period || {};
+  const left = per.daysLeft === null || per.daysLeft === undefined ? '' : per.what === 'trial' ? per.daysLeft + ' days of the trial left (ends ' + dmy(per.endsOn) + ')' : per.what === 'access-ends' ? 'Renewal stopped: the plan works for ' + per.daysLeft + ' more days, until ' + dmy(per.endsOn) : per.daysLeft + ' days left in this period';
+  const how = { autopay: 'Card AutoPay renews it.', invoice: 'AZIZ makes the renewal bill 7 days before; you pay it.', manual: 'You renew by paying the bill.', none: '' }[c.renewal.how] || '';
+  out.push(el('div', { class: 'card' }, el('h3', {}, c.planName), el('div', { class: 'row' }, el('span', { class: 'chip ' + tone }, c.statusText), c.renewal.cycleText ? el('span', { class: 'chip' }, c.renewal.cycleText) : null),
+    el('div', { class: 'grid', style: 'margin-top:10px' }, el('div', {}, el('label', {}, 'Renews on'), el('div', {}, c.renewal.on ? dmy(c.renewal.on) : c.cancelOn ? 'Does not renew' : '—')),
+      el('div', {}, el('label', {}, 'Time left'), el('div', {}, left || '—')),
+      el('div', {}, el('label', {}, 'Next renewal amount'), el('div', {}, c.renewal.quote ? rs(c.renewal.quote.gst ? c.renewal.quote.gst.total : c.renewal.quote.amount) + (c.renewal.quote.gst ? ' incl. GST ' + c.renewal.quote.gst.ratePct + '%' : '') + ' (estimate)' : '—'))),
+    how ? el('p', { class: 'hint' }, how) : null,
+    c.status === 'past_due' || c.status === 'grace' ? el('p', { class: 'msg err' }, 'A bill is unpaid. Pay it in Billing history so the school does not become read-only.') : null,
+    c.status === 'trial-ended' || c.status === 'suspended' ? el('p', { class: 'msg err' }, 'The school can be read but not changed. Start or pay the plan to open it again. Nothing was deleted.') : null,
+    c.pendingUpgrade ? el('p', { class: 'hint' }, 'An upgrade is waiting for its bill ' + c.pendingUpgrade.invoiceId + ' to be paid. It opens as soon as the payment is confirmed.') : null,
+    c.pendingDowngrade ? el('div', { class: 'row' }, el('span', {}, 'Moving to ' + c.pendingDowngrade.planName + ' on ' + dmy(c.pendingDowngrade.effectiveOn) + '.'), el('button', { type: 'button', onclick: async () => { try { await bill({ action: 'downgradeUndo', key: c.key }); render(); } catch (e) { fail(m, say(e)); } } }, 'Keep my current plan')) : null, m));
+  // ACC073-ACC075
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'What you use'), el('div', { class: 'list' }, ...c.capacity.map(meter)), el('p', { class: 'hint' }, 'Students and staff are counted by AZIZ as they are added or removed. Nothing is deleted when you reach a limit; only adding more is stopped.')));
+  // ACC072
+  if (c.kind === 'school') {
+    const list = el('div', { class: 'list', hidden: true }, ...c.features.names.map((n) => el('div', { class: 'li' }, '✓ ' + n)));
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'What your plan opens · ' + (c.status === 'trial' ? 'everything (trial)' : c.features.count + ' features')),
+      c.features.names.length ? el('button', { type: 'button', onclick: (e) => { list.hidden = !list.hidden; e.target.textContent = list.hidden ? 'Show the list' : 'Hide the list'; } }, 'Show the list') : null, list,
+      c.features.overrides.length ? el('div', {}, el('p', { class: 'hint' }, 'Changed for your school by AZIZ:'), el('div', { class: 'list' }, ...c.features.overrides.map((o) => el('div', { class: 'li' }, (o.mode === 'on' ? '✓ Switched on: ' : '✕ Switched off: ') + o.name)))) : null,
+      el('p', { class: 'hint' }, 'The server checks the plan on every action, so a feature the plan does not open stays closed whatever this page shows.')));
+  } else out.push(el('div', { class: 'card' }, el('h3', {}, 'What your plan opens'), el('p', {}, c.features.count ? c.features.count + ' features of AZIZ for ' + c.kind + '.' : 'The AZIZ features for ' + c.kind + '.'), el('p', { class: 'hint' }, 'This plan is free. There is no bigger plan to move to yet.')));
+  // ACC076-ACC077
+  if (c.compare.length) {
+    const CY = { monthly: 'month', quarterly: '3 months', halfyearly: '6 months', yearly: 'year' };
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'Compare plans'), el('div', { class: 'list' }, ...c.compare.map((p) => el('div', { class: 'li', style: 'display:block' + (p.current ? ';box-shadow:inset 3px 0 0 var(--gold)' : '') },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, p.name + (p.current ? ' · your plan' : '')), el('span', { class: 'hint', style: 'margin:0' }, (p.studentLimit ? p.studentLimit + ' students' : 'Any number of students') + ' · ' + (p.staffLimit ? p.staffLimit + ' staff' : 'any staff') + ' · ' + (p.storageMb ? Math.round(p.storageMb / 1024 * 10) / 10 + ' GB' : 'storage as needed'))),
+      el('div', { class: 'hint', style: 'margin:4px 0 0' }, p.cycles.map((x) => rs(x.price) + ' / ' + (CY[x.cycle] || x.months + ' months')).join(' · ') + (p.setupFee ? ' · one-time setup ' + rs(p.setupFee) : ''))))),
+      el('p', { class: 'hint' }, 'These are your school\'s prices. ' + (c.gst ? 'GST of ' + c.gst.ratePct + '% is added on the bill.' : 'GST is not charged at present; if that changes, the bill shows it.') + ' The setup fee is paid once, with the first bill.'),
+      c.canUpgrade ? el('div', { class: 'row' }, el('a', { class: 'chip ok', href: '/app?school=' + encodeURIComponent(c.key.split(':')[1]) + '#m=plan-section' }, 'Upgrade on the plan page')) : null,
+      el('p', { class: 'hint' }, 'Upgrading shows the exact amount first. You pay only the difference for the rest of this period; the bigger plan opens once Razorpay confirms the payment.')));
+  }
+  // ACC078
+  if (c.canDowngrade && !c.pendingDowngrade) {
+    const cur = c.compare.find((p) => p.current); const smaller = c.compare.slice(0, Math.max(0, c.compare.findIndex((p) => p.current)));
+    if (cur && smaller.length) {
+      const sel = el('select', { 'aria-label': 'Smaller plan' }, ...smaller.map((p) => el('option', { value: p.id }, p.name))); const dm = msg(); const out2 = el('div');
+      out.push(el('div', { class: 'card' }, el('h3', {}, 'Move to a smaller plan'), el('p', { class: 'hint' }, 'The change happens on your renewal date, never in the middle of a paid period.'), field('Plan', sel),
+        el('button', { type: 'button', onclick: async () => { dm.textContent = 'Checking what would change.'; try {
+          const pv = await bill({ action: 'downgradePreview', key: c.key, planId: sel.value }); dm.textContent = '';
+          out2.replaceChildren(el('p', {}, 'On ' + dmy(pv.effectiveOn) + ' your school moves to ' + pv.planName + '. ' + pv.lostCount + ' features stop opening.'),
+            pv.lost.length ? el('details', {}, el('summary', {}, 'Which features'), el('div', { class: 'list' }, ...pv.lost.map((x) => el('div', { class: 'li' }, '✕ ' + x)))) : null,
+            pv.over.length ? el('p', { class: 'msg err' }, 'You use more than ' + pv.planName + ' allows: ' + pv.over.map((o) => o.what + ' ' + o.used + ' of ' + o.limit).join(', ') + '. Archive or remove records first, or keep your plan. AZIZ never deletes anything for you.') : null,
+            el('p', { class: 'hint' }, pv.note),
+            pv.blocked || !pv.monthly ? (pv.monthly ? null : el('p', { class: 'hint' }, 'Your plan is paid for several months, so AZIZ support makes this change to settle the money correctly.')) : el('button', { type: 'button', class: 'gold', onclick: async () => {
+              if (!(await confirmBox(['Move to ' + pv.planName + ' on ' + dmy(pv.effectiveOn) + '?', pv.lostCount + ' features stop opening then. Your records stay.'], 'I understand what changes and want this.'))) return;
+              try { const r2 = await billSensitive({ action: 'downgrade', key: c.key, planId: pv.planId, confirmed: true }); ok(dm, 'Done. Your school moves to ' + r2.planName + ' on ' + dmy(r2.effectiveOn) + '. You can undo it until then.'); setTimeout(render, 1200); } catch (e) { fail(dm, say(e)); } } }, 'Move to ' + pv.planName));
+        } catch (e) { fail(dm, say(e)); } } }, 'See what would change'), out2, dm));
+    }
+  }
+  // ACC079
+  if (c.kind === 'school' && (c.canStop || c.cancelOn)) {
+    const sm = msg();
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'Renewal'), c.cancelOn
+      ? [el('p', {}, 'Renewal is stopped. The plan works until ' + dmy(c.cancelOn) + '; after that the school can be read but not changed. Nothing is deleted.'), el('button', { type: 'button', class: 'gold', onclick: async () => { try { await bill({ action: 'renewalResume', key: c.key }); ok(sm, 'Renewal is back on.'); setTimeout(render, 900); } catch (e) { fail(sm, say(e)); } } }, 'Keep renewing')]
+      : [el('p', { class: 'hint' }, 'You can stop the plan from renewing. It keeps working until ' + dmy(c.renewal.on) + '.'), el('button', { type: 'button', class: 'ruby', onclick: async () => {
+        const why = el('select', { 'aria-label': 'Reason' }, ...['Not using it', 'Too expensive', 'Moved to another product', 'Closed the school', 'Payment problem', 'Other'].map((x) => el('option', { value: x }, x)));
+        if (!(await confirmBox(['Stop the plan of ' + c.name + ' from renewing?', 'It works until ' + dmy(c.renewal.on) + '. After that everyone can still read the school\'s records, but nothing can be added or changed until a plan is paid again.', 'No data is deleted and no refund is started by this. ' + (c.renewal.how === 'autopay' ? 'Card AutoPay is stopped too.' : ''), field('Reason (helps AZIZ improve)', why)], 'I understand and want to stop renewal.'))) return;
+        try { const r2 = await billSensitive({ action: 'renewalStop', key: c.key, confirmed: true, reason: why.value }); ok(sm, r2.note); setTimeout(render, 1500); } catch (e) { fail(sm, say(e)); } } }, 'Stop renewal')], sm));
+  }
+  return out;
+}
+
+// ---------- Billing history (ACC080-ACC091) ----------
+async function payBill(schoolId, invoiceId, m) {
+  m.className = 'msg'; m.textContent = 'Opening the secure Razorpay payment window.';
+  try {
+    const r = await plain('planPayBegin')({ schoolId, invoiceId });
+    if (r.alreadyPaid) { ok(m, 'This bill was already paid. It is now recorded. Nothing more to pay.'); setTimeout(render, 1200); return; }
+    if (!window.Razorpay) await new Promise((res, rej) => { const sc = el('script', { src: 'https://checkout.razorpay.com/v1/checkout.js' }); sc.onload = res; sc.onerror = () => rej(new Error('The payment window could not load. Check the internet and try again.')); document.head.append(sc); });
+    const box = new window.Razorpay({ key: r.keyId, order_id: r.orderId, amount: r.amountInr * 100, currency: 'INR', name: 'AZIZ School Management System', description: r.description, prefill: { email: r.email }, notes: { invoiceId: r.invoiceId },
+      handler: async (resp) => { m.textContent = 'Payment done. Confirming with Razorpay.'; try { await plain('planPayConfirm')({ schoolId, orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature }); ok(m, 'Paid. Thank you. The receipt is below.'); } catch (e) { fail(m, 'The payment was made but is not confirmed yet. It shows as paid within 30 minutes.'); } setTimeout(render, 1500); },
+      modal: { ondismiss: () => { if (/Opening/.test(m.textContent)) m.textContent = 'Payment window closed. Nothing was charged.'; } } });
+    box.on && box.on('payment.failed', (resp) => fail(m, 'The payment failed: ' + ((resp && resp.error && resp.error.description) || 'try another way') + '. Nothing was charged. You can try again.'));
+    box.open();
+  } catch (e) { fail(m, say(e)); }
+}
+async function billingView() {
+  const sub = await bill({ action: 'subscription', key: billKey });
+  const schools = (sub.places || []).filter((p) => p.kind === 'school');
+  if (!schools.length) return [el('p', { class: 'lead' }, 'Bills from AZIZ to the schools you own show here.'), el('div', { class: 'card' }, el('p', {}, (sub.places || []).length ? 'Your tuition or coaching plan is free, so there are no bills.' : 'You do not own a school, so there are no bills from AZIZ to show.'), el('p', { class: 'hint' }, 'School fees that parents pay to a school are kept in that school\'s Fees module, never here.'))];
+  if (!schools.some((p) => p.key === billKey)) billKey = schools[0].key;
+  const b = await bill({ action: 'billing', key: billKey }); const schoolId = billKey.split(':')[1]; const m = msg();
+  const out = [el('p', { class: 'lead' }, 'What your school paid AZIZ for its plan. School fees from parents are kept separately in the school\'s Fees module.'), placePicker(schools)];
+  // ACC084 and ACC089
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'To pay'), b.due.length ? el('div', { class: 'list' }, ...b.due.map((d) => el('div', { class: 'li' }, el('div', {}, el('b', {}, rs(d.amount)), el('div', { class: 'hint', style: 'margin:0' }, 'Bill ' + d.invoiceId + ' · due ' + dmy(d.dueOn) + (d.overdue ? ' · late' : ''))),
+    el('button', { type: 'button', class: 'gold', onclick: () => payBill(schoolId, d.invoiceId, m) }, 'Pay now')))) : el('p', {}, 'Nothing to pay right now.'),
+    b.next ? el('p', { class: 'hint' }, 'Next renewal on ' + dmy(b.next.on) + ': about ' + rs(b.next.amount) + (b.next.gst ? ' including GST ' + b.next.gst.ratePct + '%' : '') + '. This is an estimate; the bill AZIZ makes 7 days before shows the exact amount.') : null,
+    el('p', { class: 'hint' }, 'Pressing Pay again for the same bill never charges twice: AZIZ first checks with Razorpay whether the money was already taken.'), m));
+  // ACC085 and ACC088
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Billing cycle'), el('div', { class: 'grid' }, el('div', {}, el('label', {}, 'How often'), el('div', {}, b.cycle.text)), el('div', {}, el('label', {}, 'This period'), el('div', {}, b.cycle.periodStart ? dmy(b.cycle.periodStart) + ' to ' + dmy(b.cycle.periodEnd) : '—')), el('div', {}, el('label', {}, 'Status'), el('div', {}, b.cycle.statusText))),
+    el('p', { class: 'hint' }, b.cycle.renewal + ' If a bill stays unpaid, the school has ' + b.cycle.graceDays + ' days of grace before it becomes read-only.'), el('p', { class: 'hint' }, b.mandate.note)));
+  // ACC080-ACC082
+  const rm = msg(); const refundBox = el('div');
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Bills and receipts'), b.invoices.length ? el('div', { class: 'list' }, ...b.invoices.map((i) => el('div', { class: 'li', style: 'display:block' },
+    el('div', { class: 'row', style: 'justify-content:space-between' }, el('div', {}, el('b', {}, i.id), el('div', { class: 'hint', style: 'margin:0' }, (i.note || i.kind) + ' · ' + (i.period || dmy(i.dueOn)))),
+      el('div', { class: 'row' }, el('span', { class: 'chip ' + (i.status === 'paid' ? 'ok' : i.status === 'overdue' ? 'off' : '') }, i.status === 'paid' ? 'Paid' : i.status === 'overdue' ? 'Late' : i.status === 'due' ? 'Due' : i.status), el('b', {}, rs(i.amount)))),
+    i.gst ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, 'Includes GST ' + i.gst.ratePct + '%: ' + rs(i.gst.tax) + ' on ' + rs(i.gst.taxable)) : null,
+    i.refunded ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, 'Refunded: ' + rs(i.refunded)) : null,
+    el('div', { class: 'row', style: 'margin-top:6px' }, el('button', { type: 'button', onclick: async () => { try { download(await plain('planInvoicePdf')({ schoolId, invoiceId: i.id })); } catch (e) { fail(m, say(e)); } } }, 'Invoice PDF'),
+      ...i.receipts.map((r) => el('button', { type: 'button', onclick: async () => { try { download(await bill({ action: 'receipt', key: billKey, invoiceId: i.id, paymentId: r.id })); } catch (e) { fail(m, say(e)); } } }, 'Receipt ' + rs(r.amount) + (r.on ? ' · ' + dmy(r.on) : ''))),
+      i.refundable > 0 ? el('button', { type: 'button', onclick: () => refundForm(i, refundBox, rm) }, 'Ask for a refund') : null)))) : el('p', {}, 'No bills yet.'),
+    el('p', { class: 'hint' }, 'An invoice keeps the billing details it was issued with. A receipt exists only for a payment AZIZ checked with Razorpay or recorded by hand.'), refundBox, rm));
+  // ACC083
+  if (b.setup.length) out.push(el('div', { class: 'card' }, el('h3', {}, 'One-time setup fee'), el('div', { class: 'list' }, ...b.setup.map((x) => el('div', { class: 'li' }, el('span', {}, (x.waived ? 'Waived: ' : '') + rs(x.amount) + ' · bill ' + x.invoiceId), el('span', { class: 'hint', style: 'margin:0' }, dmy(x.on) + ' · ' + (x.waived ? 'not charged' : x.status === 'paid' ? 'paid' : 'unpaid'))))), el('p', { class: 'hint' }, 'The setup fee is charged once, with the first bill. Renewals never include it.')));
+  // ACC090-ACC091
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Refunds'), b.refunds.length ? el('div', { class: 'list' }, ...b.refunds.map((r) => el('div', { class: 'li' }, el('div', {}, el('b', {}, rs(r.amount) + ' · bill ' + r.invoiceId), el('div', { class: 'hint', style: 'margin:0' }, 'Asked ' + dmy(r.createdOn) + (r.completedOn ? ' · paid ' + dmy(r.completedOn) : '') + (r.error ? ' · ' + r.error : ''))),
+    el('span', { class: 'chip ' + (r.status === 'completed' ? 'ok' : ['rejected', 'failed', 'cancelled'].includes(r.status) ? 'off' : '') }, { requested: 'Waiting for AZIZ', approved: 'Approved, being paid', processing: 'Being paid', completed: 'Refunded', rejected: 'Not approved', failed: 'Failed', cancelled: 'Cancelled' }[r.status] || r.status)))) : el('p', { class: 'hint' }, 'No refunds asked for.'),
+    el('p', { class: 'hint' }, 'AZIZ checks every request against the Refund and Cancellation Policy. Money goes back the way it came, or to your bank by transfer.'), el('a', { href: '/refund-policy' }, 'Read the Refund and Cancellation Policy')));
+  // ACC086-ACC087
+  const p = b.profile; const v = {}; const inp = (k, label, attrs) => { v[k] = el(attrs && attrs.tag === 'select' ? 'select' : 'input', { value: p[k] || '', ...(attrs || {}), tag: null }, ...(attrs && attrs.tag === 'select' ? [el('option', { value: '' }, 'Choose'), ...b.states.map((x) => el('option', { value: x, selected: x === p.state ? true : null }, x))] : [])); return field(label, v[k]); };
+  const pm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Billing details'), p.fromSchool ? el('p', { class: 'hint' }, 'Until you save these, invoices use the school\'s name and address' + (p.address ? ' (' + p.address + ')' : '') + '.') : null,
+    el('div', { class: 'grid' }, inp('legalName', 'Name on invoices', { maxlength: '120' }), inp('email', 'Billing email', { type: 'email', maxlength: '254' }), inp('street', 'Street and building', { maxlength: '160' }), inp('town', 'Town or city', { maxlength: '80' }), inp('district', 'District', { maxlength: '80' }), inp('state', 'State', { tag: 'select' }), inp('pin', 'PIN code', { inputmode: 'numeric', maxlength: '6' }), inp('gstin', 'GSTIN (only if the school is GST registered)', { maxlength: '15', style: 'text-transform:uppercase' })),
+    el('p', { class: 'hint' }, 'Saving changes the details on invoices issued from now on. Invoices already issued keep their old details. AZIZ never makes up a GSTIN and never changes an old invoice.'),
+    el('button', { type: 'button', class: 'gold', onclick: async () => { const prof = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.value])); try { const r = await billSensitive({ action: 'profileSave', key: billKey, profile: prof }); ok(pm, 'Saved.' + (r.kept ? ' ' + r.kept + ' earlier invoices keep their old details.' : '')); } catch (e) { fail(pm, say(e)); } } }, 'Save billing details'), pm));
+  return out;
+}
+function refundForm(i, box, m) {
+  const type = el('select', { 'aria-label': 'How much' }, el('option', { value: 'full' }, 'All that can be refunded (' + rs(i.refundable) + ')'), el('option', { value: 'partial' }, 'Part of it'));
+  const amount = el('input', { type: 'number', min: '1', max: String(i.refundable), step: '1', hidden: true, 'aria-label': 'Amount in rupees' }); type.addEventListener('change', () => { amount.hidden = type.value !== 'partial'; });
+  const why = el('textarea', { rows: '3', maxlength: '300', 'aria-label': 'Why' }); const key = Math.random().toString(36).slice(2, 12);
+  box.replaceChildren(el('div', { class: 'card', style: 'margin-top:10px' }, el('h3', {}, 'Ask for a refund · bill ' + i.id), field('How much', type), amount, field('Why', why, 'At least 10 letters. AZIZ reads every request.'),
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'gold', onclick: async () => {
+      if (!(await confirmBox(['Send this refund request to AZIZ?', 'AZIZ checks it against the Refund and Cancellation Policy and answers here. Asking does not stop or change your plan.'], 'The details are right.'))) return;
+      try { const r = await billSensitive({ action: 'refundRequest', key: billKey, invoiceId: i.id, type: type.value, amount: Number(amount.value) || 0, reason: why.value, confirmed: true, requestKey: key }); ok(m, 'Sent. Its status shows under Refunds.'); box.replaceChildren(); setTimeout(render, 1200); } catch (e) { fail(m, say(e)); } } }, 'Send request'),
+      el('button', { type: 'button', onclick: () => box.replaceChildren() }, 'Cancel'))));
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ---------- Notifications (ACC092-ACC101) ----------
+async function notificationsView() {
+  const n = await bill({ action: 'notifications' }); const out = [el('p', { class: 'lead' }, 'Messages for you, and how you want to hear about things.')];
+  // ACC092
+  const im = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Messages from AZIZ · ' + n.unread + ' unread'), n.items.length ? el('div', { class: 'list' }, ...n.items.map((x) => el('div', { class: 'li', style: 'display:block' + (x.read ? '' : ';box-shadow:inset 3px 0 0 var(--gold)') },
+    el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, x.title), el('span', { class: 'hint', style: 'margin:0' }, (x.atMs ? when(x.atMs) : '') + (n.items.some((y) => y.place !== x.place) ? ' · ' + x.place : ''))),
+    el('p', { style: 'margin:4px 0;white-space:pre-wrap' }, x.body),
+    x.read ? null : el('button', { type: 'button', onclick: async () => { try { await bill({ action: 'notifyRead', key: x.key, id: x.id }); render(); } catch (e) { fail(im, say(e)); } } }, 'Mark as read')))) : el('p', { class: 'hint' }, 'No messages. School owners get plan, payment and service messages from AZIZ here. Messages from a school (notices, homework, fee reminders) stay in that school\'s app.'), im));
+  // ACC093-ACC101
+  const p = JSON.parse(JSON.stringify(n.prefs)); const pm = msg();
+  const rows = Object.entries(n.cats).map(([k, c]) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('div', {}, el('b', {}, c.name), el('div', { class: 'hint', style: 'margin:0' }, c.who + (c.required ? ' · always on: security alerts cannot be switched off' : c.optIn ? ' · only if you want them' : ''))),
+    el('div', { class: 'row' }, ...['push', 'email'].map((ch) => { const id = 'n-' + k + '-' + ch; const box = el('input', { type: 'checkbox', id, checked: p.cats[k][ch] ? true : null, disabled: c.required && ch === 'email' ? true : null, onchange: (e) => { p.cats[k][ch] = e.target.checked; setDirty(true); } });
+      return el('label', { for: id, style: 'display:flex;gap:6px;align-items:center' }, box, ch === 'push' ? 'Phone' : 'Email'); })))));
+  const qOn = el('input', { type: 'checkbox', id: 'q-on', checked: p.quiet.on ? true : null, onchange: (e) => { p.quiet.on = e.target.checked; setDirty(true); } });
+  const qFrom = el('input', { type: 'time', value: p.quiet.from, 'aria-label': 'Quiet from', onchange: (e) => { p.quiet.from = e.target.value; setDirty(true); } }); const qTo = el('input', { type: 'time', value: p.quiet.to, 'aria-label': 'Quiet until', onchange: (e) => { p.quiet.to = e.target.value; setDirty(true); } });
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'How you hear about things'), el('div', { class: 'list' }, ...rows),
+    el('div', { class: 'row', style: 'margin-top:10px;align-items:center' }, el('label', { for: 'q-on', style: 'display:flex;gap:6px;align-items:center' }, qOn, 'Quiet hours: no phone notifications from'), qFrom, el('span', {}, 'to'), qTo),
+    el('p', { class: 'hint' }, 'Messages stay in the app during quiet hours; only the phone stays silent. Security alerts still come. Times are India time.'),
+    el('p', { class: 'hint' }, 'Phone notifications work on a phone where you switched them on in the school app (' + (n.phones ? n.phones + ' phone address on record' : 'none on record now') + '). Turning every phone box off removes your phone address, and signing out on that phone does too.'),
+    el('p', { class: 'hint' }, 'Today AZIZ sends email only for security alerts. Fee and attendance messages for parents come from each school, which decides how it sends them. More email choices come later; your choices here are kept for them.'),
+    el('button', { type: 'button', class: 'gold', onclick: async () => { try { const r = await bill({ action: 'notifyPrefsSave', prefs: p, baseRev: n.rev }); if (!r.ok && r.conflict) { fail(pm, 'These were changed on another device. The page now shows the latest; check and save again.'); setDirty(false); setTimeout(render, 1500); return; } setDirty(false); ok(pm, 'Saved.' + (r.removedPhones ? ' Your phone address was removed, so no phone notifications are sent.' : '')); n.rev = r.rev; } catch (e) { fail(pm, say(e)); } } }, 'Save'), pm));
+  return out;
+}

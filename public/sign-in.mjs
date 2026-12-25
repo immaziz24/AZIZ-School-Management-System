@@ -8002,6 +8002,7 @@ portalPushOn.addEventListener('click', async () => {
     const placements = await getDocsFromServer(query(collection(schoolRef, 'enrollments'), where('studentId', '==', context.studentId)));
     const latest = placements.docs.map((record) => record.data()).sort((a, b) => b.yearId.localeCompare(a.yearId))[0];
     await setDoc(doc(schoolRef, 'pushTokens', context.tools.user.uid), { token, studentId: context.studentId, ...(latest?.classId ? { classId: latest.classId } : {}), updatedOn: localToday() });
+    try { localStorage.setItem('aziz.pushToken', token); } catch { /* storage off */ } // Account Centre ACC094: signing out on this phone removes this phone's address
     if (request === schoolRequest) { portalPushOn.hidden = true; portalPushOff.hidden = false; portalPushStatus.textContent = 'Notifications are on for this phone.'; }
   } catch {
     if (request === schoolRequest) portalPushStatus.textContent = 'Could not turn on notifications. Try again.';
@@ -8016,6 +8017,7 @@ portalPushOff.addEventListener('click', async () => {
   try {
     const { doc, deleteDoc } = firestoreTools;
     await deleteDoc(doc(context.tools.schoolRef, 'pushTokens', context.tools.user.uid));
+    try { localStorage.removeItem('aziz.pushToken'); } catch { /* storage off */ }
     portalPushOn.hidden = false;
     portalPushOff.hidden = true;
     portalPushStatus.textContent = 'Notifications are off.';
@@ -11579,7 +11581,7 @@ onAuthStateChanged(auth, async (user) => {
   status.hidden = false;
   form.hidden = Boolean(user);
   signOutButton.hidden = !user;
-  import('./account-menu.mjs?v=am2-2').then((m) => m.mountAccountMenu({ user, openDevices, plan: true })).catch(() => {}); // Account Centre menu: avatar, name, role; plan, settings and sign out inside
+  import('./account-menu.mjs?v=am2-3').then((m) => m.mountAccountMenu({ user, openDevices, plan: true })).catch(() => {}); // Account Centre menu: avatar, name, role; plan, settings and sign out inside
   if (user) import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); // ACC022: the person's saved preferences
   status.textContent = user ? 'Signed in as ' + user.email : 'Sign in with your AZIZ account.';
   schoolStatus.hidden = !user;
