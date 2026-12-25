@@ -55,3 +55,8 @@ test('WR-06: invitation and resignation ids made by the live id maker (with a da
   assert.ok(eval(inv).test(live('TI')), 'invitation id'); assert.ok(eval(emp).test(live('TS')), 'resignation id'); assert.ok(eval(emp).test(live('SD')), 'dispute id');
   assert.ok(!eval(inv).test('TI-../x'), 'odd ids are still refused');
 });
+test('WR-07: accepting without a teacher profile asks for name and mobile in the same box and makes the profile first', () => {
+  const a = rd('public/account.mjs');
+  assert.match(a, /One more step: your teacher profile/); assert.match(a, /plain\('teacherRegister'\)\(\{ values: \{ fullName: pName\.value\.trim\(\), mobile: pMob\.value\.trim\(\) \} \}\)/);
+  assert.match(a, /g && g\.duplicate/, 'a contact already used by another account is explained');
+});
