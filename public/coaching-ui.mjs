@@ -61,24 +61,30 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
   async function teachers() {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find by AZIZ ID'], ['invites', 'Invitations'], ['team', 'Team']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
       try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
-    // Phase 05: look up one teacher by their exact AZIZ ID. Shows only what the teacher chose to share; there is no search by name.
+    // Phase 05 + 25 Dec 2026: find a teacher by AZIZ ID, name, mobile or email. Shows only what the teacher chose to share.
     const findTeacher = (rec) => {
       const msg = h('p', { class: 'err', role: 'status' }); const result = h('div', {});
-      const input = h('input', { name: 'auid', maxlength: 12, placeholder: 'TCH7K2M9QXA', autocomplete: 'off', style: 'text-transform:uppercase;font-family:monospace' });
+      const input = h('input', { name: 'query', maxlength: 80, placeholder: 'AZIZ ID, name, mobile or email', autocomplete: 'off' });
       const LABELS = { photo: 'Photo', gender: 'Gender', location: 'Location', highestQualification: 'Highest qualification', university: 'University', teachingQualifications: 'Teaching qualifications', subjects: 'Subjects', classes: 'Classes', experienceYears: 'Experience (years)', languages: 'Languages', specialization: 'Specialization', biography: 'Biography', affiliations: 'Affiliations', achievements: 'Achievements', training: 'Training', availability: 'Availability', modePreference: 'Online or offline', privateTuition: 'Private tuition' };
       const show = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x.day ? x.day + ' ' + x.from + '-' + x.to : '') : x)).join(', ') : v && typeof v === 'object' ? [v.locality, v.district, v.state].filter(Boolean).join(', ') : v === true ? 'Yes' : v === false ? 'No' : String(v));
-      const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
-        try { const r = await api('institutionTeacherLookup', { auid: input.value }); msg.textContent = '';
-          if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
-          const p = r.preview; const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = document.createElement('img'); im.alt = 'Photo of ' + p.fullName; im.src = p.photoUrl; im.style.cssText = 'width:72px;height:72px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 14px 6px 0'; return im; })() : ''; // Batch 9d
+      // 25 Dec 2026: search by AZIZ ID, name, full mobile number or full email; several matches show as small cards with a photo.
+      const showOne = (p, back) => { result.replaceChildren(); if (back) result.append(back); const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = document.createElement('img'); im.alt = 'Photo of ' + p.fullName; im.src = p.photoUrl; im.style.cssText = 'width:72px;height:72px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 14px 6px 0'; return im; })() : ''; // Batch 9d
           result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), (p.verificationStatus === 'verified' ? h('small', { style: 'color:#3ecf8e;font-weight:700' }, '✓ Verified by AZIZ') : h('small', {}, 'Verification: ' + (p.verificationStatus === 'pending' ? 'being checked by AZIZ' : 'not verified yet'))),
             Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p.auid, rec)));
+        };
+      const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Searching.'; result.replaceChildren();
+        try { const r = await api('institutionTeacherLookup', { query: input.value }); msg.textContent = '';
+          const list = Array.isArray(r.results) ? r.results : r.found && r.preview ? [r.preview] : [];
+          if (!list.length) { result.append(h('p', {}, 'No teacher found. Check the ID, the spelling of the name, or the full mobile number or email.')); return; }
+          if (list.length === 1) { showOne(list[0]); return; }
+          const { teacherCards } = await import('./auid-card.mjs?v=auid-7-find');
+          result.append(teacherCards(h, list, (p) => showOne(p, h('button', { type: 'button', onclick: () => form.requestSubmit() }, '← Back to the ' + list.length + ' results'))));
         } catch (er) { msg.textContent = failText(er); } } },
-        h('label', {}, 'Teacher AZIZ ID', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
-      return h('div', {}, h('p', { class: 'hint' }, 'Ask the teacher for their AZIZ ID (it starts with TCH). You see only what they share. Searching by name is not possible.'), form);
+        h('label', {}, 'Teacher AZIZ ID, name, mobile or email', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
+      return h('div', {}, h('p', { class: 'hint' }, 'Search by the teacher\'s AZIZ ID (it starts with TCH), their name, or their full mobile number or email. You see only what they share.'), form);
     };
     // Phase 06: invite the teacher you found. Nothing is added to your centre until the teacher accepts.
     const inviteForm = (auid, rec) => {
