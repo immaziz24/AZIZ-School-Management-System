@@ -163,5 +163,17 @@ export async function mountSchoolAuidCard({ app, schoolId, root }) {
       invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,
       listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data,
       cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data });
+    // Batch 21h: teachers' resignations. Accept (they work until the last day they chose) or decline with a reason.
+    const rbox = el('div', { class: 'card', style: 'margin-top:14px' }); box.after(rbox);
+    const loadResign = async () => {
+      let r; try { r = (await fn('schoolEmploymentList')({ schoolId })).data; } catch { rbox.remove(); return; }
+      const open = (r.requests || []).filter((q) => q.status === 'requested'); const names = Object.fromEntries((r.members || []).map((m) => [m.auid, m.name]));
+      const msg = el('p', { class: 'hint', role: 'status' });
+      const act = async (q, decision, reason) => { msg.textContent = 'Saving.'; try { await fn('schoolSeparationRespond')({ schoolId, id: q.id, decision, ...(reason ? { reason } : {}) }); await loadResign(); } catch (e) { msg.textContent = e && e.message ? String(e.message).replace(/^.*?: /, '') : 'Could not save. Try again.'; } };
+      rbox.replaceChildren(el('h4', {}, 'Teacher resignations'), open.length ? el('div', {}, ...open.map((q) => { const why = el('input', { maxlength: 500, placeholder: 'Reason, if you decline (at least 5 letters)', 'aria-label': 'Reason for declining' });
+        return el('div', { style: 'border-top:1px solid var(--line);padding:10px 0' }, el('p', {}, el('b', {}, names[q.teacherAuid] || q.teacherAuid || 'A teacher'), ' (' + (q.teacherAuid || '') + ') wants to leave. Last day: ' + q.lastDay.split('-').reverse().join('-') + (q.note ? '. Reason: ' + q.note : '.')),
+          el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, (() => { const b = el('button', { type: 'button', class: 'gold' }, 'Accept'); b.addEventListener('click', () => act(q, 'accept')); return b; })(), why, (() => { const b = el('button', { type: 'button' }, 'Decline'); b.addEventListener('click', () => act(q, 'decline', why.value)); return b; })())); })) : el('p', { class: 'hint' }, 'No resignations waiting for an answer.'), msg);
+    };
+    loadResign();
   }
 }
