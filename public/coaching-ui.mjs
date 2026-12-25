@@ -61,7 +61,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
   async function teachers() {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team & resignations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
       try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     // Phase 05 + 25 Dec 2026: find a teacher by AZIZ ID, name, mobile or email. Shows only what the teacher chose to share.
@@ -80,7 +80,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
           const list = Array.isArray(r.results) ? r.results : r.found && r.preview ? [r.preview] : [];
           if (!list.length) { result.append(h('p', {}, 'No teacher found. Check the ID, the spelling of the name, or the full mobile number or email.')); return; }
           if (list.length === 1) { showOne(list[0]); return; }
-          const { teacherCards } = await import('./auid-card.mjs?v=auid-10');
+          const { teacherCards } = await import('./auid-card.mjs?v=auid-11');
           result.append(teacherCards(h, list, (p) => showOne(p, h('button', { type: 'button', onclick: () => form.requestSubmit() }, '← Back to the ' + list.length + ' results'))));
         } catch (er) { msg.textContent = failText(er); } } },
         h('label', {}, 'Teacher AZIZ ID, name, mobile or email', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
@@ -90,7 +90,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     // Batch 21g: the same invite form as schools (job, pay and time, conditions), with Batches for a coaching centre. Nothing is added until the teacher accepts.
     const inviteForm = (p, rec) => {
       const box = h('div', {}, h('p', { class: 'hint' }, 'Loading the invitation form.'));
-      import('./auid-card.mjs?v=auid-10').then((m) => box.replaceChildren(m.inviteForm(h, { auid: p.auid, fullName: p.fullName, profilePending: p.profilePending },
+      import('./auid-card.mjs?v=auid-11').then((m) => box.replaceChildren(m.inviteForm(h, { auid: p.auid, fullName: p.fullName, profilePending: p.profilePending },
         (data) => api('institutionTeacherInvite', { ...data, ...(rec ? { teacherRecordId: rec.id } : {}) }), null, { batches: true, listInvites: () => api('institutionInviteList'), cancelInvite: (inviteId) => api('institutionInviteCancel', { inviteId }) })))
         .catch((e) => box.replaceChildren(h('p', { class: 'err' }, failText(e))));
       return box;
@@ -123,8 +123,9 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       const load = async () => { try { const r = await api('institutionEmploymentList', { includeArchived: archived.checked });
         box.replaceChildren(m, calendarPeek(), h('label', {}, reason), h('label', { class: 'chk' }, archived, 'Show archived', h('button', { type: 'button', onclick: load }, 'Refresh')),
           r.members.length ? table(['Teacher', 'AZIZ ID', 'Role', 'Employment', 'State', ''], r.members.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.auid), h('td', {}, x.roles.join(', ')), h('td', {}, x.employmentType || '-'), h('td', {}, x.state + (x.state === 'notice' ? ' until ' + when(x.noticeEndsMs) : '') + (x.endReason ? ' (' + x.endReason + ')' : '')), h('td', { class: 'row-actions' }, moves[x.state].map(([a, l]) => set(x.auid, a, l)))))) : h('p', { class: 'hint' }, 'Nobody has joined yet. Invite a teacher with their AZIZ ID.'),
-          r.requests.filter((q) => q.status === 'requested').length ? h('div', {}, h('b', {}, 'Requests to leave'), r.requests.filter((q) => q.status === 'requested').map((q) => h('p', {}, (q.teacherAuid || 'A teacher') + ' wants to leave on ' + q.lastDay + (q.note ? ': ' + q.note : '') + ' ',
-            h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'accept' }) }, 'Accept'), h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'decline', reason: reason.value }) }, 'Decline')))) : null);
+          // Batch 21j: resignations always have their own heading, so the owner knows where they will appear.
+          h('h3', { style: 'margin-top:1.2rem' }, 'Teacher resignations'), r.requests.filter((q) => q.status === 'requested').length ? h('div', {}, r.requests.filter((q) => q.status === 'requested').map((q) => h('p', {}, (q.teacherAuid || 'A teacher') + ' wants to leave on ' + q.lastDay.split('-').reverse().join('-') + (q.note ? ': ' + q.note : '') + ' ',
+            h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'accept' }) }, 'Accept'), h('button', { type: 'button', onclick: () => act('institutionSeparationRespond', { id: q.id, decision: 'decline', reason: reason.value }) }, 'Decline')))) : h('p', { class: 'hint' }, 'No resignations waiting. When a teacher presses Resign on their AZIZ teacher page, it appears here to accept or decline.'));
       } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); } };
       load(); return box;
     };

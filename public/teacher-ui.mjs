@@ -105,12 +105,18 @@ function invitesBox() {
       const [inv, ws, lim] = await Promise.all([call('teacherInviteList'), call('teacherWorkspaces'), call('teacherMembershipLimits').catch(() => null)]);
       // Batch 21h: an open resignation is shown on its place.
       await Promise.all(ws.items.filter((w) => w.state === 'active').map(async (w) => { try { w.requests = (await call('teacherEmploymentHistory', { scopeId: w.scopeId })).requests || []; } catch { w.requests = []; } }));
-      const places = lim ? h('div', { class: 'card', style: 'margin:.4rem 0 1rem' }, h('b', {}, 'Your places'),
-        h('p', {}, 'School: ' + lim.usage.schoolTeaching + ' of ' + lim.limits.schoolTeaching + '  ·  Coaching centres: ' + lim.usage.coaching + ' of ' + lim.limits.coaching),
-        lim.usage.schoolTeaching >= lim.limits.schoolTeaching || lim.usage.coaching >= lim.limits.coaching ? h('p', { class: 'hint' }, (lim.usage.schoolTeaching >= lim.limits.schoolTeaching ? 'Your school place is full. ' : '') + (lim.usage.coaching >= lim.limits.coaching ? 'Your coaching places are full. ' : '') + 'To join another, press Resign on one below. Once your last day has passed, the place is free.') : null) : null;
-      box.replaceChildren(h('h2', {}, 'Invitations'),
+      // Batch 21j: the places card is always shown (counted here if the limits cannot be read just now).
+      const cnt = (fn) => ws.items.filter(fn).length;
+      const L = lim || { usage: { schoolTeaching: cnt((w) => w.scope === 'school'), coaching: cnt((w) => w.scope !== 'school') }, limits: { schoolTeaching: 1, coaching: 3 } };
+      const places = L ? h('div', { class: 'card', style: 'margin:.4rem 0 1rem' }, h('b', {}, 'Your places'),
+        h('p', {}, 'School: ' + L.usage.schoolTeaching + ' of ' + L.limits.schoolTeaching + '  ·  Coaching centres: ' + L.usage.coaching + ' of ' + L.limits.coaching),
+        h('p', { class: 'hint' }, 'You can teach at 1 school and up to 3 coaching centres at the same time. To join another when your places are full, press Resign on one of them below.'),
+        L.usage.schoolTeaching >= L.limits.schoolTeaching || L.usage.coaching >= L.limits.coaching ? h('p', { class: 'hint' }, (L.usage.schoolTeaching >= L.limits.schoolTeaching ? 'Your school place is full. ' : '') + (L.usage.coaching >= L.limits.coaching ? 'Your coaching places are full. ' : '') + 'To join another, press Resign on one below. Once your last day has passed, the place is free.') : null) : null;
+      // Batch 21j: your schools and coaching centres (with Resign) come first, then the invitations.
+      box.replaceChildren(h('h2', {}, 'Your schools and coaching centres'), places, ws.items.length ? ws.items.map((w) => place(w)) : h('p', { class: 'hint' }, 'You have not joined a school or coaching centre yet. When you accept an invitation, it appears here with a Resign button.'),
+        h('h2', {}, 'Invitations'),
         inv.items.length ? inv.items.map((i) => h('p', {}, (i.scopeName || 'An institution') + ' · ' + i.role + ' · ' + i.employmentType + ' · ' + i.status + (i.status === 'pending' ? ' · reply by ' + when(i.expiresAtMs) : '') + ' ', h('button', { type: 'button', onclick: () => open(i.id) }, i.status === 'pending' ? 'Read and reply' : 'View'))) : h('p', { class: 'hint' }, 'No invitations yet. A centre can invite you with your AZIZ ID.'),
-        h('h2', {}, 'Your institutions'), places, ws.items.length ? ws.items.map((w) => place(w)) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
+        msg);
     } catch (e) { box.replaceChildren(h('h2', {}, 'Invitations'), h('p', { class: 'err' }, 'Could not load invitations. Try again in a minute.')); }
   };
   refresh(); return box;
@@ -154,8 +160,9 @@ async function profile() {
   root.replaceChildren(h('h1', {}, p.fullName), h('div', { class: 'panel' }, h('small', { class: 'hint' }, 'Your AZIZ teacher ID'), h('div', { class: 'id' }, p.auid || 'Reserving.'), h('p', { class: 'hint' }, 'You can share this ID. It is not a password and gives nobody access to your account. Status: ' + (p.verificationStatus || 'unverified') + '.'),
     h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': r.completion.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: 'width:' + r.completion.percent + '%' })),
     h('p', { class: 'hint' }, 'Profile ' + r.completion.percent + '% complete. ' + (r.completion.ready ? 'You can now accept invitations from centres.' : 'Add: ' + r.completion.missingRequired.join(', ') + ' to be ready for invitations.'))),
+    invitesBox(),
     h('div', { class: 'panel' }, h('h2', {}, 'Profile photo'), photo, h('button', { onclick: async () => { if (!photo.files[0]) return say(photoMsg, 'Choose a picture first.'); try { await call('teacherPhotoSet', { file: await read(photo.files[0]) }); say(photoMsg, 'Photo saved.', true); } catch (e) { say(photoMsg, oops(e)); } } }, 'Upload photo'), photoMsg),
-    invitesBox(), calendarBox(), h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
+    calendarBox(), h('div', { class: 'panel' }, form), certs, h('button', { onclick: () => signOut(auth) }, 'Sign out'));
 }
 
 // Mark 4 Phase 13 (ECO181 to ECO195): the teacher's own calendar. Built on the server from the timetables of every place the teacher works. Nothing is typed here except two settings.
