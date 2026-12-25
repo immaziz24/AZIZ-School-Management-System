@@ -129,3 +129,13 @@ test('SU-10 Online Payments is locked for tuition and coaching; manual payments 
   assert.match(inst, /Record cash, UPI, bank transfer and cheque payments in Fees & Finance/);
   assert.match(rd('public/fees-ui.mjs'), /tuitionPaymentRecord/, 'recording a manual payment is unchanged');
 });
+
+test('SU-11 Students row: Record payment, Student 360 and Edit; Pause, Leave / schedule and Archive live in Student 360', () => {
+  const t = rd('public/tuition-ui.mjs');
+  const row = t.slice(t.indexOf('Batch 21c: the row keeps'), t.indexOf("'No students match."));
+  assert.match(row, /'Record payment'/); assert.match(row, /'Student 360'/); assert.match(row, /'Edit'/);
+  assert.doesNotMatch(row, /'Pause'|'Leave \/ schedule'|'Archive'/);
+  assert.match(t, /\['Pause', \(\) => lc\(s\)\]/); assert.match(t, /\['Archive', \(\) => lc\(s, 'archive'\), 'danger'\]/);
+  assert.match(rd('public/student360-ui.mjs'), /mountStudent360\(\{ body, inst, call, studentId, back, actions \}\)/);
+  assert.match(rd('public/fees-ui.mjs'), /window\.__azizPayFor/);
+});

@@ -6,10 +6,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordRe
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
-import { mountTuition } from './tuition-ui.mjs?v=tc-40-verify';
+import { mountTuition } from './tuition-ui.mjs?v=tc-41-verify';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-28-find';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
-import { mountFees } from './fees-ui.mjs?v=fx-9';
+import { mountFees } from './fees-ui.mjs?v=fx-10';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
@@ -201,7 +201,7 @@ function render(mode) {
   } else if (args.section === 'Import' && !isTeacher) {
     handled = true; import('./import-ui.mjs?v=im-1').then((m) => m.mountImport(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Import could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Student 360') {
-    handled = true; import('./student360-ui.mjs?v=s3-3').then((m) => m.mountStudent360(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./student360-ui.mjs?v=s3-4').then((m) => m.mountStudent360(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (intel) {
     let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
     mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });
