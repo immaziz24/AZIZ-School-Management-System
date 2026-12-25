@@ -26,7 +26,7 @@ const DEFAULT_CONFIG = (kind) => ({
   shifts: kind === 'school' ? [{ id: 'main', name: 'Main', start: '09:00', end: '15:00' }] : [{ id: 'morning', name: 'Morning', start: '07:00', end: '11:00' }, { id: 'afternoon', name: 'Afternoon', start: '15:00', end: '19:00' }, { id: 'evening', name: 'Evening', start: '18:00', end: '21:00' }],
   defaultShift: kind === 'school' ? 'main' : 'morning',
   blocks: kind === 'school' ? [{ id: 'B1', kind: 'assembly', label: 'Assembly', minutes: 15, after: 0 }, { id: 'B2', kind: 'break', label: 'Break', minutes: 15, after: 3 }] : [],
-  groupOverrides: {}, dayOverrides: {}, effectiveFrom: '',
+  groupOverrides: {}, dayOverrides: {}, holidays: [], effectiveFrom: '',
 });
 // Checks and cleans a period setup. Returns { clean } or { error }.
 function checkConfig(v, groupIds, names) {
@@ -58,6 +58,9 @@ function checkConfig(v, groupIds, names) {
     if (o.duration !== undefined && o.duration !== null && o.duration !== '') { if (!int(Number(o.duration), MIN_MIN, MAX_MIN)) return { error: 'A period must be ' + MIN_MIN + ' to ' + MAX_MIN + ' minutes.' }; x.duration = Number(o.duration); }
     if (o.start) { if (!TIME.test(o.start)) return { error: 'Enter the start time as HH:MM.' }; x.start = o.start; }
     if (Object.keys(x).length) c.dayOverrides[d] = x; }
+  // ATS012: holidays of this place (a school also has its own calendar, read separately). No lessons happen on them; the weekly plan is not changed.
+  c.holidays = []; for (const x of (Array.isArray(v.holidays) ? v.holidays : []).slice(0, 120)) { const date = String((x && x.date) || ''); if (!DATE.test(date)) return { error: 'Give each holiday a date.' }; if (c.holidays.some((y) => y.date === date)) continue; c.holidays.push({ date, label: str(x.label, 40) || 'Holiday' }); }
+  c.holidays.sort((a, b) => (a.date < b.date ? -1 : 1));
   c.effectiveFrom = v.effectiveFrom ? String(v.effectiveFrom) : ''; if (c.effectiveFrom && !DATE.test(c.effectiveFrom)) return { error: 'Enter the effective date as a date.' }; // ATS012
   // ATS005: every class, on every working day, must fit inside its shift.
   const groups = groupIds ? [...groupIds] : ['_'];
@@ -79,6 +82,19 @@ function buildSlots(c, groupId, day) {
   if (t > toMin(shift.end)) return { error: 'The periods on ' + DAY_NAME[day] + ' end at ' + toTime(t) + ', after the ' + shift.name + ' shift ends (' + shift.end + '). Use fewer or shorter periods, or a longer shift.', slots: out };
   if (t > 24 * 60) return { error: 'The day runs past midnight.', slots: out };
   return { slots: out, shift: shift.id, endsAt: toTime(t), teachingMinutes: out.filter((s) => s.kind === 'period').reduce((a, s) => a + s.minutes, 0) };
+}
+
+// ATS001: the setup belongs to the current academic year: its start date must fall inside the year.
+function yearCheck(c, year) {
+  if (!year || !year.startDate || !year.endDate || !c.effectiveFrom) return '';
+  if (c.effectiveFrom < year.startDate || c.effectiveFrom > year.endDate) return 'The start date must be inside the academic year ' + year.name + ' (' + year.startDate + ' to ' + year.endDate + ').';
+  return '';
+}
+// ATS012: holidays from the place's calendar and its own list, from a date onwards, with the weekday and whether it is a working day.
+function upcomingHolidays(c, calendar, from, days = 120) {
+  const end = new Date(Date.parse(from + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10); const seen = new Map();
+  for (const h of [...(calendar || []), ...((c && c.holidays) || []).map((x) => ({ ...x, own: true }))]) { if (!h || !DATE.test(h.date) || h.date < from || h.date > end) continue; if (!seen.has(h.date)) seen.set(h.date, h); }
+  return [...seen.values()].sort((a, b) => (a.date < b.date ? -1 : 1)).map((h) => { const wd = ((new Date(h.date + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1; return { date: h.date, label: h.label || 'Holiday', own: !!h.own, day: wd, dayName: DAY_NAME[wd], working: !!(c && c.workingDays.includes(wd)) }; });
 }
 
 // ---------- Eligibility (Phase 03) ----------
@@ -147,7 +163,8 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     const { cfg, draft, elig, vers, src } = await load(sc); const config = cfg ? cfg.config : DEFAULT_CONFIG(sc.kind);
     const grid = {}; for (const g of src.groups) { grid[g.id] = {}; for (const d of config.workingDays) { const r = buildSlots(config, g.id, d); grid[g.id][d] = { slots: r.slots || [], error: r.error || '' }; } }
     const hist = await sc.root.collection('schedEligHistory').orderBy('at', 'desc').limit(30).get().then((q) => q.docs.map((d) => d.data())).catch(() => []);
-    return { kind: sc.kind, canEdit: sc.canEdit, year: src.year, tz: TZ, configured: !!cfg, config, configRev: cfg ? cfg.rev : 0, grid, groups: src.groups, teachers: src.teachers, subjects: src.subjects,
+    const today = new Date(clock() + 5.5 * 3600000).toISOString().slice(0, 10); const from = config.effectiveFrom && config.effectiveFrom > today ? config.effectiveFrom : today;
+    return { kind: sc.kind, canEdit: sc.canEdit, year: src.year, tz: TZ, today, holidays: upcomingHolidays(config, src.holidays, from), calendarHolidays: (src.holidays || []).length, configured: !!cfg, config, configRev: cfg ? cfg.rev : 0, grid, groups: src.groups, teachers: src.teachers, subjects: src.subjects,
       draft: draft ? draft.cells || {} : {}, draftRev: draft ? draft.rev : 0, draftAt: draft ? draft.updatedAt : 0, eligibility: elig || { teachers: {}, exceptions: [] }, eligHistory: hist,
       versions: vers, activeVersion: cfg ? cfg.activeVersion || 0 : 0, days: DAY_NAME };
   }
@@ -156,10 +173,11 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
   // ATS001-ATS012: save the period setup. Shows which draft lessons a change would remove before it is saved (preview = true).
   async function configSave(sc, d) {
     needEdit(sc); const src = await sourceOf(sc); const r = checkConfig(d.config, ids(src), new Map(src.groups.map((g) => [g.id, g.name]))); if (r.error) throw bad(r.error);
+    const ye = yearCheck(r.clean, src.year); if (ye) throw bad(ye);
     const draft = await one(sc.root.collection('schedDraft').doc('main')); const cells = (draft && draft.cells) || {}; const affected = [];
     for (const g of src.groups) for (const k of Object.keys(cells[g.id] || {})) { const day = Number(k); const slots = r.clean.workingDays.includes(day) ? (buildSlots(r.clean, g.id, day).slots || []).filter((s) => s.kind === 'period').map((s) => s.slotId) : [];
       for (const sid of Object.keys(cells[g.id][k] || {})) if (!slots.includes(sid)) affected.push({ group: g.name, day: DAY_NAME[day], slotId: sid }); }
-    if (d.preview === true) return { preview: true, affected };
+    if (d.preview === true) { const today = new Date(clock() + 5.5 * 3600000).toISOString().slice(0, 10); return { preview: true, affected, holidays: upcomingHolidays(r.clean, src.holidays, r.clean.effectiveFrom && r.clean.effectiveFrom > today ? r.clean.effectiveFrom : today, 60).filter((h) => h.working) }; }
     const ref = sc.root.collection('schedConfig').doc('main');
     const out = await db.runTransaction(async (tx) => { const s = await tx.get(ref); const cur = s.exists ? s.data() : null; const rev = cur ? cur.rev : 0;
       if (Number(d.baseRev || 0) !== rev) throw new HttpsError('aborted', 'Someone else changed the period setup. Reload and try again.');
@@ -236,4 +254,4 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
   async function handle(request) { const d = request.data || {}; const fn = ACTIONS[d.action]; if (!fn) throw bad('Unknown action.'); const sc = await scopeOf(request); return fn(sc, d); }
   return { handle, ...ACTIONS };
 }
-module.exports = { DAYS, DAY_NAME, DEFAULT_CONFIG, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };
+module.exports = { DAYS, DAY_NAME, DEFAULT_CONFIG, yearCheck, upcomingHolidays, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };

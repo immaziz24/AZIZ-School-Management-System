@@ -107,3 +107,29 @@ run('on the emulator: revisions stop stale saves, publish needs a clean draft an
   canEdit = false; await assert.rejects(call('draftSave', { groupId: 'c6', cells: {}, baseRev: 4 }), /Only the owner/); await assert.rejects(call('publish', { draftRev: 4 }), /Only the owner/);
   assert.equal((await root.collection('auditLog').where('action', '==', 'schedule-published').get()).size, 2, 'publishing is audited');
 });
+
+test('ATS001 and ATS012 complete: the start date must be inside the academic year; holidays from the calendar and the own list are shown; the planner table keeps its own class name', () => {
+  const c = S.checkConfig({ ...S.DEFAULT_CONFIG('coaching'), holidays: [{ date: '2027-01-26', label: 'Republic Day' }, { date: '2027-01-26', label: 'dup' }, { date: '2027-01-24' }] }).clean;
+  assert.equal(c.holidays.length, 2, 'one entry per date'); assert.match(S.checkConfig({ ...c, holidays: [{ date: 'soon' }] }).error, /date/);
+  const up = S.upcomingHolidays(c, [{ date: '2027-01-14', label: 'Makar Sankranti' }], '2027-01-01');
+  assert.deepEqual(up.map((x) => [x.date, x.own, x.working]), [['2027-01-14', false, true], ['2027-01-24', true, false], ['2027-01-26', true, true]], 'Sunday is not a working day here');
+  const year = { name: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31' };
+  assert.equal(S.yearCheck({ ...c, effectiveFrom: '2026-06-01' }, year), ''); assert.match(S.yearCheck({ ...c, effectiveFrom: '2027-05-01' }, year), /inside the academic year 2026-27/);
+  assert.equal(S.yearCheck({ ...c, effectiveFrom: '' }, year), '', 'empty means from now');
+  const u = rd('public/schedule-ui.mjs'); assert.match(u, /class: 'sp-grid'/); assert.doesNotMatch(u, /class: 'grid'/, 'the page already has a .grid card layout'); assert.match(u, /'＋ Add holiday'/); assert.match(u, /This year ended on/);
+  assert.match(rd('functions/index.js'), /R\('calendar'\)\.where\('kind', '==', 'holiday'\)/, 'a school uses its own calendar holidays');
+});
+run('on the emulator: a start date outside the academic year is refused; the preview lists working-day holidays', async () => {
+  const admin = require('../functions/node_modules/firebase-admin'); const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' }); const db = admin.firestore(app);
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const root = db.doc('institutions/ins-year'); await root.collection('schedConfig').doc('main').delete().catch(() => {});
+  const src = { year: { id: 'y', name: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31' }, groups: [G('b1', 'Class 6 Morning', 'Class 6')], teachers: T, subjects: SUB, holidays: [] };
+  const api = S.makeScheduleApi({ db, HttpsError, scopeOf: async () => ({ kind: 'coaching', root, uid: 'o', canEdit: true }), sourceOf: async () => src, clock: () => Date.parse('2026-12-20T06:00:00Z') });
+  const call = (action, data) => api.handle({ data: { action, ...(data || {}) } });
+  const base = (await call('get')).config;
+  await assert.rejects(call('configSave', { config: { ...base, effectiveFrom: '2027-06-01' }, baseRev: 0 }), /inside the academic year/);
+  const p = await call('configSave', { config: { ...base, effectiveFrom: '2027-01-04', holidays: [{ date: '2027-01-26', label: 'Republic Day' }] }, baseRev: 0, preview: true });
+  assert.deepEqual(p.holidays.map((x) => x.label), ['Republic Day']);
+  await call('configSave', { config: { ...base, effectiveFrom: '2027-01-04', holidays: [{ date: '2027-01-26', label: 'Republic Day' }] }, baseRev: 0 });
+  const g = await call('get'); assert.equal(g.holidays[0].date, '2027-01-26'); assert.equal(g.config.effectiveFrom, '2027-01-04');
+});

@@ -23,7 +23,7 @@ const STYLE = `.sp{--gold:#D7B66C;--ink:#F4F0E6;--mut:#9ca7c0;--pan:#131B29;--li
 .sp details summary{cursor:pointer;color:var(--mut)}.sp .hint{color:var(--mut);font-size:.88rem;margin:.3rem 0}
 @media(max-width:600px){.sp td,.sp th{padding:.35rem .3rem;font-size:.88rem}.sp .hide-s{display:none}}
 .sp .wrap > *{min-width:0}
-@media(max-width:700px){.sp .grid thead{display:none}.sp .grid tr{display:grid;grid-template-columns:3rem 1fr auto;gap:.35rem .5rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.sp .grid td{border:0;padding:0}.sp .grid td:nth-child(3),.sp .grid td:nth-child(4){grid-column:1 / -1}.sp .grid td select{width:100%}.sp .grid td:nth-child(5){grid-column:1 / 3}.sp .grid tr.brk{display:flex;gap:.6rem;flex-wrap:wrap}}`;
+@media(max-width:700px){.sp .sp-grid thead{display:none}.sp .sp-grid tr{display:grid;grid-template-columns:3rem 1fr auto;gap:.35rem .5rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.sp .sp-grid td{border:0;padding:0}.sp .sp-grid td:nth-child(3),.sp .sp-grid td:nth-child(4){grid-column:1 / -1}.sp .sp-grid td select{width:100%}.sp .sp-grid td:nth-child(5){grid-column:1 / 3}.sp .sp-grid tr.brk{display:flex;gap:.6rem;flex-wrap:wrap}}`;
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v === null || v === undefined || v === false) continue; if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (k === 'value') n.value = v; else n.setAttribute(k, v === true ? '' : v); }
   for (const c of kids.flat(3)) if (c !== null && c !== undefined && c !== false && c !== '') n.append(c.nodeType ? c : document.createTextNode(String(c))); return n; };
 const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '').replace(/^.*?: /, (m) => (/^[A-Z_]+: /.test(m) ? '' : m));
@@ -45,7 +45,8 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
   function head() {
     const d = S.d; const live = d.activeVersion ? el('span', { class: 'chip ok' }, 'Published v' + d.activeVersion) : el('span', { class: 'chip warn' }, 'Not published yet');
     return el('div', { class: 'sp-top' }, el('div', {}, el('h2', { style: 'margin:0' }, title),
-      el('div', { class: 'sp-meta' }, el('span', {}, d.year ? 'Academic year ' + d.year.name : 'No academic year set'), d.config.effectiveFrom ? el('span', {}, '· from ' + d.config.effectiveFrom) : null, el('span', {}, '· ' + d.tz), live, el('span', { class: 'chip' }, 'Draft ' + (d.draftRev ? 'saved' : 'empty')))),
+      el('div', { class: 'sp-meta' }, el('span', {}, d.year ? 'Academic year ' + d.year.name : 'No academic year set'), d.year && d.year.endDate && d.today > d.year.endDate ? el('span', { class: 'chip warn', title: 'Set the new academic year in ' + (d.kind === 'school' ? 'Academic years' : 'Sessions') }, 'This year ended on ' + d.year.endDate) : null,
+        (d.holidays || []).find((x) => x.working) ? el('span', { class: 'chip' }, 'Next holiday ' + d.holidays.find((x) => x.working).date + ' · ' + d.holidays.find((x) => x.working).label) : null, d.config.effectiveFrom ? el('span', {}, '· from ' + d.config.effectiveFrom) : null, el('span', {}, '· ' + d.tz), live, el('span', { class: 'chip' }, 'Draft ' + (d.draftRev ? 'saved' : 'empty')))),
       el('div', { class: 'tabs2' }, ...[['plan', 'Planner'], ['setup', 'Period setup'], ['elig', 'Teacher subjects'], ...(quick ? [['quick', 'Quick access']] : [])].map(([k, l]) => el('button', { type: 'button', class: S.tab === k ? 'on' : null, onclick: () => { if (k !== S.tab && (S.tab !== 'plan' || leave())) { S.tab = k; S.dirty = false; S.edit = null; draw(); } } }, l))));
   }
   function draw() { if (!S.d) return; const body = S.tab === 'setup' ? setup() : S.tab === 'elig' ? elig() : S.tab === 'quick' ? quickBox() : planner();
@@ -85,8 +86,10 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
     const tools = d.canEdit ? el('div', { class: 'row' }, el('span', { class: 'hint' }, g.name + ': ' + cur + ' periods' + (per ? ' (set for this class)' : ' (default)')),
       el('button', { type: 'button', onclick: () => changeCount(g, cur + 1) }, '＋ Add period'), el('button', { type: 'button', disabled: cur <= 1, onclick: () => changeCount(g, cur - 1) }, '− Remove period'),
       per ? el('button', { type: 'button', onclick: () => changeCount(g, null) }, 'Use the default') : null) : null; // ATS015, ATS016
-    return el('div', {}, el('div', { class: 'wrap' }, list, el('div', {}, days, info.error ? el('p', { class: 'msg bad' }, info.error) : null, tools,
-      el('div', { style: 'overflow-x:auto' }, el('table', { class: 'grid' }, el('thead', {}, el('tr', {}, el('th', {}, 'Period'), el('th', {}, 'Time'), el('th', {}, 'Subject'), el('th', {}, 'Teacher'), el('th', {}, 'Status'), el('th', {}, ''))), el('tbody', {}, rows))))),
+    const hol = (d.holidays || []).filter((x) => x.day === S.day).slice(0, 3); // ATS012: dated holidays on this weekday; the weekly plan stays, those dates have no lessons
+    const holNote = hol.length ? el('p', { class: 'hint', style: 'color:#e8c766' }, 'No lessons on ' + hol.map((x) => x.date + ' (' + x.label + ')').join(', ') + '. The weekly plan stays the same.') : null;
+    return el('div', {}, el('div', { class: 'wrap' }, list, el('div', {}, days, info.error ? el('p', { class: 'msg bad' }, info.error) : null, holNote, tools,
+      el('div', { style: 'overflow-x:auto' }, el('table', { class: 'sp-grid' }, el('thead', {}, el('tr', {}, el('th', {}, 'Period'), el('th', {}, 'Time'), el('th', {}, 'Subject'), el('th', {}, 'Teacher'), el('th', {}, 'Status'), el('th', {}, ''))), el('tbody', {}, rows))))),
       issues(), el('div', { class: 'bar' }, d.canEdit ? el('button', { type: 'button', class: 'gold', onclick: saveDraft }, S.dirty ? 'Save draft •' : 'Save draft') : null, el('button', { type: 'button', onclick: validate }, 'Validate'),
         d.canEdit ? el('button', { type: 'button', onclick: publish }, 'Publish') : null, el('span', { class: 'msg main ' + (S.bad ? 'bad' : 'ok') }, S.msg)));
   }
@@ -115,7 +118,9 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
     await saveConfig(cfg, g.name + ' will have ' + (n === null ? 'the default number of' : n) + ' periods.'); }
   async function saveConfig(cfg, what) { flash('Checking the change.');
     try { const p = await api('configSave', { config: cfg, baseRev: S.d.configRev, preview: true });
-      if (p.affected.length && !window.confirm(what + '\n\nThese ' + p.affected.length + ' planned lessons would be removed from the draft view:\n' + p.affected.slice(0, 12).map((a) => '· ' + a.group + ' ' + a.day + ' ' + a.slotId).join('\n') + (p.affected.length > 12 ? '\n…' : '') + '\n\nPublished versions are not changed. Go ahead?')) { flash(''); return false; }
+      const hn = (p.holidays || []).length ? '\n\nHolidays on working days in the next 60 days (no lessons): ' + p.holidays.slice(0, 6).map((x) => x.date + ' ' + x.label).join(', ') + '.' : '';
+      if (!p.affected.length && hn && !window.confirm(what + hn)) { flash(''); return false; }
+      if (p.affected.length && !window.confirm(what + hn + '\n\nThese ' + p.affected.length + ' planned lessons would be removed from the draft view:\n' + p.affected.slice(0, 12).map((a) => '· ' + a.group + ' ' + a.day + ' ' + a.slotId).join('\n') + (p.affected.length > 12 ? '\n…' : '') + '\n\nPublished versions are not changed. Go ahead?')) { flash(''); return false; }
       await api('configSave', { config: cfg, baseRev: S.d.configRev }); await load(true); S.edit = null; flash('Saved.'); draw(); return true; } catch (e) { flash(say(e), true); return false; } }
 
   // ---------- Period setup (Phase 01) ----------
@@ -149,7 +154,14 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
       el('tbody', {}, ...[1, 2, 3, 4, 5, 6, 7].map((x) => { const o = c.dayOverrides[x] || {}; const upd = (k, v) => { const y = { ...(c.dayOverrides[x] || {}) }; if (v === '' || v === null) delete y[k]; else y[k] = v; if (Object.keys(y).length) c.dayOverrides[x] = y; else delete c.dayOverrides[x]; };
         return el('tr', {}, el('td', {}, d.days[x]), el('td', {}, num(o.periodCount, { min: '1', max: '12', placeholder: 'default', onchange: (e) => upd('periodCount', e.target.value === '' ? '' : Number(e.target.value)) })),
           el('td', {}, num(o.duration, { min: '10', max: '180', placeholder: 'default', onchange: (e) => upd('duration', e.target.value === '' ? '' : Number(e.target.value)) })), el('td', {}, time(o.start, { onchange: (e) => upd('start', e.target.value) }))); }))); // ATS011
-    const eff = el('input', { type: 'date', value: c.effectiveFrom || '', disabled: ro, onchange: (e) => { c.effectiveFrom = e.target.value; } }); // ATS012
+    const eff = el('input', { type: 'date', value: c.effectiveFrom || '', disabled: ro, min: d.year && d.year.startDate ? d.year.startDate : null, max: d.year && d.year.endDate ? d.year.endDate : null, onchange: (e) => { c.effectiveFrom = e.target.value; } }); // ATS001, ATS012
+    c.holidays = c.holidays || []; const holBox = el('div', {});
+    const drawHol = () => holBox.replaceChildren(
+      d.calendarHolidays ? el('p', { class: 'hint' }, d.calendarHolidays + ' holidays come from your school calendar and are used automatically.') : null,
+      el('ul', { class: 'hint', style: 'margin:.3rem 0' }, ...(d.holidays || []).filter((x) => !x.own).slice(0, 12).map((x) => el('li', {}, x.date + ' · ' + x.dayName + ' · ' + x.label + ' (calendar)'))),
+      ...c.holidays.map((x, i) => el('div', { class: 'row' }, el('input', { type: 'date', value: x.date, disabled: ro, style: 'width:11rem', 'aria-label': 'Holiday date', onchange: (e) => { x.date = e.target.value; } }), el('input', { value: x.label, maxlength: '40', disabled: ro, 'aria-label': 'Holiday name', style: 'width:14rem', onchange: (e) => { x.label = e.target.value; } }),
+        ro ? null : el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => { c.holidays.splice(i, 1); drawHol(); } }, 'Remove'))),
+      ro ? null : el('button', { type: 'button', style: 'width:auto', onclick: () => { c.holidays.push({ date: d.today, label: 'Holiday' }); drawHol(); } }, '＋ Add holiday')); drawHol();
     const save = async () => { m.textContent = 'Checking.'; m.className = 'msg'; const ok = await saveConfig(c, 'Save the period setup?'); if (!ok) { m.textContent = S.msg; m.className = 'msg bad'; } };
     const sample = (() => { const g = d.groups[0]; const day = d.config.workingDays[0]; const sl = g ? ((d.grid[g.id] || {})[day] || {}).slots || [] : []; return sl.length ? el('p', { class: 'hint' }, (d.configured ? 'Saved setup, ' : 'Suggested setup, ') + g.name + ' on ' + d.days[day] + ': ' + sl.map((s) => s.label + ' ' + s.start + '–' + s.end).join(' · ')) : null; })();
     return el('div', {}, !d.configured ? el('p', { class: 'msg ok' }, 'First time here: check these settings and press Save. You can come back and change them any time.') : null, sample,
@@ -159,7 +171,8 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
       el('div', { class: 'card2' }, el('h3', { style: 'margin-top:0' }, 'Breaks, lunch, assembly, prayer'), el('p', { class: 'hint' }, 'These are not teaching time and never count in teaching minutes.'), blockBox),
       el('details', { class: 'card2' }, el('summary', {}, 'Different for one ' + (d.kind === 'school' ? 'class (for example KG1 with 3 periods)' : 'batch (for example the evening batch)')), el('div', { style: 'overflow-x:auto' }, gTable)),
       el('details', { class: 'card2' }, el('summary', {}, 'Different on one day (for example a short Saturday)'), el('div', { style: 'overflow-x:auto' }, dTable)),
-      el('div', { class: 'card2' }, el('h3', { style: 'margin-top:0' }, 'Starts from'), el('div', { class: 'row' }, eff, el('span', { class: 'hint' }, 'Before saving, you see which planned lessons a change affects. Published versions are never changed.'))),
+      el('div', { class: 'card2' }, el('h3', { style: 'margin-top:0' }, 'Holidays'), el('p', { class: 'hint' }, 'No lessons are planned on these dates. The weekly timetable itself does not change.'), holBox),
+      el('div', { class: 'card2' }, el('h3', { style: 'margin-top:0' }, 'Starts from'), d.year && d.year.startDate ? el('p', { class: 'hint' }, 'Choose a date inside the academic year ' + d.year.name + ' (' + d.year.startDate + ' to ' + d.year.endDate + '), or leave it empty to start now.') : null, el('div', { class: 'row' }, eff, el('span', { class: 'hint' }, 'Before saving, you see which planned lessons a change affects. Published versions are never changed.'))),
       ro ? el('p', { class: 'hint' }, 'Only the owner can change these.') : el('div', { class: 'bar' }, el('button', { type: 'button', class: 'gold', onclick: save }, 'Save period setup'), m));
   }
 

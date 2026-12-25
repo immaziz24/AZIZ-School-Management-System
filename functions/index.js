@@ -11540,7 +11540,7 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     const m = await db.doc('schools/' + schoolId + '/members/' + request.auth.uid).get(); if (!m.exists || m.data().active !== true || !['owner', 'principal'].includes(m.data().role)) throw new HttpsError('permission-denied', 'Only the owner or the principal can open the timetable planner.');
     return { kind: 'school', root: db.doc('schools/' + schoolId), uid: request.auth.uid, canEdit: true, schoolId }; },
   sourceOf: async (sc) => { const R = (n) => db.collection('schools/' + sc.schoolId + '/' + n);
-    const [cl, se, su, cs, mem, yr] = await Promise.all([R('classes').limit(100).get(), R('sections').limit(300).get(), R('subjects').limit(150).get(), R('classSubjects').limit(1500).get(), R('members').where('role', '==', 'teacher').limit(300).get(), R('academicYears').limit(30).get()]);
+    const [cl, se, su, cs, mem, yr, cal] = await Promise.all([R('classes').limit(100).get(), R('sections').limit(300).get(), R('subjects').limit(150).get(), R('classSubjects').limit(1500).get(), R('members').where('role', '==', 'teacher').limit(300).get(), R('academicYears').limit(30).get(), R('calendar').where('kind', '==', 'holiday').limit(400).get().catch(() => ({ docs: [] }))]);
     const cname = new Map(cl.docs.map((d) => [d.id, d.data().name || d.id])); const order = new Map(cl.docs.map((d) => [d.id, Number(d.data().order) || 0]));
     const subsOf = new Map(); for (const d of cs.docs) { const x = d.data(); if (!x.classId || !x.subjectId) continue; if (!subsOf.has(x.classId)) subsOf.set(x.classId, []); subsOf.get(x.classId).push(x.subjectId); }
     const groups = []; const withSec = new Set();
@@ -11551,6 +11551,6 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     if (act.length) (await db.getAll(...act.map((d) => db.doc('teacherProfiles/' + d.id)))).forEach((x) => { if (x.exists) prof[x.id] = x.data(); });
     const teachers = act.map((d) => { const x = d.data(); const pr = prof[d.id] || {}; return { id: d.id, name: pr.fullName || x.name || x.email || 'Teacher', ref: x.auid || pr.auid || d.id.slice(0, 6), auid: x.auid || pr.auid || '', qualification: pr.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : [] }; });
     const y = yr.docs.map((d) => ({ id: d.id, ...d.data() })).find((x) => x.status === 'active') || null;
-    return { year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })) };
+    return { year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })) };
   } });
 exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolSchedule.handle(request));
