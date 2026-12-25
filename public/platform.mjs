@@ -966,7 +966,7 @@ onAuthStateChanged(auth, async (user) => {
     if (member.exists() && member.data().active === true) {
       // Batch 8: the account switch. A teacher sees "Teaching at: <school>"; anyone in several places can switch.
       const role = member.data().role;
-      getDoc(schoolRef).then((sd) => import('./workspace-switch.mjs?v=ws1-1').then((w) => { if (mine === seen) w.mountWorkspaceSwitch({ current: { kind: 'school', id: SCHOOL_ID, name: sd.exists() ? sd.data().name : SCHOOL_ID, role }, anchor: document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)'), always: role === 'teacher' }); })).catch(() => {});
+      getDoc(schoolRef).then((sd) => import('./workspace-switch.mjs?v=ws1-3').then((w) => { if (mine === seen) w.mountWorkspaceSwitch({ current: { kind: 'school', id: SCHOOL_ID, name: sd.exists() ? sd.data().name : SCHOOL_ID, role }, anchor: document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)'), always: role === 'teacher', dock: 'beside-account' }); })).catch(() => {});
     }
     if (member.exists() && member.data().active === true && ['owner', 'principal'].includes(member.data().role)) {
       myRole = member.data().role;
