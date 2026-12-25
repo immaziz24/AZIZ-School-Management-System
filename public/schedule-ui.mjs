@@ -23,6 +23,7 @@ const STYLE = `.sp{--gold:#D7B66C;--ink:#F4F0E6;--mut:#9ca7c0;--pan:#131B29;--li
 .sp details summary{cursor:pointer;color:var(--mut)}.sp .hint{color:var(--mut);font-size:.88rem;margin:.3rem 0}
 @media(max-width:600px){.sp td,.sp th{padding:.35rem .3rem;font-size:.88rem}.sp .hide-s{display:none}}
 .sp .wrap > *{min-width:0}
+.sp .sp-time{white-space:nowrap}.sp .sp-clock{display:inline-flex;align-items:center;gap:.3rem;padding:.28rem .65rem;border-radius:99px;border:1px solid rgba(215,182,108,.35);background:rgba(215,182,108,.08);color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:.01em}.sp .sp-dash{color:var(--gold);font-weight:400}.sp .sp-min{margin-left:.5rem;color:var(--mut);font-size:.82rem}.sp tr.brk .sp-clock{border-style:dashed;background:none;color:var(--mut);font-weight:500}
 @media(max-width:700px){.sp .sp-grid thead{display:none}.sp .sp-grid tr{display:grid;grid-template-columns:3rem 1fr auto;gap:.35rem .5rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.sp .sp-grid td{border:0;padding:0}.sp .sp-grid td:nth-child(3),.sp .sp-grid td:nth-child(4){grid-column:1 / -1}.sp .sp-grid td select{width:100%}.sp .sp-grid td:nth-child(5){grid-column:1 / 3}.sp .sp-grid tr.brk{display:flex;gap:.6rem;flex-wrap:wrap}}`;
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v === null || v === undefined || v === false) continue; if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (k === 'value') n.value = v; else n.setAttribute(k, v === true ? '' : v); }
   for (const c of kids.flat(3)) if (c !== null && c !== undefined && c !== false && c !== '') n.append(c.nodeType ? c : document.createTextNode(String(c))); return n; };
@@ -32,6 +33,9 @@ const KINDS = [['break', 'Break'], ['lunch', 'Lunch'], ['assembly', 'Assembly'],
 export function mountSchedulePlanner({ box, api, title = 'Timetable planner', quick = null }) {
   if (!document.getElementById('sp-style')) document.head.append(el('style', { id: 'sp-style' }, STYLE));
   const S = { d: null, tab: 'plan', group: '', day: 0, edit: null, dirty: false, msg: '', bad: false, check: null };
+  // Batch 22c: a refresh comes back to the same planner tab, class and day (kept for this browser tab only).
+  const KEY = 'sp-view:' + title; const remember = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ tab: S.tab, group: S.group, day: S.day })); } catch { /* private mode */ } };
+  let saved = null; try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { saved = null; }
   const root = el('div', { class: 'sp' }); box.replaceChildren(root);
   const flash = (t, bad) => { S.msg = t; S.bad = !!bad; const m = root.querySelector('.msg.main'); if (m) { m.textContent = t; m.className = 'msg main ' + (bad ? 'bad' : 'ok'); } };
   const leave = () => !S.dirty || window.confirm('You have changes that are not saved. Leave them?'); // ATS020
@@ -40,7 +44,9 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
   const sname = (id) => (S.d.subjects.find((x) => x.id === id) || {}).name || id;
   async function load(keep) { root.replaceChildren(el('p', { class: 'hint' }, 'Loading the timetable planner.'));
     try { S.d = await api('get'); } catch (e) { root.replaceChildren(el('p', { class: 'msg bad' }, say(e)), el('button', { type: 'button', onclick: () => load() }, 'Try again')); return; }
-    if (!keep) { S.group = (S.d.groups[0] || {}).id || ''; S.day = S.d.config.workingDays[0]; S.edit = null; S.dirty = false; if (!S.d.configured && S.d.canEdit) S.tab = 'setup'; } draw(); }
+    if (!keep) { S.group = (S.d.groups[0] || {}).id || ''; S.day = S.d.config.workingDays[0]; S.edit = null; S.dirty = false;
+      if (saved) { if (['plan', 'setup', 'elig', 'quick'].includes(saved.tab) && (saved.tab !== 'quick' || quick)) S.tab = saved.tab; if (S.d.groups.some((g) => g.id === saved.group)) S.group = saved.group; if (S.d.config.workingDays.includes(saved.day)) S.day = saved.day; saved = null; }
+      else if (!S.d.configured && S.d.canEdit) S.tab = 'setup'; } draw(); }
 
   function head() {
     const d = S.d; const live = d.activeVersion ? el('span', { class: 'chip ok' }, 'Published v' + d.activeVersion) : el('span', { class: 'chip warn' }, 'Not published yet');
@@ -49,7 +55,7 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
         (d.holidays || []).find((x) => x.working) ? el('span', { class: 'chip' }, 'Next holiday ' + d.holidays.find((x) => x.working).date + ' · ' + d.holidays.find((x) => x.working).label) : null, d.config.effectiveFrom ? el('span', {}, '· from ' + d.config.effectiveFrom) : null, el('span', {}, '· ' + d.tz), live, el('span', { class: 'chip' }, 'Draft ' + (d.draftRev ? 'saved' : 'empty')))),
       el('div', { class: 'tabs2' }, ...[['plan', 'Planner'], ['setup', 'Period setup'], ['elig', 'Teacher subjects'], ...(quick ? [['quick', 'Quick access']] : [])].map(([k, l]) => el('button', { type: 'button', class: S.tab === k ? 'on' : null, onclick: () => { if (k !== S.tab && (S.tab !== 'plan' || leave())) { S.tab = k; S.dirty = false; S.edit = null; draw(); } } }, l))));
   }
-  function draw() { if (!S.d) return; const body = S.tab === 'setup' ? setup() : S.tab === 'elig' ? elig() : S.tab === 'quick' ? quickBox() : planner();
+  function draw() { if (!S.d) return; remember(); const body = S.tab === 'setup' ? setup() : S.tab === 'elig' ? elig() : S.tab === 'quick' ? quickBox() : planner();
     root.replaceChildren(head(), el('details', { style: 'margin:0 0 .8rem' }, el('summary', {}, 'How this works'), el('ol', { class: 'hint' },
       el('li', {}, 'Period setup: working days, number and length of periods, breaks, shifts. A class can have its own number of periods (for example KG1 with 3).'),
       el('li', {}, 'Teacher subjects: tick what each teacher may teach. A teacher with nothing ticked can still be chosen, with a reminder.'),
@@ -69,7 +75,7 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
     const info = (d.grid[g.id] || {})[S.day] || { slots: [], error: '' }; const day = S.edit[S.day] || (S.edit[S.day] = {});
     const subjFor = [...d.subjects].sort((a, b) => ((g.subjectIds || []).includes(b.id) ? 1 : 0) - ((g.subjectIds || []).includes(a.id) ? 1 : 0) || a.name.localeCompare(b.name)); // ATS017
     const rows = info.slots.map((s) => {
-      if (s.kind !== 'period') return el('tr', { class: 'brk' }, el('td', {}, s.label), el('td', {}, s.start + '–' + s.end), el('td', { colspan: '4' }, s.minutes + ' min · not teaching time'));
+      if (s.kind !== 'period') return el('tr', { class: 'brk' }, el('td', {}, s.label), el('td', { class: 'sp-time' }, el('span', { class: 'sp-clock' }, s.start, el('span', { class: 'sp-dash' }, '–'), s.end)), el('td', { colspan: '4' }, s.minutes + ' min · not teaching time'));
       const c = day[s.slotId] || {}; const set = (k, v) => { day[s.slotId] = { ...(day[s.slotId] || {}), [k]: v }; if (!day[s.slotId].subjectId && !day[s.slotId].teacherId) delete day[s.slotId]; S.dirty = true; draw(); };
       const subj = el('select', { 'aria-label': s.slotId + ' subject', disabled: !d.canEdit, onchange: (e) => set('subjectId', e.target.value) }, el('option', { value: '' }, '— subject —'),
         ...subjFor.map((x) => el('option', { value: x.id, selected: x.id === c.subjectId }, x.name + ((g.subjectIds || []).length && !(g.subjectIds || []).includes(x.id) ? ' (not in this class)' : ''))));
@@ -79,7 +85,7 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
         ...ranked.map(({ t, e }) => el('option', { value: t.id, selected: t.id === c.teacherId, disabled: !e.ok && t.id !== c.teacherId }, t.name + ' · ' + t.ref + (e.ok ? (e.why === 'exception' ? ' · exception' : '') : ' — ' + e.note))));
       const clash = busy(c.teacherId, g, S.day, s);
       const st = !c.subjectId || !c.teacherId ? el('span', { class: 'chip warn' }, 'Incomplete') : clash ? el('span', { class: 'chip bad', title: clash }, 'Clash') : el('span', { class: 'chip ok' }, 'Assigned');
-      return el('tr', {}, el('td', {}, el('b', {}, s.slotId)), el('td', {}, s.start + '–' + s.end, el('div', { class: 'hint hide-s', style: 'margin:0' }, s.minutes + ' min')), el('td', {}, subj), el('td', {}, teach), el('td', {}, st, clash ? el('div', { class: 'hint', style: 'margin:.2rem 0 0;color:#f87171' }, clash) : null),
+      return el('tr', {}, el('td', {}, el('b', {}, s.slotId)), el('td', { class: 'sp-time' }, el('span', { class: 'sp-clock' }, s.start, el('span', { class: 'sp-dash' }, '–'), s.end), el('span', { class: 'sp-min' }, s.minutes + ' min')), el('td', {}, subj), el('td', {}, teach), el('td', {}, st, clash ? el('div', { class: 'hint', style: 'margin:.2rem 0 0;color:#f87171' }, clash) : null),
         el('td', {}, d.canEdit && (c.subjectId || c.teacherId) ? el('button', { type: 'button', style: 'width:auto;margin:0', 'aria-label': 'Clear ' + s.slotId, onclick: () => { delete day[s.slotId]; S.dirty = true; draw(); } }, '−') : null)); // ATS021
     });
     const per = d.config.groupOverrides[g.id] && d.config.groupOverrides[g.id].periodCount; const cur = info.slots.filter((x) => x.kind === 'period').length;
@@ -156,12 +162,12 @@ export function mountSchedulePlanner({ box, api, title = 'Timetable planner', qu
           el('td', {}, num(o.duration, { min: '10', max: '180', placeholder: 'default', onchange: (e) => upd('duration', e.target.value === '' ? '' : Number(e.target.value)) })), el('td', {}, time(o.start, { onchange: (e) => upd('start', e.target.value) }))); }))); // ATS011
     const eff = el('input', { type: 'date', value: c.effectiveFrom || '', disabled: ro, min: d.year && d.year.startDate ? d.year.startDate : null, max: d.year && d.year.endDate ? d.year.endDate : null, onchange: (e) => { c.effectiveFrom = e.target.value; } }); // ATS001, ATS012
     c.holidays = c.holidays || []; const holBox = el('div', {});
-    const drawHol = () => holBox.replaceChildren(
+    const drawHol = () => holBox.replaceChildren(...[
       d.calendarHolidays ? el('p', { class: 'hint' }, d.calendarHolidays + ' holidays come from your school calendar and are used automatically.') : null,
       el('ul', { class: 'hint', style: 'margin:.3rem 0' }, ...(d.holidays || []).filter((x) => !x.own).slice(0, 12).map((x) => el('li', {}, x.date + ' · ' + x.dayName + ' · ' + x.label + ' (calendar)'))),
       ...c.holidays.map((x, i) => el('div', { class: 'row' }, el('input', { type: 'date', value: x.date, disabled: ro, style: 'width:11rem', 'aria-label': 'Holiday date', onchange: (e) => { x.date = e.target.value; } }), el('input', { value: x.label, maxlength: '40', disabled: ro, 'aria-label': 'Holiday name', style: 'width:14rem', onchange: (e) => { x.label = e.target.value; } }),
         ro ? null : el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => { c.holidays.splice(i, 1); drawHol(); } }, 'Remove'))),
-      ro ? null : el('button', { type: 'button', style: 'width:auto', onclick: () => { c.holidays.push({ date: d.today, label: 'Holiday' }); drawHol(); } }, '＋ Add holiday')); drawHol();
+      ro ? null : el('button', { type: 'button', style: 'width:auto', onclick: () => { c.holidays.push({ date: d.today, label: 'Holiday' }); drawHol(); } }, '＋ Add holiday')].filter(Boolean)); drawHol();
     const save = async () => { m.textContent = 'Checking.'; m.className = 'msg'; const ok = await saveConfig(c, 'Save the period setup?'); if (!ok) { m.textContent = S.msg; m.className = 'msg bad'; } };
     const sample = (() => { const g = d.groups[0]; const day = d.config.workingDays[0]; const sl = g ? ((d.grid[g.id] || {})[day] || {}).slots || [] : []; return sl.length ? el('p', { class: 'hint' }, (d.configured ? 'Saved setup, ' : 'Suggested setup, ') + g.name + ' on ' + d.days[day] + ': ' + sl.map((s) => s.label + ' ' + s.start + '–' + s.end).join(' · ')) : null; })();
     return el('div', {}, !d.configured ? el('p', { class: 'msg ok' }, 'First time here: check these settings and press Save. You can come back and change them any time.') : null, sample,
