@@ -254,7 +254,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     // Academic Scheduling Mark 01: Assign to classes is now the timetable planner (period setup, class-first planner, teacher subjects).
     // The old tick boxes stay under "Quick access": they decide which students a teacher can see; the timetable never changes that.
     const planner = (teachersList) => { const holder = h('div', {});
-      import('./schedule-ui.mjs?v=sp-5').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: (action, data) => api('tuitionSchedule', { action, ...(data || {}) }), quick: (hb) => hb.append(h('p', { class: 'hint' }, 'Quick access: tick which teachers may see each class (its batches, students and attendance). This is separate from the timetable.'), assignClasses(teachersList)) }))
+      import('./schedule-ui.mjs?v=sp-6').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: (action, data) => api('tuitionSchedule', { action, ...(data || {}) }), quick: (hb) => hb.append(h('p', { class: 'hint' }, 'Quick access: tick which teachers may see each class (its batches, students and attendance). This is separate from the timetable.'), assignClasses(teachersList)) }))
         .catch((e) => holder.append(h('p', { class: 'err' }, 'The planner could not open: ' + failText(e))));
       return holder; };
     const assignClasses = (teachersList) => {
