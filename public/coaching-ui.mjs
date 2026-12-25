@@ -62,7 +62,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
     const draw = async () => {
       box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team & resignations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
-      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? assignClasses(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
+      try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? planner(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     // Phase 05 + 25 Dec 2026: find a teacher by AZIZ ID, name, mobile or email. Shows only what the teacher chose to share.
     const findTeacher = (rec) => {
@@ -247,6 +247,12 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
         h('p', { class: 'msg err', role: 'alert' }), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Save teacher'), t ? h('button', { type: 'button', onclick: (e) => download(t, 'pdf', e.currentTarget, false) }, 'Download PDF') : null, t ? h('button', { type: 'button', onclick: (e) => download(t, 'card', e.currentTarget, false) }, 'Download Card') : null, h('button', { type: 'button', onclick: draw }, 'Cancel')));
       box.replaceChildren(f);
     };
+    // Academic Scheduling Mark 01: Assign to classes is now the timetable planner (period setup, class-first planner, teacher subjects).
+    // The old tick boxes stay under "Quick access": they decide which students a teacher can see; the timetable never changes that.
+    const planner = (teachersList) => { const holder = h('div', {});
+      import('./schedule-ui.mjs?v=sp-1').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: (action, data) => api('tuitionSchedule', { action, ...(data || {}) }), quick: (hb) => hb.append(h('p', { class: 'hint' }, 'Quick access: tick which teachers may see each class (its batches, students and attendance). This is separate from the timetable.'), assignClasses(teachersList)) }))
+        .catch((e) => holder.append(h('p', { class: 'err' }, 'The planner could not open: ' + failText(e))));
+      return holder; };
     const assignClasses = (teachersList) => {
       const classes = (inst.profile && inst.profile.classes) || []; const usable = teachersList.filter((t) => t.status !== 'inactive');
       const how = h('details', { class: 'formcard', open: 'open' }, h('summary', {}, h('b', {}, 'How to assign teachers to classes')),
