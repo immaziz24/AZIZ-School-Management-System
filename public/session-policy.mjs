@@ -1,13 +1,14 @@
 // Browser session rules (Authentication Phase 02). Sign-in stays in Firebase's own browser storage (no server cookies are mixed in).
 // This file adds: Remember Me, a browser-restart check, idle and absolute expiry that really sign the person out, a device list, and a clean-up on sign-out.
-import { WARN_MS, REASONS, sessionState, rememberUntil, kindFromClaims, stricter, AUTO_SIGN_OUT } from './session-policy-logic.mjs?v=sp-2';
+import { WARN_MS, REASONS, sessionState, rememberUntil, kindFromClaims, stricter, AUTO_SIGN_OUT } from './session-policy-logic.mjs?v=sp-3';
 const K = { want: 'aziz.rememberWant', rem: 'aziz.remember', start: 'aziz.sessionStart', active: 'aziz.lastActive', dev: 'aziz.deviceId', reason: 'aziz.signedOutReason' };
 const WIPE = ['aziz.lastWorkspace', K.rem, K.start, K.active, K.dev];
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } }, del: (k) => { try { localStorage.removeItem(k); } catch { /* storage blocked */ } } };
 const liveOn = () => { try { document.cookie = 'aziz_live=1; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch { /* cookies blocked */ } };
 const liveYes = () => /(?:^|;\s*)aziz_live=1/.test(document.cookie || '');
 const liveOff = () => { try { document.cookie = 'aziz_live=; path=/; max-age=0'; } catch { /* cookies blocked */ } };
-export const reasonText = () => { const r = ls.get(K.reason); ls.del(K.reason); return REASONS[r] || ''; };
+// With automatic sign-out off, an old idle/time-limit note left in the browser is not shown (only a sign-out from another device is).
+export const reasonText = () => { const r = ls.get(K.reason); ls.del(K.reason); if (!AUTO_SIGN_OUT && r !== 'revoked') return ''; return REASONS[r] || ''; };
 // The "Keep me signed in" tick box. Off every time the page opens, so a shared computer is safe by default.
 export function rememberBox() {
   if (!AUTO_SIGN_OUT) { ls.set(K.want, '1'); const none = document.createElement('span'); none.hidden = true; return none; } // everyone stays signed in until they sign out

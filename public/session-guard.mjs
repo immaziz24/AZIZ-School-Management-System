@@ -2,7 +2,7 @@
 // 008 optional idle sign-out, 010 workspace and account switch menu. No page content is changed except one small button.
 import { restoreHash, signOutSeen, idlePlan } from './session-logic.mjs?v=ws3';
 import { savedUserExists, loadAuth, readWorkspace, confirmWorkspace, forgetWorkspace } from './session-core.mjs?v=ws3';
-import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-2';
+import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 const IDLE_MINUTES = 0; // 0 = never sign out automatically (the owner's current choice for the school app). Set minutes to switch it on.
 const path = location.pathname.replace(/\/+$/, '');
 // Restore only a confirmed workspace belonging to this account.
