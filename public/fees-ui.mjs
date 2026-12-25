@@ -129,7 +129,9 @@ export function mountFees({ inst, call, h, body, go, section }) {
     return h('div', { class: 'toolbar' }, h('button', { type: 'button', 'aria-label': 'Previous month', onclick: () => { S.cycle = shiftMonth(S.cycle, -1); S.data = null; run(); } }, '‹'), h('label', {}, 'Billing month', m), h('button', { type: 'button', 'aria-label': 'Next month', onclick: () => { S.cycle = shiftMonth(S.cycle, 1); S.data = null; run(); } }, '›'), extra || null); };
 
   // ---------- receipt viewer ----------
-  async function showReceipt(receiptNo) {
+  // Batch 21e: every receipt uses the one premium design with the QR code (receipt.mjs). The older drawing below is kept only for history.
+  async function showReceipt(receiptNo) { const m = await import('./receipt.mjs?v=rx-4'); await m.openReceipt({ h, api }, { receiptNo, copy: 'duplicate' }); }
+  async function showReceiptOld(receiptNo) {
     const r = await api('tuitionReceipt', { receiptNo }); const cv = await paintReceipt(r); const base = 'receipt-' + r.receiptNo + '-' + safe(r.studentName);
     const sheet = h('div', { class: 'receipt-sheet fx-modal', role: 'dialog', 'aria-label': 'Fee receipt ' + r.receiptNo });
     const busy = async (btn, work) => { if (btn.disabled) return; const t = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…'; try { await work(); } catch (e) { window.alert('Could not make the file (' + failText(e) + ').'); } btn.disabled = false; btn.textContent = t; };
