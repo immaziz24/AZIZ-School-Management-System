@@ -8977,7 +8977,7 @@ exports.adminMigrationApprove = onCall({ memory: '256MiB', timeoutSeconds: 30 },
 exports.adminMigrationCases = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.cases(request));
 exports.adminMigrationResolve = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => migrationApi.resolve(request));
 // ---- AZIZ One Mark 02 Phase 05: exact teacher ID lookup (ECO061 to ECO075). See teachersearch.js. institutionTeacherLookup is reached through institutionApi ----
-const teacherSearchApi = require('./teachersearch').makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now(), lookupPreview: (auid) => teacherRegApi.lookupPreview(auid) });
+const teacherSearchApi = require('./teachersearch').makeTeacherSearchApi({ db, gate, requireMember, HttpsError, logger, newEventId, now: () => Timestamp.now(), lookupPreview: (auid) => teacherRegApi.lookupPreview(auid), getAuth });
 exports.institutionTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.institutionLookup(request));
 exports.schoolTeacherLookup = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => teacherSearchApi.schoolLookup(request));
 // ---- AZIZ One Mark 02 Phase 06: teacher invitations and acceptance (ECO076 to ECO090). See teacherinvite.js. institutionTeacherInvite, institutionInviteList and institutionInviteCancel are reached through institutionApi ----

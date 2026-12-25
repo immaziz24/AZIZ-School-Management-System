@@ -22,21 +22,41 @@ export function mountAuidCard({ inst, call, h, body, load, quiet = ['unimplement
 // Phase 05 (Mark 2): a school owner looks up one teacher by exact AZIZ ID. Only what the teacher chose to share comes back; there is no search by name.
 const LABELS = { photo: 'Photo', gender: 'Gender', location: 'Location', highestQualification: 'Highest qualification', university: 'University', teachingQualifications: 'Teaching qualifications', subjects: 'Subjects', classes: 'Classes', experienceYears: 'Experience (years)', languages: 'Languages', specialization: 'Specialization', biography: 'Biography', affiliations: 'Affiliations', achievements: 'Achievements', training: 'Training', availability: 'Availability', modePreference: 'Online or offline', privateTuition: 'Private tuition' };
 const showValue = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x.day ? x.day + ' ' + x.from + '-' + x.to : '') : x)).join(', ') : v && typeof v === 'object' ? [v.locality, v.district, v.state].filter(Boolean).join(', ') : v === true ? 'Yes' : v === false ? 'No' : String(v));
+// Several search results: one small card each, with a round photo (or the first letter), the name, the ID and the green tick.
+export const goodPhoto = (u) => typeof u === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u);
+export function teacherCards(h, list, pick) {
+  const cards = list.map((p) => {
+    const pic = goodPhoto(p.photoUrl) ? (() => { const im = h('img', { alt: '', width: '48', height: '48', style: 'width:48px;height:48px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;flex:none' }); im.src = p.photoUrl; return im; })()
+      : h('span', { 'aria-hidden': 'true', style: 'width:48px;height:48px;flex:none;border-radius:50%;border:2px solid #c9a24a;display:flex;align-items:center;justify-content:center;font-weight:700;color:#e8c766;background:rgba(201,162,74,.12)' }, String(p.fullName || '?').trim().charAt(0).toUpperCase());
+    return h('button', { type: 'button', onclick: () => pick(p), style: 'display:flex;gap:12px;align-items:center;text-align:left;width:100%;margin:0;padding:10px 12px;border-radius:14px;border:1px solid rgba(201,162,74,.35);background:rgba(255,255,255,.03);color:inherit;cursor:pointer' },
+      pic, h('span', {}, h('b', { style: 'display:block' }, p.fullName || '-'), h('span', { style: 'font-family:monospace;font-size:.85em;opacity:.8' }, p.auid || ''),
+        p.verificationStatus === 'verified' ? h('span', { style: 'display:block;color:#3ecf8e;font-size:.85em;font-weight:600' }, '✓ Verified by AZIZ') : null));
+  });
+  return h('div', {}, h('p', { class: 'hint' }, list.length + (list.length >= 20 ? '+ ' : ' ') + 'teachers found. Click one to see their profile and invite them.'),
+    h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px' }, ...cards));
+}
+
 export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cancelInvite }) {
   const msg = h('p', { class: 'hint', role: 'status' }, ''); const result = h('div', {});
-  const input = h('input', { maxlength: 12, placeholder: 'TCH7K2M9QXA', autocomplete: 'off', 'aria-label': 'AZIZ ID', style: 'text-transform:uppercase;font-family:monospace;max-width:260px' });
-  const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Checking.'; result.replaceChildren();
-    try { const r = await lookup(input.value); msg.textContent = '';
-      if (!r.found) { result.append(h('p', {}, 'No teacher found for that ID. Check the ID with the teacher.')); return; }
-      const p = r.preview;
+  const input = h('input', { maxlength: 80, placeholder: 'AZIZ ID, name, mobile or email', autocomplete: 'off', 'aria-label': 'Teacher AZIZ ID, name, mobile or email', style: 'max-width:380px' });
+  // 25 Dec 2026: search by AZIZ ID, name, full mobile number or full email. Several matches show as small cards with a photo; click one to open it.
+  const show = (p) => {
+      result.replaceChildren();
       // Batch 9d: the teacher's picture next to the name (only a real image data link is used).
       const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = h('img', { alt: 'Photo of ' + p.fullName, width: '88', height: '88', style: 'width:88px;height:88px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 16px 8px 0' }); im.src = p.photoUrl; return im; })()
         : h('div', { 'aria-hidden': 'true', style: 'width:88px;height:88px;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 16px 8px 0;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:#e8c766;background:rgba(201,162,74,.12)' }, String(p.fullName || '?').trim().charAt(0).toUpperCase());
       result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), (p.verificationStatus === 'verified' ? h('span', { style: 'display:inline-block;margin:4px 0;padding:3px 10px;border-radius:999px;background:rgba(62,207,142,.15);border:1px solid #3ecf8e;color:#3ecf8e;font-weight:700;font-size:.85rem' }, '✓ Verified by AZIZ') : h('small', {}, 'Verification: ' + (p.verificationStatus === 'pending' ? 'being checked by AZIZ' : 'not verified yet'))),
         Object.keys(p).filter((k) => LABELS[k] && k !== 'photo').map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), showValue(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.')));
       if (invite) result.append(inviteForm(h, p, invite, () => refreshSent()));
+  };
+  const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Searching.'; result.replaceChildren();
+    try { const r = await lookup(input.value); msg.textContent = '';
+      const list = Array.isArray(r.results) ? r.results : r.found && r.preview ? [r.preview] : [];
+      if (!list.length) { result.append(h('p', {}, 'No teacher found. Check the ID, the spelling of the name, or the full mobile number or email.')); return; }
+      if (list.length === 1) { show(list[0]); return; }
+      result.append(teacherCards(h, list, (p) => { show(p); const back = h('button', { type: 'button', style: 'width:auto;margin-bottom:10px', onclick: () => form.requestSubmit() }, '← Back to the ' + list.length + ' results'); result.prepend(back); }));
     } catch (er) { msg.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not check just now.'); } } },
-    h('label', { style: 'grid-column:1/-1;display:flex;flex-direction:column;gap:6px' }, 'Find a teacher by AZIZ ID', h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, input, h('button', { type: 'submit', style: 'width:auto' }, 'Find teacher'))));
+    h('label', { style: 'grid-column:1/-1;display:flex;flex-direction:column;gap:6px' }, 'Find a teacher by AZIZ ID, name, mobile or email', h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, input, h('button', { type: 'submit', style: 'width:auto' }, 'Find teacher'))));
   // Batch 9: the invitations this school has sent, with their state; a pending one can be withdrawn.
   const sent = h('div', {});
   async function refreshSent() {
@@ -133,8 +153,11 @@ export async function mountSchoolAuidCard({ app, schoolId, root }) {
   mountAuidCard({ h: el, body: root, load: async () => (await get({ schoolId })).data, quiet: ['unimplemented', 'not-found', 'internal'] });
   if (root.id === 'school-auid-owner') {
     const fn = (name) => httpsCallable(getFunctions(app, 'asia-south1'), name);
-    const box = el('div', {}); root.append(box);
-    mountTeacherLookup({ h: el, root: box, lookup: async (auid) => (await find({ schoolId, auid })).data,
+    // 25 Dec 2026: the teacher search lives in People › Teacher profiles, not on the home page.
+    const peopleTile = document.getElementById('people-teachers');
+    const box = el('div', { id: 'teacher-find' });
+    if (peopleTile) { document.getElementById('teacher-find')?.remove(); (peopleTile.querySelector('h3') || peopleTile.firstChild)?.after(box); } else root.append(box);
+    mountTeacherLookup({ h: el, root: box, lookup: async (query) => (await find({ schoolId, query })).data,
       invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,
       listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data,
       cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data });
