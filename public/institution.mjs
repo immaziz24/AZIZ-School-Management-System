@@ -222,7 +222,7 @@ function render(mode) {
   layout.append(side, body); if (shade) layout.append(shade);
   root.replaceChildren(bar, layout);
   // Account Centre: one account menu (avatar, name, role) with settings and sign out inside.
-  import('./account-menu.mjs?v=am2-6').then((m) => m.mountAccountMenu({ user: auth.currentUser, anchor: document.getElementById('acct-anchor'), role: (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition teacher'), place: inst.name || '', signOut: () => signOut(auth) })).catch(() => {});
+  import('./account-menu.mjs?v=am2-7').then((m) => m.mountAccountMenu({ user: auth.currentUser, anchor: document.getElementById('acct-anchor'), role: (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition teacher'), place: inst.name || '', signOut: () => signOut(auth) })).catch(() => {});
 }
 
 onAuthStateChanged(auth, async (user) => {
