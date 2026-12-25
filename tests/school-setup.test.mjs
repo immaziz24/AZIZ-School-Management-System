@@ -117,7 +117,7 @@ test('SU-09 "Set up your school": button above the search, moved modules, no Set
   for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
   assert.match(ui, /hub && hub\.has\(wanted\)/); assert.match(ui, /data-notile/);
   assert.match(rd('.htaccess'), /school-setup\\\.mjs/);
-  assert.match(rd('public/sign-in.mjs'), /school-setup\.mjs\?v=su-1/);
+  assert.match(rd('public/sign-in.mjs'), /school-setup\.mjs\?v=su-2/);
   const r = rd('public/receipt.mjs'); assert.match(r, /kit\.names \|\| \{ get: 'tuitionReceiptSettingsGet'/);
 });
 
@@ -145,5 +145,13 @@ test('SU-12 Students row has a ⬇ Receipt button after Edit that opens the rece
   const row = t.slice(t.indexOf('Batch 21c: the row keeps'), t.indexOf("'No students match."));
   assert.ok(row.indexOf("'⬇ Receipt'") > row.indexOf("'Edit'"), 'after Edit');
   assert.match(t, /const receiptsOf = async \(s, btn\)/); assert.match(t, /api\('tuitionPayments', \{ studentId: s\.id \}\)/); assert.match(t, /showReceipt\(list\[0\]\.receiptNo\)/);
-  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-42-verify/);
+  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-43-verify/);
+});
+
+test('SU-13 premium receipt: one design everywhere, QR kept, stamp, frame, watermark, security line, half-page size', () => {
+  const r = rd('public/receipt.mjs');
+  assert.match(r, /a5l: \{ label: 'Half page · A5 landscape'/);
+  assert.match(r, /rubber stamp/); assert.match(r, /double gold border/); assert.match(r, /GENUINE RECEIPT/); assert.match(r, /watermark of the centre's initials/);
+  assert.match(r, /qrMatrix\(r\.verifyUrl\)/, 'the QR code stays'); assert.match(r, /Fully paid\. Nothing is due\./); assert.match(r, /NEXT PAYMENT DUE/); assert.doesNotMatch(r, /DUPLICATE COPY|'ORIGINAL'/, 'R2: no copy labels');
+  assert.match(rd('public/fees-ui.mjs'), /async function showReceipt\(receiptNo\) \{ const m = await import\('\.\/receipt\.mjs\?v=rx-4'\); await m\.openReceipt/);
 });

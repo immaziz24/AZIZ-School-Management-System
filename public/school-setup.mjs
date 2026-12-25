@@ -3,7 +3,7 @@
 // Every save goes through the schoolSetup server call; this file only draws screens.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { mountReceiptSettings } from './receipt.mjs?v=rx-3';
+import { mountReceiptSettings } from './receipt.mjs?v=rx-4';
 
 const fns = getFunctions(app, 'asia-south1');
 const FIELDS = [['dob', 'Date of birth'], ['address', 'Address'], ['gender', 'Gender'], ['motherName', "Mother's name"], ['previousSchool', 'Previous school'], ['emergencyPhone', 'Emergency phone'], ['guardianEmail', 'Guardian email'], ['tcNo', 'Transfer certificate number'], ['docs', 'Documents received'], ['photo', 'Photo']];

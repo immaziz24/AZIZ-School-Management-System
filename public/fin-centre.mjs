@@ -4,7 +4,7 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { buildPdf, buildXlsx, csvText } from './intelligence-export.mjs?v=iq-2';
-import { openReceipt } from './receipt.mjs?v=rx-3';
+import { openReceipt } from './receipt.mjs?v=rx-4';
 
 const fns = getFunctions(app, 'asia-south1');
 const api = (schoolId) => async (action, data) => (await httpsCallable(fns, 'schoolFinance', { timeout: 540000 })({ schoolId, action, ...(data || {}) })).data;
