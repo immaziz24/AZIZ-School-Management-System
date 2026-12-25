@@ -17,10 +17,11 @@ test('WR-02: Workspaces shows Resign, Withdraw resignation and the places count;
   assert.match(a, /function resignBits\(x, m\)/); assert.match(a, /plain\('teacherSeparationRequest'\)/); assert.match(a, /plain\('teacherSeparationWithdraw'\)/);
   assert.match(a, /'Your teaching places'/); assert.match(a, /'Invitations · ' \+ inv\.length/); assert.match(a, /acceptTeacher\(i, vm\)/);
 });
-test('WR-03: tuition and coaching dashboards show Switch, not a second Account panel', () => {
-  const g = rd('public/session-guard.mjs');
-  assert.match(g, /btn\.textContent = '⇄ Switch'/); assert.match(g, /if \(SWITCH\) return fillSwitch\(\)/); assert.match(g, /'accountSecurity'\)\(\{ action: 'workspaces' \}\)/);
+test('WR-03: tuition and coaching show one "Switch account" button in the header, and no bar above the page', () => {
+  const g = rd('public/session-guard.mjs'); assert.match(g, /if \(\/\^\\\/\(tuition\|coaching\)\\\/\?\$\/\.test\(location\.pathname\)\) return;/); assert.doesNotMatch(g, /fillSwitch|⇄ Switch/);
   assert.match(g, /go\('Passkeys'/, 'the admin details still keep Passkeys');
+  const w = rd('public/workspace-switch.mjs'); assert.match(w, /dock = ''/); assert.match(w, /class: 'ws-dock'/); assert.match(w, /'Switch account ▾'/); assert.match(w, /you are here/);
+  assert.match(rd('public/institution.mjs'), /workspace-switch\.mjs\?v=ws1-2'\)\.then\(\(w\) => w\.mountWorkspaceSwitch\(\{[^}]+\}, anchor: root, dock: '\.bar-actions' \}\)\)/);
 });
 test('WR-04: a coaching centre joined as a teacher is listed as a workspace', () => {
   const c = rd('functions/account-centre.js');
@@ -85,7 +86,4 @@ test('WR-09: a teacher who joined by invitation gets a row in the coaching teach
   assert.match(i, /async function syncLinkedTeachers\(tenantId\)/); assert.match(i, /await syncLinkedTeachers\(ctx\.tenantId\);/);
   assert.match(i, /source: 'aziz-id'/); assert.match(i, /!rowed\.has\(d\.data\(\)\.uid\)/, 'not counted twice in the limit of 10');
   assert.match(i, /linkedTeacherPhoto\(t\.data\(\)\.linkedUid\)/); assert.match(i, /photo === false\) return ''/, 'a teacher who hides their photo is respected');
-});
-test('WR-10: the Switch menu is cards with icons, a "You are here" mark and an invitations banner', () => {
-  const g = rd('public/session-guard.mjs'); assert.match(g, /'Switch workspace'/); assert.match(g, /'You are here'/); assert.match(g, /invitations? (is|are) waiting|invitation is' : ' invitations are/);
 });
