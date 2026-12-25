@@ -87,11 +87,28 @@ function install() {
       const w = (await httpsCallable(getFunctions(app, 'asia-south1'), 'accountSecurity')({ action: 'workspaces' })).data || {};
       const here = (x) => x.key === location.pathname.replace(/\W/g, '') + ':' + sigNow();
       menu.style.minWidth = '300px'; menu.style.maxHeight = '75vh'; menu.style.overflowY = 'auto'; menu.dataset.sig = sigNow();
-      const kids = [note('Switch to')];
-      for (const x of w.workspaces || []) { const r = row(x.name + ' · ' + (KIND[x.kind] || x.kind) + ' · ' + (x.roleName || '') + (here(x) ? '  (here)' : ''), null, here(x) ? null : x.url); if (here(x)) { r.disabled = true; r.style.opacity = '.6'; r.style.cursor = 'default'; } kids.push(r); }
-      if (!(w.workspaces || []).length) kids.push(note('No other workspaces yet.'));
+      // Batch 21o: cards with an icon, the place, your role there, a "You are here" mark, and invitations on top.
+      const mk = (tag, css, txt) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; };
+      const ICON = { school: ['🏫', '#1d4ed8'], family: ['🏫', '#1d4ed8'], coaching: ['📚', '#7c3aed'], tuition: ['✏️', '#b8892b'], admin: ['🛡️', '#0f766e'] };
+      menu.style.minWidth = '340px'; menu.style.padding = '12px';
+      const kids = [];
+      const head = mk('div', 'display:flex;justify-content:space-between;align-items:center;padding:2px 4px 10px;border-bottom:1px solid rgba(243,217,139,.25);margin-bottom:10px');
+      head.append(mk('div', 'font:700 15px system-ui;color:#f3d98b', 'Switch workspace'), mk('div', 'font:12px system-ui;color:#9fb0c9', (w.workspaces || []).length + ' places'));
+      kids.push(head);
       const inv = (w.pending || []).filter((i) => !i.expired).length;
-      kids.push(row(inv ? 'Invitations waiting · ' + inv : 'Join or resign a school or coaching centre', null, '/account#workspaces'));
+      if (inv) { const b = mk('a', 'display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:10px 12px;border-radius:10px;background:linear-gradient(90deg,#f3d98b,#c99a3b);color:#1a1405;text-decoration:none;font:600 13px system-ui');
+        b.href = '/account#notifications'; b.append(mk('span', 'font-size:18px', '✉️'), mk('span', 'flex:1', inv + (inv === 1 ? ' invitation is' : ' invitations are') + ' waiting for you'), mk('span', 'font-weight:800', '›')); kids.push(b); }
+      for (const x of w.workspaces || []) {
+        const cur = here(x); const [ic, col] = ICON[x.kind] || ['•', '#334155'];
+        const card = mk(cur ? 'div' : 'a', 'display:flex;align-items:center;gap:12px;padding:10px 12px;margin:6px 0;border-radius:12px;text-decoration:none;color:#fff;border:1px solid ' + (cur ? '#f3d98b' : 'rgba(255,255,255,.08)') + ';background:' + (cur ? 'rgba(243,217,139,.10)' : 'rgba(255,255,255,.03)') + ';transition:background .15s,transform .15s;cursor:' + (cur ? 'default' : 'pointer'));
+        if (!cur) { card.href = x.url; card.setAttribute('role', 'menuitem'); card.addEventListener('mouseenter', () => { card.style.background = 'rgba(255,255,255,.09)'; card.style.transform = 'translateX(2px)'; }); card.addEventListener('mouseleave', () => { card.style.background = 'rgba(255,255,255,.03)'; card.style.transform = ''; }); }
+        const badge = mk('div', 'flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:' + col + '33;border:1px solid ' + col + '88', ic);
+        const txt = mk('div', 'flex:1;min-width:0'); txt.append(mk('div', 'font:600 14px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', x.name), mk('div', 'font:12px system-ui;color:#9fb0c9;margin-top:2px', (KIND[x.kind] || x.kind) + ' · ' + String(x.roleName || '').replace(/^./, (c) => c.toUpperCase())));
+        card.append(badge, txt, cur ? mk('span', 'flex:none;font:700 11px system-ui;color:#1a1405;background:#f3d98b;border-radius:999px;padding:3px 8px', 'You are here') : mk('span', 'flex:none;color:#f3d98b;font:700 18px system-ui', '›'));
+        kids.push(card);
+      }
+      if (!(w.workspaces || []).length) kids.push(note('No other workspaces yet.'));
+      const foot = mk('a', 'display:block;text-align:center;margin-top:10px;padding:9px;border-radius:10px;border:1px dashed rgba(243,217,139,.5);color:#f3d98b;text-decoration:none;font:600 13px system-ui', '＋ Join or resign a school or coaching centre'); foot.href = '/account#workspaces'; kids.push(foot);
       menu.replaceChildren(...kids); loaded = true;
     } catch { menu.replaceChildren(note('Could not load. Check the internet.'), row('Close', () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })); loaded = false; }
   }
