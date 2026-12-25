@@ -49,7 +49,7 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
   assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-6/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-122-acct/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-162-vtabs/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-123-people/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-162-vtabs/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
   assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);

@@ -1,0 +1,161 @@
+// School app: People and profiles. Tabs for Students, Teachers, Principal and staff, and Parents; search and filters; click a card
+// to open the full profile with its own tabs. Everything comes from the schoolPeople server function, which decides what each role may see.
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (v == null || v === false) continue; if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false && c !== '') n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return n;
+};
+const rs = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const dmy = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? String(s).split('-').reverse().join('-') : String(s || ''));
+const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '');
+const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
+const STYLE = '.ph{margin-top:.6rem}.ph-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}'
+  + '.ph-tabs button{width:auto;margin:0;padding:.55rem 1rem;border-radius:99px;display:flex;gap:.5rem;align-items:center}.ph-tabs button.on{background:var(--gold,#c9a24a);color:#0a0f1d;font-weight:600}'
+  + '.ph-tabs .n{font-size:.78rem;padding:.05rem .5rem;border-radius:99px;background:#ffffff18}.ph-tabs button.on .n{background:#0a0f1d33}'
+  + '.ph-bar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.9rem}.ph-bar input,.ph-bar select{width:auto;min-width:12rem;margin:0}.ph-count{color:#9ca7c0;font-size:.9rem}'
+  + '.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.8rem}'
+  + '.ph-card{display:flex;gap:.8rem;align-items:center;text-align:left;width:100%;margin:0;padding:.85rem;border:1px solid var(--line,#2a3556);border-radius:16px;background:#0e1730;color:inherit;cursor:pointer}'
+  + '.ph-card:hover,.ph-card:focus-visible{border-color:var(--gold,#c9a24a)}.ph-card .t{font-weight:600}.ph-card .s{font-size:.82rem;color:#9ca7c0}'
+  + '.ph-av{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;background:conic-gradient(from 200deg,#8a6a22,#f3dfa2,#c9a24a,#8a6a22);color:#0a0f1d;font-weight:700;font-size:1.1rem;overflow:hidden}'
+  + '.ph-av img{width:100%;height:100%;object-fit:cover}.ph-av.big{width:96px;height:96px;font-size:2.2rem;border:2px solid var(--gold,#c9a24a)}'
+  + '.ph-head{display:flex;gap:1.1rem;align-items:center;flex-wrap:wrap;padding:1rem;border:1px solid var(--line,#2a3556);border-radius:18px;background:#0e1730;margin:.6rem 0 1rem}'
+  + '.ph-head h3{margin:0}.ph-chips{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}.ph-chip{font-size:.8rem;padding:.2rem .6rem;border-radius:99px;border:1px solid var(--line,#2a3556)}'
+  + '.ph-chip.ok{border-color:#3fbf7f;color:#7ee0ad}.ph-chip.warn{border-color:#d4a03a;color:#f0c76a}.ph-chip.off{border-color:#c05555;color:#f1a3a3}'
+  + '.ph-kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.6rem}.ph-kv div{padding:.7rem .8rem;border:1px solid var(--line,#2a3556);border-radius:12px}.ph-kv b{display:block;font-size:.78rem;color:#9ca7c0;font-weight:500;margin-bottom:.2rem}'
+  + '.ph-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.6rem;margin-bottom:.8rem}.ph-stats div{padding:.8rem;border:1px solid var(--line,#2a3556);border-radius:12px}.ph-stats b{display:block;font-size:1.4rem;color:var(--gold2,#d4af37)}'
+  + '.ph table{display:table!important;width:100%!important;border-collapse:collapse;font-size:.92rem}.ph th,.ph td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line,#2a3556)}.ph th{color:#9ca7c0;font-weight:500}'
+  + '.ph-lock{padding:1.2rem;border:1px dashed var(--gold,#c9a24a);border-radius:14px;color:#f0c76a}.ph-empty{color:#9ca7c0;padding:.6rem 0}'
+  + '@media print{.ph-tabs,.ph-bar,.ph-noprint{display:none!important}.ph-ptabs{display:none!important}.ph-sec{display:block!important;page-break-inside:avoid;margin-bottom:1rem}}';
+
+export function filterPeople(items, q, extra) {
+  const s = String(q || '').trim().toLowerCase();
+  return items.filter((x) => (!extra || extra(x)) && (!s || [x.name, x.email, x.admissionNo, x.auid, x.className, x.roleName].some((v) => String(v || '').toLowerCase().includes(s))));
+}
+export const splitStaff = (items) => ({ teachers: items.filter((x) => x.role === 'teacher'), others: items.filter((x) => x.role !== 'teacher') });
+
+export function mountPeopleHub({ app, schoolId, root }) {
+  const sec = root || document.getElementById('profile360'); if (!sec || sec.dataset.phDone) return; sec.dataset.phDone = '1';
+  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE));
+  const h3 = sec.querySelector('h3'); if (h3) h3.textContent = 'People and profiles';
+  for (const old of sec.querySelectorAll(':scope > p, :scope > ul')) old.hidden = true; // the old one-line profile is replaced by this screen
+  const box = el('div', { class: 'ph' }); sec.append(box);
+  let fnCall = null;
+  const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
+  const cache = {}; let tab = 'students'; let role = ''; let full = true;
+
+  async function load(kind) { if (!cache[kind]) cache[kind] = await call({ action: 'list', tab: kind }); role = cache[kind].role; full = cache[kind].full; return cache[kind]; }
+  async function list() {
+    box.replaceChildren(el('p', { class: 'ph-empty' }, 'Loading people.'));
+    let st; try { st = await load('students'); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e))); return; }
+    let staff = { items: [] }; let par = { items: [] };
+    if (full) { try { [staff, par] = await Promise.all([load('staff'), load('parents')]); } catch { /* lists below stay empty */ } }
+    const sp = splitStaff(staff.items || []);
+    const tabs = [['students', 'Students', st.items.length], ...(full ? [['teachers', 'Teachers', sp.teachers.length], ['staff', 'Principal and staff', sp.others.length], ['parents', 'Parents', par.items.length]] : [])];
+    if (!tabs.some((t) => t[0] === tab)) tab = 'students';
+    const q = el('input', { type: 'search', placeholder: 'Search by name, ID, email or class', 'aria-label': 'Search people' });
+    const filt = el('select', { 'aria-label': 'Filter' }); const count = el('span', { class: 'ph-count' }); const grid = el('div', { class: 'ph-grid' });
+    const opts = tab === 'students' ? [['', 'All classes'], ...st.classes.map((c) => [c.id, c.name]), ['__left', 'Left or archived']]
+      : tab === 'parents' ? [['', 'All parents'], ['on', 'Login on'], ['off', 'Login off']] : [['', 'Everyone'], ['on', 'Active'], ['off', 'Not active']];
+    filt.append(...opts.map(([v, l]) => el('option', { value: v }, l)));
+    const data = tab === 'students' ? st.items : tab === 'teachers' ? sp.teachers : tab === 'staff' ? sp.others : par.items;
+    const draw = () => {
+      const f = filt.value;
+      const shown = filterPeople(data, q.value, (x) => (tab === 'students' ? (f === '__left' ? x.status !== 'active' : (!f || x.classId === f) && (f === '' ? true : x.status === 'active')) : !f || (f === 'on' ? x.active : !x.active)));
+      count.textContent = shown.length + ' of ' + data.length;
+      grid.replaceChildren(...(shown.length ? shown.map(card) : [el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : tab === 'students' ? 'No students yet. Add them in Students.' : tab === 'parents' ? 'No parent logins yet. Give them in Family Access.' : 'No one here yet. Invite them in People and roles.')]));
+    };
+    q.addEventListener('input', draw); filt.addEventListener('change', draw);
+    box.replaceChildren(
+      el('div', { class: 'ph-tabs', role: 'tablist' }, ...tabs.map(([k, l, n]) => el('button', { type: 'button', role: 'tab', class: k === tab ? 'on' : '', 'aria-selected': String(k === tab), onclick: () => { tab = k; list(); } }, l, el('span', { class: 'n' }, n)))),
+      el('div', { class: 'ph-bar' }, q, filt, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
+    draw();
+  }
+  function card(x) {
+    const sub = tab === 'students' ? [x.admissionNo, x.className ? 'Class ' + x.className + (x.section ? ' ' + x.section : '') : 'No class yet', x.rollNo ? 'Roll ' + x.rollNo : '', x.status !== 'active' ? x.status : ''].filter(Boolean).join(' · ')
+      : tab === 'parents' ? [x.relation, x.children.map((c) => c.name).join(', ')].filter(Boolean).join(' · ') + (x.active ? '' : ' · login off')
+        : [x.roleName, x.auid, x.active ? '' : 'not active'].filter(Boolean).join(' · ');
+    const open = tab === 'students' ? () => student(x.id) : tab === 'parents' ? (x.children[0] ? () => student(x.children[0].id) : null) : () => person(x.uid);
+    return el('button', { type: 'button', class: 'ph-card', onclick: open || (() => {}), title: tab === 'parents' ? 'Open the child\'s profile' : 'Open profile' },
+      el('span', { class: 'ph-av' }, initial(x.name || x.email)), el('span', {}, el('div', { class: 't' }, x.name || x.email || x.admissionNo || '-'),
+        el('div', { class: 's' }, sub), tab !== 'students' && x.email && x.name ? el('div', { class: 's' }, x.email) : null, x.verified ? el('div', { class: 's', style: 'color:#7ee0ad' }, '✓ Verified by AZIZ') : null));
+  }
+  const av = (photo, name) => el('span', { class: 'ph-av big' }, photo ? el('img', { src: photo, alt: '' }) : initial(name));
+  const kv = (pairs) => el('div', { class: 'ph-kv' }, ...pairs.filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)).map(([k, v]) => el('div', {}, el('b', {}, k), Array.isArray(v) ? v.join(', ') : String(v))));
+  const table = (head, body, empty) => (body.length ? el('table', {}, el('thead', {}, el('tr', {}, ...head.map((x) => el('th', {}, x)))), el('tbody', {}, ...body.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, c == null ? '' : String(c))))))) : el('p', { class: 'ph-empty' }, empty));
+  const stats = (pairs) => el('div', { class: 'ph-stats' }, ...pairs.map(([k, v]) => el('div', {}, el('b', {}, v == null ? '—' : String(v)), k)));
+  const lock = (x) => el('div', { class: 'ph-lock' }, '🔒 This part comes with the ' + (x.locked === 'elite' ? 'Elite' : x.locked) + ' plan. ',
+    role === 'owner' ? el('button', { type: 'button', style: 'width:auto;margin-left:.6rem', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-plan')) }, 'See plans') : null);
+
+  function shell(head, parts) {
+    let cur = parts[0][0]; const body = el('div', {});
+    const bar = el('div', { class: 'ph-tabs ph-ptabs', role: 'tablist' });
+    const draw = () => { bar.replaceChildren(...parts.map(([k, l]) => el('button', { type: 'button', role: 'tab', class: k === cur ? 'on' : '', 'aria-selected': String(k === cur), onclick: () => { cur = k; draw(); } }, l)));
+      body.replaceChildren(...parts.map(([k, l, fn]) => { const s = el('section', { class: 'ph-sec', style: k === cur ? '' : 'display:none' }, el('h4', { class: 'ph-noprint', style: 'display:none' }, l), fn()); return s; })); };
+    draw();
+    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => list() }, '← All people'),
+      el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => window.print() }, 'Print or Save as PDF')), head, bar, body);
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
+  }
+
+  async function student(id) {
+    box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
+    let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← All people')); return; }
+    const p = r.profile; const o = p.overview; const a = p.attendance;
+    const head = el('div', { class: 'ph-head' }, av(o.photo, o.name), el('div', {}, el('h3', {}, o.name),
+      el('div', { class: 's', style: 'color:#9ca7c0' }, [o.admissionNo, o.className ? 'Class ' + o.className + (o.section ? ' ' + o.section : '') : '', o.rollNo ? 'Roll ' + o.rollNo : '', o.year].filter(Boolean).join(' · ')),
+      el('div', { class: 'ph-chips' }, el('span', { class: 'ph-chip ' + (o.status === 'active' ? 'ok' : 'off') }, o.status), a.percent != null ? el('span', { class: 'ph-chip ' + (a.percent >= 75 ? 'ok' : 'warn') }, 'Attendance ' + a.percent + '%') : null,
+        p.academics.average != null ? el('span', { class: 'ph-chip' }, 'Exam average ' + p.academics.average + '%') : null, p.fees && p.fees.years[0] && p.fees.years[0].due > 0 ? el('span', { class: 'ph-chip warn' }, 'Due ' + rs(p.fees.years[0].due)) : null)));
+    const parts = [
+      ['overview', 'Overview', () => kv([['Name', o.name], ['Admission number', o.admissionNo], ['AZIZ ID', o.auid], ['Class', o.className], ['Section', o.section], ['Roll number', o.rollNo], ['Session', o.year], ['Status', o.status], ['Gender', o.gender], ['Date of birth', dmy(o.dob)]])],
+      ['attendance', 'Attendance', () => el('div', {}, stats([['Present', a.present], ['Absent', a.absent], ['Late', a.late], ['Leave', a.excused], ['Attendance', a.percent == null ? null : a.percent + '%']]),
+        table(['Month', 'Present', 'Absent', 'Late', 'Leave'], a.months.map((m) => [m.month, m.present, m.absent, m.late, m.excused]), 'No attendance marked yet.'))],
+      ['academics', 'Academics', () => el('div', {}, stats([['Exam average', p.academics.average == null ? null : p.academics.average + '%'], ['Marks entered', p.academics.marks.length]]),
+        table(['Exam', 'Subject', 'Session', 'Score', 'Percent'], p.academics.marks.map((m) => [m.exam, m.subject, m.year, m.score + ' / ' + m.max, m.percent == null ? '' : m.percent + '%']), 'No marks yet.'))],
+      ['homework', 'Homework', () => table(['Homework', 'Subject', 'Due', 'Handed in', 'Feedback'], p.homework.map((h) => [h.title, h.subject, dmy(h.due), h.submitted ? 'Yes ' + dmy(h.submittedOn) : 'No', h.feedback]), 'No homework for this class yet.')],
+      ...(p.fees ? [['fees', 'Fees', () => el('div', {}, stats([['Paid in total', rs(p.fees.paidTotal)], ['Receipts', p.fees.payments.length], ['Due now', p.fees.years[0] ? rs(p.fees.years[0].due) : null]]),
+        table(['Session', 'Billed', 'Paid', 'Due', 'Overdue'], p.fees.years.map((y) => [y.year, rs(y.billed), rs(y.paid), rs(y.due), rs(y.overdue)]), 'No fee bills yet.'),
+        el('h4', {}, 'Receipts'), table(['Date', 'Receipt', 'Amount', 'Method'], p.fees.payments.map((x) => [dmy(x.date), x.receipt, rs(x.amount), x.method]), 'No payments yet.'))]] : []),
+      ...(p.guardian ? [['guardian', 'Guardian', () => el('div', {}, kv([['Guardian', p.guardian.name], ['Phone', p.guardian.phone], ['Email', p.guardian.email], ['Mother', p.guardian.mother], ['Emergency phone', p.guardian.emergency], ['Address', p.guardian.address]]),
+        el('h4', {}, 'Parent logins'), table(['Name', 'Email', 'Relation', 'Login'], p.guardian.logins.map((x) => [x.name, x.email, x.relation, x.active ? 'On' : 'Off']), 'No parent login yet.'),
+        el('h4', {}, 'Pickup people'), table(['Name', 'Relation', 'Phone'], p.guardian.pickup.map((x) => [x.name, x.relation, x.phone]), 'No pickup people added.'))]] : []),
+      ...(p.documents ? [['documents', 'Documents', () => el('div', {}, kv([['Documents received', p.documents.received], ['Previous school', p.documents.previousSchool], ['TC number', p.documents.tcNo]]),
+        el('h4', {}, 'Certificates issued'), table(['Certificate', 'Issued on'], p.documents.certificates.map((c) => [c.type, dmy(c.issuedOn)]), 'No certificates issued yet.'))]] : []),
+      ['history', 'History', () => el('div', {}, table(['When', 'What'], p.history.map((x) => [dmy(x.date), x.what]), 'Nothing recorded yet.'),
+        el('h4', {}, 'Behaviour'), table(['Date', 'Kind', 'Note'], p.behaviour.map((b) => [dmy(b.date), b.kind === 'positive' ? 'Positive' : 'Concern', b.note]), 'No behaviour notes.'),
+        el('h4', {}, 'Achievements'), table(['Achievement', 'Level', 'Date'], p.achievements.map((x) => [x.title, x.level, dmy(x.date)]), 'No achievements yet.'))],
+    ];
+    shell(head, parts);
+  }
+
+  async function person(uid) {
+    box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
+    let r; try { r = await call({ action: 'staff', uid }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← All people')); return; }
+    const p = r.profile; const o = p.overview; const a = p.attendance;
+    const head = el('div', { class: 'ph-head' }, av(o.photo, o.name || o.email), el('div', {}, el('h3', {}, o.name || o.email),
+      el('div', { class: 's', style: 'color:#9ca7c0' }, [o.roleName, o.auid, o.email].filter(Boolean).join(' · ')),
+      el('div', { class: 'ph-chips' }, el('span', { class: 'ph-chip ' + (o.active ? 'ok' : 'off') }, o.active ? 'Active' : 'Not active'), o.verified ? el('span', { class: 'ph-chip ok' }, '✓ Verified by AZIZ') : o.auid ? el('span', { class: 'ph-chip' }, 'Not verified yet') : null,
+        a.percent != null ? el('span', { class: 'ph-chip ' + (a.percent >= 90 ? 'ok' : 'warn') }, 'Attendance ' + a.percent + '%') : null)));
+    const locked = (x) => x && !Array.isArray(x) && x.locked;
+    const parts = [
+      ['overview', 'Overview', () => kv([['Name', o.name], ['Role', o.roleName], ['Email', o.email], ['AZIZ ID', o.auid], ['Phone', o.phone], ['Address', o.address], ['Emergency contact', o.emergency], ['Qualification', o.qualification], ['Subjects', o.subjects], ['Experience (years)', o.experience], ['Joined through', o.via === 'aziz-id' ? 'AZIZ ID invitation' : 'Email invitation']])],
+      ['classes', 'Classes and subjects', () => el('div', {}, kv([['Class teacher of', p.classes.classTeacherOf], ['Teaches in', p.classes.teaches]]),
+        el('h4', {}, 'Subjects'), table(['Class', 'Subject'], p.classes.subjects.map((s) => [s.className, s.subject]), 'No subjects assigned yet. Use Teacher Assignment.'))],
+      ['attendance', 'Attendance and leave', () => el('div', {}, stats([['Present', a.present], ['Absent', a.absent], ['Late', a.late], ['On leave', a.leave], ['Attendance', a.percent == null ? null : a.percent + '%']]),
+        table(['Month', 'Present', 'Absent', 'Late', 'Leave'], a.months.map((m) => [m.month, m.present, m.absent, m.late, m.leave]), 'No staff attendance marked yet.'),
+        el('h4', {}, 'Leave requests'), table(['From', 'To', 'Reason', 'Status'], p.leave.map((l) => [dmy(l.from), dmy(l.to), l.reason, l.status]), 'No leave requests.'))],
+      ['payroll', 'Payroll', () => (locked(p.payroll) ? lock(p.payroll) : table(['Month', 'Basic', 'Allowances', 'Deductions', 'Net pay', 'Paid on'], p.payroll.map((x) => [x.month, rs(x.basic), rs(x.allowances), rs(x.deductions), rs(x.net), dmy(x.paidOn)]), 'No salary records yet.'))],
+      ['documents', 'Documents', () => (locked(p.documents) ? lock(p.documents) : table(['Document', 'Kind', 'Uploaded', 'Expires'], p.documents.map((d) => [d.title, d.kind, dmy(d.uploadedOn), dmy(d.expiryOn)]), 'No documents in the staff vault yet.'))],
+      ['checkins', 'Check-ins', () => (locked(p.checkins) ? lock(p.checkins) : table(['Date', 'In or out', 'Status'], p.checkins.map((c) => [dmy(c.date), c.kind, c.status]), 'No check-ins yet.'))],
+    ];
+    shell(head, parts);
+  }
+
+  // Load only when the section is opened (it is hidden until then), so the dashboard stays fast.
+  let started = false;
+  const go = () => { if (started || sec.hidden || !sec.getClientRects().length) return; started = true; list(); };
+  new MutationObserver(go).observe(sec, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+  if (typeof IntersectionObserver === 'function') new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) go(); }).observe(box);
+  addEventListener('hashchange', () => setTimeout(go, 50));
+  go();
+}

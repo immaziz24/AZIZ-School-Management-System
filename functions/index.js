@@ -11244,3 +11244,7 @@ exports.finLateFees = onSchedule({ schedule: '15 1 * * *', timeZone: 'Asia/Kolka
 exports.feeOrderSweep = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300, secrets: [FEE_GATEWAY_KEY] }, async () => {
   const r = await feeGw.sweep(Date.now()); if (r.paid || r.expired) logger.info('Fee order sweep', r);
 });
+
+// ---- School People and profiles: lists of students, staff and parents, and one full profile per person (read only; roles checked here) ----
+const schoolPeopleApi = require('./school-people').makeSchoolPeople({ db, getAuth, bucket: () => getStorage().bucket(), HttpsError });
+exports.schoolPeople = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolPeopleApi.handle(request));
