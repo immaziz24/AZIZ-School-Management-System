@@ -59,9 +59,13 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
 
   // ---------- Teachers ----------
   async function teachers() {
-    const box = h('div', {}, loading()); body.append(box); const st = { tab: 'list' };
+    const box = h('div', {}, loading()); body.append(box);
+    // Batch 22c: the open tab is kept in the address (#Teachers/classes), so a refresh comes back to the same tab.
+    const TABS = ['list', 'classes', 'assign', 'find', 'invites', 'team']; const seg = (() => { try { return decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { return ''; } })();
+    const st = { tab: TABS.includes(seg) ? seg : 'list' };
+    const keepTab = (k) => { try { const top = decodeURIComponent(location.hash.slice(1).split('/')[0] || 'Teachers'); history.replaceState(null, '', '#' + encodeURIComponent(top) + (k === 'list' ? '' : '/' + k)); } catch { /* the address stays */ } };
     const draw = async () => {
-      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team & resignations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; draw(); } }, l))), loading());
+      box.replaceChildren(h('div', { class: 'tabs' }, [['list', 'Teachers'], ['classes', 'Assign to classes'], ['assign', 'Assign to batches'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team & resignations']].map(([k, l]) => h('button', { type: 'button', ...(st.tab === k ? { 'aria-current': 'true' } : {}), onclick: () => { st.tab = k; keepTab(k); draw(); } }, l))), loading());
       try { const [t, b] = await Promise.all([api('coachingTeacherList'), batchesFull()]); const out = st.tab === 'find' ? findTeacher() : st.tab === 'invites' ? invitations() : st.tab === 'team' ? team() : st.tab === 'list' ? list(t.items) : st.tab === 'classes' ? planner(t.items) : assign(t.items, b); box.replaceChildren(box.firstChild, out); } catch (e) { box.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
     // Phase 05 + 25 Dec 2026: find a teacher by AZIZ ID, name, mobile or email. Shows only what the teacher chose to share.
@@ -250,7 +254,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     // Academic Scheduling Mark 01: Assign to classes is now the timetable planner (period setup, class-first planner, teacher subjects).
     // The old tick boxes stay under "Quick access": they decide which students a teacher can see; the timetable never changes that.
     const planner = (teachersList) => { const holder = h('div', {});
-      import('./schedule-ui.mjs?v=sp-2').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: (action, data) => api('tuitionSchedule', { action, ...(data || {}) }), quick: (hb) => hb.append(h('p', { class: 'hint' }, 'Quick access: tick which teachers may see each class (its batches, students and attendance). This is separate from the timetable.'), assignClasses(teachersList)) }))
+      import('./schedule-ui.mjs?v=sp-3').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: (action, data) => api('tuitionSchedule', { action, ...(data || {}) }), quick: (hb) => hb.append(h('p', { class: 'hint' }, 'Quick access: tick which teachers may see each class (its batches, students and attendance). This is separate from the timetable.'), assignClasses(teachersList)) }))
         .catch((e) => holder.append(h('p', { class: 'err' }, 'The planner could not open: ' + failText(e))));
       return holder; };
     const assignClasses = (teachersList) => {

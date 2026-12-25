@@ -133,3 +133,7 @@ run('on the emulator: a start date outside the academic year is refused; the pre
   await call('configSave', { config: { ...base, effectiveFrom: '2027-01-04', holidays: [{ date: '2027-01-26', label: 'Republic Day' }] }, baseRev: 0 });
   const g = await call('get'); assert.equal(g.holidays[0].date, '2027-01-26'); assert.equal(g.config.effectiveFrom, '2027-01-04');
 });
+test('Batch 22c: a refresh keeps the Teachers tab and the planner tab, class and day; time on one line; no stray null text', () => {
+  const c = rd('public/coaching-ui.mjs'); assert.match(c, /const st = \{ tab: TABS\.includes\(seg\) \? seg : 'list' \}/); assert.match(c, /st\.tab = k; keepTab\(k\); draw\(\);/);
+  const u = rd('public/schedule-ui.mjs'); assert.match(u, /sessionStorage\.setItem\(KEY/); assert.match(u, /class: 'sp-clock'/); assert.match(u, /\.sp \.sp-time\{white-space:nowrap\}/); assert.match(u, /'＋ Add holiday'\)\]\.filter\(Boolean\)\)/);
+});
