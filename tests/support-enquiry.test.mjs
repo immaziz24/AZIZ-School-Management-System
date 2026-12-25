@@ -18,7 +18,7 @@ test('LC-005 validation: required fields, Indian mobile, enums, privacy box not 
     assert.equal(se.validateEnquiry(good({ [k]: v }), NOW).ok, false, k);
   }
   assert.equal(se.validateEnquiry(good({ mobile: '' }), NOW).ok, true, 'mobile is optional');
-  assert.equal(se.CATEGORIES.length, 12); assert.ok(se.CATEGORIES.some((c) => c[0] === 'privacy') && se.CATEGORIES.some((c) => c[0] === 'demo'));
+  assert.equal(se.CATEGORIES.length, 13); assert.ok(se.CATEGORIES.some((c) => c[0] === 'privacy') && se.CATEGORIES.some((c) => c[0] === 'demo'));
 });
 
 test('LC-005 spam signals: honeypot, too fast, no start time, old form', () => {

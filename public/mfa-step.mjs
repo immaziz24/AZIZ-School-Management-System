@@ -10,7 +10,7 @@ function askCode() {
     const p = document.createElement('p'); p.textContent = 'Enter the 6-digit code from your authenticator app.';
     const input = document.createElement('input'); input.inputMode = 'numeric'; input.autocomplete = 'one-time-code'; input.maxLength = 6; input.setAttribute('aria-label', 'Authenticator code'); input.style.cssText = 'display:block;width:100%;margin:10px 0;padding:10px;font-size:1.2rem;letter-spacing:.3em';
     const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Confirm'; const no = document.createElement('button'); no.type = 'button'; no.textContent = 'Cancel'; no.style.marginLeft = '8px';
-    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    const back = document.activeElement; const done = (v) => { box.close(); box.remove(); if (back && back.focus) back.focus(); resolve(v); };
     ok.addEventListener('click', () => done(input.value.trim())); no.addEventListener('click', () => done('')); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value.trim()); });
     box.addEventListener('cancel', () => done('')); box.append(p, input, ok, no); document.body.append(box); box.showModal(); input.focus();
   });

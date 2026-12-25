@@ -6,7 +6,9 @@ const KINDS = ['session-start', 'passkey-login', 'email-code-login', 'login-fail
   // Account Centre Mark 02 (ACC043, ACC044): security changes seen in the sign-in system, recovery email, self-recovery and new-device notices.
   'password-changed', 'mfa-added', 'mfa-removed', 'provider-linked', 'provider-unlinked', 'recovery-email-set', 'recovery-email-removed', 'account-recovery', 'new-device-alert',
   // Mark 04 (ACC102, ACC105, ACC106): the person's own export, deletion request and deactivation.
-  'data-export', 'deletion-requested', 'account-deactivated'];
+  'data-export', 'deletion-requested', 'account-deactivated',
+  // Mark 05 (ACC144): the Super Admin switched sign-in off or on.
+  'account-suspended', 'account-reactivated'];
 // Two retention classes, each configurable (platformConfig/authOptions: routineDays, securityDays). Routine sign-ins are kept 90 days by default;
 // security events (wrong tries, passkey changes, devices signed out) are kept 365 days by default, because an investigation needs them longer.
 const ROUTINE_KINDS = ['session-start', 'passkey-login', 'email-code-login'];

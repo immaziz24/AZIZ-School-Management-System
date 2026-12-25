@@ -14,6 +14,7 @@ const CATEGORIES = [
   ['general', 'General enquiry'], ['technical', 'Technical support'], ['billing', 'Billing and payment'], ['refund', 'Refund and cancellation'],
   ['school-registration', 'School registration'], ['tuition', 'Tuition teacher help'], ['coaching', 'Coaching centre help'], ['aziz-one', 'AZIZ One app'],
   ['demo', 'Book a demo'], ['partnership', 'Partnership'], ['privacy', 'Data privacy or grievance'], ['existing-customer', 'Existing customer support'],
+  ['feedback', 'Feature request or feedback'], // Account Centre ACC137: same ticket list, no second store
 ];
 const ROLES = [['school-owner', 'School owner'], ['principal', 'Principal'], ['teacher', 'Teacher or staff'], ['parent', 'Parent or guardian'], ['student', 'Student'],
   ['tuition-teacher', 'Tuition teacher'], ['coaching-centre', 'Coaching centre'], ['prospective', 'Thinking of joining'], ['other', 'Other']];
@@ -200,7 +201,7 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     async get(me, d) {
       const e = await load(me, d.ref); const ev = await db.collection('supportEnquiries/' + e.ref + '/events').orderBy('atMs').limit(200).get();
       return { ...row(e, nowMs()), email: e.email, mobile: e.mobile || '', role: e.role, message: e.message, attachment: e.attachment && e.attachment.path ? { name: e.attachment.name, type: e.attachment.type, size: e.attachment.size, screen: e.attachment.screen } : null,
-        dueFirstAtMs: e.dueFirstAtMs, dueResolveAtMs: e.dueResolveAtMs, resolvedAtMs: e.resolvedAtMs || 0, next: NEXT[e.status] || [],
+        dueFirstAtMs: e.dueFirstAtMs, dueResolveAtMs: e.dueResolveAtMs, resolvedAtMs: e.resolvedAtMs || 0, next: NEXT[e.status] || [], source: e.source || 'website', reference: e.reference || '', diagnostics: e.diagnostics || null,
         events: ev.docs.map((x) => { const v = x.data(); return { type: v.type, internal: !!v.internal, text: v.text, by: v.by, atMs: v.atMs }; }) };
     },
     async attachment(me, d) {
@@ -262,12 +263,84 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     },
   };
 
+  // ---------- Account Centre Mark 05 (ACC131-ACC137): the signed-in person's own tickets, in the same list the team works from ----------
+  // Never a password, OTP, card PIN, CVV or UPI PIN: a message that seems to hold a card number or such a secret is refused, not stored.
+  const SECRET = [/\b(?:\d[ -]?){13,19}\b/, /\b(otp|cvv|cvc|upi pin|card pin|mpin)\b\s*(is|:|=|-)?\s*\d{3,8}\b/i, /\bpassword\s*(is|:|=)\s*\S+/i];
+  const holdsSecret = (t) => SECRET.some((r) => r.test(String(t || '')));
+  const ACCOUNT_CATS = ['technical', 'billing', 'refund', 'demo', 'feedback', 'aziz-one', 'existing-customer', 'general'];
+  async function submitSignedIn(request, info) {
+    if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const uid = request.auth.uid; const email = String(request.auth.token?.email || '').toLowerCase(); const d = request.data || {}; const t = nowMs();
+    if (!EMAIL.test(email)) throw new HttpsError('failed-precondition', 'Your account has no email address to reply to.');
+    const category = ACCOUNT_CATS.includes(d.category) ? d.category : ''; if (!category) throw new HttpsError('invalid-argument', 'Choose what it is about.');
+    const subject = line(d.subject, 120); const message = text(d.message, 3000);
+    if (subject.length < 3) throw new HttpsError('invalid-argument', 'Write a short subject.'); if (message.length < 20) throw new HttpsError('invalid-argument', 'Tell us a little more (at least 20 characters).');
+    if (holdsSecret(subject) || holdsSecret(message) || holdsSecret(d.reference)) throw new HttpsError('invalid-argument', 'Please remove the card number, PIN, OTP or password from your message. AZIZ never needs them.');
+    // ACC135: only short references a person can safely share (bill number, Razorpay payment or order id).
+    let reference = '';
+    if (d.reference) { reference = line(d.reference, 60); if (!/^(INV-[A-Za-z0-9-]{3,50}|pay_[A-Za-z0-9]{6,30}|order_[A-Za-z0-9]{6,30})$/.test(reference)) throw new HttpsError('invalid-argument', 'Use the bill number (INV-...) or the Razorpay payment id (pay_...), or leave it empty.'); }
+    // ACC134: a few safe facts about the browser, only when the person ticks the box. Never cookies, passwords or page content.
+    let diag = null;
+    if (d.diagnostics && typeof d.diagnostics === 'object' && d.shareDiagnostics === true) { const g = d.diagnostics; diag = { browser: line(g.browser, 80), screen: line(g.screen, 20), page: line(g.page, 80), language: line(g.language, 20), timeZone: line(g.timeZone, 40), online: g.online === true }; }
+    const key = String(d.key || ''); if (!/^[A-Za-z0-9-]{16,64}$/.test(key)) throw new HttpsError('invalid-argument', 'Reload the page and try again.');
+    const keyRef = db.doc('supportEnquiryKeys/' + sha('acct|' + uid + '|' + key)); const seen = await keyRef.get(); if (seen.exists) return { ref: seen.data().ref, duplicate: true };
+    const day = istDay(t); const lim = db.doc('supportEnquiryLimits/acct-' + sha(uid).slice(0, 24) + '-' + day);
+    await db.runTransaction(async (tx) => { const l = await tx.get(lim); const n = l.exists ? Number(l.data().n) || 0 : 0; if (n >= 10) throw new HttpsError('resource-exhausted', 'You have sent 10 requests today. AZIZ will answer those first.'); tx.set(lim, { n: n + 1, day }); });
+    const sla = slaFor(await slaCfg(), category); let ref = '';
+    for (let i = 0; i < 6 && !ref; i++) {
+      const cand = 'AZ-' + day.slice(2).replace(/-/g, '') + '-' + makeRef(randomBytes);
+      try {
+        await db.runTransaction(async (tx) => {
+          const k = await tx.get(keyRef); if (k.exists) { ref = k.data().ref; return; }
+          tx.create(enq(cand), { ref: cand, status: 'open', name: line(info.name || email.split('@')[0], 80), email, mobile: '', institution: line(info.place, 120), role: info.role || 'other', category, subject, message,
+            reference, diagnostics: diag, uid, source: 'account', privacyAckAtMs: t, privacyVersion, attachment: null, assignedTo: '', assignedEmail: '', createdAt: Timestamp.fromMillis(t), createdAtMs: t, updatedAtMs: t,
+            firstResponseAtMs: 0, resolvedAtMs: 0, dueFirstAtMs: t + sla.firstResponseHours * 3600000, dueResolveAtMs: t + sla.resolveHours * 3600000, mail: {} });
+          tx.set(keyRef, { ref: cand, atMs: t });
+          tx.set(db.doc('supportEnquiries/' + cand + '/events/0-created'), { type: 'created', internal: false, text: 'Request sent from the Account Centre (' + catLabel(category) + ').', by: 'customer', atMs: t });
+          ref = cand;
+        });
+      } catch (error) { if (error && (error.code === 6 || /already exists/i.test(String(error.message)))) continue; throw error; }
+    }
+    if (!ref) throw new HttpsError('unavailable', 'Could not save your request. Please try again.');
+    const support = await supportAddress();
+    await mail(ref, 'ack', email, 'We received your request ' + ref, 'Hello,\n\nYour AZIZ support reference is ' + ref + '.\nSubject: ' + subject + '\n\nYou can follow it in My account > Help and support. We reply to this email too.\n\nWe never ask for passwords, OTPs, card PINs, CVVs or UPI PINs.\n\nAZIZ School Management System\n' + support);
+    await mail(ref, 'staff', support, '[' + ref + '] ' + catLabel(category) + ': ' + subject, 'New request ' + ref + ' from the Account Centre.\nCategory: ' + catLabel(category) + '\n\nOpen it in Super Admin > Legal & Compliance > Enquiries.');
+    return { ref, duplicate: false };
+  }
+  // ACC132-ACC133: only the person's own tickets, and only what they may see: never internal notes or who on the team did what.
+  // A status change is shown as its new status only (the team member's name and email stay private).
+  const publicEvent = (e) => ({ type: e.type, text: e.type === 'status' ? '' : String(e.text || '').slice(0, 4000), status: e.type === 'status' ? String((/-> *([a-z]+)/.exec(String(e.text || '')) || [])[1] || '') : '', byCustomer: e.by === 'customer', atMs: Number(e.atMs) || 0 });
+  async function mine(request) {
+    if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const snap = await db.collection('supportEnquiries').where('uid', '==', request.auth.uid).limit(50).get();
+    const items = snap.docs.map((x) => x.data()).sort((a, z) => z.createdAtMs - a.createdAtMs);
+    const out = [];
+    for (const e of items.slice(0, 30)) {
+      const ev = await db.collection('supportEnquiries/' + e.ref + '/events').limit(60).get();
+      const events = ev.docs.map((x) => x.data()).filter((x) => (x.type === 'status' || x.internal !== true) && ['created', 'reply', 'status', 'customer'].includes(x.type)).sort((a, z) => (a.atMs || 0) - (z.atMs || 0)).map(publicEvent);
+      out.push({ ref: e.ref, status: e.status, category: e.category, categoryLabel: catLabel(e.category), subject: e.subject, createdAtMs: e.createdAtMs, updatedAtMs: e.updatedAtMs, reference: e.reference || '', events });
+    }
+    return { items: out, categories: CATEGORIES.filter((c) => ACCOUNT_CATS.includes(c[0])) };
+  }
+  // The person adds to their own ticket; a resolved one opens again.
+  async function customerReply(request) {
+    if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const d = request.data || {}; const ref = String(d.ref || ''); if (!/^AZ-[0-9]{6}-[A-Z0-9]{5}$/.test(ref)) throw new HttpsError('invalid-argument', 'Unknown reference.');
+    const s = await enq(ref).get(); if (!s.exists || s.data().uid !== request.auth.uid) throw new HttpsError('not-found', 'Unknown reference.');
+    const body = text(d.text, 3000); if (body.length < 2) throw new HttpsError('invalid-argument', 'Write your message.'); if (holdsSecret(body)) throw new HttpsError('invalid-argument', 'Please remove the card number, PIN, OTP or password. AZIZ never needs them.');
+    const e = s.data(); if (e.status === 'closed') throw new HttpsError('failed-precondition', 'This request is closed. Start a new one and mention ' + ref + '.');
+    await event(ref, { type: 'customer', internal: false, text: body, by: 'customer' });
+    await enq(ref).update({ status: ['resolved', 'waiting'].includes(e.status) ? 'open' : e.status, updatedAtMs: nowMs() });
+    const support = await supportAddress(); await mail(ref, 'staff', support, '[' + ref + '] New message from the customer', 'The customer added a message to ' + ref + '. Open it in Super Admin > Legal & Compliance > Enquiries.');
+    return { ok: true };
+  }
+
   async function handle(request) {
     const d = request.data || {}; const action = String(d.action || 'list');
     if (!Object.prototype.hasOwnProperty.call(actions, action)) throw new HttpsError('invalid-argument', 'Unknown action.');
     const me = await who(request); return actions[action](me, d);
   }
-  return { submit, handle, retryMail, actions, deliver };
+  return { submit, handle, retryMail, actions, deliver, submitSignedIn, mine, customerReply, holdsSecret };
 }
 
 module.exports = { CATEGORIES, ROLES, STATUS, NEXT, LIMITS, ATTACH_MAX, DEFAULT_SLA, validateEnquiry, screenAttachment, mobile, canMove, maskEmail, initials, csvCell, cleanSla, slaFor, makeSupport };

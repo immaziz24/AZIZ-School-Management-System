@@ -12,7 +12,7 @@
 *{box-sizing:border-box}html,body{margin:0}html{overflow-x:hidden}main{overflow-wrap:anywhere}[hidden]{display:none!important}body{background:var(--bg);color:var(--ink);font:400 16px/1.55 Inter,system-ui,Segoe UI,sans-serif;overflow-x:hidden}
 a{color:var(--gold)}h1,h2{font-family:"Cormorant Garamond",Georgia,serif;font-weight:700;letter-spacing:.01em;margin:0 0 .4rem}h2{font-size:1.7rem}h3{font-size:1.05rem;margin:1.4rem 0 .5rem}
 .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px clamp(12px,3vw,32px);background:var(--bg);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font:700 1.3rem "Cormorant Garamond",Georgia,serif}.brand i{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:conic-gradient(from 200deg,#8a6a22,#f3dfa2,#c9a24a,#8a6a22);color:#0a0f1d;font:700 1.1rem Georgia,serif;font-style:normal}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font:700 1.3rem "Cormorant Garamond",Georgia,serif}.brand i{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:conic-gradient(from 200deg,#c9a24a,#f3dfa2,#d7b66c,#c9a24a);color:#0a0f1d;font:700 1.1rem Georgia,serif;font-style:normal}
 .top .sp{flex:1}.top .back{font-size:.9rem;text-decoration:none;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:.45rem .9rem}
 .wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;max-width:1240px;margin:0 auto;padding:24px clamp(12px,3vw,32px) 80px}
 nav.cats{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:2px}
@@ -27,11 +27,11 @@ input[readonly]{opacity:.75}
 button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:99px;padding:.55rem 1.1rem;cursor:pointer;min-height:44px}
 button.gold{background:linear-gradient(120deg,#b48a38,#f3dfa2 50%,#d7b66c);color:#120d02;border:0;font-weight:600}button.ruby{border-color:#c25b5b;color:#f1a3a3}
 button:disabled{opacity:.45;cursor:not-allowed}
-:focus-visible{outline:3px solid #d7b66c;outline-offset:2px}
+:focus-visible{outline:3px solid #d7b66c;outline-offset:2px;box-shadow:0 0 0 2px #0b111c}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.hint{color:var(--mut);font-size:.86rem;margin:.35rem 0}
 .msg{min-height:1.3em;font-size:.9rem;margin:.4rem 0}.msg.ok{color:#7ee0ad}.msg.err{color:#f1a3a3}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;padding:.2rem .65rem;border-radius:99px;border:1px solid var(--line);color:var(--mut)}.chip.ok{border-color:var(--ok);color:#7ee0ad}.chip.warn{border-color:#d4a03a;color:#f0c76a}.chip.off{border-color:var(--bad);color:#f1a3a3}
-.av{display:grid;place-items:center;width:112px;height:112px;border-radius:50%;border:2px solid var(--gold);background:conic-gradient(from 200deg,#8a6a22,#f3dfa2,#c9a24a,#8a6a22);color:#0a0f1d;font:700 2.6rem Georgia,serif;overflow:hidden;flex:none}.av img{width:100%;height:100%;object-fit:cover}
+.av{display:grid;place-items:center;width:112px;height:112px;border-radius:50%;border:2px solid var(--gold);background:conic-gradient(from 200deg,#c9a24a,#f3dfa2,#d7b66c,#c9a24a);color:#0a0f1d;font:700 2.6rem Georgia,serif;overflow:hidden;flex:none}.av img{width:100%;height:100%;object-fit:cover}
 .bar{height:10px;border-radius:99px;background:var(--bg2);border:1px solid var(--line);overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#b48a38,#f3dfa2)}
 .checks{list-style:none;padding:0;margin:.6rem 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px}.checks li{font-size:.88rem;color:var(--mut)}.checks li.done{color:#7ee0ad}
 .id{font-family:ui-monospace,monospace;letter-spacing:.1em;font-size:1.25rem;user-select:all}
@@ -42,14 +42,18 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .crop{display:none;gap:16px;align-items:center;flex-wrap:wrap;margin-top:12px}.crop.on{display:flex}.crop canvas{width:180px;height:180px;border-radius:50%;border:2px solid var(--gold);background:#000}
 .list{display:flex;flex-direction:column;gap:8px}.li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:12px;flex-wrap:wrap}
 .mob-back{display:none}
+.skip{position:absolute;left:-9999px;top:8px;z-index:50;padding:10px 16px;border-radius:10px;background:#d7b66c;color:#14110a;font-weight:600}.skip:focus{left:12px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #d7b66c;outline-offset:2px;box-shadow:0 0 0 2px #0b111c}
+button.ruby:focus-visible{outline-color:#ff8a80}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 input[type=checkbox],input[type=radio]{width:22px;height:22px;min-height:0;padding:0;flex:none;accent-color:var(--gold)}input[type=time]{width:auto;min-width:130px}label:has(>input[type=checkbox]){white-space:nowrap;cursor:pointer}
 @media (max-width:860px){.wrap{grid-template-columns:1fr}nav.cats{position:static}.wrap.detail nav.cats{display:none}.wrap:not(.detail) main{display:none}.mob-back{display:inline-flex}}
 @media (max-width:600px){.top{gap:8px}.top .lbl,.top .back span{display:none}.card{padding:14px}.id{font-size:1.05rem;letter-spacing:.05em;word-break:break-all}input[type=file]{max-width:100%}}
 @media print{.top,nav.cats{display:none}}
 </style></head>
 <body>
-<header class="top"><a class="brand" href="/app"><i>A</i><span>AZIZ</span></a><span class="hint lbl" style="margin:0">My account</span><span class="sp"></span><a class="back" id="back-home" href="/app" aria-label="Back to my dashboard">←<span> Back to my dashboard</span></a><span id="acct-anchor"></span></header>
+<a class="skip" href="#main">Skip to the content</a><header class="top"><a class="brand" href="/app"><i>A</i><span>AZIZ</span></a><span class="hint lbl" style="margin:0">My account</span><span class="sp"></span><a class="back" id="back-home" href="/app" aria-label="Back to my dashboard">←<span> Back to my dashboard</span></a><span id="acct-anchor"></span></header>
 <div class="wrap" id="wrap"><nav class="cats" id="cats" aria-label="Account sections"></nav><main id="main" tabindex="-1"><div class="card"><div class="skel"></div><div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div></div></main></div>
 <script type="module" src="/error-report.mjs?v=er-1"></script>
-<script type="module">import './prefs-apply.mjs?v=pa1-1'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-5';</script>
+<script type="module">import './prefs-apply.mjs?v=pa1-2'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-6';</script>
 </body></html>

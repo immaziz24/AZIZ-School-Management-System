@@ -106,6 +106,8 @@ function makeAccountCentre({ db, getAuth, bucket, HttpsError, Timestamp, gate })
   const limit = async (uid) => { if (!gate) return; let r; try { r = await gate.takeRate('user:' + uid, 'account-centre'); } catch { r = { ok: true }; } if (!r.ok) throw new HttpsError('resource-exhausted', 'Too many changes in a short time. Try again in a few minutes.'); };
   const note = (uid, kind, fields) => db.collection('accountEvents').add({ uid, kind, fields: fields || [], at: Timestamp.now() }).catch(() => null);
   const one = (path) => db.doc(path).get().then((d) => (d.exists ? d.data() : null)).catch(() => null);
+  // Account Centre ACC149: AZIZ-wide starting values set by the Super Admin. They sit under each person's own choices, never over them.
+  async function globalDefaults() { const g = await one('platformConfig/accountDefaults'); if (!g || !g.values) return {}; const c = cleanPrefs(g.values, []); return c.prefs || {}; }
 
   // Every workspace this login really belongs to, read from the server records (ACC020 uses this list; Mark 02 lists it in full).
   async function workspaces(uid) {
@@ -153,7 +155,7 @@ function makeAccountCentre({ db, getAuth, bucket, HttpsError, Timestamp, gate })
         personalId: personal ? personal.auid : '', otherIds: others, nameLocked: student, mobileVerification: 'unavailable' },
       workspaces: ws.map((w) => ({ key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || ROLE_NAME[w.role] || (w.kind === 'tuition' ? 'Tuition teacher' : w.kind === 'coaching' ? 'Coaching centre' : w.role), url: w.url })),
       completion: completion({ ...p, fullName: p.fullName || (student ? '' : user.displayName || '') }, user, roles),
-      prefs: { ...DEFAULTS, ...((prefsDoc && prefsDoc.prefs) || {}), rev: (prefsDoc && prefsDoc.rev) || 0, updatedAt: prefsDoc && prefsDoc.updatedAt && prefsDoc.updatedAt.toMillis ? prefsDoc.updatedAt.toMillis() : 0 },
+      prefs: { ...DEFAULTS, ...(await globalDefaults()), ...((prefsDoc && prefsDoc.prefs) || {}), rev: (prefsDoc && prefsDoc.rev) || 0, updatedAt: prefsDoc && prefsDoc.updatedAt && prefsDoc.updatedAt.toMillis ? prefsDoc.updatedAt.toMillis() : 0 },
       options: { langs: LANGS, dateFormats: DATE_FORMATS, regions: REGIONS, themes: THEMES, fontScales: FONT },
     };
   }
@@ -198,10 +200,10 @@ function makeAccountCentre({ db, getAuth, bucket, HttpsError, Timestamp, gate })
     const uid = need(request); await limit(uid); const d = request.data || {};
     const ws = d.prefs && d.prefs.defaultWorkspace ? (await workspaces(uid)).map((w) => w.key) : [];
     const c = cleanPrefs(d.prefs, ws); if (!c.ok) throw bad(Object.values(c.errors)[0], c.errors);
-    const ref = db.doc('userPrefs/' + uid);
+    const ref = db.doc('userPrefs/' + uid); const gd = await globalDefaults();
     return db.runTransaction(async (tx) => {
       const cur = await tx.get(ref); const now = cur.exists ? cur.data() : { prefs: {}, rev: 0 };
-      if (Number.isInteger(d.baseRev) && d.baseRev !== (now.rev || 0) && !d.force) return { ok: false, conflict: true, prefs: { ...DEFAULTS, ...(now.prefs || {}), rev: now.rev || 0 } };
+      if (Number.isInteger(d.baseRev) && d.baseRev !== (now.rev || 0) && !d.force) return { ok: false, conflict: true, prefs: { ...DEFAULTS, ...gd, ...(now.prefs || {}), rev: now.rev || 0 } };
       const merged = { ...(now.prefs || {}), ...c.prefs }; const rev = (now.rev || 0) + 1;
       tx.set(ref, { prefs: merged, rev, updatedAt: Timestamp.now() });
       return { ok: true, prefs: { ...DEFAULTS, ...merged, rev } };
@@ -210,7 +212,7 @@ function makeAccountCentre({ db, getAuth, bucket, HttpsError, Timestamp, gate })
 
   async function getPrefs(request) {
     const uid = need(request); const p = await one('userPrefs/' + uid);
-    return { prefs: { ...DEFAULTS, ...((p && p.prefs) || {}), rev: (p && p.rev) || 0 } };
+    return { prefs: { ...DEFAULTS, ...(await globalDefaults()), ...((p && p.prefs) || {}), rev: (p && p.rev) || 0 } };
   }
 
   async function handle(request) {

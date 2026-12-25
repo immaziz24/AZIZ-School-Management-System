@@ -20,7 +20,7 @@ test('ACC065: leaving has safeguards', () => {
 test('wiring: function, event kinds, second sign-in step on every sign-in page, account page sections', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.accountSecurity = onCall/); assert.match(idx, /accountSecurityApi\.newDeviceAlert/);
   for (const k of ['password-changed', 'mfa-added', 'provider-linked', 'recovery-email-set', 'account-recovery', 'new-device-alert']) assert.match(rd('functions/authaudit.js'), new RegExp("'" + k + "'"));
-  for (const f of ['public/institution.mjs', 'public/teacher-ui.mjs']) assert.match(rd(f), /mfa-step\.mjs\?v=mf-1/, f);
+  for (const f of ['public/institution.mjs', 'public/teacher-ui.mjs']) assert.match(rd(f), /mfa-step\.mjs\?v=mf-2/, f);
   assert.match(rd('.htaccess'), /\|mfa-step\\\.mjs\|/);
   const page = rd('public/account.mjs'); for (const fn of ['updatePassword', 'validatePassword', 'sendPasswordResetEmail', 'TotpMultiFactorGenerator.generateSecret', 'unenroll', 'linkWithPopup', 'authPasskeyRemove', 'authSignOutEverywhere', 'authSessionRevoke', 'teacherInviteRespond', "action: 'leave'"]) assert.ok(page.includes(fn), fn);
   assert.match(page, /BUILT = new Set\(\['profile', 'general', 'personalization', 'security', 'devices', 'workspaces'/);

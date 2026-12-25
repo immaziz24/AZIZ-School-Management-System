@@ -27,7 +27,7 @@ test('wiring: one call, existing privacy list reused, launch date setting, secti
   assert.match(idx, /newPrivacyId: \(\) => privacyNewId\(\)/); assert.match(idx, /legalHoldOn:/);
   for (const k of ['data-export', 'deletion-requested', 'account-deactivated']) assert.match(rd('functions/authaudit.js'), new RegExp("'" + k + "'"));
   assert.match(rd('functions/legal-business.js'), /appLaunchAt: ''/); assert.match(rd('public/legal-admin.mjs'), /'appLaunchAt'/); assert.match(rd('public/privacy-admin.mjs'), /grievance: 'Privacy complaint'/);
-  const page = rd('public/account.mjs'); assert.match(page, /'notifications', 'data', 'privacy', 'aziz-one'\]\)/);
+  const page = rd('public/account.mjs'); assert.match(page, /'notifications', 'data', 'privacy', 'aziz-one'/);
   assert.match(page, /acceptSchoolConsent/); assert.match(page, /reauth\.mjs\?v=ra-2/); assert.match(rd('public/reauth.mjs'), /background:#131b29/);
   for (const a of ["action: 'acceptPolicies'", "action: 'exportMine'", "action: 'activityCsv'", "action: 'correction'", "action: 'deletionRequest'", "action: 'deactivate'", "action: 'withdraw'", "action: 'consentSave'", "action: 'orgExport'", "action: 'legal'", "action: 'grievance'", "action: 'app'"]) assert.ok(page.includes(a), a);
   assert.match(page, /setInterval\(tick, 1000\)/, 'the countdown runs in the browser'); assert.doesNotMatch(page, /mpin\s*[:=]\s*['"0-9]/i);

@@ -135,36 +135,34 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC127 | 04 | 12 | Website and app preference synchronization | Partial | Website keeps theme, language, formats and notification choices on the server with a version; the app side is not in this repository |
 | ACC128 | 04 | 12 | App version information | Partial | Shows the version a phone reports; nothing to show until the app reports one |
 | ACC129 | 04 | 12 | Official app download link after release | Built and tested, waiting for your live check | Google Play link only when the Super Admin marks the app Available with a checked play.google.com link; a finished countdown alone shows nothing (emulator) |
-| ACC130 | 05 | 13 | Help centre | Not started |  |
-| ACC131 | 05 | 13 | Create support ticket | Existing, to verify in its Mark | Support tickets exist (Mark 05) |
-| ACC132 | 05 | 13 | My support tickets | Existing, to verify in its Mark | Support tickets exist (Mark 05) |
-| ACC133 | 05 | 13 | Ticket status tracking | Not started |  |
-| ACC134 | 05 | 13 | Technical support | Not started |  |
-| ACC135 | 05 | 13 | Billing support | Not started |  |
-| ACC136 | 05 | 13 | Request a demonstration | Not started |  |
-| ACC137 | 05 | 13 | Feature request and feedback | Not started |  |
-| ACC138 | 05 | 14 | High-contrast mode | Not started |  |
-| ACC139 | 05 | 14 | Keyboard navigation | Not started |  |
-| ACC140 | 05 | 14 | Screen reader compatibility | Not started |  |
-| ACC141 | 05 | 14 | Large text mode | Not started |  |
-| ACC142 | 05 | 14 | Accessible focus indicators | Not started |  |
-| ACC143 | 05 | 15 | Global account directory | Existing, to verify in its Mark | Super Admin directory exists (Mark 05) |
-| ACC144 | 05 | 15 | Account status management | Existing, to verify in its Mark | Suspend / activate exists (Mark 05) |
-| ACC145 | 05 | 15 | Authorized session revocation | Not started |  |
-| ACC146 | 05 | 15 | Account security event monitoring | Not started |  |
-| ACC147 | 05 | 15 | Account recovery assistance | Not started |  |
-| ACC148 | 05 | 15 | Data and deletion request management | Not started |  |
-| ACC149 | 05 | 15 | Global account configuration | Not started |  |
-| ACC150 | 05 | 15 | Administrative audit history | Existing, to verify in its Mark | Super Admin audit log exists (Mark 05) |
+| ACC130 | 05 | 13 | Help centre | Partial | Help by topic for the person's roles, linking the account sections and the published site pages; English only; AZIZ has no written help articles yet |
+| ACC131 | 05 | 13 | Create support ticket | Built and tested, waiting for your live check | Signed-in request into the existing ticket list (same reference format, timeline, emails, Super Admin Enquiries); the same press twice is one ticket; 10 a day per person (emulator) |
+| ACC132 | 05 | 13 | My support tickets | Partial | Own tickets only (emulator). A school owner seeing tickets raised by his staff needs delegated access, not built |
+| ACC133 | 05 | 13 | Ticket status tracking | Built and tested, waiting for your live check | Real timeline: received, status changes, AZIZ replies, own messages; internal notes and the team member's name are never shown; adding a message reopens it (emulator) |
+| ACC134 | 05 | 13 | Technical support | Built and tested, waiting for your live check | Technical category with optional, ticked sharing of safe browser facts only (browser, screen, page, language, time zone) (emulator) |
+| ACC135 | 05 | 13 | Billing support | Built and tested, waiting for your live check | Only a bill number or Razorpay payment id; card numbers, PINs, OTPs, CVVs and passwords are refused before saving (unit, emulator) |
+| ACC136 | 05 | 13 | Request a demonstration | Built and tested, waiting for your live check | Demonstration request through the same ticket flow with acknowledgement email and daily limit |
+| ACC137 | 05 | 13 | Feature request and feedback | Built and tested, waiting for your live check | New "Feature request or feedback" topic in the same ticket list (also on the website contact form); no second store |
+| ACC138 | 05 | 14 | High-contrast mode | Built and tested, waiting for your live check | All four themes measured on Security, Privacy, Help, Data and AZIZ One: every text 4.5:1 or better (lowest 5.04); Royal Light gold buttons, ticks and red text fixed |
+| ACC139 | 05 | 14 | Keyboard navigation | Built and tested, waiting for your live check | Skip link, Tab order, Enter and Space, Escape closes dialogs and menus, focus returns to the button that opened a dialog (account page, confirm box, two-step box) |
+| ACC140 | 05 | 14 | Screen reader compatibility | Built and tested, waiting for your live check | Labelled fields and dialogs, errors announced at once (alert), other messages politely (status), countdown not read out every second |
+| ACC141 | 05 | 14 | Large text mode | Built and tested, waiting for your live check | At 200% zoom (640 px wide) Help, Data, Billing and Notifications have no sideways scroll or cut-off controls |
+| ACC142 | 05 | 14 | Accessible focus indicators | Built and tested, waiting for your live check | Two-tone focus ring (gold outside, dark inside) on every control in every theme; red ring on destructive buttons |
+| ACC143 | 05 | 15 | Global account directory | Built and tested, waiting for your live check | Super Admin > Users and growth > People accounts: search by full email, account number or AZIZ ID, or page through everyone; minimal fields and last change (unit, emulator) |
+| ACC144 | 05 | 15 | Account status management | Built and tested, waiting for your live check | Switch sign-in off or on with an optional note, recent two-step sign-in, never self or another Super Admin; places and records untouched; audited (emulator) |
+| ACC145 | 05 | 15 | Authorized session revocation | Built and tested, waiting for your live check | Sign out of every device through Firebase; the screen says it cannot end just one device (emulator) |
+| ACC146 | 05 | 15 | Account security event monitoring | Built and tested, waiting for your live check | Security events of the person (networks shortened) with alerts for many wrong attempts or many new devices (emulator) |
+| ACC147 | 05 | 15 | Account recovery assistance | Built and tested, waiting for your live check | Reset link sent only to the person's own email and never shown; remove a lost authenticator app after ticking that it was checked (emulator) |
+| ACC148 | 05 | 15 | Data and deletion request management | Built and tested, waiting for your live check | Carries out a deletion request only when it is In progress in the privacy list, blocked for school owners; deletes personal data only, keeps school and money records; closes the request (emulator) |
+| ACC149 | 05 | 15 | Global account configuration | Partial | AZIZ-wide starting preferences, versioned, under each person's own choice (emulator). Sign-in methods are switched in the Firebase console, not here |
+| ACC150 | 05 | 15 | Administrative audit history | Built and tested, waiting for your live check | Account actions read from the existing append-only audit trail (server-written only); full trail in Security > Audit log (emulator) |
 
-## Totals (after batch 19: Marks 01 to 04)
+## Totals (after batch 20: all five Marks)
 
-- Built and tested, waiting for your live check: 105
-- Partial: 20
-- Not started: 16
-- Existing, to verify in its Mark: 5
+- Built and tested, waiting for your live check: 123
+- Partial: 23
 - Blocked: 4
 
 Verified so far: 0 of 150, until your live checks.
 
-Batch 16: Mark 01. Batch 17: Mark 02. Batch 18: Mark 03. Batch 19: Mark 04 (functions/account-data.js, accountData) plus fixes: Phone and Email labels on one line, itemised plan invoice (plan, setup fee, waiver) shown only when the lines add up to the bill, dates as day-month-year on invoices and receipts. Tests: tests/account-data.test.mjs (4 + emulator 1).
+Batch 16: Mark 01. Batch 17: Mark 02. Batch 18: Mark 03. Batch 19 and 19b: Mark 04. Batch 20: Mark 05 (accountSupport and adminAccounts; support-enquiry.js signed-in tickets; account-admin.js; Super Admin People accounts screen; accessibility fixes in account.html and prefs-apply.mjs). Tests: tests/account-mark5.test.mjs (3 + emulator 1).

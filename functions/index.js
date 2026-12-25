@@ -11370,6 +11370,26 @@ exports.accountData = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (req
   }
   return accountDataApi.handle(request);
 });
+// ---- AZIZ Account Centre Mark 05 (ACC130-ACC150): help and support (reuses the website ticket list), Super Admin account controls ----
+const ACS_ROLE = { owner: 'school-owner', principal: 'principal', teacher: 'teacher', accountant: 'teacher', office: 'teacher', staff: 'teacher' };
+exports.accountSupport = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const d = request.data || {}; const a = String(d.action || '');
+  if (a === 'mine') return supportApi.mine(request);
+  if (a === 'reply') return supportApi.customerReply(request);
+  if (a === 'submit') {
+    const [ws, prof] = await Promise.all([accountCentreApi.workspaces(request.auth.uid), db.doc('accountProfiles/' + request.auth.uid).get()]);
+    const w = ws.find((x) => x.key === String(d.place || '')) || ws[0] || null; const p = prof.exists ? prof.data() : {};
+    const role = !w ? 'other' : w.kind === 'family' ? (w.relation === 'student' ? 'student' : 'parent') : w.kind === 'tuition' ? 'tuition-teacher' : w.kind === 'coaching' ? 'coaching-centre' : ACS_ROLE[w.role] || 'other';
+    return supportApi.submitSignedIn(request, { name: p.displayName || p.fullName || '', place: w ? w.name : '', role });
+  }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+const accountAdminApi = require('./account-admin').makeAccountAdmin({ db, Timestamp, HttpsError, getAuth, accessAudit, sendEmail, bucket: () => getStorage().bucket(),
+  requirePlatformAdmin: (request, o) => requirePlatformAdmin(request, o), workspacesOf: (uid) => accountCentreApi.workspaces(uid), impactOf: (ws) => require('./account-data').impactOf(ws),
+  revokeAll: (uid) => authSessions02.everywhere({ auth: { uid } }), record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false),
+  cleanPrefs: (v, w) => require('./account-centre').cleanPrefs(v, w) });
+exports.adminAccounts = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => accountAdminApi.handle(request));
 const ACB_WRITES = ['downgrade', 'downgradeUndo', 'renewalStop', 'renewalResume', 'profileSave', 'refundRequest', 'notifyPrefsSave', 'notifyRead', 'receipt'];
 exports.accountBilling = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
   if (request.auth && ACB_WRITES.includes(String((request.data || {}).action || ''))) {

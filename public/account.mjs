@@ -7,8 +7,8 @@ import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBefo
   updatePassword, sendPasswordResetEmail, validatePassword, multiFactor, TotpMultiFactorGenerator, linkWithPopup, unlink } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-2';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-1';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-4';
+import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-2';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-5';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
@@ -27,8 +27,8 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '').replace(/^Firebase: /, '').replace(/ \(auth\/[a-z-]+\)\.?$/, '.');
 const msg = () => el('p', { class: 'msg', role: 'status', 'aria-live': 'polite' });
-const ok = (m, t) => { m.className = 'msg ok'; m.textContent = t; };
-const fail = (m, t) => { m.className = 'msg err'; m.textContent = t; };
+const ok = (m, t) => { m.className = 'msg ok'; m.setAttribute('role', 'status'); m.textContent = t; };
+const fail = (m, t) => { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = t; };
 
 // The thirteen sections (design rule). Mark 01 fills the first three; the rest say which mark builds them.
 export const SECTIONS = [
@@ -44,9 +44,8 @@ let data = null; let dirty = false; let current = 'profile';
 const setDirty = (v) => { dirty = v; };
 addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one']);
-// Sections that are not built yet stay off the list (Help already shows useful links, so it stays).
-const SHOWN = new Set([...BUILT, 'help']);
+const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one', 'help']);
+const SHOWN = BUILT;
 function nav() {
   const box = $('#cats');
   box.replaceChildren(...SECTIONS.filter(([id]) => SHOWN.has(id)).map(([id, label]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label)));
@@ -61,8 +60,8 @@ addEventListener('hashchange', () => go(location.hash.slice(1)));
 function render() {
   const main = $('#main'); const title = SECTIONS.find((s) => s[0] === current);
   const head = [el('button', { type: 'button', class: 'mob-back', onclick: () => { $('#wrap').classList.remove('detail'); history.replaceState(null, '', '/account'); } }, '← All settings'), el('h2', {}, title[1])];
-  if (['security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current;
-    const view = current === 'workspaces' ? workspacesView() : current === 'subscription' ? subscriptionView() : current === 'billing' ? billingView() : current === 'notifications' ? notificationsView() : current === 'data' ? dataView() : current === 'privacy' ? privacyView() : current === 'aziz-one' ? azizOneView() : securityView(want);
+  if (['security', 'devices', 'workspaces', 'subscription', 'billing', 'notifications', 'data', 'privacy', 'aziz-one', 'help'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current;
+    const view = current === 'workspaces' ? workspacesView() : current === 'subscription' ? subscriptionView() : current === 'billing' ? billingView() : current === 'notifications' ? notificationsView() : current === 'data' ? dataView() : current === 'privacy' ? privacyView() : current === 'aziz-one' ? azizOneView() : current === 'help' ? helpView() : securityView(want);
     view.then((b) => { if (current === want) main.replaceChildren(...head, ...[b].flat().filter(Boolean)); }).catch((e) => { if (current === want) main.replaceChildren(...head, el('div', { class: 'card' }, el('p', {}, 'This could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => render() }, 'Try again'))); }); return; }
   const body = current === 'profile' ? profile() : current === 'general' ? general() : current === 'personalization' ? personalization() : later(current);
   main.replaceChildren(...head, ...[body].flat());
@@ -256,7 +255,7 @@ function askSecret(text, type) {
   return new Promise((resolve) => {
     const input = el('input', { type: type || 'password', autocomplete: type === 'password' || !type ? 'current-password' : 'one-time-code', 'aria-label': text });
     const box = el('dialog', { style: 'max-width:420px;width:92vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
-    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    const back = document.activeElement; const done = (v) => { box.close(); box.remove(); if (back && back.focus) back.focus(); resolve(v); };
     box.append(el('p', {}, text), input, el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: () => done(input.value) }, 'Confirm'), el('button', { type: 'button', onclick: () => done('') }, 'Cancel')));
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); }); box.addEventListener('cancel', () => done(''));
     document.body.append(box); box.showModal(); input.focus();
@@ -265,7 +264,7 @@ function askSecret(text, type) {
 // ACC046: confirm it is you (password, Google, then the authenticator code if the account has one) before a sensitive change.
 async function confirmIt() {
   const user = auth.currentUser; const ids = (user.providerData || []).map((p) => p.providerId);
-  const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const m = await import('./mfa-step.mjs?v=mf-1'); if (!(await m.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
+  const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const m = await import('./mfa-step.mjs?v=mf-2'); if (!(await m.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
   if (ids.includes('password')) { const pw = await askSecret('For your safety, type your current password.'); if (!pw) throw new Error('Not confirmed. Nothing was changed.'); await step(() => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw))); }
   else if (ids.includes('google.com')) await step(() => reauthenticateWithPopup(user, new GoogleAuthProvider()));
   else throw new Error('Sign out and sign in again, then try once more.');
@@ -295,7 +294,7 @@ function securityBody(s) {
     const go = el('button', { type: 'button', class: 'gold', onclick: async () => {
       if (neu.value !== again.value) { fail(m, 'The two new passwords are not the same.'); return; } if (!(await check())) { fail(m, 'The new password does not meet the rules above.'); return; }
       go.disabled = true; m.className = 'msg'; m.textContent = 'Changing your password.';
-      try { const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const x = await import('./mfa-step.mjs?v=mf-1'); if (!(await x.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
+      try { const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const x = await import('./mfa-step.mjs?v=mf-2'); if (!(await x.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
         await step(() => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, cur.value))); await updatePassword(auth.currentUser, neu.value);
         cur.value = neu.value = again.value = ''; rules.replaceChildren(); await sec({ action: 'confirmChange', kind: 'password-changed' }).catch(() => null); ok(m, 'Password changed. Your other devices will ask you to sign in again.'); }
       catch (e) { fail(m, authSay(e)); } finally { go.disabled = false; } } }, 'Change password');
@@ -453,7 +452,8 @@ function confirmBox(text, tick) {
     const box = el('dialog', { style: 'max-width:520px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
     const t = el('input', { type: 'checkbox', id: 'cb-ok' }); const go = el('button', { type: 'button', class: 'gold', disabled: true, onclick: () => done(true) }, 'Confirm');
     t.addEventListener('change', () => { go.disabled = !t.checked; });
-    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    const back = document.activeElement; const done = (v) => { box.close(); box.remove(); if (back && back.focus) back.focus(); resolve(v); };
+    box.setAttribute('aria-label', String([text].flat()[0] || 'Confirm'));
     box.append(...[text].flat().map((x) => (typeof x === 'string' ? el('p', {}, x) : x)), el('label', { for: 'cb-ok', style: 'display:flex;gap:8px;align-items:flex-start;margin:10px 0' }, t, tick), el('div', { class: 'row' }, go, el('button', { type: 'button', onclick: () => done(false) }, 'Cancel')));
     box.addEventListener('cancel', () => done(false)); document.body.append(box); box.showModal();
   });
@@ -764,5 +764,56 @@ async function azizOneView() {
       el('li', {}, '• Fingerprint and face are checked by Android itself. AZIZ never receives or stores a fingerprint or face picture; the phone only tells the app yes or no.'),
       el('li', {}, '• If your phone has no fingerprint or face unlock, use the app PIN or your password.')),
     el('p', { class: 'hint' }, 'Your theme, language, date and time format and notification choices are kept with your account, so the app can use the same ones. Settings that protect one phone (app PIN, fingerprint) stay on that phone.')));
+  return out;
+}
+
+
+// ---------- Help and support (ACC130-ACC137) ----------
+const supPlain = httpsCallable(fns, 'accountSupport'); const sup = async (data) => (await supPlain(data)).data;
+const TICKET_STATUS = { open: 'Waiting for AZIZ', assigned: 'AZIZ is working on it', waiting: 'AZIZ replied: waiting for you', resolved: 'Solved', closed: 'Closed' };
+function diagnostics() {
+  const ua = navigator.userAgent || ''; const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return { browser: b + (os ? ' on ' + os : ''), screen: screen.width + 'x' + screen.height, page: location.pathname + location.hash, language: navigator.language || '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '', online: navigator.onLine !== false };
+}
+async function helpView() {
+  const r = await sup({ action: 'mine' }); const ws = (data && data.workspaces) || [];
+  const roles = new Set(ws.map((w) => (w.kind === 'family' ? (w.relation === 'student' ? 'student' : 'parent') : w.kind === 'school' ? (w.role === 'owner' ? 'owner' : 'staff') : w.kind)));
+  const out = [el('p', { class: 'lead' }, 'Answers to common questions, and a direct line to the AZIZ team that you can follow here.')];
+  // ACC130: help by topic, for the roles this person has.
+  const topics = [
+    ['Your account', [['#profile', 'Change your name, photo or mobile'], ['#security', 'Change your password or turn on two-step sign-in'], ['#devices', 'See and sign out devices'], ['#notifications', 'Choose what you hear about'], ['#data', 'Download your data or close your account']]],
+    ...(roles.has('owner') ? [['Running your school', [['#subscription', 'Your plan, limits and renewal'], ['#billing', 'Pay a bill, download invoices and receipts'], ['/features', 'What each part of AZIZ does'], ['/pricing', 'Plans and prices']]]] : []),
+    ...(roles.has('parent') || roles.has('student') ? [['Parents and students', [['#workspaces', 'Open your school'], ['#notifications', 'Phone notifications for notices and fees'], ['/privacy-policy', 'How your data is protected']]]] : []),
+    ...(roles.has('tuition') || roles.has('coaching') ? [['Tuition and coaching', [['#subscription', 'What your free plan includes'], ['/features', 'What AZIZ does for tuition and coaching']]]] : []),
+    ['Policies', [['/terms', 'Terms and Conditions'], ['/privacy-policy', 'Privacy Policy'], ['/refund-policy', 'Refund and Cancellation Policy'], ['/security', 'How AZIZ keeps data safe']]]];
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Help centre'), el('div', { class: 'grid' }, ...topics.map(([t, links]) => el('div', {}, el('b', {}, t), el('ul', { class: 'checks', style: 'display:block' }, ...links.map(([h, l]) => el('li', {}, el('a', h.startsWith('#') ? { href: h } : { href: h, target: '_blank', rel: 'noopener' }, l))))))),
+    el('p', { class: 'hint' }, 'Help is in English for now.')));
+  // ACC131, ACC134-ACC137
+  const m = msg(); const cat = el('select', { 'aria-label': 'What it is about' }, ...r.categories.map(([k, l]) => el('option', { value: k }, l)));
+  const place = el('select', { 'aria-label': 'Which place' }, el('option', { value: '' }, 'Not about one place'), ...ws.filter((w) => w.kind !== 'admin').map((w) => el('option', { value: w.key }, w.name)));
+  const subj = el('input', { maxlength: '120' }); const body = el('textarea', { rows: '5', maxlength: '3000' }); const ref = el('input', { maxlength: '60', placeholder: 'INV-... or pay_...' });
+  const share = el('input', { type: 'checkbox', id: 'h-diag' }); const refBox = field('Bill number or Razorpay payment id (optional)', ref, 'Never type a card number, PIN, OTP or password. AZIZ never needs them.');
+  const diagBox = el('label', { for: 'h-diag', style: 'display:flex;gap:8px;align-items:center' }, share, 'Share basic facts about this browser to help fix it (browser, screen size, page, language, time zone)');
+  const sync = () => { refBox.hidden = !['billing', 'refund'].includes(cat.value); diagBox.hidden = cat.value !== 'technical'; }; cat.addEventListener('change', sync); sync();
+  // One click sends once: a new one-time key per press, so a retried request is never saved twice.
+  const go = el('button', { type: 'button', class: 'gold' }, 'Send');
+  go.addEventListener('click', async () => {
+    go.disabled = true; const key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, '');
+    try { const x = await sup({ action: 'submit', category: cat.value, place: place.value, key, subject: subj.value, message: body.value, reference: refBox.hidden ? '' : ref.value, shareDiagnostics: !diagBox.hidden && share.checked, diagnostics: diagnostics() });
+      ok(m, 'Sent. Your reference is ' + x.ref + '. A copy is on its way to your email.'); subj.value = body.value = ref.value = ''; setTimeout(render, 1500); } catch (e) { fail(m, say(e)); } finally { go.disabled = false; } });
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Ask AZIZ'), el('p', { class: 'hint' }, 'For a problem, a bill question, a demonstration or an idea. The team replies here and by email.'),
+    el('div', { class: 'grid' }, field('What it is about', cat), field('Which place', place)), field('Subject', subj), field('Your message', body, 'At least 20 characters.'), refBox, diagBox, go, m));
+  // ACC132-ACC133
+  const rm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'My requests'), r.items.length ? el('div', { class: 'list' }, ...r.items.map((t) => {
+    const reply = el('textarea', { rows: '2', maxlength: '3000', 'aria-label': 'Add a message to ' + t.ref }); const send = el('button', { type: 'button', onclick: async () => { try { await sup({ action: 'reply', ref: t.ref, text: reply.value }); ok(rm, 'Added to ' + t.ref + '.'); setTimeout(render, 900); } catch (e) { fail(rm, say(e)); } } }, 'Add message');
+    return el('details', { class: 'li', style: 'display:block' }, el('summary', { style: 'cursor:pointer' }, el('b', {}, t.ref + ' · ' + t.subject), ' ', el('span', { class: 'chip ' + (t.status === 'resolved' || t.status === 'closed' ? 'ok' : t.status === 'waiting' ? 'off' : '') }, TICKET_STATUS[t.status] || t.status)),
+      el('div', { class: 'hint', style: 'margin:4px 0' }, t.categoryLabel + ' · sent ' + when(t.createdAtMs) + (t.reference ? ' · ' + t.reference : '')),
+      el('ol', { style: 'margin:6px 0;padding-left:18px' }, ...t.events.map((e) => el('li', { style: 'margin:4px 0' }, el('span', { class: 'hint', style: 'margin:0' }, when(e.atMs) + ' · '), e.type === 'status' ? 'Status: ' + (TICKET_STATUS[e.status] || e.status) : e.type === 'created' ? 'Request received' : el('span', {}, el('b', {}, e.byCustomer ? 'You: ' : 'AZIZ: '), el('span', { style: 'white-space:pre-wrap' }, e.text))))),
+      t.status === 'closed' ? el('p', { class: 'hint' }, 'Closed. Send a new request if you need more help and mention ' + t.ref + '.') : el('div', {}, reply, send));
+  })) : el('p', { class: 'hint' }, 'No requests yet.'), rm));
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Other ways to reach AZIZ'), el('p', {}, 'Email ', el('a', { href: 'mailto:support@azizschoolmanagementsystem.com' }, 'support@azizschoolmanagementsystem.com'), ' or call ', el('a', { href: 'tel:+919242298694' }, '+91 92422 98694'), '.'),
+    el('p', { class: 'hint' }, 'AZIZ never asks for your password, OTP, card PIN, CVV or UPI PIN, by phone, email or here.')));
   return out;
 }
