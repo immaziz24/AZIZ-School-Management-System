@@ -91,16 +91,26 @@ function invitesBox() {
     // Batch 8: open the school or centre from here (the school login is switched on for this teacher).
     if (['active', 'notice'].includes(w.state || 'active')) line.append(h('button', { class: 'gold', type: 'button', onclick: async () => { try { if (w.scope === 'school') { const r = await call('teacherWorkspaceOpen', { scopeId: w.scopeId }); location.assign(r.url); } else location.assign('/coaching'); } catch (e) { say(msg, oops(e)); } } }, 'Open ' + (w.scope === 'school' ? 'school' : 'centre')), ' ');
     const form = (title, fields, send) => { const m = h('p', { class: 'err', role: 'status' }); box.replaceChildren(h('h2', {}, title), fields.map(([l, el]) => field(l, el)), h('button', { class: 'gold', type: 'button', onclick: async () => { try { await send(); say(m, 'Sent.', true); setTimeout(refresh, 800); } catch (e) { say(m, oops(e)); } } }, 'Send'), h('button', { type: 'button', onclick: refresh }, 'Back'), m); };
-    if (w.state === 'active') line.append(h('button', { type: 'button', onclick: () => { const day = h('input', { type: 'date' }); const note = h('textarea', { rows: 3, maxlength: 500 }); form('Request to leave ' + (w.name || 'this institution'), [['Last day (within 90 days)', day], ['Note', note]], () => call('teacherSeparationRequest', { scopeId: w.scopeId, lastDay: day.value || undefined, note: note.value })); } }, 'Request to leave'));
+    // Batch 21h: Resign. The institution accepts; you work until your last day, then the place is free and you can join another school or coaching centre.
+    const pend = (w.requests || []).find((q) => q.status === 'requested');
+    if (w.state === 'active' && !pend) line.append(h('button', { type: 'button', class: 'danger', onclick: () => { const day = h('input', { type: 'date' }); const note = h('textarea', { rows: 3, maxlength: 500, placeholder: 'For example: moving to another town' });
+      form('Resign from ' + (w.name || 'this institution'), [['', h('p', { class: 'hint' }, 'Your resignation goes to ' + (w.name || 'the institution') + '. When they accept it, you keep working until your last day. After that the place is free, and you can join another school or coaching centre.')], ['Last working day (within 90 days; empty means 30 days from today)', day], ['Reason (optional)', note]],
+        () => call('teacherSeparationRequest', { scopeId: w.scopeId, lastDay: day.value || undefined, note: note.value })); } }, 'Resign'));
+    if (pend) line.append(h('span', { class: 'hint' }, ' Resignation sent · last day ' + pend.lastDay + ' · waiting for their answer '), h('button', { type: 'button', onclick: async () => { try { await call('teacherSeparationWithdraw', { id: pend.id }); refresh(); } catch (e) { say(msg, oops(e)); } } }, 'Withdraw resignation'));
     line.append(h('button', { type: 'button', onclick: () => { const note = h('textarea', { rows: 4, maxlength: 1000 }); form('Report a problem with ' + (w.name || 'this institution'), [['What happened? The platform team will look at it.', note]], () => call('teacherDisputeRaise', { scopeId: w.scopeId, note: note.value })); } }, 'Report a problem'));
     return line;
   };
   const refresh = async () => {
     try {
-      const [inv, ws] = await Promise.all([call('teacherInviteList'), call('teacherWorkspaces')]);
+      const [inv, ws, lim] = await Promise.all([call('teacherInviteList'), call('teacherWorkspaces'), call('teacherMembershipLimits').catch(() => null)]);
+      // Batch 21h: an open resignation is shown on its place.
+      await Promise.all(ws.items.filter((w) => w.state === 'active').map(async (w) => { try { w.requests = (await call('teacherEmploymentHistory', { scopeId: w.scopeId })).requests || []; } catch { w.requests = []; } }));
+      const places = lim ? h('div', { class: 'card', style: 'margin:.4rem 0 1rem' }, h('b', {}, 'Your places'),
+        h('p', {}, 'School: ' + lim.usage.schoolTeaching + ' of ' + lim.limits.schoolTeaching + '  ·  Coaching centres: ' + lim.usage.coaching + ' of ' + lim.limits.coaching),
+        lim.usage.schoolTeaching >= lim.limits.schoolTeaching || lim.usage.coaching >= lim.limits.coaching ? h('p', { class: 'hint' }, (lim.usage.schoolTeaching >= lim.limits.schoolTeaching ? 'Your school place is full. ' : '') + (lim.usage.coaching >= lim.limits.coaching ? 'Your coaching places are full. ' : '') + 'To join another, press Resign on one below. Once your last day has passed, the place is free.') : null) : null;
       box.replaceChildren(h('h2', {}, 'Invitations'),
         inv.items.length ? inv.items.map((i) => h('p', {}, (i.scopeName || 'An institution') + ' · ' + i.role + ' · ' + i.employmentType + ' · ' + i.status + (i.status === 'pending' ? ' · reply by ' + when(i.expiresAtMs) : '') + ' ', h('button', { type: 'button', onclick: () => open(i.id) }, i.status === 'pending' ? 'Read and reply' : 'View'))) : h('p', { class: 'hint' }, 'No invitations yet. A centre can invite you with your AZIZ ID.'),
-        h('h2', {}, 'Your institutions'), ws.items.length ? ws.items.map((w) => place(w)) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
+        h('h2', {}, 'Your institutions'), places, ws.items.length ? ws.items.map((w) => place(w)) : h('p', { class: 'hint' }, 'You have not joined an institution yet. It appears here only after you accept an invitation.'), msg);
     } catch (e) { box.replaceChildren(h('h2', {}, 'Invitations'), h('p', { class: 'err' }, 'Could not load invitations. Try again in a minute.')); }
   };
   refresh(); return box;

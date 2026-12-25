@@ -80,7 +80,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
           const list = Array.isArray(r.results) ? r.results : r.found && r.preview ? [r.preview] : [];
           if (!list.length) { result.append(h('p', {}, 'No teacher found. Check the ID, the spelling of the name, or the full mobile number or email.')); return; }
           if (list.length === 1) { showOne(list[0]); return; }
-          const { teacherCards } = await import('./auid-card.mjs?v=auid-8');
+          const { teacherCards } = await import('./auid-card.mjs?v=auid-9');
           result.append(teacherCards(h, list, (p) => showOne(p, h('button', { type: 'button', onclick: () => form.requestSubmit() }, '← Back to the ' + list.length + ' results'))));
         } catch (er) { msg.textContent = failText(er); } } },
         h('label', {}, 'Teacher AZIZ ID, name, mobile or email', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
@@ -90,7 +90,7 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
     // Batch 21g: the same invite form as schools (job, pay and time, conditions), with Batches for a coaching centre. Nothing is added until the teacher accepts.
     const inviteForm = (p, rec) => {
       const box = h('div', {}, h('p', { class: 'hint' }, 'Loading the invitation form.'));
-      import('./auid-card.mjs?v=auid-8').then((m) => box.replaceChildren(m.inviteForm(h, { auid: p.auid, fullName: p.fullName, profilePending: p.profilePending },
+      import('./auid-card.mjs?v=auid-9').then((m) => box.replaceChildren(m.inviteForm(h, { auid: p.auid, fullName: p.fullName, profilePending: p.profilePending },
         (data) => api('institutionTeacherInvite', { ...data, ...(rec ? { teacherRecordId: rec.id } : {}) }), null, { batches: true })))
         .catch((e) => box.replaceChildren(h('p', { class: 'err' }, failText(e))));
       return box;

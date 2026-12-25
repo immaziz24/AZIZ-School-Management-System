@@ -37,13 +37,13 @@ function makeLimits({ db, clock = () => Date.now() }) {
     for (const d of snap.docs) if (holdsPlace(d.data(), clock())) { const c = category(d.data()); if (c) u[c] += 1; }
     return u;
   }
-  const WORDS = { schoolTeaching: 'You already have an active school teaching membership. Leave it first, or ask AZIZ support for an exception.', tuition: 'You already have your own tuition workspace.' };
+  const WORDS = { schoolTeaching: 'You already have an active school teaching membership (1 school at a time). To join this school, resign from your current school first (Your institutions → Resign), or ask AZIZ support for an exception.', tuition: 'You already have your own tuition workspace.' };
   // ECO094 to ECO096: can this teacher take one more membership of this kind right now?
   async function check(uid, { type, role }) {
     const cat = type === 'school' ? (TEACHING.has(role) ? 'schoolTeaching' : '') : type === 'coaching' ? 'coaching' : type === 'tuition' ? 'tuition' : '';
     if (!cat) return { ok: true };
     const [eff, used] = await Promise.all([effective(uid), usage(uid)]); const limit = eff.limits[cat];
-    if (used[cat] >= limit) return { ok: false, limit, used: used[cat], reason: cat === 'coaching' ? 'You can be part of ' + limit + ' coaching centre' + (limit === 1 ? '' : 's') + ' at a time. Leave one first, or ask AZIZ support for an exception.' : limit === 0 ? 'This kind of membership is not switched on for your account.' : WORDS[cat] };
+    if (used[cat] >= limit) return { ok: false, limit, used: used[cat], reason: cat === 'coaching' ? 'You can be part of ' + limit + ' coaching centre' + (limit === 1 ? '' : 's') + ' at a time and all are taken. To join this one, resign from one first (Your institutions → Resign), or ask AZIZ support for an exception.' : limit === 0 ? 'This kind of membership is not switched on for your account.' : WORDS[cat] };
     return { ok: true, limit, used: used[cat] };
   }
   return { policy, effective, usage, check };
