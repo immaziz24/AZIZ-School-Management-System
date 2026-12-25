@@ -409,22 +409,16 @@ async function acceptTeacher(i, m) {
   let d; try { d = await plain('teacherInviteGet')({ inviteId: i.id }); } catch (e) { fail(m, say(e)); return; }
   const tick = el('input', { type: 'checkbox', id: 'acc-terms' }); const box = el('dialog', { style: 'max-width:560px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
   const close = () => { box.close(); box.remove(); };
-  // Batch 21m: teaching needs a teacher profile (made once). If there is none yet, the name and mobile are asked here and the profile is made before accepting.
-  const dm = msg(); const u = auth.currentUser || {};
-  const pName = el('input', { id: 'tp-name', maxlength: '80', autocomplete: 'name', value: u.displayName || '' }); const pMob = el('input', { id: 'tp-mob', type: 'tel', maxlength: '16', autocomplete: 'tel', placeholder: '98XXXXXXXX' });
-  const prof = el('div', { hidden: true, style: 'margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px' }, el('b', {}, 'One more step: your teacher profile'),
-    el('p', { class: 'hint' }, 'To teach at a school or coaching centre you need a teacher profile. It is made once and used for every place you join.'),
-    el('label', { for: 'tp-name' }, 'Full name'), pName, el('label', { for: 'tp-mob', style: 'margin-top:6px;display:block' }, 'Mobile number (with or without +91)'), pMob);
+  // Batch 21n: Accept just accepts. If this account has no teacher profile yet, the server makes a basic one from the account.
+  const dm = msg();
   const accept = async () => {
     if (!tick.checked) { tick.focus(); return; }
-    try {
-      if (!prof.hidden) { if (!pName.value.trim()) { pName.focus(); return; } if (!pMob.value.trim()) { pMob.focus(); return; } const g = await plain('teacherRegister')({ values: { fullName: pName.value.trim(), mobile: pMob.value.trim() } }); if (g && g.duplicate) { fail(dm, 'This ' + (g.via === 'email' ? 'email' : 'mobile number') + ' already has a teacher profile on another AZIZ account. Sign in to that account to accept, or use a different mobile number.'); return; } }
-      const r = await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'accept', confirmed: true }); close(); ok(m, r.status === 'expired' ? 'This invitation had expired.' : 'Accepted. The place now shows in your workspaces.'); setTimeout(render, 900);
-    } catch (e) { if (/teacher profile/i.test(say(e)) && prof.hidden) { prof.hidden = false; fail(dm, 'Add your full name and mobile number below, then press Accept again.'); pName.focus(); } else fail(dm, say(e)); }
+    try { const r = await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'accept', confirmed: true }); close(); ok(m, r.status === 'expired' ? 'This invitation had expired.' : 'Accepted. The place now shows in your workspaces.'); setTimeout(render, 900); }
+    catch (e) { fail(dm, say(e)); }
   };
   box.append(el('h3', {}, 'Invitation from ' + (d.scopeName || i.place)), el('p', {}, 'Role: ' + d.role + ' · ' + (d.employmentType || '')), d.subjects && d.subjects.length ? el('p', {}, 'Subjects: ' + d.subjects.join(', ')) : null, d.terms ? el('p', { style: 'white-space:pre-wrap' }, d.terms) : null,
     el('label', { for: 'acc-terms', style: 'display:flex;gap:8px;align-items:center;color:var(--ink)' }, tick, 'I have read these terms and I accept them'),
-    prof, el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: accept }, 'Accept'), el('button', { type: 'button', onclick: close }, 'Close')), dm);
+    el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: accept }, 'Accept'), el('button', { type: 'button', onclick: close }, 'Close')), dm);
   document.body.append(box); box.showModal();
 }
 // Batch 21l: a teaching place is left by resigning. The school or centre accepts it; you work until your last day, then the place is free.

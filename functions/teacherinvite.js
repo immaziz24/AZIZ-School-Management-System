@@ -10,6 +10,7 @@ const DAY = 86400000; const EXPIRY_MS = 14 * DAY;
 const ROLES = ['teacher', 'head-teacher', 'coordinator'];
 const EMPLOYMENT = ['full-time', 'part-time', 'visiting', 'contract'];
 const ROLE_LABEL = { teacher: 'Teacher', 'head-teacher': 'Head teacher', coordinator: 'Coordinator' };
+const { hashContact } = require('./teacherreg');
 const SCOPE_ID = /^[A-Za-z0-9_-]{1,60}$/; const INVITE_ID = /^TI-?[A-Za-z0-9]{4,40}$/; // Batch 21m: real ids are "TI-" + letters (newEventId adds a dash)
 
 const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -158,7 +159,16 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
       if (d.decision === 'decline') { tx.update(ref, { status: 'declined', decidedAtMs: at }); tx.delete(lockRef); audit(tx, 'declined', { id, ...inv }, uid); return { status: 'declined' }; }
       // Accept. Two acceptances for the same centre touch this one record, so they are handled one after the other.
       const seat = db.doc('teacherSeatLocks/' + inv.scopeId); const seatSnap = await tx.get(seat);
-      const prof = await tx.get(db.doc('teacherProfiles/' + uid)); if (!prof.exists) throw new HttpsError('failed-precondition', 'Complete your teacher profile first.'); // ECO086
+      // ECO086, Batch 21n: a teacher profile is needed to teach. If this account has none yet (a tuition owner, say), a basic one is made here from the account, so Accept just works.
+      // Its name comes from the account; the mobile can be added later in the teacher profile. An email that already has a teacher profile on another account is never merged.
+      const profRef = db.doc('teacherProfiles/' + uid); const prof = await tx.get(profRef); let newProf = null;
+      if (!prof.exists) {
+        const email = String((request.auth.token || {}).email || '').toLowerCase(); const acc = await tx.get(db.doc('accountProfiles/' + uid)); const a = acc.exists ? acc.data() : {};
+        const cRef = email ? db.doc('teacherContacts/' + hashContact('email', email)) : null; const c = cRef ? await tx.get(cRef) : null;
+        if (c && c.exists && c.data().uid !== uid) throw new HttpsError('failed-precondition', 'This email already has a teacher profile on another AZIZ account. Sign in to that account to accept.');
+        const fullName = String(a.fullName || a.displayName || (request.auth.token || {}).name || email.split('@')[0] || 'Teacher').trim().slice(0, 80);
+        newProf = { profRef, cRef: c && !c.exists ? cRef : null, data: { uid, fullName, mobile: '', email, emailVerified: true, mobileVerified: false, verificationStatus: 'unverified', proof: {}, subjects: [], classes: [], visibility: {}, hasPhoto: false, status: 'active', createdAt: at, updatedAt: at, madeBy: 'invite-accept' } };
+      }
       const reg = await tx.get(db.doc('auidRegistry/' + inv.auid)); if (!reg.exists || reg.data().status !== 'active' || reg.data().uid !== uid) throw new HttpsError('failed-precondition', 'Your AZIZ ID is not active.');
       const el = await eligibility(inv.scope, inv.scopeId, { teacherUid: uid, forInvite: false }); if (!el.ok) throw new HttpsError('failed-precondition', el.reason);
       const memRef = db.doc('identityMemberships/' + uid + '_' + inv.scopeId); const mem = await tx.get(memRef);
@@ -167,6 +177,7 @@ function makeTeacherInviteApi({ db, gate, requireMember, eligibility, push, limi
       // Phase 07 (ECO094 to ECO096): this teacher's own place limits. Every acceptance for this teacher writes the same lock record, so two at once are handled one after the other.
       const mine = db.doc('teacherMembershipLocks/' + uid); const mineSnap = await tx.get(mine); const type = el.type || (inv.scope === 'school' ? 'school' : 'coaching');
       const lim = await limits.check(uid, { type, role: inv.role }); if (!lim.ok) throw new HttpsError('failed-precondition', lim.reason);
+      if (newProf) { tx.create(newProf.profRef, newProf.data); if (newProf.cRef) tx.create(newProf.cRef, { uid, kind: 'email', createdAt: at }); }
       tx.set(memRef, { uid, scope: inv.scope, scopeId: inv.scopeId, scopeName: inv.scopeName, type, role: inv.role, roles: [inv.role], employmentType: inv.employmentType, subjects: inv.subjects, classes: inv.classes, batches: inv.batches, startDate: inv.startDate, status: 'active', active: true, epoch: 1, auid: inv.auid, terms: inv.terms, inviteId: id, createdAt: at }); // ECO087, ECO091
       if (leg && leg.exists && !leg.data().auid) tx.update(legRef, { auid: inv.auid, linkedUid: uid, linkedAtMs: at }); // the hand-added record now shows this teacher's AZIZ ID
       tx.set(mine, { version: ((mineSnap.exists && mineSnap.data().version) || 0) + 1, atMs: at });

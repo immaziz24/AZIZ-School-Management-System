@@ -55,8 +55,28 @@ test('WR-06: invitation and resignation ids made by the live id maker (with a da
   assert.ok(eval(inv).test(live('TI')), 'invitation id'); assert.ok(eval(emp).test(live('TS')), 'resignation id'); assert.ok(eval(emp).test(live('SD')), 'dispute id');
   assert.ok(!eval(inv).test('TI-../x'), 'odd ids are still refused');
 });
-test('WR-07: accepting without a teacher profile asks for name and mobile in the same box and makes the profile first', () => {
-  const a = rd('public/account.mjs');
-  assert.match(a, /One more step: your teacher profile/); assert.match(a, /plain\('teacherRegister'\)\(\{ values: \{ fullName: pName\.value\.trim\(\), mobile: pMob\.value\.trim\(\) \} \}\)/);
-  assert.match(a, /g && g\.duplicate/, 'a contact already used by another account is explained');
+test('WR-07: Accept just accepts: no extra form; the server makes a basic teacher profile when there is none', () => {
+  const a = rd('public/account.mjs'); assert.doesNotMatch(a, /One more step|teacherRegister/);
+  const t = rd('functions/teacherinvite.js'); assert.match(t, /madeBy: 'invite-accept'/); assert.match(t, /already has a teacher profile on another AZIZ account/); assert.doesNotMatch(t, /Complete your teacher profile first/);
+});
+run('WR-08 on the emulator: a tuition owner with no teacher profile accepts in one press; the profile is made from the account', async () => {
+  const admin = require('../functions/node_modules/firebase-admin');
+  const app = admin.apps.length ? admin.app() : admin.initializeApp({ projectId: 'demo-aziz' }); const db = admin.firestore(app);
+  await fetch('http://' + host + '/emulator/v1/projects/demo-aziz/databases/(default)/documents', { method: 'DELETE' });
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const now = Date.parse('2026-12-25T05:00:00Z'); let n = 0;
+  const api = require('../functions/teacherinvite.js').makeTeacherInviteApi({ db, gate: { takeRate: async () => ({ ok: true }) }, requireMember: async () => ({}), eligibility: async () => ({ ok: true, type: 'coaching' }), push: async () => {}, HttpsError, logger: { warn() {}, info() {} },
+    newEventId: (p) => p + '-' + (++n).toString(36).toUpperCase() + 'ABCDEF', clock: () => now });
+  const C = 'ins-0123456789abcdef0123';
+  await db.doc('accountProfiles/u9').set({ fullName: 'Munna Aziz' }); await db.doc('auidRegistry/USR-1').set({ uid: 'u9', status: 'active' });
+  await db.doc('teacherInvites/TI-1ABCDEF').set({ scope: 'institution', scopeId: C, scopeName: 'Aziz Coaching Centre', teacherUid: 'u9', auid: 'USR-1', role: 'teacher', employmentType: 'full-time', subjects: ['English'], classes: [], batches: [], startDate: '2027-01-01', terms: 'x', status: 'pending', createdAtMs: now, expiresAtMs: now + 86400000 });
+  const req = (uid, email) => ({ auth: { uid, token: { email, email_verified: true } }, data: { inviteId: 'TI-1ABCDEF', decision: 'accept', confirmed: true } });
+  const r = await api.inviteRespond(req('u9', 'Munna@x.in')); assert.equal(r.status, 'accepted');
+  const p = (await db.doc('teacherProfiles/u9').get()).data(); assert.equal(p.fullName, 'Munna Aziz'); assert.equal(p.email, 'munna@x.in'); assert.equal(p.madeBy, 'invite-accept');
+  assert.equal((await db.doc('identityMemberships/u9_' + C).get()).data().status, 'active');
+  // an email whose teacher profile belongs to another account is refused, nothing merged
+  const tr = require('../functions/teacherreg.js'); await db.doc('teacherContacts/' + tr.hashContact('email', 'other@x.in')).set({ uid: 'someone', kind: 'email' });
+  await db.doc('auidRegistry/USR-2').set({ uid: 'u8', status: 'active' });
+  await db.doc('teacherInvites/TI-1ABCDEF').set({ teacherUid: 'u8', auid: 'USR-2', status: 'pending' }, { merge: true });
+  await assert.rejects(api.inviteRespond(req('u8', 'other@x.in')), /another AZIZ account/); assert.equal((await db.doc('teacherProfiles/u8').get()).exists, false);
 });

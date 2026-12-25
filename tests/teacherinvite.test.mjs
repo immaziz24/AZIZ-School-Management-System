@@ -128,7 +128,8 @@ test('ECO085 to ECO087 acceptance is explicit, rechecked, creates the membership
   await rejects(w.api.inviteRespond(as('teach1', { inviteId: r.id, decision: 'accept', confirmed: true }, false)), 'failed-precondition', /Verify your email/);
   await rejects(acc({}, 'teach2'), 'not-found'); assert.ok(![...w.data.keys()].some((k) => k.startsWith('identityMemberships/')), 'nothing exists before a real acceptance');
   // rechecks: no profile, centre switched off, centre now full
-  w.data.delete('teacherProfiles/teach1'); await rejects(acc(), 'failed-precondition', /profile/); w.data.set('teacherProfiles/teach1', {});
+  w.data.delete('teacherProfiles/teach1'); w.data.set('teacherContacts/' + require('../functions/teacherreg.js').hashContact('email', 'taken@x.in'), { uid: 'someone', kind: 'email' }); // Batch 21n: no profile is made from an email another account holds
+  await rejects(w.api.inviteRespond({ auth: { uid: 'teach1', token: { email_verified: true, email: 'taken@x.in' } }, data: { inviteId: r.id, decision: 'accept', confirmed: true } }), 'failed-precondition', /another AZIZ account/); w.data.set('teacherProfiles/teach1', {});
   w.state.active = false; await rejects(acc(), 'failed-precondition', /not active/); w.state.active = true;
   w.data.set('auidRegistry/' + GOOD, { type: 'teacher', status: 'retired', uid: 'teach1' }); await rejects(acc(), 'failed-precondition', /AZIZ ID/); w.data.set('auidRegistry/' + GOOD, { type: 'teacher', status: 'active', uid: 'teach1' });
   // the real acceptance
