@@ -33,6 +33,7 @@ const PORTAL_CATS = [
   ['School and messages', ['portal-notices', 'portal-calendar', 'portal-ptm', 'portal-events', 'portal-consents', 'portal-messages', 'portal-leave', 'portal-profile']],
 ];
 const REST_NAME = 'More';
+const FAV_NAME = '★ Favourites';
 const COLLAPSE_KEY = 'aziz-collapsed-groups';
 const readCollapsed = () => { try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}'); } catch { return {}; } };
 const saveCollapsed = (value) => { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(value)); } catch { /* storage may be blocked */ } };
@@ -88,6 +89,14 @@ function prepare(dash, label) {
   const bar = document.createElement('div');
   bar.className = 'launcher-bar';
   bar.innerHTML = '<button type="button">← All modules</button><strong></strong>';
+  // ACC031: pin the open module to Favourites (kept in the person's preferences, so it follows them to another browser).
+  const pin = document.createElement('button'); pin.type = 'button'; pin.className = 'fav-pin'; pin.style.cssText = 'margin-left:auto;width:auto';
+  bar.append(pin);
+  const favs = () => { const f = ((window.__azizPrefs || {}).favourites || {})[dash.id]; return Array.isArray(f) ? f : []; };
+  const saveFavs = (list) => { const all = { ...(((window.__azizPrefs || {}).favourites) || {}) }; all[dash.id] = list; document.dispatchEvent(new CustomEvent('aziz-prefs-save', { detail: { favourites: all } })); };
+  const showPin = () => { const key = dash.querySelector(':scope > .mod-open') ? keyOf(dash.querySelector(':scope > .mod-open')) : ''; const on = key && favs().includes(key); pin.textContent = on ? '★ In favourites' : '☆ Add to favourites'; pin.setAttribute('aria-pressed', String(!!on)); pin.hidden = !key; };
+  pin.addEventListener('click', () => { const sec = dash.querySelector(':scope > .mod-open'); if (!sec) return; const key = keyOf(sec); const list = favs(); saveFavs(list.includes(key) ? list.filter((x) => x !== key) : [...list, key].slice(0, 24)); setTimeout(() => { showPin(); lastSig = ''; schedule(); }, 30); });
+  document.addEventListener('aziz-prefs', () => { showPin(); lastSig = ''; schedule(); });
   const first = dash.querySelector(':scope > .mod');
   (first ?? dash).before(bar, launcher);
   const search = launcher.querySelector('input');
@@ -122,23 +131,30 @@ function prepare(dash, label) {
     section.classList.add('mod-open');
     dash.dataset.open = '1';
     bar.querySelector('strong').textContent = titleOf(section);
+    showPin();
     section.dispatchEvent(new CustomEvent('mod-open', { bubbles: true }));
     scrollTo({ top: 0 });
   };
   let queued = false;
   let lastSig = '';
+  let landingTried = false; setTimeout(() => { landingTried = true; }, 15000); // the landing page applies once, while the screen first loads
   const rebuild = () => {
     queued = false;
     const modules = [...dash.querySelectorAll(':scope > .mod')].filter((m) => !m.hidden && !m.hasAttribute('data-off') && titleOf(m));
     const openNow = dash.querySelector(':scope > .mod-open');
     if (openNow && openNow.hidden) close();
     const words = search.value.trim().toLowerCase();
+    const landing = (window.__azizPrefs || {}).landing;
+    if (!landingTried && landing && !wanted && !hashKey() && !dash.dataset.open) {
+      const t = modules.find((m) => keyOf(m) === landing && !m.hasAttribute('data-plan-lock'));
+      if (t) { landingTried = true; open(t, false); return; }
+    }
     if (wanted && !dash.dataset.open) {
       const target = modules.find((m) => keyOf(m) === wanted);
       if (target) { wanted = ''; open(target, true); return; }
     }
     const savedTab = readCollapsed()[dash.id] || 'All';
-    const sig = modules.map((m) => keyOf(m) + titleOf(m) + (m.getAttribute('data-plan-lock') || '')).join('|') + '#' + words + '#' + savedTab + '#' + (tiles.children.length ? 1 : 0);
+    const sig = modules.map((m) => keyOf(m) + titleOf(m) + (m.getAttribute('data-plan-lock') || '')).join('|') + '#' + words + '#' + savedTab + '#' + (tiles.children.length ? 1 : 0) + '#' + favs().join(',');
     if (sig === lastSig) { refreshShell(); return; }
     lastSig = sig;
     tiles.replaceChildren();
@@ -173,8 +189,13 @@ function prepare(dash, label) {
         if (!made.has(name)) made.set(name, []);
         made.get(name).push(section);
       }
-      for (const list of made.values()) list.sort(az);
-      const tabNames = names.filter((name) => made.get(name)?.length);
+      for (const [nm, list] of made) if (nm !== FAV_NAME) list.sort(az);
+      // ACC031: Favourites first. A pinned module that is now locked (plan or role changed) is removed from the list automatically.
+      const favList = favs(); const lockedFav = favList.filter((k) => modules.some((m) => keyOf(m) === k && m.hasAttribute('data-plan-lock')));
+      if (lockedFav.length) setTimeout(() => saveFavs(favs().filter((k) => !lockedFav.includes(k))), 0);
+      const favMods = favList.map((k) => shown.find((m) => keyOf(m) === k && !m.hasAttribute('data-plan-lock'))).filter(Boolean);
+      if (favMods.length) made.set(FAV_NAME, favMods);
+      const tabNames = [...(favMods.length ? [FAV_NAME] : []), ...names.filter((name) => made.get(name)?.length)];
       // The first tab is All. While searching, All is used so every match is visible.
       const wanted = words ? 'All' : (saved[dash.id] || 'All');
       const active = wanted === 'All' || tabNames.includes(wanted) ? wanted : 'All';
@@ -269,9 +290,13 @@ refreshShell();
 // Live clock beside the Sign out button: day, date and time with seconds, on every panel.
 const clock = $('#clock');
 if (clock) {
-  const longDate = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const shortDate = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-  const timeText = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  // ACC016, ACC018: the clock follows the person's time zone and 12/24-hour choice (display only).
+  const fmt = () => { const p = window.__azizPrefs || {}; const tz = p.timeZone || 'Asia/Kolkata'; const loc = p.region || 'en-IN'; let f;
+    try { f = { long: new Intl.DateTimeFormat(loc, { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), short: new Intl.DateTimeFormat(loc, { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }),
+      time: new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: p.clock !== '24' }) }; } catch { f = null; }
+    return f || { long: new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), short: new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), time: new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) }; };
+  let F = fmt(); document.addEventListener('aziz-prefs', () => { F = fmt(); });
+  const longDate = { format: (d) => F.long.format(d) }; const shortDate = { format: (d) => F.short.format(d) }; const timeText = { format: (d) => F.time.format(d) };
   const parts = { long: $('.d-long', clock), short: $('.d-short', clock), time: $('.clock-time', clock) };
   const tick = () => {
     if (document.hidden || !document.body.classList.contains('signed-in')) return;

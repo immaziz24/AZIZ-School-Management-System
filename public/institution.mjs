@@ -208,14 +208,17 @@ function render(mode) {
   const bar = h('header', { class: 'bar' }, h('div', { class: 'brand' }, menuBtn, h('i', {}, 'A'), h('span', { class: 'wordmark' }, 'AZIZ'), h('span', { class: 'tag' }, inst.type)),
     h('div', { class: 'bar-actions', style: 'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap' },
       list.length > 1 ? h('select', { 'aria-label': 'Switch institution', onchange: (e) => { chosen = Number(e.target.value); current = 'Dashboard'; render(); } }, list.map((x, i) => h('option', { value: i, selected: i === chosen ? true : undefined }, x.name))) : null,
-      h('a', { class: 'btn', href: '/' }, obs ? icon('home', 16) : null, h('span', {}, 'Home')), h('button', { type: 'button', onclick: () => signOut(auth) }, obs ? icon('logout', 16) : null, h('span', {}, 'Sign out'))));
+      h('a', { class: 'btn', href: '/' }, obs ? icon('home', 16) : null, h('span', {}, 'Home')), h('span', { id: 'acct-anchor' })));
   layout.append(side, body); if (shade) layout.append(shade);
   root.replaceChildren(bar, layout);
+  // Account Centre: one account menu (avatar, name, role) with settings and sign out inside.
+  import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user: auth.currentUser, anchor: document.getElementById('acct-anchor'), role: (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition teacher'), place: inst.name || '', signOut: () => signOut(auth) })).catch(() => {});
 }
 
 onAuthStateChanged(auth, async (user) => {
   if (joining) return;
   if (!user) { signInPanel(); return; }
+  import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {});
   root.replaceChildren(h('div', { class: 'panel' }, h('p', {}, 'Loading.')));
   try {
     const r = await call('resolveMyInstitutions');

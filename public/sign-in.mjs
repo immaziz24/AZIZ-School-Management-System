@@ -11579,7 +11579,8 @@ onAuthStateChanged(auth, async (user) => {
   status.hidden = false;
   form.hidden = Boolean(user);
   signOutButton.hidden = !user;
-  import('./account-menu.mjs?v=am1-1').then((m) => m.mountAccountMenu({ user, openDevices })).catch(() => {}); // one Account button holds plan, devices and sign out
+  import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user, openDevices, plan: true })).catch(() => {}); // Account Centre menu: avatar, name, role; plan, settings and sign out inside
+  if (user) import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); // ACC022: the person's saved preferences
   status.textContent = user ? 'Signed in as ' + user.email : 'Sign in with your AZIZ account.';
   schoolStatus.hidden = !user;
   schoolStatus.textContent = '';
