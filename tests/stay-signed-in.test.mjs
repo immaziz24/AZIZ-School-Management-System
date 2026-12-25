@@ -13,7 +13,7 @@ test('no automatic sign-out: switch off, check() stops before any timer rule, no
   assert.match(read('public/sign-in.mjs'), /const IDLE_MINUTES = 0;/);
   assert.match(read('public/session-guard.mjs'), /const IDLE_MINUTES = 0;/);
   for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.ok(read(p).includes('session-policy.mjs?v=sp-3'), p);
-  assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-177-res/g) || []).length, 2);
+  assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-178-inv/g) || []).length, 2);
   for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-8-stay'), p);
   // Manual and remote sign-out still work.
   assert.ok(policy.includes("callable('authSignOutEverywhere')") && policy.includes("out('revoked')"));

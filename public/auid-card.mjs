@@ -47,7 +47,7 @@ export function mountTeacherLookup({ h, root, lookup, invite, listInvites, cance
         : h('div', { 'aria-hidden': 'true', style: 'width:88px;height:88px;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 16px 8px 0;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:#e8c766;background:rgba(201,162,74,.12)' }, String(p.fullName || '?').trim().charAt(0).toUpperCase());
       result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), (p.verificationStatus === 'verified' ? h('span', { style: 'display:inline-block;margin:4px 0;padding:3px 10px;border-radius:999px;background:rgba(62,207,142,.15);border:1px solid #3ecf8e;color:#3ecf8e;font-weight:700;font-size:.85rem' }, '✓ Verified by AZIZ') : h('small', {}, 'Verification: ' + (p.verificationStatus === 'pending' ? 'being checked by AZIZ' : 'not verified yet'))),
         Object.keys(p).filter((k) => LABELS[k] && k !== 'photo').map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), showValue(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.')));
-      if (invite) result.append(inviteForm(h, p, invite, () => refreshSent()));
+      if (invite) result.append(inviteForm(h, p, invite, () => refreshSent(), { listInvites, cancelInvite }));
   };
   const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Searching.'; result.replaceChildren();
     try { const r = await lookup(input.value); msg.textContent = '';
@@ -107,7 +107,7 @@ export function inviteForm(h, p, invite, done, opts = {}) {
   const probation = num('Probation months', '3', 2); const notice = num('Notice days', '30', 3); const leave = num('Paid leave days', '12', 3);
   const dayBoxes = DAYS.map((d, i) => { const c = h('input', { type: 'checkbox', value: d, 'aria-label': d }); c.checked = i < 6; return c; });
   const days = h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px 12px' }, ...dayBoxes.map((c) => h('label', { style: 'display:flex;gap:4px;align-items:center;width:auto' }, c, c.value)));
-  const other = h('textarea', { rows: 2, maxlength: 400, placeholder: 'Anything else: duties, documents to bring, transport', 'aria-label': 'Other conditions' });
+  const other = h('textarea', { rows: 2, maxlength: 400, placeholder: 'Anything else: duties, documents to bring, transport', 'aria-label': 'Other conditions', style: 'width:100%;box-sizing:border-box;background:rgba(8,13,28,.85);color:inherit;border:1px solid rgba(216,180,95,.3);border-radius:12px;padding:12px 14px;font:inherit;resize:vertical' });
   const out = h('p', { class: 'hint', role: 'status' }, '');
   const split = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
   const cell = (label, input, wide) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;margin:0' + (wide ? ';grid-column:1/-1' : '') }, label, input);
@@ -122,17 +122,37 @@ export function inviteForm(h, p, invite, done, opts = {}) {
     go.disabled = true; out.textContent = 'Sending.';
     try {
       await invite({ auid: p.auid, role: role.value, employmentType: emp.value, subjects: split(subjects.value), classes: split(classes.value), batches: batches ? split(batches.value) : [], startDate: start.value, terms });
-      out.textContent = 'Invitation sent to ' + p.fullName + '. ' + (p.profilePending ? 'They first fill the short teacher profile at /teacher, then accept there.' : 'They accept it at /teacher.');
+      // Batch 21i: the form closes and a clear confirmation takes its place.
+      card.replaceChildren(sentPanel({ fullName: p.fullName, profilePending: p.profilePending, atMs: Date.now() }));
       if (done) done();
     } catch (er) { out.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not send. Try again.'); go.disabled = false; }
   });
   const sec = (title) => h('h5', { style: 'grid-column:1/-1;margin:8px 0 0;font-size:.95rem;opacity:.85' }, title);
-  return h('div', { class: 'card', style: 'margin-top:12px' }, h('h4', {}, 'Invite ' + p.fullName + ' to teach here'),
+  const fmt = (ms) => { const d = new Date(Number(ms) + 330 * 60000).toISOString(); return d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4); };
+  // A sent invitation: what was sent, when, and until when the teacher can reply. A pending one can be cancelled, which brings the form back.
+  function sentPanel(i) {
+    const msg2 = h('p', { class: 'hint', role: 'status' }, '');
+    const cancel = i.id && opts.cancelInvite ? h('button', { type: 'button' }, 'Cancel invitation') : null;
+    if (cancel) cancel.addEventListener('click', async () => { cancel.disabled = true; msg2.textContent = 'Cancelling.'; try { await opts.cancelInvite(i.id); card.replaceChildren(...formKids); if (done) done(); } catch (er) { cancel.disabled = false; msg2.textContent = er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not cancel. Try again.'; } });
+    return h('div', { role: 'status', style: 'display:flex;gap:14px;align-items:flex-start' },
+      h('div', { 'aria-hidden': 'true', style: 'flex:0 0 auto;width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:700;color:#0b1b12;background:#34D399' }, '✓'),
+      h('div', {}, h('h4', { style: 'margin:0 0 4px;color:#34D399' }, i.already ? 'Invitation already sent' : 'Invitation sent successfully'),
+        h('p', { style: 'margin:0 0 4px' }, 'To ' + i.fullName + (i.atMs ? ' on ' + fmt(i.atMs) : '') + (i.expiresAtMs ? ' · they can reply until ' + fmt(i.expiresAtMs) : '') + '.'),
+        h('p', { class: 'hint', style: 'margin:0 0 8px' }, i.profilePending ? 'They first fill the short teacher profile at /teacher, then accept there. They join your team only after they accept.' : 'They accept it at /teacher. They join your team only after they accept.'),
+        ...(cancel ? [cancel] : []), msg2));
+  }
+  const card = h('div', { class: 'card', style: 'margin-top:12px' });
+  const formKids = [h('h4', {}, 'Invite ' + p.fullName + ' to teach here'),
     h('div', { style: GRID },
-      sec('The job'), cell('Role', role), cell('Employment', emp), cell('Start date', start), cell('Subjects *', subjects), cell('Classes', classes), batches ? cell('Batches', batches) : null,
+      sec('The job'), cell('Role', role), cell('Employment', emp), cell('Start date', start), cell('Subjects *', subjects), cell('Classes', classes), ...(batches ? [cell('Batches', batches)] : []),
       sec('Pay and time'), cell('Pay (Rs) *', pay), cell('Pay is', per), cell('Starts at', from), cell('Ends at', to), cell('Working days', days, true),
       sec('Conditions'), cell('Probation (months)', probation), cell('Notice period (days)', notice), cell('Paid leave (days a year)', leave), cell('Other conditions', other, true)),
-    h('div', { style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px' }, go, out));
+    h('div', { style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px' }, go, out)];
+  card.append(...formKids);
+  // Searching the same teacher again shows the invitation already sent (still waiting for a reply) instead of an empty form.
+  if (opts.listInvites) opts.listInvites().then((r) => { const pend = ((r && r.items) || []).find((x) => x.status === 'pending' && x.teacherAuid === p.auid);
+    if (pend) card.replaceChildren(sentPanel({ id: pend.id, fullName: p.fullName, profilePending: p.profilePending, atMs: pend.createdAtMs || pend.sentAtMs || 0, expiresAtMs: pend.expiresAtMs, already: true })); }).catch(() => {});
+  return card;
 }
 
 const el = (tag, attrs = {}, ...kids) => {

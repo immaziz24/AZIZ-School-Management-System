@@ -166,7 +166,7 @@ test('SU-14 fee status on the Students list (tuition, coaching, school) and the 
 });
 
 test('SU-15 coaching invites a teacher with the same form as a school (job, pay and time, conditions) plus Batches', () => {
-  const a = rd('public/auid-card.mjs'); assert.match(a, /export function inviteForm\(h, p, invite, done, opts = \{\}\)/); assert.match(a, /batches \? cell\('Batches', batches\) : null/);
+  const a = rd('public/auid-card.mjs'); assert.match(a, /export function inviteForm\(h, p, invite, done, opts = \{\}\)/); assert.ok(a.includes("...(batches ? [cell('Batches', batches)] : [])"));
   const c = rd('public/coaching-ui.mjs'); assert.match(c, /m\.inviteForm\(h, \{ auid: p\.auid/); assert.match(c, /api\('institutionTeacherInvite', \{ \.\.\.data/); assert.doesNotMatch(c, /placeholder: 'Pay, hours and conditions'/);
 });
 
@@ -174,4 +174,9 @@ test('SU-16 teachers: 1 school + 3 coaching places, a Resign button, and schools
   const m = rd('functions/membership.js'); assert.match(m, /DEFAULT_LIMITS = \{ schoolTeaching: 1, coaching: 3, tuition: 1 \}/); assert.match(m, /resign from one first \(Your institutions → Resign\)/); assert.match(m, /resign from your current school first/);
   const t = rd('public/teacher-ui.mjs'); assert.match(t, /'Resign'\)\);/); assert.match(t, /'Withdraw resignation'/); assert.match(t, /call\('teacherMembershipLimits'\)/); assert.match(t, /'School: ' \+ lim\.usage\.schoolTeaching/);
   const a = rd('public/auid-card.mjs'); assert.match(a, /'Teacher resignations'/); assert.match(a, /fn\('schoolSeparationRespond'\)/);
+});
+
+test('SU-17 after sending, a clear confirmation replaces the form; searching again shows the invitation already sent', () => {
+  const a = rd('public/auid-card.mjs'); assert.match(a, /'Invitation sent successfully'/); assert.match(a, /'Invitation already sent'/); assert.match(a, /x\.status === 'pending' && x\.teacherAuid === p\.auid/); assert.match(a, /'Cancel invitation'/);
+  assert.match(rd('public/coaching-ui.mjs'), /listInvites: \(\) => api\('institutionInviteList'\)/);
 });
