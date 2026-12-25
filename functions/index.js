@@ -2877,7 +2877,7 @@ exports.teacherWorkspaceOpen = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
 });
 exports.myWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
-  const uid = request.auth.uid; const MSx = require('./membership'); const out = [];
+  const uid = request.auth.uid; const MSx = require('./membership'); const out = []; await syncMyCoachingLogins(uid); // Batch 21r
   const [prof, idm, mem] = await Promise.all([db.doc('teacherProfiles/' + uid).get(), db.collection('identityMemberships').where('uid', '==', uid).limit(50).get(), db.collection('memberships').where('uid', '==', uid).limit(10).get()]);
   if (prof.exists) out.push({ kind: 'teacher', id: 'teacher', name: 'My teacher profile and invitations', url: '/teacher' });
   for (const d of mem.docs) { const x = d.data(); if (x.status !== 'active' || !TENANT_ID.test(String(x.tenantId || ''))) continue; const inst = await db.doc('institutions/' + x.tenantId).get(); if (!inst.exists) continue; const t = String(inst.data().type || ''); if (!['tuition', 'coaching'].includes(t)) continue; out.push({ kind: t, id: x.tenantId, name: String(inst.data().name || (t === 'tuition' ? 'My tuition' : 'Coaching centre')).slice(0, 120), role: x.role, url: '/' + t }); }
@@ -2889,6 +2889,7 @@ exports.myWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (r
 });
 exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  await syncMyCoachingLogins(request.auth.uid); // Batch 21r
   const memberships = await db.collection('memberships').where('uid', '==', request.auth.uid).limit(10).get();
   const items = []; const seen = [];
   for (const m of memberships.docs) {
@@ -4192,7 +4193,11 @@ exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const editing = text(data.teacherId, 30); if (editing && !TEACHER_ID.test(editing)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
   const values = { ...(data.values || {}) };
-  if (editing) { const old = await ctx.doc('teachers/' + editing).get(); if (!old.exists) throw new HttpsError('not-found', 'Unknown teacher.'); }
+  if (editing) { const old = await ctx.doc('teachers/' + editing).get(); if (!old.exists) throw new HttpsError('not-found', 'Unknown teacher.');
+    // Batch 21r: a teacher who joined with an AZIZ ID owns their details (name, email, mobile, photo, qualifications). The centre sets only what is its own:
+    // subjects and classes here, joining date, notes, and its own extra details. Nothing it adds goes to the teacher's main profile or to any other place.
+    if (old.data().linkedUid) { const place = checkPlaceDetails(values); if (place.error) throw new HttpsError('invalid-argument', place.error);
+      await ctx.doc('teachers/' + editing).update({ ...place.clean, updatedAt: Timestamp.now() }); return { teacherId: editing, place: true }; } }
   const checked = checkTeacher(values); if (!checked.ok) throw invalid(checked);
   const now = Timestamp.now();
   if (editing) { await ctx.doc('teachers/' + editing).update({ ...checked.clean, nameLower: checked.clean.name.toLowerCase(), updatedAt: now }); return { teacherId: editing }; }
@@ -4204,6 +4209,29 @@ exports.coachingTeacherSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
     audit(tx, ctx, 'teacher-added', { teacherId });
   });
   return { teacherId };
+});
+
+// Batch 21r: the details a school or coaching centre adds about a teacher at their own place. Up to 20 label and value pairs, which the place can add, change and delete.
+function cleanExtra(list) {
+  if (list === undefined) return { value: undefined };
+  if (!Array.isArray(list) || list.length > 20) return { error: 'Add up to 20 details.' }; const out = [];
+  for (const it of list) { const label = String((it && it.label) || '').trim().slice(0, 40); const value = String((it && it.value) || '').trim().slice(0, 300);
+    if (!label && !value) continue; if (!label) return { error: 'Give each detail a name, for example Room or Staff number.' };
+    out.push({ id: /^[A-Za-z0-9]{4,16}$/.test(String(it.id || '')) ? String(it.id) : nodeCrypto.randomBytes(5).toString('hex'), label, value }); }
+  return { value: out };
+}
+function checkPlaceDetails(v) {
+  const clean = {}; const e = cleanExtra(v.extra); if (e.error) return { error: e.error }; if (e.value !== undefined) clean.extra = e.value;
+  if (v.subjects !== undefined) { if (!Array.isArray(v.subjects) || v.subjects.length > 30) return { error: 'Choose up to 30 subjects.' }; clean.subjects = [...new Set(v.subjects.map((x) => String(x).trim().slice(0, 40)).filter(Boolean))]; }
+  if (v.joiningDate !== undefined) { const j = String(v.joiningDate || ''); if (j && !/^\d{4}-\d{2}-\d{2}$/.test(j)) return { error: 'Enter the joining date as a date.' }; clean.joiningDate = j; }
+  if (v.notes !== undefined) clean.notes = String(v.notes || '').trim().slice(0, 200);
+  return { clean };
+}
+// Batch 21r: a coaching teacher sees what this centre added about them (only here, never in their main profile).
+exports.coachingMyTeacherDetails = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const ctx = await requireCoaching(request, request.data, ['teacher']); if (!ctx.teacherId) return { found: false };
+  const t = await ctx.doc('teachers/' + ctx.teacherId).get(); if (!t.exists) return { found: false }; const x = t.data();
+  return { found: true, centre: String(ctx.inst.name || ''), joiningDate: x.joiningDate || '', subjects: x.subjects || [], classes: x.classes || [], notes: x.notes || '', extra: Array.isArray(x.extra) ? x.extra : [] };
 });
 
 // Switch a teacher off or back on. Teachers are records only (they do not log in), so this only hides them from assignment lists and frees a place in the limit of 10.
@@ -4223,24 +4251,38 @@ exports.coachingTeacherStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 // Batch 21o: a teacher who joined with an AZIZ ID invitation gets a row in the centre's teacher list (one per teacher, made once, id fixed by the account),
 // so they count in "9 / 10 teachers", can be assigned to classes and batches, and leave the list when their place ends.
 const linkedTeacherId = (uid) => 'TC-' + nodeCrypto.createHash('sha256').update('linked-teacher:' + uid).digest('hex').slice(0, 14).toUpperCase();
+async function syncLinkedOne(tenantId, x) {
+  // Batch 21r: one AZIZ-ID teacher at one coaching centre: their row in the teacher list and their teacher login there (memberships/{uid}_{tenant}, via 'aziz-id').
+  // Only a row or login made this way is ever changed; a login the person holds another way (an owner, say) is left alone.
+  const MSx = require('./membership'); const now = Date.now(); if (x.scope !== 'institution' || !x.uid || !TENANT_ID.test(String(tenantId || ''))) return;
+  const holds = MSx.holdsPlace(x, now); const live = MSx.isLive(x, now);
+  try {
+    await db.runTransaction(async (tx) => {
+      const inv = x.inviteId ? await tx.get(db.doc('teacherInvites/' + x.inviteId)) : null; const legacyId = inv && inv.exists ? String(inv.data().legacyTeacherId || '') : '';
+      const rowId = legacyId || linkedTeacherId(x.uid); const ref = db.doc('institutions/' + tenantId + '/teachers/' + rowId);
+      const logRef = db.doc('memberships/' + x.uid + '_' + tenantId);
+      const [r, lg, p] = await Promise.all([tx.get(ref), tx.get(logRef), tx.get(db.doc('teacherProfiles/' + x.uid))]); const pd = p.exists ? p.data() : {};
+      if (!legacyId) {
+        if (!r.exists && holds) tx.create(ref, { name: String(pd.fullName || 'Teacher').slice(0, 80), nameLower: String(pd.fullName || 'teacher').slice(0, 80).toLowerCase(), email: pd.email || '', mobile: pd.mobile || '', subjects: x.subjects || [], classes: x.classes || [], status: 'active', uid: x.uid, linkedUid: x.uid, auid: x.auid || '', source: 'aziz-id', createdAt: Timestamp.now(), createdBy: 'invite-accept' });
+        else if (r.exists && r.data().source === 'aziz-id') {
+          if (!holds && r.data().status !== 'inactive') tx.update(ref, { status: 'inactive', leftAt: Timestamp.now() });
+          if (holds && r.data().status === 'inactive' && r.data().leftAt) tx.update(ref, { status: 'active', leftAt: null });
+        }
+      } else if (r.exists && !r.data().linkedUid) tx.update(ref, { linkedUid: x.uid, auid: x.auid || r.data().auid || '' });
+      if (lg.exists && lg.data().via !== 'aziz-id') return; // an owner's or older login of the same person is never touched
+      if (live && (!lg.exists || lg.data().status !== 'active')) tx.set(logRef, { uid: x.uid, tenantId, role: 'teacher', teacherId: rowId, status: 'active', via: 'aziz-id', createdAt: lg.exists ? lg.data().createdAt || Timestamp.now() : Timestamp.now(), updatedAt: Timestamp.now() });
+      else if (!live && lg.exists && lg.data().status === 'active') tx.update(logRef, { status: 'ended', updatedAt: Timestamp.now() });
+    });
+  } catch (e) { logger.warn('linked teacher sync', { tenantId, err: String(e && e.message) }); }
+}
 async function syncLinkedTeachers(tenantId) {
-  const MSx = require('./membership'); const now = Date.now();
   const mems = await db.collection('identityMemberships').where('scopeId', '==', tenantId).limit(100).get().catch(() => ({ docs: [] }));
-  for (const m of mems.docs) { const x = m.data(); if (x.scope !== 'institution' || !x.uid) continue;
-    const ref = db.doc('institutions/' + tenantId + '/teachers/' + linkedTeacherId(x.uid)); const holds = MSx.holdsPlace(x, now);
-    try {
-      await db.runTransaction(async (tx) => {
-        const r = await tx.get(ref); const legacyLinked = x.inviteId ? await tx.get(db.doc('teacherInvites/' + x.inviteId)) : null;
-        if (legacyLinked && legacyLinked.exists && legacyLinked.data().legacyTeacherId) return; // the hand-added row was linked instead
-        if (!r.exists) { if (!holds) return; const p = await tx.get(db.doc('teacherProfiles/' + x.uid)); const pd = p.exists ? p.data() : {};
-          tx.create(ref, { name: String(pd.fullName || 'Teacher').slice(0, 80), nameLower: String(pd.fullName || 'teacher').slice(0, 80).toLowerCase(), email: pd.email || '', mobile: pd.mobile || '', subjects: x.subjects || [], classes: x.classes || [], status: 'active', uid: x.uid, linkedUid: x.uid, auid: x.auid || '', source: 'aziz-id', createdAt: Timestamp.now(), createdBy: 'invite-accept' });
-          return; }
-        if (r.data().source !== 'aziz-id') return;
-        if (!holds && r.data().status !== 'inactive') tx.update(ref, { status: 'inactive', leftAt: Timestamp.now() });
-        if (holds && r.data().status === 'inactive' && r.data().leftAt) tx.update(ref, { status: 'active', leftAt: null });
-      });
-    } catch (e) { logger.warn('linked teacher sync', { tenantId, err: String(e && e.message) }); }
-  }
+  for (const m of mems.docs) await syncLinkedOne(tenantId, m.data());
+}
+// Batch 21r: the teacher's own side: before their places are listed, every coaching centre they joined by AZIZ ID gets their login there.
+async function syncMyCoachingLogins(uid) {
+  const mems = await db.collection('identityMemberships').where('uid', '==', uid).limit(50).get().catch(() => ({ docs: [] }));
+  for (const m of mems.docs) if (m.data().scope === 'institution') await syncLinkedOne(m.data().scopeId, m.data());
 }
 // Batch 21o: the teacher's own photo (from their AZIZ teacher profile, or their tuition photo) when the centre has not uploaded one.
 async function linkedTeacherPhoto(uid) {
@@ -4261,9 +4303,12 @@ exports.coachingTeacherList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
   const assigned = {}; b.docs.forEach((d) => (d.data().teacherIds || []).forEach((id) => { (assigned[id] = assigned[id] || []).push({ id: d.id, name: d.data().name }); }));
   // A teacher who joined with an AZIZ account shows that account's AZIZ ID. Teachers added by hand have none.
   const uids = [...new Set(t.docs.map((d) => d.data().uid).filter(Boolean))]; const auidOf = {};
-  const selfPhoto = {}; // Batch 21o: a linked teacher's own photo shows when the centre has none
-  if (uids.length) (await db.getAll(...uids.map((u) => db.doc('teacherProfiles/' + u)))).forEach((p) => { if (p.exists && p.data().auid) auidOf[p.id] = p.data().auid; if (p.exists && !(p.data().visibility && p.data().visibility.photo === false)) selfPhoto[p.id] = true; });
-  return { items: t.docs.map((d) => ({ id: d.id, auid: d.data().auid || auidOf[d.data().uid] || '', name: d.data().name, email: d.data().email, mobile: d.data().mobile, subjects: d.data().subjects || [], classes: d.data().classes || [], notes: d.data().notes || '', highestQualification: d.data().highestQualification || '', qualificationSubject: d.data().qualificationSubject || '', otherQualifications: d.data().otherQualifications || '', address: d.data().address || '', deled: d.data().deled === true, bed: d.data().bed === true, med: d.data().med === true, tet: d.data().tet === true, experienceYears: d.data().experienceYears ?? null, joiningDate: d.data().joiningDate || '', hasPhoto: d.data().hasPhoto === true || (!!d.data().linkedUid && !!selfPhoto[d.data().linkedUid]), linked: !!d.data().linkedUid, photoW: d.data().photoW || 0, photoH: d.data().photoH || 0, status: d.data().status, batches: assigned[d.id] || [] })).sort((x, y) => (x.name < y.name ? -1 : 1)) };
+  const selfPhoto = {}; const mainOf = {}; // Batch 21o/21r: a linked teacher's own photo and own main profile (read only for the centre)
+  const lu = [...new Set(t.docs.map((d) => d.data().linkedUid).filter(Boolean))]; const allU = [...new Set([...uids, ...lu])];
+  if (allU.length) (await db.getAll(...allU.map((u) => db.doc('teacherProfiles/' + u)))).forEach((p) => { if (!p.exists) return; const x = p.data(); if (x.auid) auidOf[p.id] = x.auid; if (!(x.visibility && x.visibility.photo === false) && x.hasPhoto) selfPhoto[p.id] = true;
+    mainOf[p.id] = { name: x.fullName || '', email: x.email || '', mobile: x.mobile || '', highestQualification: x.highestQualification || '', experienceYears: x.experienceYears ?? null, subjectsKnown: Array.isArray(x.subjects) ? x.subjects : [], verified: x.verificationStatus === 'verified' }; });
+  const own = (d, k, v) => { const m = d.data().linkedUid ? mainOf[d.data().linkedUid] : null; return m && m[k] !== undefined && m[k] !== '' && m[k] !== null ? m[k] : v; };
+  return { items: t.docs.map((d) => ({ id: d.id, auid: d.data().auid || auidOf[d.data().uid] || auidOf[d.data().linkedUid] || '', name: own(d, 'name', d.data().name), email: own(d, 'email', d.data().email), mobile: own(d, 'mobile', d.data().mobile), subjects: d.data().subjects || [], classes: d.data().classes || [], notes: d.data().notes || '', highestQualification: own(d, 'highestQualification', d.data().highestQualification || ''), qualificationSubject: d.data().qualificationSubject || '', otherQualifications: d.data().otherQualifications || '', address: d.data().address || '', deled: d.data().deled === true, bed: d.data().bed === true, med: d.data().med === true, tet: d.data().tet === true, experienceYears: d.data().experienceYears ?? null, joiningDate: d.data().joiningDate || '', hasPhoto: d.data().hasPhoto === true || (!!d.data().linkedUid && !!selfPhoto[d.data().linkedUid]), linked: !!d.data().linkedUid, main: d.data().linkedUid ? mainOf[d.data().linkedUid] || null : null, extra: Array.isArray(d.data().extra) ? d.data().extra : [], photoW: d.data().photoW || 0, photoH: d.data().photoH || 0, status: d.data().status, batches: assigned[d.id] || [] })).sort((x, y) => (x.name < y.name ? -1 : 1)) };
 });
 
 // Called by a teacher after their email is verified. If the owner invited that email, the account becomes a teacher of that centre.
@@ -4304,7 +4349,8 @@ exports.coachingAssign = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async 
 exports.coachingTeacherPhotoSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const teacherId = text(data.teacherId, 30); if (!TEACHER_ID.test(teacherId)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
-  const tRef = ctx.doc('teachers/' + teacherId); if (!(await tRef.get()).exists) throw new HttpsError('not-found', 'Unknown teacher.');
+  const tRef = ctx.doc('teachers/' + teacherId); const tSnap = await tRef.get(); if (!tSnap.exists) throw new HttpsError('not-found', 'Unknown teacher.');
+  if (tSnap.data().linkedUid) throw new HttpsError('failed-precondition', 'This teacher joined with an AZIZ ID, so only the teacher can change their photo, from their own account.'); // Batch 21r
   if (data.remove === true) { await ctx.doc('teacherPhotos/' + teacherId).delete(); await tRef.update({ hasPhoto: false, photoW: 0, photoH: 0, updatedAt: Timestamp.now() }); return { ok: true, removed: true }; }
   // Two versions: the master (for the profile card and PDF) and a small thumbnail (for lists and small previews). A Firestore record holds under 1 MB, so the master stays under 520 KB.
   const checked = checkPhoto(data.dataUrl); if (checked.error) throw new HttpsError('invalid-argument', checked.error);

@@ -9699,6 +9699,14 @@ async function loadMyPay(request, schoolRef, user) {
     myPayStatus.textContent = pay ? (pay.docs.length ? '' : 'No salary records yet.') : 'Could not load your salary records.';
     const data = profile?.exists() ? profile.data() : {};
     for (const name of ['phone', 'address', 'emergencyName', 'emergencyPhone']) myProfileForm.elements.namedItem(name).value = data[name] ?? '';
+    // Batch 21r: what this school added about you. Shown only inside this school, never in your main teacher profile.
+    restoreCall('schoolPeople', { action: 'myNotes' }).then((r) => {
+      if (request !== schoolRequest) return; document.getElementById('my-place-notes')?.remove(); const list = (r && r.extra) || []; if (!list.length) return;
+      const box = document.createElement('div'); box.id = 'my-place-notes'; box.className = 'card'; box.style.cssText = 'margin-top:12px;padding:12px 14px';
+      const t = document.createElement('h3'); t.textContent = 'Added by this school'; const n = document.createElement('p'); n.className = 'hint'; n.textContent = 'Only you and this school see these. They are not part of your main teacher profile.'; box.append(t, n);
+      for (const x of list) { const p = document.createElement('p'); const k = document.createElement('b'); k.textContent = x.label + ': '; p.append(k, x.value); box.append(p); }
+      myPaySection.append(box);
+    }).catch(() => {});
   } catch {
     if (request === schoolRequest) myPayStatus.textContent = 'Could not load. Try again.';
   }

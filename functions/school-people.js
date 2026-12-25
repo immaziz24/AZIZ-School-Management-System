@@ -175,6 +175,9 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
       attendance: { ...st, days: att.length, percent: counted ? Math.round(((st.present + st.late) * 1000) / counted) / 10 : null, months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)) },
       leave: leave.map((l) => ({ from: l.fromDate || '', to: l.toDate || '', reason: l.reason || '', status: l.status || 'asked' })).sort((a, b) => (a.from < b.from ? 1 : -1)),
     };
+    // Batch 21r: what this school added about the person. Only this school and the person (inside this school) see it; never their main teacher profile.
+    const notes = await one(S(ctx.schoolId, 'teacherNotes/' + uid));
+    out.placeNotes = { extra: notes && Array.isArray(notes.extra) ? notes.extra : [], canEdit: ['owner', 'principal'].includes(ctx.role), ownProfile: m.via === 'aziz-id' };
     if (opens(ctx.tier, 'elite')) {
       const [pay, docs, chk] = await Promise.all([rows(C(ctx.schoolId, 'payroll').where('staffUid', '==', uid).limit(60)), rows(C(ctx.schoolId, 'staffDocuments').where('staffId', '==', uid).limit(100)),
         rows(C(ctx.schoolId, 'staffCheckins').where('staffUid', '==', uid).limit(200))]);
@@ -185,6 +188,13 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
     return out;
   }
 
+  function cleanExtra(list) {
+    if (!Array.isArray(list) || list.length > 20) return { error: 'Add up to 20 details.' }; const out = [];
+    for (const it of list) { const label = String((it && it.label) || '').trim().slice(0, 40); const value = String((it && it.value) || '').trim().slice(0, 300);
+      if (!label && !value) continue; if (!label) return { error: 'Give each detail a name, for example Room or Staff number.' };
+      out.push({ id: /^[A-Za-z0-9]{4,16}$/.test(String(it.id || '')) ? String(it.id) : require('crypto').randomBytes(5).toString('hex'), label, value }); }
+    return { value: out };
+  }
   async function handle(request) {
     const ctx = await ctxOf(request); const d = request.data || {};
     const base = { role: ctx.role, full: ctx.full, tier: ctx.tier || 'all' };
@@ -196,6 +206,16 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
     }
     if (d.action === 'student') return { ...base, profile: await student(ctx, String(d.studentId || '')) };
     if (d.action === 'staff') return { ...base, profile: await staff(ctx, String(d.uid || '')) };
+    // Batch 21r: the school adds, changes and deletes its own details about a person; the person reads what this school added about them.
+    if (d.action === 'staffNotesSave') {
+      if (!['owner', 'principal'].includes(ctx.role)) throw new HttpsError('permission-denied', 'Only the owner or the principal can add these details.');
+      const uid = String(d.uid || ''); if (!ID_RE.test(uid)) throw bad('Choose a person.'); const m = await one(S(ctx.schoolId, 'members/' + uid)); if (!m || !ROLES.includes(m.role)) throw new HttpsError('not-found', 'Unknown person.');
+      const e = cleanExtra(d.extra); if (e.error) throw bad(e.error);
+      await S(ctx.schoolId, 'teacherNotes/' + uid).set({ extra: e.value, updatedAt: Date.now(), by: request.auth.uid });
+      await db.collection('schools/' + ctx.schoolId + '/auditLog').add({ action: 'staff-notes-saved', target: uid, by: request.auth.uid, at: Date.now() }).catch(() => null);
+      return { ...base, saved: true, extra: e.value };
+    }
+    if (d.action === 'myNotes') { const n = await one(S(ctx.schoolId, 'teacherNotes/' + request.auth.uid)); return { ...base, extra: n && Array.isArray(n.extra) ? n.extra : [] }; }
     throw bad('Unknown action.');
   }
   return { handle, ctxOf, tierOf };

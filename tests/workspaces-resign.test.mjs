@@ -92,3 +92,14 @@ test('WR-11: the school app and the teacher panel also have "Switch account" bes
   const w = rd('public/workspace-switch.mjs'); assert.match(w, /dock === 'beside-account'/); assert.match(w, /c\.style\.right = /, 'the clock moves left to make room');
   const sp = rd('functions/school-people.js'); assert.match(sp, /visibility\.photo === false/); assert.match(sp, /studioPhoto/, 'a school shows the tuition photo when the teacher profile has none');
 });
+test('WR-12: a teacher who joined with an AZIZ ID owns their details; a place adds only its own details, seen only there', () => {
+  const i = rd('functions/index.js');
+  assert.match(i, /if \(old\.data\(\)\.linkedUid\) \{ const place = checkPlaceDetails\(values\)/, 'the centre cannot overwrite name, email, mobile or qualifications');
+  assert.match(i, /only the teacher can change their photo/, 'no photo upload or removal by the centre');
+  assert.match(i, /exports\.coachingMyTeacherDetails/); assert.match(i, /await syncMyCoachingLogins\(request\.auth\.uid\)/, 'the teacher gets a login at the coaching centre they joined');
+  assert.match(i, /if \(lg\.exists && lg\.data\(\)\.via !== 'aziz-id'\) return;/, 'an owner login of the same person is never touched');
+  const c = rd('public/coaching-ui.mjs'); assert.match(c, /const linkedForm = \(t\) =>/); assert.match(c, /if \(t && t\.linked\) return linkedForm\(t\);/); assert.match(c, /'＋ Add a detail'/);
+  const sp = rd('functions/school-people.js'); assert.match(sp, /d\.action === 'staffNotesSave'/); assert.match(sp, /\['owner', 'principal'\]\.includes\(ctx\.role\)/); assert.match(sp, /d\.action === 'myNotes'/); assert.match(sp, /teacherNotes\/' \+ request\.auth\.uid/, 'a person reads only their own');
+  assert.match(rd('public/people-hub.mjs'), /'Added by this school'/); assert.match(rd('public/sign-in.mjs'), /action: 'myNotes'/);
+  assert.doesNotMatch(rd('firestore.rules'), /teacherNotes/, 'the notes are server-only (no browser rule opens them)');
+});

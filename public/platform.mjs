@@ -441,7 +441,7 @@ async function loadPlan() {
     import('./activation.mjs?v=act3-6').then((m) => m.mountPlanBoard({ schoolId: SCHOOL_ID, container: pb, payInvoice: (invoiceId) => payOnline({ invoiceId }), onChanged: () => loadPlan() })).catch(() => {});
   }
   import('./activation.mjs?v=act3-6').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing, role: myRole, openPlan: () => openPlanModule() })).catch(() => {});
-  if (myRole && myRole !== 'staff') import('./people-hub.mjs?v=ph1-3').then((m) => m.mountPeopleHub({ app, schoolId: SCHOOL_ID })).catch(() => {}); // People group: Student, Teacher, Principal and staff, Parent profiles
+  if (myRole && myRole !== 'staff') import('./people-hub.mjs?v=ph1-4').then((m) => m.mountPeopleHub({ app, schoolId: SCHOOL_ID })).catch(() => {}); // People group: Student, Teacher, Principal and staff, Parent profiles
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
     const owing = (i) => (i.status === 'paid' ? 0 : Math.max(0, Math.round(Number(i.amount) || 0) - Math.round(Number(i.amountPaid) || 0)));
