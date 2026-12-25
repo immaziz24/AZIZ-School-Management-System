@@ -88,6 +88,7 @@ export function mountAccountMenu(opts) {
       item('Security', go('security')),
       typeof opts.openDevices === 'function' ? item('Devices and sessions', () => { close(); opts.openDevices(); }) : null,
       item('Notifications', go('notifications')),
+      item('AZIZ One app', go('aziz-one')),
       item('Help and support', go('help')),
       item('Sign out', async () => { close(); await forgetThisPhone(); if (typeof opts.signOut === 'function') opts.signOut(); else document.getElementById('sign-out')?.click(); }, 'acct-out'));
     document.body.append(menu); btn.setAttribute('aria-expanded', 'true');

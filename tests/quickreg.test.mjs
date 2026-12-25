@@ -33,7 +33,7 @@ test('wiring: admin page, functions, closed signup rules, no signup on the websi
   const mod = rd('public/quickreg-admin.mjs'); assert.doesNotMatch(mod, /innerHTML|reason/i); assert.match(mod, /'confirmPassword', 'Confirm password'/); assert.doesNotMatch(mod, /plan(Id|s)\b.*select/i);
   assert.match(rd('.htaccess'), /quickreg-admin\\\.mjs/);
   const app = rd('public/index.html'); assert.doesNotMatch(app, /id="signup-form"|<details id="signup"/); assert.match(app, /id="forgot-password"/);
-  assert.match(rd('public/sign-in.mjs'), /auth\/user-disabled' \? 'This login is not switched on yet/);
+  assert.match(rd('public/sign-in.mjs'), /auth\/user-disabled' \? 'This login is switched off/);
   for (const f of ['index', 'features', 'pricing', 'security', 'about', 'contact', 'register', 'privacy', 'terms', 'refund-policy', 'delivery-policy']) {
     const s = rd('public/site/' + f + '.html'); assert.doesNotMatch(s, /\/app#signup|Start free trial|Start 30-day free trial|Start your 30-day free trial/, f);
   }

@@ -7943,7 +7943,7 @@ exports.adminSecurityAlertSet = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 });
 
 // --- privacy rules begin (pure code: no database access, so the unit tests can run it on its own) ---
-const PRIVACY_KINDS = ['access', 'correction', 'deletion'];
+const PRIVACY_KINDS = ['access', 'correction', 'deletion', 'deactivation', 'grievance']; // the last two come from the Account Centre (Mark 04)
 const PRIVACY_REQUESTERS = ['guardian', 'student', 'staff', 'owner', 'other'];
 const PRIVACY_OPEN = ['received', 'verified', 'in-progress'];
 const PRIVACY_FLOW = { received: ['verified', 'rejected'], verified: ['in-progress', 'rejected'], 'in-progress': ['completed', 'rejected'], completed: [], rejected: [] };
@@ -10912,7 +10912,7 @@ function pdfReceiptItems(billTo, inv, p, nowMs) {
   T('RECEIVED BY', 330, 700, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 682, { size: 11, font: 'sansBold', color: PDF_INK }); T('azizschoolmanagementsystem.com', 330, 667, { size: 10, font: 'sans', color: PDF_GREY });
   it.push({ line: [50, 610, 545, 610], color: PDF_RULE });
   let y = 585; const row = (k, v) => { T(k, 50, y, { size: 10.5, font: 'sans', color: PDF_GREY }); R(v, 545, y, { size: 10.5, font: 'sansBold', color: PDF_INK }); y -= 22; };
-  row('Date received', on); row('For invoice', pdfClean(inv.id, 40) + (inv.period ? ' (period ' + pdfClean(inv.period, 20) + ')' : ''));
+  row('Date received', pdfDmy(on)); row('For invoice', pdfClean(inv.id, 40) + (inv.period ? ' (period ' + pdfClean(inv.period, 20) + ')' : ''));
   row('Paid by', p.method === 'gateway' ? 'Online payment through Razorpay' : pdfClean(String(p.method || 'Recorded payment'), 40));
   if (p.method === 'gateway' && p.reference) row('Razorpay payment ID', pdfClean(p.reference, 40)); else if (p.reference) row('Reference', pdfClean(p.reference, 40));
   y -= 10; it.push({ rect: [320, y - 14, 225, 38], fill: [0.1, 0.5, 0.32] }); it.push({ rect: [320, y - 14, 4, 38], fill: PDF_GOLD });
@@ -10921,6 +10921,17 @@ function pdfReceiptItems(billTo, inv, p, nowMs) {
   it.push({ line: [50, 72, 545, 72], color: PDF_GOLD, lw: 1 }); T('Thank you for choosing AZIZ School Management System.', 50, 55, { size: 9, font: 'serif', color: PDF_INK });
   T('Computer-generated receipt for a payment AZIZ verified. Generated ' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST.', 50, 41, { size: 8, font: 'sans', color: PDF_GREY });
   return it;
+}
+const pdfDmy = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? String(d).split('-').reverse().join('-') : pdfClean(d, 20));
+// [name, small line, amount] for each part of a plan bill, or null when the note does not say exactly how the amount is made up.
+function pdfLinesOf(inv) {
+  const note = String(inv.note || ''); const m = /^(?:Complimentary \(no money\): )?([^:]{2,40}): first (month|quarter|half-year|year),? (?:complimentary - plan )?Rs ?([0-9]+)/i.exec(note);
+  if (!m) return null; const plan = Number(m[3]); const set = /setup fee Rs ?([0-9]+)/i.exec(note); const setup = set ? Number(set[1]) : 0;
+  const lines = [[pdfClean(m[1], 40) + ' plan, first ' + m[2], 'Billing period ' + pdfClean(inv.period, 20), plan]];
+  if (setup) lines.push(['One-time setup fee', 'Charged once, with the first bill only', setup]);
+  const free = /complimentary|waived/i.test(note); if (free) lines.push(['Complimentary (waived by AZIZ)', 'Nothing to pay for the items above', -(plan + setup)]);
+  const total = lines.reduce((t, l) => t + l[2], 0); const amount = Number(inv.amountBeforeTax !== undefined ? inv.amountBeforeTax : inv.amount) || 0;
+  return Math.round(total) === Math.round(amount) ? lines : null;
 }
 function pdfInvoiceItems(school, inv, pay, nowMs) {
   const it = []; const T = (text, x, y, o) => it.push({ text, x, y, ...(o || {}) }); const R = (text, right, y, o) => T(text, right - pdfWidth(text, (o && o.size) || 11, o && /Bold/.test(o.font || '')), y, o);
@@ -10933,15 +10944,23 @@ function pdfInvoiceItems(school, inv, pay, nowMs) {
   const label = paid ? 'PAID' : overdue ? 'OVERDUE' : pdfClean(inv.status, 12).toUpperCase() || 'DUE'; const bw = pdfWidth(label, 9, true) + 26;
   it.push({ rect: [50, 700, bw, 22], fill: tone }); T(label, 50 + (bw - pdfWidth(label, 9, true)) / 2, 707, { size: 9, font: 'sansBold', color: PDF_WHITE, spin: 0.8 });
   T('PERIOD', 330, 710, { size: 8, font: 'sansBold', color: PDF_GREY, spin: 1 }); T(pdfClean(inv.period, 40), 330, 695, { size: 12, font: 'sansBold', color: PDF_INK });
-  T('DUE DATE', 450, 710, { size: 8, font: 'sansBold', color: PDF_GREY, spin: 1 }); T(pdfClean(inv.dueOn, 20), 450, 695, { size: 12, font: 'sansBold', color: PDF_INK });
+  T('DUE DATE', 450, 710, { size: 8, font: 'sansBold', color: PDF_GREY, spin: 1 }); T(pdfDmy(inv.dueOn), 450, 695, { size: 12, font: 'sansBold', color: PDF_INK });
   it.push({ line: [50, 676, 545, 676], color: PDF_RULE });
   T('BILLED TO', 50, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T(pdfClean(school.name, 60), 50, 634, { size: 16, font: 'serifBold', color: PDF_INK });
   let by = 617; for (const l of pdfWrap(school.address || '', 48).slice(0, 3)) { T(l, 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (school.contactEmail) { T(pdfClean(school.contactEmail, 60), 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (school.gstin) T('GSTIN: ' + pdfClean(school.gstin, 20), 50, by, { size: 10, font: 'sansBold', color: PDF_INK });
   T('ISSUED BY', 330, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 636, { size: 11, font: 'sansBold', color: PDF_INK });
   T('azizschoolmanagementsystem.com', 330, 621, { size: 10, font: 'sans', color: PDF_GREY }); if (pay.gstNumber) T('Tax number: ' + pdfClean(pay.gstNumber, 40), 330, 607, { size: 10, font: 'sans', color: PDF_GREY });
   const top = 560; it.push({ rect: [50, top - 26, 495, 26], fill: PDF_NAVY }); T('DESCRIPTION', 62, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 }); R('AMOUNT', 533, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 });
-  let y = top - 52; T(inv.kind === 'setup' ? 'Setup fee' : inv.kind === 'storage' ? 'Extra storage' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
-  T('Billing period ' + pdfClean(inv.period, 40) + (inv.note ? ' - ' + pdfClean(inv.note, 80) : ''), 62, y - 15, { size: 9, font: 'sans', color: PDF_GREY }); y -= 34; it.push({ line: [50, y + 10, 545, y + 10], color: PDF_RULE }); y -= 14;
+  let y = top - 52;
+  // Batch 18b: the lines of the bill (plan, one-time setup fee, anything waived), read from the bill's own note. They are shown only when they add up
+  // exactly to the bill's amount, so the PDF can never show a different total from the record.
+  const billLines = pdfLinesOf(inv);
+  if (billLines) {
+    for (const [name, sub, amt] of billLines) { T(name, 62, y, { size: 12, font: 'sansBold', color: amt < 0 ? [0.1, 0.5, 0.32] : PDF_INK }); R((amt < 0 ? '- ' : '') + pdfMoney(Math.abs(amt)), 533, y, { size: 12, font: 'sansBold', color: amt < 0 ? [0.1, 0.5, 0.32] : PDF_INK }); if (sub) T(sub, 62, y - 15, { size: 9, font: 'sans', color: PDF_GREY }); y -= 34; it.push({ line: [50, y + 10, 545, y + 10], color: PDF_RULE }); y -= 14; }
+  } else {
+    T(inv.kind === 'setup' ? 'Setup fee' : inv.kind === 'storage' ? 'Extra storage' : 'Subscription', 62, y, { size: 12, font: 'sansBold', color: PDF_INK }); R(pdfMoney(inv.amount), 533, y, { size: 12, font: 'sansBold', color: PDF_INK });
+    T('Billing period ' + pdfClean(inv.period, 40) + (inv.note ? ' - ' + pdfClean(inv.note, 80) : ''), 62, y - 15, { size: 9, font: 'sans', color: PDF_GREY }); y -= 34; it.push({ line: [50, y + 10, 545, y + 10], color: PDF_RULE }); y -= 14;
+  }
   const sum = (name, value, strong) => { T(name, 330, y, { size: 10.5, font: strong ? 'sansBold' : 'sans', color: strong ? PDF_INK : PDF_GREY }); R(value, 533, y, { size: 10.5, font: 'sansBold', color: PDF_INK }); y -= 20; };
   sum('Subtotal', pdfMoney(inv.amount)); sum('Received', pdfMoney(pdfReceived(inv))); if (Number(inv.refunded) > 0) sum('Refunded', pdfMoney(inv.refunded)); y -= 22;
   it.push({ rect: [320, y - 14, 225, 38], fill: paid ? [0.1, 0.5, 0.32] : PDF_NAVY }); it.push({ rect: [320, y - 14, 4, 38], fill: PDF_GOLD });
@@ -11326,6 +11345,31 @@ const accountBillingApi = require('./account-billing').makeAccountBilling({ db, 
     const buf = pdfBuild(pdfReceiptItems(bt, inv, p, Date.now()), 'Receipt ' + p.id);
     return { ok: true, fileName: 'receipt-' + String(p.id).replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', base64: buf.toString('base64') };
   } });
+// ---- AZIZ Account Centre Mark 04 (ACC102-ACC129): data controls, privacy and legal, AZIZ One (account-data.js) ----
+const accountDataApi = require('./account-data').makeAccountData({ db, Timestamp, HttpsError, getAuth, accessAudit,
+  workspacesOf: (uid) => accountCentreApi.workspaces(uid), requireRecentSignIn: (request) => requireRecentSignIn(request),
+  revokeAll: (uid) => authSessions02.everywhere({ auth: { uid } }), record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false),
+  newPrivacyId: () => privacyNewId(), privacyDueMs: (ms) => privacyDueMs(ms), legalVersions: () => ({ ...LEGAL_VERSIONS }),
+  retention: async () => {
+    const [r, b] = await Promise.all([db.doc('platformConfig/retention').get(), db.doc('platformConfig/backupPolicy').get()]); const p = rtPolicy(r.exists ? r.data() : null);
+    const keep = b.exists && Number.isInteger(b.data().keepDays) ? b.data().keepDays : 30;
+    return { published: r.exists, rows: [['Staff check-in selfies', p.selfieDays], ['Visitor logs', p.visitorDays], ['Messages', p.messageDays], ['A closed school\'s records, after closing', p.archivedSchoolDays], ['Nightly copies of a school (backups)', keep], ['Routine sign-ins in your history', 90], ['Security events in your history', 365]].map(([what, days]) => ({ what, days })),
+      keptByLaw: 'Invoices, payments and fee records are kept as long as Indian tax and accounting law needs them, even after an account is deleted.' };
+  },
+  latestBackup: async (schoolId, read) => {
+    const [files] = await getStorage().bucket().getFiles({ prefix: 'backups/' + schoolId + '/' }); const dates = files.map((f) => f.name.split('/').pop().replace('.json', '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    if (!dates.length) return null; const date = dates[dates.length - 1]; return read ? { date, ...(await readBackup(schoolId, date)) } : { date };
+  },
+  legalHoldOn: async (schoolId) => { const h = await db.doc('platformHolds/' + schoolId).get(); return h.exists && h.data().active === true; },
+  businessConfig: async () => { const b = await db.doc('platformConfig/business').get(); return b.exists ? b.data() : {}; } });
+const ACD_WRITES = ['exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
+exports.accountData = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => {
+  if (request.auth && ACD_WRITES.includes(String((request.data || {}).action || ''))) {
+    let r; try { r = await gate.takeRate('user:' + request.auth.uid, 'account-centre'); } catch { r = { ok: true }; }
+    if (!r.ok) throw new HttpsError('resource-exhausted', 'Too many requests in a short time. Try again in a few minutes.');
+  }
+  return accountDataApi.handle(request);
+});
 const ACB_WRITES = ['downgrade', 'downgradeUndo', 'renewalStop', 'renewalResume', 'profileSave', 'refundRequest', 'notifyPrefsSave', 'notifyRead', 'receipt'];
 exports.accountBilling = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
   if (request.auth && ACB_WRITES.includes(String((request.data || {}).action || ''))) {

@@ -52,7 +52,7 @@ test('wiring: one call, existing billing reused, push categories, frozen invoice
   assert.match(rd('functions/plan-pay.js'), /alreadyPaid: true/); assert.match(rd('functions/plan-pay.js'), /reused: true/); assert.match(rd('public/platform.mjs'), /r\.alreadyPaid/);
   const page = rd('public/account.mjs'); assert.doesNotMatch(page, /'Mark 0' \+/, 'no Mark labels on the page'); assert.doesNotMatch(page, /built in Mark/);
   for (const a of ["action: 'subscription'", "action: 'billing'", "action: 'receipt'", "action: 'refundRequest'", "action: 'renewalStop'", "action: 'downgradePreview'", "action: 'notifyPrefsSave'", "'planPayBegin'", "'planInvoicePdf'"]) assert.ok(page.includes(a), a);
-  const menu = rd('public/account-menu.mjs'); assert.doesNotMatch(menu, /AZIZ One app/); assert.match(menu, /action: 'pushForget'/);
+  const menu = rd('public/account-menu.mjs'); assert.match(menu, /action: 'pushForget'/);
   assert.match(rd('public/sign-in.mjs'), /localStorage\.setItem\('aziz\.pushToken', token\)/);
 });
 

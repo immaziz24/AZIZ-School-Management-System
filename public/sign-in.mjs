@@ -11581,7 +11581,7 @@ onAuthStateChanged(auth, async (user) => {
   status.hidden = false;
   form.hidden = Boolean(user);
   signOutButton.hidden = !user;
-  import('./account-menu.mjs?v=am2-3').then((m) => m.mountAccountMenu({ user, openDevices, plan: true })).catch(() => {}); // Account Centre menu: avatar, name, role; plan, settings and sign out inside
+  import('./account-menu.mjs?v=am2-4').then((m) => m.mountAccountMenu({ user, openDevices, plan: true })).catch(() => {}); // Account Centre menu: avatar, name, role; plan, settings and sign out inside
   if (user) import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); // ACC022: the person's saved preferences
   status.textContent = user ? 'Signed in as ' + user.email : 'Sign in with your AZIZ account.';
   schoolStatus.hidden = !user;
@@ -12129,7 +12129,7 @@ form.addEventListener('submit', async (event) => {
       ? 'Email/password sign-in is unavailable. Contact your administrator.'
       : error.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.'
       // A login registered by the Super Admin stays switched off until the owner confirms the email (Batch 1).
-      : error.code === 'auth/user-disabled' ? 'This login is not switched on yet. Open the email from AZIZ and click "Confirm my email", or give the 6-digit code to the AZIZ team. If you need help: support@azizschoolmanagementsystem.com or +91 9242298694.'
+      : error.code === 'auth/user-disabled' ? 'This login is switched off. If you have just registered, open the email from AZIZ and click "Confirm my email", or give the 6-digit code to the AZIZ team. If you switched your account off yourself, write to support@azizschoolmanagementsystem.com from this email to come back (or call +91 9242298694).'
       : lockedFor ? waitText(lockedFor)
       : 'Could not sign in. Check your email and password and try again.';
   } finally {

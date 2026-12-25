@@ -111,7 +111,8 @@ function cleanNotify(p) {
   const x = p && typeof p === 'object' ? p : {}; const cats = {};
   for (const [k, c] of Object.entries(CATS)) {
     const got = x.cats && typeof x.cats === 'object' && x.cats[k] && typeof x.cats[k] === 'object' ? x.cats[k] : {}; const base = NOTIFY_DEFAULT.cats[k];
-    cats[k] = { inapp: true, push: typeof got.push === 'boolean' ? got.push : base.push, email: typeof got.email === 'boolean' ? got.email : base.email };
+    // In-app messages are always kept, except AZIZ news (ACC109): saying no to marketing hides it in the app too.
+    cats[k] = { inapp: c.optIn ? got.inapp !== false : true, push: typeof got.push === 'boolean' ? got.push : base.push, email: typeof got.email === 'boolean' ? got.email : base.email };
     if (c.required) cats[k] = { inapp: true, push: cats[k].push, email: true }; // security emails always go
   }
   const q = x.quiet && typeof x.quiet === 'object' ? x.quiet : {};

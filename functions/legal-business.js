@@ -26,6 +26,7 @@ const DEFAULTS = Object.freeze({
   appName: 'AZIZ One',
   appStatus: 'coming-soon',
   appUrl: '',
+  appLaunchAt: '', // Account Centre ACC121: the one launch date and time (India time) the countdown uses; empty = no date announced
 });
 const FIELDS = Object.keys(DEFAULTS);
 const TEXT_MAX = { displayName: 80, legalName: 120, proprietor: 80, addressLine: 160, district: 60, state: 60, country: 40, businessType: 60, businessModel: 120, gateway: 40, appName: 40 };
@@ -57,6 +58,7 @@ function validate(input) {
   if (out.currency !== 'INR') errors.currency = 'Only Indian rupees are supported.';
   if (!APP_STATUS.includes(out.appStatus)) errors.appStatus = 'Choose coming soon, beta or available.';
   if (out.appUrl && !/^https:\/\/play\.google\.com\/[^\s]{5,180}$/.test(out.appUrl)) errors.appUrl = 'Use the Google Play link (https://play.google.com/...).';
+  if (out.appLaunchAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(out.appLaunchAt)) errors.appLaunchAt = 'Use a date and time like 2027-03-01T10:00, or leave it empty.';
   if (out.appStatus === 'available' && !out.appUrl) errors.appUrl = 'Add the store link before marking the app available.';
   return { ok: Object.keys(errors).length === 0, value: out, errors };
 }

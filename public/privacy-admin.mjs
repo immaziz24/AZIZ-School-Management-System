@@ -5,8 +5,8 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
-const FAMILY = { school: 'School', tuition: 'Tuition teacher', coaching: 'Coaching centre' };
-const KIND = { access: 'Access request', correction: 'Correction request', deletion: 'Deletion request' };
+const FAMILY = { school: 'School', tuition: 'Tuition teacher', coaching: 'Coaching centre', person: 'Personal AZIZ account' };
+const KIND = { access: 'Access request', correction: 'Correction request', deletion: 'Deletion request', deactivation: 'Account deactivated (by the person)', grievance: 'Privacy complaint' };
 const STATUS = { received: 'Received', verified: 'Identity verified', 'in-progress': 'In progress', completed: 'Completed', rejected: 'Rejected' };
 const NEXT = { received: [['verified', 'Mark identity verified'], ['rejected', 'Reject']], verified: [['in-progress', 'Start the work'], ['rejected', 'Reject']], 'in-progress': [['completed', 'Mark completed'], ['rejected', 'Reject']], completed: [], rejected: [] };
 const CONSENT = { current: 'Current', outdated: 'Out of date', pending: 'Not accepted yet', 'not-required': 'Not required' };

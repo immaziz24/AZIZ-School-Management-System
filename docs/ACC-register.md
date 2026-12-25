@@ -107,34 +107,34 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC099 | 03 | 09 | Security notifications | Built and tested, waiting for your live check | Security alerts cannot be switched off and ignore quiet hours; new-device emails always sent (unit) |
 | ACC100 | 03 | 09 | Product announcements | Built and tested, waiting for your live check | AZIZ news is off unless the person turns it on; hidden from the inbox when off (unit, emulator) |
 | ACC101 | 03 | 09 | Notification frequency preferences | Built and tested, waiting for your live check | Per-category phone/email choices and personal quiet hours, saved with a version so an old copy cannot overwrite; existing message IDs stop repeats (unit, emulator) |
-| ACC102 | 04 | 10 | Export personal information | Not started |  |
-| ACC103 | 04 | 10 | Download account activity | Not started |  |
-| ACC104 | 04 | 10 | Data correction request | Not started |  |
-| ACC105 | 04 | 10 | Account deletion request | Not started |  |
-| ACC106 | 04 | 10 | Account deactivation request | Not started |  |
-| ACC107 | 04 | 10 | Deletion request tracking | Not started |  |
-| ACC108 | 04 | 10 | Consent management | Not started |  |
-| ACC109 | 04 | 10 | Marketing opt-out | Not started |  |
-| ACC110 | 04 | 10 | Data retention information | Not started |  |
-| ACC111 | 04 | 10 | Authorized institutional data export | Not started |  |
-| ACC112 | 04 | 11 | Privacy Policy | Existing, to verify in its Mark | Published policy pages exist (Mark 04) |
-| ACC113 | 04 | 11 | Terms & Conditions | Existing, to verify in its Mark | Published (Mark 04) |
-| ACC114 | 04 | 11 | Refund & Cancellation Policy | Existing, to verify in its Mark | Published (Mark 04) |
-| ACC115 | 04 | 11 | Digital Service Delivery Policy | Existing, to verify in its Mark | Published (Mark 04) |
-| ACC116 | 04 | 11 | Accepted policy versions | Existing, to verify in its Mark | Policy acceptance exists (Mark 04) |
-| ACC117 | 04 | 11 | Policy change notifications | Not started |  |
-| ACC118 | 04 | 11 | Privacy grievance request | Not started |  |
-| ACC119 | 04 | 11 | Cookie and tracking preferences | Not started |  |
-| ACC120 | 04 | 12 | AZIZ One launch announcement | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC121 | 04 | 12 | Synchronized launch countdown | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC122 | 04 | 12 | Role-specific app preview | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC123 | 04 | 12 | Early access registration | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC124 | 04 | 12 | Connected mobile devices | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC125 | 04 | 12 | Mobile MPIN management | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC126 | 04 | 12 | Biometric authentication guidance | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC127 | 04 | 12 | Website and app preference synchronization | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC128 | 04 | 12 | App version information | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
-| ACC129 | 04 | 12 | Official app download link after release | Not started | Mark 04; the AZIZ One Android app code is not in this repository, so only the website side can be built here |
+| ACC102 | 04 | 10 | Export personal information | Built and tested, waiting for your live check | One file of everything AZIZ keeps about the person's own account, after a fresh sign-in; made on request and sent straight back, nothing stored, so no link can leak; recorded (emulator) |
+| ACC103 | 04 | 10 | Download account activity | Built and tested, waiting for your live check | Own sign-in and security events as a CSV; networks already shortened; spreadsheet-formula safe (emulator) |
+| ACC104 | 04 | 10 | Data correction request | Built and tested, waiting for your live check | Own fields edited directly in Personal profile; school-kept details go as a correction request to the existing privacy list for that school (emulator) |
+| ACC105 | 04 | 10 | Account deletion request | Built and tested, waiting for your live check | Fresh sign-in, impact preview (what goes, what stays), tick; refused for the only school owner, a centre owner, a Super Admin and a student; goes to the existing privacy list, which closes a deletion only after kept records are checked (emulator) |
+| ACC106 | 04 | 10 | Account deactivation request | Built and tested, waiting for your live check | Switches personal sign-in off and signs out every device at once; nothing deleted; same blockers; coming back through support with a check (emulator) |
+| ACC107 | 04 | 10 | Deletion request tracking | Built and tested, waiting for your live check | Own requests with status, answer-by date (30 days), late flag, notes; withdraw while not started (emulator) |
+| ACC108 | 04 | 10 | Consent management | Built and tested, waiting for your live check | AZIZ news and early access kept apart from contract acceptances, off by default, with wording version and history (unit, emulator) |
+| ACC109 | 04 | 10 | Marketing opt-out | Built and tested, waiting for your live check | Saying no to AZIZ news switches it off in the app, on the phone and by email at once; there is no queued marketing to cancel today (emulator) |
+| ACC110 | 04 | 10 | Data retention information | Built and tested, waiting for your live check | AZIZ's retention periods (Super Admin setting or standard), what the law keeps, and the contact |
+| ACC111 | 04 | 10 | Authorized institutional data export | Built and tested, waiting for your live check | School owner only, reason required, chosen areas only, from last night's copy, legal hold respected, sent straight back and recorded; very large exports go through support (emulator) |
+| ACC112 | 04 | 11 | Privacy Policy | Built and tested, waiting for your live check | Link to the published Privacy Policy with its version and date; English only, said plainly |
+| ACC113 | 04 | 11 | Terms & Conditions | Built and tested, waiting for your live check | Link to the published Terms with version and date |
+| ACC114 | 04 | 11 | Refund & Cancellation Policy | Built and tested, waiting for your live check | Link to the published Refund and Cancellation Policy; says that parents' fees follow the school's own rules |
+| ACC115 | 04 | 11 | Digital Service Delivery Policy | Built and tested, waiting for your live check | Link to the published Digital Service Delivery Policy and support |
+| ACC116 | 04 | 11 | Accepted policy versions | Built and tested, waiting for your live check | Only acceptances AZIZ recorded (school owner agreement, tuition/coaching registration), with version and date; none made up for anyone else (emulator) |
+| ACC117 | 04 | 11 | Policy change notifications | Built and tested, waiting for your live check | An older accepted version is flagged and the owner is sent to the existing accept step in the school app (emulator) |
+| ACC118 | 04 | 11 | Privacy grievance request | Built and tested, waiting for your live check | Privacy complaint into the existing restricted privacy list; a student needs a parent or guardian to know (emulator) |
+| ACC119 | 04 | 11 | Cookie and tracking preferences | Built and tested, waiting for your live check | AZIZ uses no advertising, analytics or tracking cookies (checked in the pages); only essential storage, listed; any future optional tracking stays off until agreed (unit) |
+| ACC120 | 04 | 12 | AZIZ One launch announcement | Partial | Website: name, status and a line for the person's role from the published business settings. The app itself is not in this repository |
+| ACC121 | 04 | 12 | Synchronized launch countdown | Built and tested, waiting for your live check | One launch date set by the Super Admin (new setting, India time); the page counts down on its own clock and never asks the server every second (emulator) |
+| ACC122 | 04 | 12 | Role-specific app preview | Partial | No approved app preview exists yet; the page says so instead of inventing one |
+| ACC123 | 04 | 12 | Early access registration | Built and tested, waiting for your live check | Early access is one choice kept with the account (no separate list, nothing about children) (emulator) |
+| ACC124 | 04 | 12 | Connected mobile devices | Partial | Shows AZIZ One phones from the devices list; none can appear until the app signs in |
+| ACC125 | 04 | 12 | Mobile MPIN management | Built and tested, waiting for your live check | Guidance only: the app PIN is set and reset on the phone after signing in again; never sent to or stored by the website |
+| ACC126 | 04 | 12 | Biometric authentication guidance | Built and tested, waiting for your live check | Guidance only: Android checks fingerprint and face; AZIZ never gets the picture |
+| ACC127 | 04 | 12 | Website and app preference synchronization | Partial | Website keeps theme, language, formats and notification choices on the server with a version; the app side is not in this repository |
+| ACC128 | 04 | 12 | App version information | Partial | Shows the version a phone reports; nothing to show until the app reports one |
+| ACC129 | 04 | 12 | Official app download link after release | Built and tested, waiting for your live check | Google Play link only when the Super Admin marks the app Available with a checked play.google.com link; a finished countdown alone shows nothing (emulator) |
 | ACC130 | 05 | 13 | Help centre | Not started |  |
 | ACC131 | 05 | 13 | Create support ticket | Existing, to verify in its Mark | Support tickets exist (Mark 05) |
 | ACC132 | 05 | 13 | My support tickets | Existing, to verify in its Mark | Support tickets exist (Mark 05) |
@@ -157,14 +157,14 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC149 | 05 | 15 | Global account configuration | Not started |  |
 | ACC150 | 05 | 15 | Administrative audit history | Existing, to verify in its Mark | Super Admin audit log exists (Mark 05) |
 
-## Totals (after batch 18: Marks 01, 02 and 03)
+## Totals (after batch 19: Marks 01 to 04)
 
-- Built and tested, waiting for your live check: 82
-- Not started: 39
-- Partial: 15
-- Existing, to verify in its Mark: 10
+- Built and tested, waiting for your live check: 105
+- Partial: 20
+- Not started: 16
+- Existing, to verify in its Mark: 5
 - Blocked: 4
 
 Verified so far: 0 of 150, until your live checks.
 
-Batch 16 (Mark 01): account-centre.js and the account page. Batch 17 (Mark 02): account-security.js, sign-in code step. Batch 18 (Mark 03): functions/account-billing.js (accountBilling), receipt PDF and frozen invoice details in index.js, phone notification choices in the push sender, no double orders in plan-pay.js; Subscription, Billing history and Notifications on the account page; sections not built yet are hidden. Tests: tests/account-billing.test.mjs (6 + emulator 1).
+Batch 16: Mark 01. Batch 17: Mark 02. Batch 18: Mark 03. Batch 19: Mark 04 (functions/account-data.js, accountData) plus fixes: Phone and Email labels on one line, itemised plan invoice (plan, setup fee, waiver) shown only when the lines add up to the bill, dates as day-month-year on invoices and receipts. Tests: tests/account-data.test.mjs (4 + emulator 1).
