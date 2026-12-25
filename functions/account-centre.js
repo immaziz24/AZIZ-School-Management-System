@@ -1,4 +1,5 @@
 'use strict';
+const MS = require('./membership');
 // AZIZ Account Centre, Mark 01 (ACC001-ACC032): one personal account for every role (school owner, principal, teacher, student,
 // parent, tuition teacher, coaching centre). Personal identity and preferences belong to the sign-in account (UID); nothing here
 // changes a school, a centre, a membership or another person's record.
@@ -126,6 +127,8 @@ function makeAccountCentre({ db, getAuth, bucket, HttpsError, Timestamp, gate })
         if (g.ref.parent.id === 'familyAccess' && x.active !== false && !out.some((o) => o.key === 'school:' + sid)) out.push({ key: 'school:' + sid, kind: 'family', id: sid, name: names.get(sid) || sid, relation: x.relation === 'student' ? 'student' : 'parent', roleName: x.relation === 'student' ? 'Student' : 'Parent', url: '/app?school=' + encodeURIComponent(sid) }); }
     }
     for (const d of idm.docs) { const x = d.data(); if (x.scope === 'school' && SCHOOL_RE.test(String(x.scopeId || '')) && !out.some((o) => o.key === 'school:' + x.scopeId) && ['active', 'accepted'].includes(String(x.status || 'active'))) out.push({ key: 'school:' + x.scopeId, kind: 'school', id: x.scopeId, name: String(x.scopeName || x.scopeId).slice(0, 120), role: 'teacher', roleName: 'Teacher', url: '/app?school=' + encodeURIComponent(x.scopeId) }); }
+    // Batch 21l: a coaching centre you joined as a teacher (AZIZ ID invitation) is a workspace too, so it shows in Workspaces with Resign.
+    for (const d of idm.docs) { const x = d.data(); if (x.scope === 'institution' && TENANT_RE.test(String(x.scopeId || '')) && !out.some((o) => o.key === 'coaching:' + x.scopeId) && MS.holdsPlace(x, Date.now())) out.push({ key: 'coaching:' + x.scopeId, kind: 'coaching', id: x.scopeId, name: String(x.scopeName || 'Coaching centre').slice(0, 120), role: x.role || 'teacher', roleName: 'Teacher', via: 'aziz-id', url: '/coaching' }); }
     if (admin) out.push({ key: 'admin', kind: 'admin', id: 'admin', name: 'AZIZ Super Admin', role: 'superadmin', roleName: 'Super Admin', url: '/admin' });
     return out.slice(0, 40);
   }

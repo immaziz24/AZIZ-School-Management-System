@@ -8,7 +8,7 @@ import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBefo
 import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-2';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-2';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-6';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-7';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
@@ -387,9 +387,13 @@ function devicesBody(s) {
 async function workspacesView() {
   const w = await sec({ action: 'workspaces' }); const m = msg(); const out = [el('p', { class: 'lead' }, 'Every school, centre and tuition you belong to, read from AZIZ records. Opening one loads it fresh, so nothing from another place is carried over.')];
   const KIND = { school: 'School', family: 'School (student or parent)', tuition: 'Tuition', coaching: 'Coaching centre', admin: 'AZIZ Super Admin' };
+  // Batch 21l: how many teaching places are used (1 school and up to 3 coaching centres at a time).
+  if (w.places) { const u = w.places.usage, l = w.places.limits; const full = u.schoolTeaching >= l.schoolTeaching || u.coaching >= l.coaching;
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'Your teaching places'), el('p', {}, 'School: ' + u.schoolTeaching + ' of ' + l.schoolTeaching + '  ·  Coaching centres: ' + u.coaching + ' of ' + l.coaching),
+      el('p', { class: 'hint' }, full ? 'A place is full. To join another school or coaching centre, press Resign on one below. When they accept and your last day has passed, the place is free.' : 'You can teach at 1 school and up to 3 coaching centres at the same time. To leave one, press Resign on it below.'))); }
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Your workspaces · ' + w.workspaces.length), w.workspaces.length ? el('div', { class: 'list' }, ...w.workspaces.map((x) => el('div', { class: 'li' },
     el('div', {}, el('b', {}, x.name), el('div', { class: 'hint', style: 'margin:0' }, KIND[x.kind] || x.kind), el('div', { class: 'row', style: 'margin-top:4px' }, ...x.roles.map((r) => el('span', { class: 'chip ok' }, r)))),
-    el('div', { class: 'row' }, el('a', { href: x.url, class: 'chip' }, 'Open'), x.canLeave ? el('button', { type: 'button', class: 'ruby', onclick: () => leaveFlow(x, m) }, 'Leave') : null)))) : el('p', { class: 'hint' }, 'You are not part of any workspace yet.'),
+    el('div', { class: 'row' }, el('a', { href: x.url, class: 'chip' }, 'Open'), x.canLeave ? el('button', { type: 'button', class: 'ruby', onclick: () => leaveFlow(x, m) }, 'Leave') : null, ...resignBits(x, m))))) : el('p', { class: 'hint' }, 'You are not part of any workspace yet.'),
     el('p', { class: 'hint' }, 'Your role in each place is set by that place and checked by the server on every action. Where you hold more than one role, the place shows all of them; you work with the permissions they give.'), m));
   // ACC062-ACC064
   const pm = msg();
@@ -408,6 +412,24 @@ async function acceptTeacher(i, m) {
   box.append(el('h3', {}, 'Invitation from ' + (d.scopeName || i.place)), el('p', {}, 'Role: ' + d.role + ' · ' + (d.employmentType || '')), d.subjects && d.subjects.length ? el('p', {}, 'Subjects: ' + d.subjects.join(', ')) : null, d.terms ? el('p', { style: 'white-space:pre-wrap' }, d.terms) : null,
     el('label', { for: 'acc-terms', style: 'display:flex;gap:8px;align-items:center;color:var(--ink)' }, tick, 'I have read these terms and I accept them'),
     el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: async () => { if (!tick.checked) { tick.focus(); return; } try { const r = await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'accept', confirmed: true }); close(); ok(m, r.status === 'expired' ? 'This invitation had expired.' : 'Accepted. The place now shows in your workspaces.'); setTimeout(render, 900); } catch (e) { close(); fail(m, say(e)); } } }, 'Accept'), el('button', { type: 'button', onclick: close }, 'Close')));
+  document.body.append(box); box.showModal();
+}
+// Batch 21l: a teaching place is left by resigning. The school or centre accepts it; you work until your last day, then the place is free.
+function resignBits(x, m) {
+  const t = x.teach; if (!t) return [];
+  if (t.state === 'notice') return [el('span', { class: 'chip' }, 'Leaving on ' + formatDate(t.noticeEndsMs - 1))];
+  if (t.pending) return [el('span', { class: 'hint', style: 'margin:0' }, 'Resignation sent · last day ' + t.pending.lastDay + ' · waiting for their answer'),
+    el('button', { type: 'button', onclick: async () => { try { await plain('teacherSeparationWithdraw')({ id: t.pending.id }); ok(m, 'Resignation withdrawn.'); setTimeout(render, 700); } catch (e) { fail(m, say(e)); } } }, 'Withdraw resignation')];
+  if (t.state !== 'active') return [];
+  return [el('button', { type: 'button', class: 'ruby', onclick: () => resignFlow(x, m) }, 'Resign')];
+}
+function resignFlow(x, m) {
+  const day = el('input', { type: 'date', id: 'rs-day' }); const note = el('textarea', { rows: '3', maxlength: '500', id: 'rs-note', placeholder: 'For example: moving to another town' });
+  const box = el('dialog', { style: 'max-width:540px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' }); const dm = msg();
+  const close = () => { box.close(); box.remove(); };
+  box.append(el('h3', {}, 'Resign from ' + x.name + '?'), el('p', {}, 'Your resignation goes to ' + x.name + '. When they accept it, you keep working until your last day. After that the place is free and you can join another school or coaching centre. Everything you did there stays with them.'),
+    el('label', { for: 'rs-day' }, 'Last working day (within 90 days; leave empty for 30 days from today)'), day, el('label', { for: 'rs-note', style: 'margin-top:8px;display:block' }, 'Reason (optional)'), note,
+    el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'ruby', onclick: async () => { try { await plain('teacherSeparationRequest')({ scopeId: x.teach.scopeId, lastDay: day.value || undefined, note: note.value }); close(); ok(m, 'Resignation sent to ' + x.name + '. You will see their answer here.'); setTimeout(render, 900); } catch (e) { fail(dm, say(e)); } } }, 'Send resignation'), el('button', { type: 'button', onclick: close }, 'Cancel')), dm);
   document.body.append(box); box.showModal();
 }
 // ACC065
@@ -603,7 +625,13 @@ function refundForm(i, box, m) {
 
 // ---------- Notifications (ACC092-ACC101) ----------
 async function notificationsView() {
-  const n = await bill({ action: 'notifications' }); const out = [el('p', { class: 'lead' }, 'Messages for you, and how you want to hear about things.')];
+  const [n, w] = await Promise.all([bill({ action: 'notifications' }), sec({ action: 'workspaces' }).catch(() => null)]); const out = [el('p', { class: 'lead' }, 'Messages for you, and how you want to hear about things.')];
+  // Batch 21l: invitations from schools and coaching centres show here too.
+  const inv = ((w && w.pending) || []).filter((i) => !i.expired); const vm = msg();
+  out.push(el('div', { class: 'card', style: inv.length ? 'box-shadow:inset 3px 0 0 var(--gold)' : '' }, el('h3', {}, 'Invitations · ' + inv.length), inv.length ? el('div', { class: 'list' }, ...inv.map((i) => el('div', { class: 'li' },
+    el('div', {}, el('b', {}, i.place + ' invited you'), el('div', { class: 'hint', style: 'margin:0' }, 'Role: ' + i.role + (i.expiresAtMs ? ' · reply by ' + formatDate(i.expiresAtMs) : ''))),
+    el('div', { class: 'row' }, i.kind === 'school' ? el('a', { href: i.url, class: 'chip ok' }, 'Open to accept') : el('button', { type: 'button', class: 'gold', onclick: () => acceptTeacher(i, vm) }, 'View and accept'),
+      el('button', { type: 'button', onclick: async () => { if (!confirm('Decline the invitation from ' + i.place + '?')) return; try { if (i.kind === 'school') await sec({ action: 'declineSchoolInvite', inviteId: i.id }); else await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'decline' }); ok(vm, 'Declined.'); setTimeout(render, 700); } catch (e) { fail(vm, say(e)); } } }, 'Decline'))))) : el('p', { class: 'hint' }, 'No invitations right now. When a school or coaching centre invites you to teach, it shows here and in Workspaces.'), vm));
   // ACC092
   const im = msg();
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Messages from AZIZ · ' + n.unread + ' unread'), n.items.length ? el('div', { class: 'list' }, ...n.items.map((x) => el('div', { class: 'li', style: 'display:block' + (x.read ? '' : ';box-shadow:inset 3px 0 0 var(--gold)') },

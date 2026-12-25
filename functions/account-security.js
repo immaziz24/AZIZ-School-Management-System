@@ -7,6 +7,7 @@
 // Records (Functions only): accountRecovery/{uid} (hashed recovery-email code), accountSecurity/{uid} (last seen security snapshot,
 // alert throttle), accountEvents (workspace leave / decline lines).
 const crypto = require('crypto');
+const MS = require('./membership');
 
 const CODE_MINUTES = 10; const MAX_WRONG = 5; const ALERT_GAP_MS = 6 * 3600000;
 const hashCode = (uid, email, code) => crypto.createHash('sha256').update(uid + '|' + email + '|' + code).digest('hex');
@@ -152,7 +153,15 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
       ...tInv.filter((i) => i.status !== 'pending').map((i) => ({ at: i.decidedAtMs || i.createdAtMs || 0, what: 'Invitation from ' + (i.scopeName || i.scopeId) + ': ' + i.status })),
       ...evs.filter((e) => /^(workspace|invite)/.test(e.kind || '')).map((e) => ({ at: e.at && e.at.toMillis ? e.at.toMillis() : 0, what: (e.kind === 'workspace-left' ? 'Left ' : 'Declined the invitation from ') + (e.name || e.key || '') })),
     ].sort((a, b) => b.at - a.at).slice(0, 40);
-    return { workspaces: ws.map((w) => ({ key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: leaveRule(w, 1).ok })), pending, history };
+    // Batch 21l: a teaching place (joined with an AZIZ ID invitation) is left by resigning, so the place answers it. Its open resignation is shown on it.
+    const seps = await rows(db.collection('teacherSeparations').where('uid', '==', uid).limit(50));
+    const live = idm.filter((m) => MS.holdsPlace(m, now));
+    const teachOf = (w) => { if (w.role === 'owner' || w.kind === 'family' || w.kind === 'admin') return null; const m = live.find((x) => (x.scope === 'school' ? 'school:' : 'coaching:') + x.scopeId === w.key); if (!m) return null;
+      const p = seps.find((x) => x.scopeId === m.scopeId && x.status === 'requested'); return { scopeId: m.scopeId, state: MS.stateOf(m, now), noticeEndsMs: m.noticeEndsMs || 0, pending: p ? { id: p.id, lastDay: p.lastDay || '' } : null }; };
+    const usage = { schoolTeaching: 0, coaching: 0 }; for (const m of live) { const c = MS.category(m); if (c && c in usage) usage[c] += 1; }
+    let limits = { schoolTeaching: MS.DEFAULT_LIMITS.schoolTeaching, coaching: MS.DEFAULT_LIMITS.coaching };
+    try { const e = await MS.makeLimits({ db, clock }).effective(uid); limits = { schoolTeaching: e.limits.schoolTeaching, coaching: e.limits.coaching }; } catch { /* defaults */ }
+    return { workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
   }
   async function leave(request) {
     const uid = need(request); requireRecentSignIn(request); await limit(uid, 'account-centre');

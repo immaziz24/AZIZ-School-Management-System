@@ -74,7 +74,29 @@ function install() {
   const row = (label, fn, href) => { const e = document.createElement(href ? 'a' : 'button'); if (href) e.href = href; else e.type = 'button'; e.textContent = label; e.setAttribute('role', 'menuitem'); e.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:0;color:#fff;padding:9px 10px;border-radius:6px;font:inherit;cursor:pointer;text-decoration:none'; e.addEventListener('mouseenter', () => { e.style.background = '#16335c'; }); e.addEventListener('mouseleave', () => { e.style.background = 'none'; }); if (fn) e.addEventListener('click', fn); return e; };
   const note = (t) => { const e = document.createElement('div'); e.textContent = t; e.style.cssText = 'padding:6px 10px;color:#c9d3e3;font-size:12px'; return e; };
   let loaded = false;
+  // Batch 21l: on the tuition and coaching dashboards this button is "Switch": every school, coaching centre and tuition this login belongs to, to move between them.
+  // Account details stay in the Account menu (My account and settings), so they are not shown twice.
+  const SWITCH = /^\/(tuition|coaching)\/?$/.test(location.pathname);
+  if (SWITCH) { btn.textContent = '⇄ Switch'; btn.setAttribute('aria-label', 'Switch workspace'); btn.title = 'Switch to your school, coaching centre or tuition'; }
+  const KIND = { school: 'School', family: 'School', tuition: 'Tuition', coaching: 'Coaching centre', admin: 'AZIZ' };
+  async function fillSwitch() {
+    menu.replaceChildren(note('Loading your workspaces...'));
+    try {
+      const { app, auth } = await loadAuth(); if (auth.authStateReady) await auth.authStateReady(); if (!auth.currentUser) throw new Error('not signed in');
+      const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+      const w = (await httpsCallable(getFunctions(app, 'asia-south1'), 'accountSecurity')({ action: 'workspaces' })).data || {};
+      const here = (x) => x.key === location.pathname.replace(/\W/g, '') + ':' + sigNow();
+      menu.style.minWidth = '300px'; menu.style.maxHeight = '75vh'; menu.style.overflowY = 'auto'; menu.dataset.sig = sigNow();
+      const kids = [note('Switch to')];
+      for (const x of w.workspaces || []) { const r = row(x.name + ' · ' + (KIND[x.kind] || x.kind) + ' · ' + (x.roleName || '') + (here(x) ? '  (here)' : ''), null, here(x) ? null : x.url); if (here(x)) { r.disabled = true; r.style.opacity = '.6'; r.style.cursor = 'default'; } kids.push(r); }
+      if (!(w.workspaces || []).length) kids.push(note('No other workspaces yet.'));
+      const inv = (w.pending || []).filter((i) => !i.expired).length;
+      kids.push(row(inv ? 'Invitations waiting · ' + inv : 'Join or resign a school or coaching centre', null, '/account#workspaces'));
+      menu.replaceChildren(...kids); loaded = true;
+    } catch { menu.replaceChildren(note('Could not load. Check the internet.'), row('Close', () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })); loaded = false; }
+  }
   async function fill() {
+    if (SWITCH) return fillSwitch();
     menu.replaceChildren(note('Loading your workspaces...'));
     try {
       const { app, auth } = await loadAuth(); const user = auth.currentUser; if (!user) throw new Error('not signed in');
