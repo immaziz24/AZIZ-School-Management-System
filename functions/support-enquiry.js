@@ -230,13 +230,13 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
       return actions.get(me, d);
     },
     async note(me, d) {
-      const e = await load(me, d.ref); const body = text(d.text, 2000); if (body.length < 2) throw new HttpsError('invalid-argument', 'Write the note.');
+      const e = await load(me, d.ref); const body = text(d.text, 2000); if (body.length < 1) throw new HttpsError('invalid-argument', 'Write the note.');
       await enq(e.ref).update({ updatedAtMs: nowMs() }); await event(e.ref, { type: 'note', internal: true, text: body, by: me.email });
       return actions.get(me, d);
     },
     // A reply the customer sees: emailed to them and kept in the timeline. Never asks for passwords or PINs.
     async reply(me, d) {
-      const e = await load(me, d.ref); const body = text(d.text, 4000); if (body.length < 5) throw new HttpsError('invalid-argument', 'Write the reply.');
+      const e = await load(me, d.ref); const body = text(d.text, 4000); if (body.length < 1) throw new HttpsError('invalid-argument', 'Write the reply.');
       if (/\b(otp|cvv|upi pin|password|card pin)\b/i.test(body) && /\b(send|share|tell|give)\b/i.test(body)) throw new HttpsError('invalid-argument', 'A reply must never ask for an OTP, CVV, UPI PIN, card PIN or password.');
       const then = ['waiting', 'resolved'].includes(d.then) ? d.then : 'waiting'; const t = nowMs();
       if (e.status === 'closed') throw new HttpsError('failed-precondition', 'Reopen the enquiry before replying.');
@@ -274,7 +274,8 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     if (!EMAIL.test(email)) throw new HttpsError('failed-precondition', 'Your account has no email address to reply to.');
     const category = ACCOUNT_CATS.includes(d.category) ? d.category : ''; if (!category) throw new HttpsError('invalid-argument', 'Choose what it is about.');
     const subject = line(d.subject, 120); const message = text(d.message, 3000);
-    if (subject.length < 3) throw new HttpsError('invalid-argument', 'Write a short subject.'); if (message.length < 20) throw new HttpsError('invalid-argument', 'Tell us a little more (at least 20 characters).');
+    // Signed-in people are not spam: any non-empty subject and message is fine (the public website form keeps its own spam checks).
+    if (subject.length < 1) throw new HttpsError('invalid-argument', 'Write a subject.'); if (message.length < 1) throw new HttpsError('invalid-argument', 'Write your message.');
     if (holdsSecret(subject) || holdsSecret(message) || holdsSecret(d.reference)) throw new HttpsError('invalid-argument', 'Please remove the card number, PIN, OTP or password from your message. AZIZ never needs them.');
     // ACC135: only short references a person can safely share (bill number, Razorpay payment or order id).
     let reference = '';
@@ -327,7 +328,7 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
     const d = request.data || {}; const ref = String(d.ref || ''); if (!/^AZ-[0-9]{6}-[A-Z0-9]{5}$/.test(ref)) throw new HttpsError('invalid-argument', 'Unknown reference.');
     const s = await enq(ref).get(); if (!s.exists || s.data().uid !== request.auth.uid) throw new HttpsError('not-found', 'Unknown reference.');
-    const body = text(d.text, 3000); if (body.length < 2) throw new HttpsError('invalid-argument', 'Write your message.'); if (holdsSecret(body)) throw new HttpsError('invalid-argument', 'Please remove the card number, PIN, OTP or password. AZIZ never needs them.');
+    const body = text(d.text, 3000); if (body.length < 1) throw new HttpsError('invalid-argument', 'Write your message.'); if (holdsSecret(body)) throw new HttpsError('invalid-argument', 'Please remove the card number, PIN, OTP or password. AZIZ never needs them.');
     const e = s.data(); if (e.status === 'closed') throw new HttpsError('failed-precondition', 'This request is closed. Start a new one and mention ' + ref + '.');
     await event(ref, { type: 'customer', internal: false, text: body, by: 'customer' });
     await enq(ref).update({ status: ['resolved', 'waiting'].includes(e.status) ? 'open' : e.status, updatedAtMs: nowMs() });
