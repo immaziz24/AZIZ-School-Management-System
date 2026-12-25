@@ -120,3 +120,12 @@ test('SU-09 "Set up your school": button above the search, moved modules, no Set
   assert.match(rd('public/sign-in.mjs'), /school-setup\.mjs\?v=su-1/);
   const r = rd('public/receipt.mjs'); assert.match(r, /kit\.names \|\| \{ get: 'tuitionReceiptSettingsGet'/);
 });
+
+test('SU-10 Online Payments is locked for tuition and coaching; manual payments stay in Fees & Finance', () => {
+  const inst = rd('public/institution.mjs');
+  assert.match(inst, /const LOCKED = new Set\(\['Online Payments'\]\)/);
+  const at = inst.indexOf('} else if (LOCKED.has(args.section)) {'); assert.ok(at > 0);
+  assert.ok(at < inst.indexOf("import('./fee-online.mjs"), 'the lock is checked before the online screen opens');
+  assert.match(inst, /Record cash, UPI, bank transfer and cheque payments in Fees & Finance/);
+  assert.match(rd('public/fees-ui.mjs'), /tuitionPaymentRecord/, 'recording a manual payment is unchanged');
+});

@@ -152,7 +152,10 @@ function render(mode) {
   try { const seg = decodeURIComponent(location.hash.slice(1).split('/')[0]); if (seg !== current) history.replaceState(null, '', '#' + encodeURIComponent(current)); } catch { /* keep the address */ }
   const obs = inst.type === 'tuition' && !isTeacher; obsidianOn(obs);
   const layout = h('div', { class: 'layout' });
-  const label = (n) => (n === 'Fees' && (inst.type === 'coaching' || inst.type === 'tuition') && !isTeacher ? 'Fees & Finance' : n);
+  // Batch 21c: Online Payments is locked for tuition teachers and coaching centres for now. Manual payments (cash, UPI, bank,
+  // cheque) stay in Fees & Finance → Payments.
+  const LOCKED = new Set(['Online Payments']);
+  const label = (n) => (n === 'Fees' && (inst.type === 'coaching' || inst.type === 'tuition') && !isTeacher ? 'Fees & Finance' : LOCKED.has(n) ? n + ' 🔒' : n);
   const side = h('nav', { class: 'side', id: 'side-nav', 'aria-label': 'Sections' }, nav.map((n) => h('button', { type: 'button', ...(n === current ? { 'aria-current': 'page' } : {}), onclick: () => { current = n; render(); } }, obs ? [icon(NAV_ICONS[n] || 'dashboard', 18), h('span', {}, label(n))] : label(n))));
   const body = h('main', {});
   const title = h('h1', {}, current === 'Dashboard' ? inst.name : label(current));
@@ -179,6 +182,12 @@ function render(mode) {
     handled = true; import('./sessions-ui.mjs?v=ss-2').then((m) => m.mountSessions(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Sessions could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Promotion' && !isTeacher) {
     handled = true; import('./promotion-ui.mjs?v=pm-2').then((m) => m.mountPromotion(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Promotion could not open: ' + (e && e.message ? e.message : 'try again.'))));
+  } else if (LOCKED.has(args.section)) {
+    handled = true;
+    body.append(h('div', { class: 'card', style: 'max-width:640px;padding:1.4rem 1.6rem' }, h('h2', { style: 'margin-top:0' }, '🔒 Online payments are locked'),
+      h('p', {}, 'Collecting fees online is not available yet. Your manual payments keep working as before.'),
+      h('p', { style: 'color:var(--mut)' }, 'Record cash, UPI, bank transfer and cheque payments in Fees & Finance → Payments. Every payment still gets its receipt.'),
+      h('button', { type: 'button', class: 'gold', onclick: () => go('Fees') }, 'Open Fees & Finance')));
   } else if (args.section === 'Online Payments' && !isTeacher) {
     handled = true; import('./fee-online.mjs?v=fo-1').then((m) => m.mountInstitutionOnline(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Online Payments could not open: ' + (e && e.message ? e.message : 'try again'))));
   } else if (args.section === 'Fee Centre' && !isTeacher) {
