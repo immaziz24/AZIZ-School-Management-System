@@ -28,8 +28,11 @@ export function themeCss(name) {
       + 'html[data-theme=royal-light] :is(th,td){color:#1b2233!important;border-color:rgba(140,105,40,.25)!important}'
       + 'html[data-theme=royal-light] :is(h1,h2,h3,h4,b,strong,label,p,li,span){color:inherit}'
       + 'html[data-theme=royal-light] :is(.muted,.hint,small){color:#4f586b!important}'
+      // ACC138: on ivory, gold buttons keep the light gold behind dark text, and green and red text are dark enough to read (4.5:1 or better).
+      + 'html[data-theme=royal-light] :is(.checks li.done,.msg.ok,.chip.ok,.lc-ok){color:#1d6b42!important;border-color:#1d6b42!important}'
+      + 'html[data-theme=royal-light] :is(.msg.err,.chip.off,button.ruby){color:#a3261d!important;border-color:#a3261d!important}'
       + 'html[data-theme=royal-light] button:not(.gold):not(.on):not([aria-current]){background:#fbf8f1!important;color:#3a2f12!important;border-color:rgba(140,105,40,.5)!important}'
-      + 'html[data-theme=royal-light] :is(button.gold,.cat-tab.on,.ph-tabs button.on){background:#b48a38!important;color:#ffffff!important}'
+      + 'html[data-theme=royal-light] :is(button.gold,.cat-tab.on,.ph-tabs button.on){background:#d7b66c!important;color:#120d02!important}'
       + 'html[data-theme=royal-light] :is([aria-checked=true],[aria-current=page],[aria-current=true],[aria-pressed=true],[aria-selected=true]){background:#f1e6cb!important;border-color:#b48a38!important;color:#3a2f12!important}'
       + 'html[data-theme=royal-light] :is([style*="9ca7c0"],[style*="9fa8bd"],[style*="a7aebd"],.s,.ph-count,.acct-rl,.acct-mail,.acct-sub){color:#4f586b!important}'
       + 'html[data-theme=royal-light] :is(.ok,.chip.ok,.ph-chip.ok,[style*="7ee0ad"],[style*="3ecf8e"]){color:#1d7a4c!important;border-color:#1d7a4c!important}html[data-theme=royal-light] :is(.warn,.chip.warn,.ph-chip.warn){color:#8a5a00!important;border-color:#8a5a00!important}html[data-theme=royal-light] :is(.err,.bad,.chip.off,.ph-chip.off){color:#a12b2b!important;border-color:#a12b2b!important}'

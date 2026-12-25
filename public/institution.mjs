@@ -66,7 +66,7 @@ function signInPanel(note = '') {
       e.preventDefault(); const f = new FormData(e.target); const msg = e.target.querySelector('.err'); const lock = loginLock.check(); if (lock.locked) { msg.textContent = waitText(lock.seconds); return; }
       const ident = String(f.get('email')).trim().toLowerCase(); const where = 'path:' + pathType; const remote = await serverLock(app, 'check', ident, where); if (remote && remote.locked) { msg.textContent = waitText(remote.seconds); return; } msg.textContent = 'Signing in.';
       try { await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password'))); loginLock.success(); serverLock(app, 'ok', ident, where); }
-      catch (er) { if (er && er.code === 'auth/multi-factor-auth-required') { try { const m = await import('./mfa-step.mjs?v=mf-1'); if (await m.finishSecondStep(auth, er)) { loginLock.success(); serverLock(app, 'ok', ident, where); msg.textContent = ''; } else msg.textContent = 'Sign-in cancelled.'; } catch (e2) { msg.textContent = e2.message; } return; }
+      catch (er) { if (er && er.code === 'auth/multi-factor-auth-required') { try { const m = await import('./mfa-step.mjs?v=mf-2'); if (await m.finishSecondStep(auth, er)) { loginLock.success(); serverLock(app, 'ok', ident, where); msg.textContent = ''; } else msg.textContent = 'Sign-in cancelled.'; } catch (e2) { msg.textContent = e2.message; } return; }
         const after = loginLock.fail(); const rem = await serverLock(app, 'fail', ident, where); const lockedFor = Math.max(after.locked ? after.seconds : 0, rem && rem.locked ? rem.seconds : 0); msg.textContent = er && er.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again, or use Forgot password.' : lockedFor ? waitText(lockedFor) : 'That email or password is not right.'; } } },
       h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
       h('label', {}, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
@@ -213,13 +213,13 @@ function render(mode) {
   layout.append(side, body); if (shade) layout.append(shade);
   root.replaceChildren(bar, layout);
   // Account Centre: one account menu (avatar, name, role) with settings and sign out inside.
-  import('./account-menu.mjs?v=am2-4').then((m) => m.mountAccountMenu({ user: auth.currentUser, anchor: document.getElementById('acct-anchor'), role: (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition teacher'), place: inst.name || '', signOut: () => signOut(auth) })).catch(() => {});
+  import('./account-menu.mjs?v=am2-5').then((m) => m.mountAccountMenu({ user: auth.currentUser, anchor: document.getElementById('acct-anchor'), role: (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition teacher'), place: inst.name || '', signOut: () => signOut(auth) })).catch(() => {});
 }
 
 onAuthStateChanged(auth, async (user) => {
   if (joining) return;
   if (!user) { signInPanel(); return; }
-  import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {});
+  import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {});
   root.replaceChildren(h('div', { class: 'panel' }, h('p', {}, 'Loading.')));
   try {
     const r = await call('resolveMyInstitutions');

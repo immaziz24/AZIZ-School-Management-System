@@ -2376,8 +2376,9 @@ async function route() {
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-5'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
+    else if (name === 'people') { const m = await import('./accounts-admin.mjs?v=pa-1'); await m.viewAccounts({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-2'); await m.viewPrivacy({ h, show, toast, parts }); }
-    else if (name === 'legal') { const m = await import('./legal-admin.mjs?v=lc3-3'); await m.viewLegal({ h, show, toast, parts }); }
+    else if (name === 'legal') { const m = await import('./legal-admin.mjs?v=lc3-4'); await m.viewLegal({ h, show, toast, parts }); }
     else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
     else if (name === 'compare') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewCompare({ h, show, toast, parts }); }
@@ -2449,8 +2450,8 @@ async function acceptInvite(user, invite) {
 onAuthStateChanged(auth, async (user) => {
   if (!user) { location.replace('/app'); return; }
   // Account Centre: the shared account menu replaces the old Account button (sign out and the audit note stay inside it).
-  import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {});
-  import('./account-menu.mjs?v=am2-4').then((m) => { const old = $('menu'); m.mountAccountMenu({ user, anchor: old, role: 'Super Admin', signOut: () => $('out').click() }); if (old) old.hidden = true; }).catch(() => {});
+  import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {});
+  import('./account-menu.mjs?v=am2-5').then((m) => { const old = $('menu'); m.mountAccountMenu({ user, anchor: old, role: 'Super Admin', signOut: () => $('out').click() }); if (old) old.hidden = true; }).catch(() => {});
   let role = null; let staffData = null; let revoked = false; let invite = null;
   // Speed (Batch 121): the admin record, the staff record and the locale are asked at the same time, not one after another.
   const [adminDoc, staffDoc, localeDoc] = await Promise.all([
