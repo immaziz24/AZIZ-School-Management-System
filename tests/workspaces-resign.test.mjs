@@ -80,3 +80,12 @@ run('WR-08 on the emulator: a tuition owner with no teacher profile accepts in o
   await db.doc('teacherInvites/TI-1ABCDEF').set({ teacherUid: 'u8', auid: 'USR-2', status: 'pending' }, { merge: true });
   await assert.rejects(api.inviteRespond(req('u8', 'other@x.in')), /another AZIZ account/); assert.equal((await db.doc('teacherProfiles/u8').get()).exists, false);
 });
+test('WR-09: a teacher who joined by invitation gets a row in the coaching teacher list, counted once, with their own photo', () => {
+  const i = rd('functions/index.js');
+  assert.match(i, /async function syncLinkedTeachers\(tenantId\)/); assert.match(i, /await syncLinkedTeachers\(ctx\.tenantId\);/);
+  assert.match(i, /source: 'aziz-id'/); assert.match(i, /!rowed\.has\(d\.data\(\)\.uid\)/, 'not counted twice in the limit of 10');
+  assert.match(i, /linkedTeacherPhoto\(t\.data\(\)\.linkedUid\)/); assert.match(i, /photo === false\) return ''/, 'a teacher who hides their photo is respected');
+});
+test('WR-10: the Switch menu is cards with icons, a "You are here" mark and an invitations banner', () => {
+  const g = rd('public/session-guard.mjs'); assert.match(g, /'Switch workspace'/); assert.match(g, /'You are here'/); assert.match(g, /invitations? (is|are) waiting|invitation is' : ' invitations are/);
+});

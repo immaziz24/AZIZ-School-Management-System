@@ -96,7 +96,7 @@ test('receipts carry the centre logo (coaching logo, or the tuition studio logo)
 test('screens: no innerHTML, no secrets, every coaching function is wired, teacher menu has no fees', () => {
   const ui = read('public/coaching-ui.mjs'); assert.doesNotMatch(ui, /innerHTML/); assert.doesNotMatch(ui, /apiKey|secret/i);
   for (const n of [...OWNER_ONLY, ...SHARED, 'coachingTeacherHome']) assert.ok(ui.includes("'" + n + "'"), n);
-  const inst = read('public/institution.mjs'); assert.match(inst, /coaching-ui\.mjs/); assert.match(inst, /acceptTeacherInvite/); assert.match(inst, /teacher: \['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'\]/);
+  const inst = read('public/institution.mjs'); assert.match(inst, /coaching-ui\.mjs/); assert.match(inst, /acceptTeacherInvite/); assert.match(inst, /teacher: \['Dashboard', 'Batches', 'Attendance', 'Timetable', 'Examinations', 'Announcements'(, 'Student 360')?\]/);
   assert.match(inst, /'Subjects'/); assert.match(inst, /if \(joining\) return/); assert.doesNotMatch(inst, /innerHTML/);
   assert.match(read('.htaccess'), /coaching-ui\\\.mjs/); assert.match(read('tests/run-tests.cmd'), /tests\/coaching\.test\.mjs/);
 });

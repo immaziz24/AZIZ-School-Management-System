@@ -14,7 +14,7 @@ test('no automatic sign-out: switch off, check() stops before any timer rule, no
   assert.match(read('public/session-guard.mjs'), /const IDLE_MINUTES = 0;/);
   for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.ok(read(p).includes('session-policy.mjs?v=sp-3'), p);
   assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-181-switch/g) || []).length, 2);
-  for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-9-switch'), p);
+  for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-10-cards'), p);
   // Manual and remote sign-out still work.
   assert.ok(policy.includes("callable('authSignOutEverywhere')") && policy.includes("out('revoked')"));
 });
@@ -25,5 +25,5 @@ test('nobody is signed out by time: new file versions so browsers drop the old t
   for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.match(readFileSync(p, 'utf8'), /session-policy\.mjs\?v=sp-3/);
   assert.match(readFileSync('public/session-policy.mjs', 'utf8'), /session-policy-logic\.mjs\?v=sp-3/);
   assert.match(readFileSync('public/session-policy.mjs', 'utf8'), /if \(!AUTO_SIGN_OUT && r !== 'revoked'\) return '';/);
-  for (const p of ['public/admin.html', 'public/institution.html']) assert.match(readFileSync(p, 'utf8'), /session-guard\.mjs\?v=sg-9-switch/);
+  for (const p of ['public/admin.html', 'public/institution.html']) assert.match(readFileSync(p, 'utf8'), /session-guard\.mjs\?v=sg-10-cards/);
 });

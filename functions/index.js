@@ -4220,14 +4220,50 @@ exports.coachingTeacherStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   return { ok: true };
 });
 
+// Batch 21o: a teacher who joined with an AZIZ ID invitation gets a row in the centre's teacher list (one per teacher, made once, id fixed by the account),
+// so they count in "9 / 10 teachers", can be assigned to classes and batches, and leave the list when their place ends.
+const linkedTeacherId = (uid) => 'TC-' + nodeCrypto.createHash('sha256').update('linked-teacher:' + uid).digest('hex').slice(0, 14).toUpperCase();
+async function syncLinkedTeachers(tenantId) {
+  const MSx = require('./membership'); const now = Date.now();
+  const mems = await db.collection('identityMemberships').where('scopeId', '==', tenantId).limit(100).get().catch(() => ({ docs: [] }));
+  for (const m of mems.docs) { const x = m.data(); if (x.scope !== 'institution' || !x.uid) continue;
+    const ref = db.doc('institutions/' + tenantId + '/teachers/' + linkedTeacherId(x.uid)); const holds = MSx.holdsPlace(x, now);
+    try {
+      await db.runTransaction(async (tx) => {
+        const r = await tx.get(ref); const legacyLinked = x.inviteId ? await tx.get(db.doc('teacherInvites/' + x.inviteId)) : null;
+        if (legacyLinked && legacyLinked.exists && legacyLinked.data().legacyTeacherId) return; // the hand-added row was linked instead
+        if (!r.exists) { if (!holds) return; const p = await tx.get(db.doc('teacherProfiles/' + x.uid)); const pd = p.exists ? p.data() : {};
+          tx.create(ref, { name: String(pd.fullName || 'Teacher').slice(0, 80), nameLower: String(pd.fullName || 'teacher').slice(0, 80).toLowerCase(), email: pd.email || '', mobile: pd.mobile || '', subjects: x.subjects || [], classes: x.classes || [], status: 'active', uid: x.uid, linkedUid: x.uid, auid: x.auid || '', source: 'aziz-id', createdAt: Timestamp.now(), createdBy: 'invite-accept' });
+          return; }
+        if (r.data().source !== 'aziz-id') return;
+        if (!holds && r.data().status !== 'inactive') tx.update(ref, { status: 'inactive', leftAt: Timestamp.now() });
+        if (holds && r.data().status === 'inactive' && r.data().leftAt) tx.update(ref, { status: 'active', leftAt: null });
+      });
+    } catch (e) { logger.warn('linked teacher sync', { tenantId, err: String(e && e.message) }); }
+  }
+}
+// Batch 21o: the teacher's own photo (from their AZIZ teacher profile, or their tuition photo) when the centre has not uploaded one.
+async function linkedTeacherPhoto(uid) {
+  try { const p = await db.doc('teacherProfiles/' + uid).get(); const d = p.exists ? p.data() : {};
+    if (d.visibility && d.visibility.photo === false) return '';
+    if (d.hasPhoto) { try { const [buf] = await getStorage().bucket().file('teacherPhotos/' + uid).download(); const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])); return 'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + buf.toString('base64'); } catch { /* none stored */ } }
+    const mem = await db.collection('memberships').where('uid', '==', uid).limit(10).get();
+    for (const m of mem.docs) { const x = m.data(); if (x.status !== 'active' || x.role !== 'owner' || typeof x.tenantId !== 'string') continue;
+      const ph = await db.doc('institutions/' + x.tenantId + '/config/studioPhoto').get(); const u = ph.exists ? String(ph.data().dataUrl || '') : '';
+      if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length < 1100000) return u; }
+  } catch { /* no photo */ }
+  return '';
+}
 exports.coachingTeacherList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const ctx = await requireCoaching(request, request.data, ['owner'], 'teachers');
+  await syncLinkedTeachers(ctx.tenantId);
   const [t, b] = await Promise.all([ctx.col('teachers').limit(100).get(), ctx.col('batches').where('status', '==', 'active').limit(100).get()]);
   const assigned = {}; b.docs.forEach((d) => (d.data().teacherIds || []).forEach((id) => { (assigned[id] = assigned[id] || []).push({ id: d.id, name: d.data().name }); }));
   // A teacher who joined with an AZIZ account shows that account's AZIZ ID. Teachers added by hand have none.
   const uids = [...new Set(t.docs.map((d) => d.data().uid).filter(Boolean))]; const auidOf = {};
-  if (uids.length) (await db.getAll(...uids.map((u) => db.doc('teacherProfiles/' + u)))).forEach((p) => { if (p.exists && p.data().auid) auidOf[p.id] = p.data().auid; });
-  return { items: t.docs.map((d) => ({ id: d.id, auid: d.data().auid || auidOf[d.data().uid] || '', name: d.data().name, email: d.data().email, mobile: d.data().mobile, subjects: d.data().subjects || [], classes: d.data().classes || [], notes: d.data().notes || '', highestQualification: d.data().highestQualification || '', qualificationSubject: d.data().qualificationSubject || '', otherQualifications: d.data().otherQualifications || '', address: d.data().address || '', deled: d.data().deled === true, bed: d.data().bed === true, med: d.data().med === true, tet: d.data().tet === true, experienceYears: d.data().experienceYears ?? null, joiningDate: d.data().joiningDate || '', hasPhoto: d.data().hasPhoto === true, photoW: d.data().photoW || 0, photoH: d.data().photoH || 0, status: d.data().status, batches: assigned[d.id] || [] })).sort((x, y) => (x.name < y.name ? -1 : 1)) };
+  const selfPhoto = {}; // Batch 21o: a linked teacher's own photo shows when the centre has none
+  if (uids.length) (await db.getAll(...uids.map((u) => db.doc('teacherProfiles/' + u)))).forEach((p) => { if (p.exists && p.data().auid) auidOf[p.id] = p.data().auid; if (p.exists && !(p.data().visibility && p.data().visibility.photo === false)) selfPhoto[p.id] = true; });
+  return { items: t.docs.map((d) => ({ id: d.id, auid: d.data().auid || auidOf[d.data().uid] || '', name: d.data().name, email: d.data().email, mobile: d.data().mobile, subjects: d.data().subjects || [], classes: d.data().classes || [], notes: d.data().notes || '', highestQualification: d.data().highestQualification || '', qualificationSubject: d.data().qualificationSubject || '', otherQualifications: d.data().otherQualifications || '', address: d.data().address || '', deled: d.data().deled === true, bed: d.data().bed === true, med: d.data().med === true, tet: d.data().tet === true, experienceYears: d.data().experienceYears ?? null, joiningDate: d.data().joiningDate || '', hasPhoto: d.data().hasPhoto === true || (!!d.data().linkedUid && !!selfPhoto[d.data().linkedUid]), linked: !!d.data().linkedUid, photoW: d.data().photoW || 0, photoH: d.data().photoH || 0, status: d.data().status, batches: assigned[d.id] || [] })).sort((x, y) => (x.name < y.name ? -1 : 1)) };
 });
 
 // Called by a teacher after their email is verified. If the owner invited that email, the account becomes a teacher of that centre.
@@ -4281,6 +4317,7 @@ exports.coachingTeacherPhotoGet = onCall({ memory: '256MiB', timeoutSeconds: 30 
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner'], 'teachers');
   const teacherId = text(data.teacherId, 30); if (!TEACHER_ID.test(teacherId)) throw new HttpsError('invalid-argument', 'Unknown teacher.');
   const p = await ctx.doc('teacherPhotos/' + teacherId).get(); const want = data.size === 'thumb';
+  if (!p.exists) { const t = await ctx.doc('teachers/' + teacherId).get(); const u = t.exists && t.data().linkedUid ? await linkedTeacherPhoto(t.data().linkedUid) : ''; if (u) return { dataUrl: u, thumb: false, width: 0, height: 0, own: true }; }
   return { dataUrl: p.exists ? (want && p.data().thumb ? p.data().thumb : p.data().dataUrl) : '', thumb: want && p.exists && !!p.data().thumb, width: p.exists ? p.data().width || 0 : 0, height: p.exists ? p.data().height || 0 : 0 };
 });
 
@@ -9017,7 +9054,8 @@ async function teacherInviteEligibility(scope, scopeId, { teacherUid }) {
     if (!i.exists || i.data().status !== 'active') return { ok: false, reason: 'This account is not active.' };
     if (i.data().type !== 'coaching') return { ok: false, reason: 'Only coaching centres can add teachers.' };
     const [recs, mems] = await Promise.all([db.collection('institutions/' + scopeId + '/teachers').limit(200).get(), db.collection('identityMemberships').where('scopeId', '==', scopeId).limit(500).get()]);
-    const used = recs.docs.filter((d) => d.data().status !== 'inactive').length + mems.docs.filter((d) => d.data().active === true && d.data().inviteId).length;
+    const rowed = new Set(recs.docs.map((d) => d.data().linkedUid).filter(Boolean)); // Batch 21o: a joined teacher with a row in the list is counted once
+    const used = recs.docs.filter((d) => d.data().status !== 'inactive').length + mems.docs.filter((d) => d.data().active === true && d.data().inviteId && !rowed.has(d.data().uid)).length;
     if (used >= MAX_COACHING_TEACHERS) return { ok: false, reason: 'A coaching centre can have up to ' + MAX_COACHING_TEACHERS + ' teachers. Switch one off first.' };
     return { ok: true, name: String(i.data().name || ''), type: 'coaching' };
   }
