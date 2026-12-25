@@ -11512,6 +11512,23 @@ exports.accountBilling = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async 
 });
 
 // ---- AZIZ Academic Scheduling, Mark 01 (ATS001-ATS032): one timetable engine for schools, coaching centres and tuitions. See schedule.js ----
+// Mark 02 ATS067: when a teacher has said yes (teacherProfiles/{uid}.shareBusyFree), another place may see the TIMES they teach elsewhere,
+// from the published timetables only. Never the other place's name, class, subject or anything else.
+async function schedBusyElsewhere(uid, selfPath) {
+  const out = []; const SC = require('./schedule'); const MSx = require('./membership');
+  const prof = await db.doc('teacherProfiles/' + uid).get(); if (!prof.exists || prof.data().shareBusyFree !== true) return out;
+  const places = []; const idm = await db.collection('identityMemberships').where('uid', '==', uid).limit(20).get().catch(() => ({ docs: [] }));
+  for (const d of idm.docs) { const x = d.data(); if (!MSx.isLive(x)) continue;
+    if (x.scope === 'school') places.push({ root: db.doc('schools/' + x.scopeId), tid: uid });
+    else { const row = await db.collection('institutions/' + x.scopeId + '/teachers').where('linkedUid', '==', uid).limit(1).get().catch(() => ({ docs: [] })); if (!row.empty) places.push({ root: db.doc('institutions/' + x.scopeId), tid: row.docs[0].id }); } }
+  const own = await db.collection('memberships').where('uid', '==', uid).limit(10).get().catch(() => ({ docs: [] }));
+  for (const d of own.docs) { const x = d.data(); if (x.status === 'active' && x.role === 'owner' && typeof x.tenantId === 'string') places.push({ root: db.doc('institutions/' + x.tenantId), tid: 'owner' }); }
+  for (const p of places) { if (p.root.path === selfPath) continue; const cfg = await p.root.collection('schedConfig').doc('main').get(); if (!cfg.exists || !cfg.data().activeVersion) continue;
+    const v = await p.root.collection('schedVersions').doc('v' + String(cfg.data().activeVersion).padStart(4, '0')).get(); if (!v.exists) continue; const vc = v.data();
+    for (const gid of Object.keys(vc.cells || {})) for (const dk of Object.keys(vc.cells[gid] || {})) { const day = Number(dk); const r = SC.buildSlots(vc.config, gid, day); for (const sl of (r.slots || [])) { const c = vc.cells[gid][dk][sl.slotId]; if (sl.kind === 'period' && c && c.teacherId === p.tid) out.push({ day, start: sl.start, end: sl.end }); } } }
+  return out.slice(0, 200);
+}
+async function schedBusyMap(teachers, selfPath) { const busy = {}; for (const t of teachers) if (t.uid) { try { const b = await schedBusyElsewhere(t.uid, selfPath); if (b.length) busy[t.id] = b; } catch { /* busy time is optional */ } } return busy; }
 const scheduleCore = require('./schedule');
 const schedSlug = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 // Coaching centre and tuition: the owner edits; groups are the active batches; teachers are the teacher list (a tuition also has its owner).
@@ -11527,10 +11544,10 @@ const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRe
     const linked = [...new Set(t.docs.map((d) => d.data().linkedUid).filter(Boolean))]; const prof = {};
     if (linked.length) (await db.getAll(...linked.map((u) => db.doc('teacherProfiles/' + u)))).forEach((x) => { if (x.exists) prof[x.id] = x.data(); });
     const teachers = t.docs.filter((d) => d.data().status !== 'inactive').map((d) => { const x = d.data(); const pr = x.linkedUid ? prof[x.linkedUid] || {} : {};
-      return { id: d.id, name: pr.fullName || x.name || 'Teacher', ref: x.auid || pr.auid || d.id, auid: x.auid || pr.auid || '', qualification: pr.highestQualification || x.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : x.subjects || [] }; });
-    if (sc.kind === 'tuition') teachers.unshift({ id: 'owner', name: p.ownerName || p.fullName || 'You (owner)', ref: 'Owner', auid: '', qualification: p.qualification || '', subjectsKnown: p.subjects || [] });
+      return { id: d.id, uid: x.linkedUid || '', name: pr.fullName || x.name || 'Teacher', ref: x.auid || pr.auid || d.id, auid: x.auid || pr.auid || '', qualification: pr.highestQualification || x.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : x.subjects || [] }; });
+    if (sc.kind === 'tuition') teachers.unshift({ id: 'owner', uid: ctx.uid, name: p.ownerName || p.fullName || 'You (owner)', ref: 'Owner', auid: '', qualification: p.qualification || '', subjectsKnown: p.subjects || [] });
     const sd = ses && ses.exists ? ses.data() : null;
-    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects };
+    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects, busy: await schedBusyMap(teachers, ctx.ref.path), leave: {} };
   } });
 exports.tuitionSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => instSchedule.handle(request));
 // School: the owner or principal edits; groups are sections (or a class with no sections); teachers are the school's active teacher logins.
@@ -11540,7 +11557,7 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     const m = await db.doc('schools/' + schoolId + '/members/' + request.auth.uid).get(); if (!m.exists || m.data().active !== true || !['owner', 'principal'].includes(m.data().role)) throw new HttpsError('permission-denied', 'Only the owner or the principal can open the timetable planner.');
     return { kind: 'school', root: db.doc('schools/' + schoolId), uid: request.auth.uid, canEdit: true, schoolId }; },
   sourceOf: async (sc) => { const R = (n) => db.collection('schools/' + sc.schoolId + '/' + n);
-    const [cl, se, su, cs, mem, yr, cal] = await Promise.all([R('classes').limit(100).get(), R('sections').limit(300).get(), R('subjects').limit(150).get(), R('classSubjects').limit(1500).get(), R('members').where('role', '==', 'teacher').limit(300).get(), R('academicYears').limit(30).get(), R('calendar').where('kind', '==', 'holiday').limit(400).get().catch(() => ({ docs: [] }))]);
+    const [cl, se, su, cs, mem, yr, cal, lv] = await Promise.all([R('classes').limit(100).get(), R('sections').limit(300).get(), R('subjects').limit(150).get(), R('classSubjects').limit(1500).get(), R('members').where('role', '==', 'teacher').limit(300).get(), R('academicYears').limit(30).get(), R('calendar').where('kind', '==', 'holiday').limit(400).get().catch(() => ({ docs: [] })), R('leaveRequests').where('status', '==', 'approved').limit(500).get().catch(() => ({ docs: [] }))]);
     const cname = new Map(cl.docs.map((d) => [d.id, d.data().name || d.id])); const order = new Map(cl.docs.map((d) => [d.id, Number(d.data().order) || 0]));
     const subsOf = new Map(); for (const d of cs.docs) { const x = d.data(); if (!x.classId || !x.subjectId) continue; if (!subsOf.has(x.classId)) subsOf.set(x.classId, []); subsOf.get(x.classId).push(x.subjectId); }
     const groups = []; const withSec = new Set();
@@ -11549,8 +11566,10 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     groups.sort((a, b) => (order.get(a.classId) || 0) - (order.get(b.classId) || 0) || a.name.localeCompare(b.name));
     const act = mem.docs.filter((d) => d.data().active === true); const prof = {};
     if (act.length) (await db.getAll(...act.map((d) => db.doc('teacherProfiles/' + d.id)))).forEach((x) => { if (x.exists) prof[x.id] = x.data(); });
-    const teachers = act.map((d) => { const x = d.data(); const pr = prof[d.id] || {}; return { id: d.id, name: pr.fullName || x.name || x.email || 'Teacher', ref: x.auid || pr.auid || d.id.slice(0, 6), auid: x.auid || pr.auid || '', qualification: pr.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : [] }; });
+    const teachers = act.map((d) => { const x = d.data(); const pr = prof[d.id] || {}; return { id: d.id, uid: d.id, name: pr.fullName || x.name || x.email || 'Teacher', ref: x.auid || pr.auid || d.id.slice(0, 6), auid: x.auid || pr.auid || '', qualification: pr.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : [] }; });
     const y = yr.docs.map((d) => ({ id: d.id, ...d.data() })).find((x) => x.status === 'active') || null;
-    return { year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })) };
+    return { year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })),
+      leave: lv.docs.reduce((o, d) => { const x = d.data(); if (!x.staffUid || !x.fromDate) return o; (o[x.staffUid] = o[x.staffUid] || []).push({ from: x.fromDate, to: x.toDate || x.fromDate, reason: String(x.reason || 'approved leave').slice(0, 80) }); return o; }, {}),
+      busy: await schedBusyMap(teachers, 'schools/' + sc.schoolId) };
   } });
 exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolSchedule.handle(request));

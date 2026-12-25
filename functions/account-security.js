@@ -161,7 +161,8 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
     const usage = { schoolTeaching: 0, coaching: 0 }; for (const m of live) { const c = MS.category(m); if (c && c in usage) usage[c] += 1; }
     let limits = { schoolTeaching: MS.DEFAULT_LIMITS.schoolTeaching, coaching: MS.DEFAULT_LIMITS.coaching };
     try { const e = await MS.makeLimits({ db, clock }).effective(uid); limits = { schoolTeaching: e.limits.schoolTeaching, coaching: e.limits.coaching }; } catch { /* defaults */ }
-    return { workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
+    const tp = await one('teacherProfiles/' + uid);
+    return { shareBusyFree: !!(tp && tp.shareBusyFree === true), hasTeacherProfile: !!tp, workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
   }
   async function leave(request) {
     const uid = need(request); requireRecentSignIn(request); await limit(uid, 'account-centre');
@@ -190,7 +191,10 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
 
   async function handle(request) {
     const a = (request.data || {}).action;
-    const map = { security: overview, confirmChange, recoverySend, recoveryVerify, recoveryRemove, recover, workspaces: workspaceView, leave, declineSchoolInvite };
+    // Academic Scheduling ATS067: the teacher chooses whether their places may see the times they teach elsewhere (times only, never where or what).
+    async function busyShare(request) { const uid = need(request); const on = (request.data || {}).on === true; const p = db.doc('teacherProfiles/' + uid); const s0 = await p.get(); if (!s0.exists) throw bad('You do not have a teacher profile yet.');
+      await p.set({ shareBusyFree: on, shareBusyFreeAt: clock() }, { merge: true }); await note(uid, on ? 'busy-share-on' : 'busy-share-off', {}); return { on }; }
+    const map = { security: overview, confirmChange, recoverySend, recoveryVerify, recoveryRemove, recover, workspaces: workspaceView, leave, declineSchoolInvite, busyShare };
     if (!map[a]) throw bad('Unknown action.');
     return map[a](request);
   }
