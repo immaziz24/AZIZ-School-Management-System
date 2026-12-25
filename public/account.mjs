@@ -5,7 +5,7 @@
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBeforeUpdateEmail, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider,
   updatePassword, sendPasswordResetEmail, validatePassword, multiFactor, TotpMultiFactorGenerator, linkWithPopup, unlink } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-1';
+import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-2';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-1';
 import { mountAccountMenu } from './account-menu.mjs?v=am2-4';
@@ -704,13 +704,23 @@ async function privacyView() {
   const [l, o] = await Promise.all([acd({ action: 'legal' }), acd({ action: 'overview' })]); const out = [el('p', { class: 'lead' }, 'The policies AZIZ works by, what you accepted, and how to raise a privacy problem.')];
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Policies'), el('div', { class: 'list' }, ...l.policies.map((p) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('a', { href: p.url, target: '_blank', rel: 'noopener' }, p.name), el('span', { class: 'hint', style: 'margin:0' }, (p.version ? 'Version ' + p.version + ' · ' : '') + 'updated ' + p.updated)), p.note ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, p.note) : null))),
     el('p', { class: 'hint' }, l.language)));
-  // ACC116-ACC117
-  const stale = l.accepted.filter((a) => a.current === false);
-  out.push(el('div', { class: 'card' }, el('h3', {}, 'What you accepted'), l.accepted.length ? el('div', { class: 'list' }, ...l.accepted.map((a) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, a.place + ' · ' + a.scope), el('span', { class: 'chip ' + (a.current === false ? 'off' : 'ok') }, a.pending ? 'Not accepted yet' : a.current === false ? 'A newer version is out' : 'Accepted')),
-    el('div', { class: 'hint', style: 'margin:2px 0 0' }, a.pending ? 'Open the school app to read and accept.' : 'Terms ' + (a.terms || '—') + ' · Privacy ' + (a.privacy || '—') + (a.atMs ? ' · ' + when(a.atMs) : '')),
-    a.current === false && a.url ? el('a', { class: 'chip', href: a.url }, 'Open to read and accept') : null))) : el('p', { class: 'hint' }, 'No acceptance is recorded for you. Students, parents and staff use AZIZ under their school\'s agreement with AZIZ.'),
-    stale.length ? el('p', { class: 'msg err' }, 'AZIZ updated its terms or privacy policy. The school owner is asked to accept the new version when opening the school app.') : null,
-    el('p', { class: 'hint' }, 'Only acceptances AZIZ recorded are shown. Current versions: terms ' + l.versions.terms + ', privacy ' + l.versions.privacy + '.')));
+  // ACC116-ACC117: only acceptances AZIZ recorded; anything not accepted yet (or an older version) can be accepted here, after reading.
+  const acceptRow = (a) => {
+    const t1 = el('input', { type: 'checkbox' }); const t2 = el('input', { type: 'checkbox' }); const am = msg();
+    const btn = el('button', { type: 'button', class: 'gold', disabled: true, onclick: async () => {
+      btn.disabled = true; try {
+        if (a.personal) await acd({ action: 'acceptPolicies', terms: true, privacy: true, termsVersion: l.versions.terms, privacyVersion: l.versions.privacy });
+        else await plain('acceptSchoolConsent')({ schoolId: a.schoolId, terms: true, privacy: true, termsVersion: l.versions.terms, privacyVersion: l.versions.privacy });
+        ok(am, 'Accepted. Thank you.'); setTimeout(render, 1000); } catch (e) { btn.disabled = false; fail(am, say(e)); } } }, 'Accept');
+    const upd = () => { btn.disabled = !(t1.checked && t2.checked); }; t1.addEventListener('change', upd); t2.addEventListener('change', upd);
+    return el('div', { style: 'margin-top:8px' }, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, t1, el('span', {}, 'I have read and accept the ', el('a', { href: '/terms', target: '_blank', rel: 'noopener' }, 'Terms and Conditions'), ' (version ' + l.versions.terms + ')')),
+      el('label', { style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, t2, el('span', {}, 'I have read and accept the ', el('a', { href: '/privacy-policy', target: '_blank', rel: 'noopener' }, 'Privacy Policy'), ' (version ' + l.versions.privacy + ')')),
+      a.personal ? null : el('p', { class: 'hint', style: 'margin:2px 0' }, 'As owner, you accept for ' + a.place + '.'), btn, am);
+  };
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'What you accepted'), el('div', { class: 'list' }, ...l.accepted.map((a) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, a.place + ' · ' + a.scope), el('span', { class: 'chip ' + (a.current ? 'ok' : 'off') }, a.pending ? 'Not accepted yet' : a.current ? 'Accepted' : 'A newer version is out')),
+    a.pending ? null : el('div', { class: 'hint', style: 'margin:2px 0 0' }, 'Terms ' + (a.terms || '—') + ' · Privacy ' + (a.privacy || '—') + (a.atMs ? ' · accepted ' + when(a.atMs) : '')),
+    a.current ? null : (a.personal || a.canAccept ? acceptRow(a) : null)))),
+    el('p', { class: 'hint' }, 'Only acceptances AZIZ recorded are shown, with the version and time. Current versions: terms ' + l.versions.terms + ', privacy ' + l.versions.privacy + '. When AZIZ updates them, you are asked to accept again here.')));
   // ACC118
   const gm = msg(); const gsel = placeSelect(o.workspaces, true); const gtext = el('textarea', { rows: '4', maxlength: '500', 'aria-label': 'The problem' }); const gok = el('input', { type: 'checkbox', id: 'g-ok' });
   const student = (o.workspaces || []).some((w) => w.kind === 'family' && w.role === 'student');
@@ -737,7 +747,8 @@ async function azizOneView() {
   out.push(el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, a.name), el('span', { class: 'chip ' + (a.status === 'available' ? 'ok' : '') }, STATUS[a.status])), el('p', {}, roleLine),
     a.launchMs && a.status !== 'available' ? el('p', {}, 'Opens on ' + formatDate(a.launchMs) + ' · ' + formatTime(a.launchMs) + ': ', left) : a.status !== 'available' ? el('p', { class: 'hint' }, 'The launch date has not been announced yet.') : null,
     a.url ? el('a', { class: 'chip ok', href: a.url, target: '_blank', rel: 'noopener' }, 'Get it on Google Play') : el('p', { class: 'hint' }, 'The download link appears here only when AZIZ releases the app on Google Play.'),
-    el('p', { class: 'hint' }, 'A preview of the app with made-up data will be shown here when AZIZ publishes one.')));
+    el('p', { class: 'hint' }, 'A preview of the app with made-up data will be shown here when AZIZ publishes one.'),
+    a.admin && !a.launchMs ? el('p', { class: 'msg' }, 'You are the Super Admin: set the countdown in Super Admin → Legal and privacy → Legal & Compliance → business details, field "AZIZ One launch date and time", then publish. ', el('a', { href: '/admin#/legal' }, 'Open it')) : null));
   if (a.launchMs && a.status !== 'available') { tick(); tick.t = setInterval(tick, 1000); }
   // ACC123
   const em = msg(); const ea = el('input', { type: 'checkbox', id: 'one-ea', checked: o.consents.earlyAccess ? true : null });

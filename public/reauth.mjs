@@ -18,8 +18,11 @@ async function finish(user, step) {
 }
 function ask(message, type) {
   return new Promise((resolve) => {
-    const box = el('dialog', 'max-width:420px;width:92vw;border-radius:10px;padding:18px'); const input = el('input', 'display:block;width:100%;margin:10px 0;padding:8px'); input.type = type === 'password' ? 'password' : 'text'; if (type !== 'password') { input.inputMode = 'numeric'; input.maxLength = 8; } input.autocomplete = type === 'password' ? 'current-password' : 'one-time-code';
-    const ok = el('button', '', 'Confirm'); const no = el('button', 'margin-left:8px', 'Cancel'); ok.type = no.type = 'button';
+    // Its own colours (AZIZ dark and gold), so the page it opens on cannot make the text or buttons fade into the background.
+    const box = el('dialog', 'max-width:420px;width:92vw;border-radius:14px;padding:20px;background:#131b29;color:#f3ead6;border:1px solid #d7b66c;box-shadow:0 18px 50px rgba(0,0,0,.55);font:16px/1.5 system-ui,sans-serif');
+    const input = el('input', 'display:block;box-sizing:border-box;width:100%;margin:12px 0 14px;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid #d7b66c;background:#0b111c;color:#f3ead6;font:inherit'); input.type = type === 'password' ? 'password' : 'text'; if (type !== 'password') { input.inputMode = 'numeric'; input.maxLength = 8; } input.autocomplete = type === 'password' ? 'current-password' : 'one-time-code';
+    const ok = el('button', 'min-height:44px;padding:0 22px;border-radius:999px;border:0;background:linear-gradient(135deg,#f0d48a,#c9a24a);color:#14110a;font:600 16px system-ui,sans-serif;cursor:pointer;opacity:1', 'Confirm');
+    const no = el('button', 'min-height:44px;padding:0 22px;margin-left:10px;border-radius:999px;border:1px solid #8a93a6;background:transparent;color:#f3ead6;font:500 16px system-ui,sans-serif;cursor:pointer;opacity:1', 'Cancel'); ok.type = no.type = 'button';
     const done = (v) => { box.close(); box.remove(); resolve(v); };
     ok.addEventListener('click', () => done(input.value)); no.addEventListener('click', () => done('')); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); });
     box.append(el('p', '', message), input, ok, no); document.body.append(box); box.showModal(); input.focus();
