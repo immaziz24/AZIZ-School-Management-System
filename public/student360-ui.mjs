@@ -37,8 +37,9 @@ export function mountStudent360({ body, inst, call, studentId, back, actions }) 
     const q = el('input', { value: S.q, placeholder: 'Student name, guardian name or ID', maxlength: '60', 'aria-label': 'Find a student', style: 'min-width:260px' });
     const go = () => guard(async () => { S.q = q.value; S.found = (await api('tuitionStudentFind', { q: S.q })).items; });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    if (S.found === null && !S.auto) { S.auto = true; setTimeout(go, 0); } // Batch 21s: opening lists every student you may see (a teacher: those in their classes and batches)
     return el('div', {}, el('div', { style: 'display:flex;gap:.5rem;flex-wrap:wrap;align-items:center' }, q, el('button', { type: 'button', class: 'gold', onclick: go }, 'Find')),
-      S.found && (S.found.length ? table(['Name', 'Class', 'Status', ''], S.found.map((s) => [s.name, s.className, s.status, el('button', { type: 'button', onclick: () => guard(() => open(s.id)) }, 'Open profile')])) : empty('No student found.')));
+      S.found && (S.found.length ? table(['Name', 'Class', 'Status', ''], S.found.map((s) => [s.name, s.className, s.status, el('button', { type: 'button', onclick: () => guard(() => open(s.id)) }, 'Open profile')])) : empty(S.q ? 'No student found.' : 'No students in your classes or batches yet.')));
   }
 
   function header() {

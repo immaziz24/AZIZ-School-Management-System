@@ -235,7 +235,7 @@ export function mountTuition(args) {
     };
     const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-4').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e)));
     // Student 360 with the less frequent actions of this student (they used to sit on every row).
-    const open360 = (s) => { body.replaceChildren(); import('./student360-ui.mjs?v=s3-4').then((m) => m.mountStudent360({ inst, call, body, studentId: s.id, back: () => { body.replaceChildren(); students(false); },
+    const open360 = (s) => { body.replaceChildren(); import('./student360-ui.mjs?v=s3-5').then((m) => m.mountStudent360({ inst, call, body, studentId: s.id, back: () => { body.replaceChildren(); students(false); },
       actions: isTeacher ? null : () => [!isTeacher && s.status !== 'archived' ? ['Record payment', () => { window.__azizPayFor = { tenantId, studentId: s.id }; go('Fees'); }, 'gold'] : null,
         s.status === 'active' ? ['Pause', () => lc(s)] : null, s.status !== 'archived' ? ['Leave / schedule', () => lc(s)] : null,
         s.status !== 'active' ? [s.status === 'archived' ? 'Restore' : 'Resume', () => lc(s, s.status === 'archived' ? 'restore' : 'resume')] : null, s.status !== 'archived' ? ['Archive', () => lc(s, 'archive'), 'danger'] : null] }))
