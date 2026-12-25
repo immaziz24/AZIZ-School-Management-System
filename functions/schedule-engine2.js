@@ -2,7 +2,7 @@
 // AZIZ Academic Scheduling, Mark 02 (ATS033-ATS069): teacher workload and availability, conflict checks, and the teacher-first smart assignment.
 // Pure functions only (no database): schedule.js stores the data and calls these. The generator is deterministic (same input, same result):
 // a bounded greedy search with a tested score. Hard rules are never relaxed; what cannot be placed is reported with the reason, never faked.
-const S1 = () => require('./schedule'); // buildSlots, eligible, DAY_NAME (loaded lazily: schedule.js loads this file too)
+const S1 = () => require('./schedule'); // buildSlots, eligible, DAY_NAME, dayKeys (loaded lazily: schedule.js loads this file too)
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/; const DATE = /^\d{4}-\d{2}-\d{2}$/; const ID = /^[A-Za-z0-9_-]{1,60}$/;
 const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hhmm = (x) => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
@@ -46,11 +46,13 @@ function leaveImpact(rec, lessonsByDay, today, days = 30) {
 
 // ---------- Real-time intervals of every planned lesson ----------
 function intervals(config, cells, groups) {
-  const byTeacher = new Map(); const slotsOf = new Map(); const { buildSlots } = S1();
-  for (const g of groups) for (const d of config.workingDays) { const r = buildSlots(config, g.id, d); const slots = r.slots || []; slotsOf.set(g.id + '|' + d, slots);
+  const byTeacher = new Map(); const slotsOf = new Map(); const { buildSlots, dayKeys } = S1(); const seenCombo = new Set();
+  for (const g of groups) for (const d of dayKeys(config)) { const r = buildSlots(config, g.id, d); const slots = r.slots || []; slotsOf.set(g.id + '|' + d, slots);
     for (const s of slots) { if (s.kind !== 'period') continue; const c = (((cells || {})[g.id] || {})[d] || {})[s.slotId]; if (!c || !c.teacherId) continue;
-      const k = c.teacherId; if (!byTeacher.has(k)) byTeacher.set(k, new Map()); const days = byTeacher.get(k); if (!days.has(d)) days.set(d, []);
-      days.get(d).push({ a: m(s.start), b: m(s.end), group: g, slotId: s.slotId, subjectId: c.subjectId, room: c.room || '', minutes: s.minutes }); } }
+      const who = [[c.teacherId, '']]; if (c.assistantId && c.assistantId !== c.teacherId && config.assistantCounts !== false) who.push([c.assistantId, 'assistant']); // ATS096
+      for (const [k, role] of who) { if (c.combo) { const ck = k + '|' + d + '|' + c.combo + '|' + s.start; if (seenCombo.has(ck)) continue; seenCombo.add(ck); } // ATS088: a combined lesson counts once for its teacher
+        if (!byTeacher.has(k)) byTeacher.set(k, new Map()); const days = byTeacher.get(k); if (!days.has(d)) days.set(d, []);
+        days.get(d).push({ a: m(s.start), b: m(s.end), group: g, slotId: s.slotId, subjectId: c.subjectId, room: c.room || '', minutes: s.minutes, role, combo: c.combo || '' }); } } }
   for (const days of byTeacher.values()) for (const l of days.values()) l.sort((x, y) => x.a - y.a);
   return { byTeacher, slotsOf };
 }
@@ -78,7 +80,7 @@ function utilisation(teachers, work, byTeacher) {
 function extraChecks({ config, cells, groups, teachers, work, busy, today, DAY }) {
   const errors = []; const warnings = []; const { byTeacher, slotsOf } = intervals(config, cells, groups); const tmap = new Map(teachers.map((t) => [t.id, t]));
   for (const g of groups) for (const k of Object.keys((cells || {})[g.id] || {})) { const d = Number(k); const ids = new Set((slotsOf.get(g.id + '|' + d) || []).filter((s) => s.kind === 'period').map((s) => s.slotId));
-    for (const sid of Object.keys(cells[g.id][k] || {})) if (!config.workingDays.includes(d) || !ids.has(sid)) warnings.push({ type: 'gone', group: g.id, day: d, slotId: sid, text: g.name + ' ' + (DAY[d] || 'day ' + d) + ' ' + sid + ' no longer exists in the period setup; it is not part of the timetable.' }); } // ATS063
+    for (const sid of Object.keys(cells[g.id][k] || {})) if (!S1().dayKeys(config).includes(d) || !ids.has(sid)) warnings.push({ type: 'gone', group: g.id, day: d, slotId: sid, text: g.name + ' ' + (DAY[d] || 'day ' + d) + ' ' + sid + ' no longer exists in the period setup; it is not part of the timetable.' }); } // ATS063
   const rooms = new Map();
   for (const [tid, days] of byTeacher) { const t = tmap.get(tid); if (!t) continue; const rec = (work || {})[tid];
     for (const [d, list] of days) for (const x of list) {
@@ -88,7 +90,15 @@ function extraChecks({ config, cells, groups, teachers, work, busy, today, DAY }
       if (x.room) { const rk = x.room.toLowerCase() + '|' + d; if (!rooms.has(rk)) rooms.set(rk, []); rooms.get(rk).push(x); } }
     errors.push(...workloadProblems(t, rec, days, DAY).map((e) => ({ ...e, teacherId: tid }))); // ATS066
     for (const li of leaveImpact(rec, days, today)) warnings.push({ type: 'leave', teacherId: tid, day: li.day, text: t.name + ' (' + t.ref + ') is on leave on ' + li.date + ' (' + DAY[li.day] + '): ' + li.lessons + ' lesson' + (li.lessons === 1 ? '' : 's') + ' need cover.' }); } // ATS057
-  for (const list of rooms.values()) { list.sort((p, q) => p.a - q.a); for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (list[j].a < list[i].b && list[i].a < list[j].b && list[j].group.id !== list[i].group.id) // ATS062
+  // ATS085-ATS087, ATS097: rooms from the inventory, capacity against class size, labs for subjects that need one, time to move between rooms.
+  const inv = new Map((config.rooms || []).map((r) => [r.name.toLowerCase(), r]));
+  for (const [tid, days] of byTeacher) { const t = tmap.get(tid); if (!t) continue; for (const [d, list] of days) for (const x of list) { if (x.role) continue; const need = (config.subjectRooms || {})[x.subjectId]; const r = x.room ? inv.get(x.room.toLowerCase()) : null;
+      if (need && (!r || r.kind !== need)) errors.push({ type: 'room', group: x.group.id, day: d, slotId: x.slotId, text: x.group.name + ' ' + DAY[d] + ' ' + x.slotId + ': this subject needs a ' + need + (x.room ? ', and ' + x.room + ' is not one' : '; choose one') + '.' });
+      if (r && r.capacity && x.group.size && x.group.size > r.capacity) (config.capacityHard ? errors : warnings).push({ type: 'room', group: x.group.id, day: d, slotId: x.slotId, text: x.group.name + ' has ' + x.group.size + ' students but ' + r.name + ' holds ' + r.capacity + ' (' + DAY[d] + ' ' + x.slotId + ').' });
+      if (x.room && inv.size && !r) warnings.push({ type: 'room', group: x.group.id, day: d, slotId: x.slotId, text: x.room + ' is not in your room list (' + x.group.name + ' ' + DAY[d] + ' ' + x.slotId + ').' }); }
+    if (config.travelBuffer) for (const [d, list] of days) for (let i = 1; i < list.length; i++) { const p0 = list[i - 1]; const p1 = list[i]; if (p0.room && p1.room && p0.room.toLowerCase() !== p1.room.toLowerCase() && p1.a - p0.b < config.travelBuffer)
+      errors.push({ type: 'availability', group: p1.group.id, day: d, slotId: p1.slotId, teacherId: tid, text: t.name + ' (' + t.ref + ') needs ' + config.travelBuffer + ' minutes to move from ' + p0.room + ' to ' + p1.room + ' on ' + DAY[d] + ' (' + hhmm(p0.b) + ' to ' + hhmm(p1.a) + ').' }); } }
+  for (const list of rooms.values()) { list.sort((p, q) => p.a - q.a); for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (list[j].a < list[i].b && list[i].a < list[j].b && list[j].group.id !== list[i].group.id && !(list[j].combo && list[j].combo === list[i].combo)) // ATS062
     errors.push({ type: 'room', group: list[i].group.id, day: 0, slotId: list[i].slotId, text: 'Room ' + list[i].room + ' is used by ' + list[j].group.name + ' and ' + list[i].group.name + ' at ' + hhmm(list[i].a) + '.' }); }
   return { errors, warnings, byTeacher, utilisation: utilisation(teachers, work, byTeacher) };
 }
@@ -103,18 +113,18 @@ function generate({ config, cells, groups, teachers, subjects, elig, work, busy,
   const occ = (tid, d) => { if (!byTeacher.has(tid)) byTeacher.set(tid, new Map()); const days = byTeacher.get(tid); if (!days.has(d)) days.set(d, []); return days.get(d); };
   const want = (demand || []).filter((x) => (!scope || !scope.teacherIds || !scope.teacherIds.length || scope.teacherIds.includes(x.teacherId)) && (!scope || !scope.groupIds || !scope.groupIds.length || scope.groupIds.includes(x.groupId)));
   // already placed lessons of the same teacher, subject and class count towards the demand (ATS037)
-  const placedOf = (x) => { let n = 0; for (const d of config.workingDays) for (const c of Object.values((work0[x.groupId] || {})[d] || {})) if (c.teacherId === x.teacherId && c.subjectId === x.subjectId) n++; return n; };
+  const placedOf = (x) => { let n = 0; for (const d of S1().dayKeys(config)) for (const c of Object.values((work0[x.groupId] || {})[d] || {})) if (c.teacherId === x.teacherId && c.subjectId === x.subjectId) n++; return n; };
   const order = want.map((x, i) => ({ ...x, i })).sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.i - b.i);
   const proposals = []; const unmet = []; let needed = 0; let placed = 0;
   for (const x of order) {
     const t = tmap.get(x.teacherId); const g = gmap.get(x.groupId); const sub = smap.get(x.subjectId); const rec = (work || {})[x.teacherId];
     if (!t || !g || !sub) { unmet.push({ demandId: x.id, missing: x.perWeek, text: 'A teacher, class or subject in this request no longer exists.', reasons: {} }); continue; }
-    const e = eligible(elig, t.id, sub.id, g); let need = Math.max(0, (x.perWeek || 0) - placedOf(x)); needed += need;
+    const e = eligible(elig, t.id, sub.id, g); let need = Math.max(0, (x.perWeek || 0) * (config.abWeeks && config.abWeeks.enabled ? 2 : 1) - placedOf(x)); needed += need; // Mark 03: with A/B weeks the template holds two weeks
     if (!e.ok) { if (need) unmet.push({ demandId: x.id, teacherId: t.id, groupId: g.id, subjectId: sub.id, missing: need, text: t.name + ' (' + t.ref + '): ' + e.note, reasons: { 'not eligible': need } }); continue; }
     const reasons = {}; const bump = (k) => { reasons[k] = (reasons[k] || 0) + 1; };
     while (need > 0) {
       let best = null;
-      for (const d of config.workingDays) { const slots = (slotsOf.get(g.id + '|' + d) || []).filter((s) => s.kind === 'period'); const mine = occ(t.id, d);
+      for (const d of S1().dayKeys(config)) { const slots = (slotsOf.get(g.id + '|' + d) || []).filter((s) => s.kind === 'period'); const mine = occ(t.id, d);
         const sameSubjectToday = slots.filter((s) => { const c = ((work0[g.id] || {})[d] || {})[s.slotId]; return c && c.subjectId === sub.id; }).length;
         for (const s of slots) { const c = ((work0[g.id] || {})[d] || {})[s.slotId]; if (c && (c.subjectId || c.teacherId)) { continue; } // only empty periods; a locked or filled one is never moved (ATS042)
           const a = m(s.start); const b = m(s.end);
@@ -143,7 +153,7 @@ function generate({ config, cells, groups, teachers, subjects, elig, work, busy,
     }
     if (need > 0) { // ATS043, ATS044: say exactly what is missing and why, and offer other eligible teachers who are free in an empty period of this class
       const alt = []; for (const o of teachers) { if (o.id === t.id || !eligible(elig, o.id, sub.id, g).ok) continue; const orec = (work || {})[o.id];
-        for (const d of config.workingDays) { for (const s of (slotsOf.get(g.id + '|' + d) || []).filter((q) => q.kind === 'period')) { const c = ((work0[g.id] || {})[d] || {})[s.slotId]; if (c && (c.subjectId || c.teacherId)) continue;
+        for (const d of S1().dayKeys(config)) { for (const s of (slotsOf.get(g.id + '|' + d) || []).filter((q) => q.kind === 'period')) { const c = ((work0[g.id] || {})[d] || {})[s.slotId]; if (c && (c.subjectId || c.teacherId)) continue;
           const a = m(s.start); const b = m(s.end); if ((byTeacher.get(o.id) || new Map()).get(d)?.some((y) => a < y.b && y.a < b) || availability(orec, d, a, b)) continue; alt.push({ teacherId: o.id, name: o.name, ref: o.ref, day: d, dayName: DAY_NAME[d], slotId: s.slotId, time: s.start + '-' + s.end }); break; }
           if (alt.length && alt[alt.length - 1].teacherId === o.id) break; } if (alt.length >= 3) break; }
       unmet.push({ demandId: x.id, teacherId: t.id, groupId: g.id, subjectId: sub.id, missing: need, text: g.name + ' · ' + sub.name + ': ' + need + ' of ' + x.perWeek + ' periods could not be placed for ' + t.name + ' (' + t.ref + ').', reasons, alternatives: alt });

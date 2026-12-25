@@ -11,7 +11,11 @@
 // The quick-access tick boxes (Assign to classes / Assign to batches) are untouched: a timetable cell never gives a teacher more access.
 const DAYS = [1, 2, 3, 4, 5, 6, 7]; // 1 Monday ... 7 Sunday
 const E2 = () => require('./schedule-engine2'); // Mark 02: workload, availability, conflicts and the smart assignment
-const DAY_NAME = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' };
+const E3 = () => require('./schedule-engine3'); // Mark 03: dated plans, overrides, copying, calendar, scenarios
+const DAY_NAME = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday', 11: 'Monday (week B)', 12: 'Tuesday (week B)', 13: 'Wednesday (week B)', 14: 'Thursday (week B)', 15: 'Friday (week B)', 16: 'Saturday (week B)', 17: 'Sunday (week B)' };
+// Mark 03 ATS075: with A/B weeks on, week B days are keys 11-17 (Monday B = 11). Week A keeps 1-7, so nothing saved earlier changes.
+const dayKeys = (c) => (c.abWeeks && c.abWeeks.enabled ? [...c.workingDays, ...c.workingDays.map((d) => d + 10)] : [...c.workingDays]);
+const baseDay = (k) => (k > 10 ? k - 10 : k);
 const BLOCK_KINDS = ['break', 'lunch', 'assembly', 'prayer', 'other'];
 const MAX_PERIODS = 12; const MIN_MIN = 10; const MAX_MIN = 180; const TZ = 'Asia/Kolkata';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/; const DATE = /^\d{4}-\d{2}-\d{2}$/; const ID = /^[A-Za-z0-9_-]{1,60}$/;
@@ -27,7 +31,7 @@ const DEFAULT_CONFIG = (kind) => ({
   shifts: kind === 'school' ? [{ id: 'main', name: 'Main', start: '09:00', end: '15:00' }] : [{ id: 'morning', name: 'Morning', start: '07:00', end: '11:00' }, { id: 'afternoon', name: 'Afternoon', start: '15:00', end: '19:00' }, { id: 'evening', name: 'Evening', start: '18:00', end: '21:00' }],
   defaultShift: kind === 'school' ? 'main' : 'morning',
   blocks: kind === 'school' ? [{ id: 'B1', kind: 'assembly', label: 'Assembly', minutes: 15, after: 0 }, { id: 'B2', kind: 'break', label: 'Break', minutes: 15, after: 3 }] : [],
-  groupOverrides: {}, dayOverrides: {}, holidays: [], effectiveFrom: '',
+  groupOverrides: {}, dayOverrides: {}, holidays: [], effectiveFrom: '', abWeeks: { enabled: false, weekAStart: '' }, rooms: [], subjectRooms: {}, capacityHard: false, travelBuffer: 0, assistantCounts: true,
 });
 // Checks and cleans a period setup. Returns { clean } or { error }.
 function checkConfig(v, groupIds, names) {
@@ -63,6 +67,16 @@ function checkConfig(v, groupIds, names) {
   c.holidays = []; for (const x of (Array.isArray(v.holidays) ? v.holidays : []).slice(0, 120)) { const date = String((x && x.date) || ''); if (!DATE.test(date)) return { error: 'Give each holiday a date.' }; if (c.holidays.some((y) => y.date === date)) continue; c.holidays.push({ date, label: str(x.label, 40) || 'Holiday' }); }
   c.holidays.sort((a, b) => (a.date < b.date ? -1 : 1));
   c.effectiveFrom = v.effectiveFrom ? String(v.effectiveFrom) : ''; if (c.effectiveFrom && !DATE.test(c.effectiveFrom)) return { error: 'Enter the effective date as a date.' }; // ATS012
+  // Mark 03: A/B weeks (ATS075), rooms and labs with capacity (ATS085-ATS087), travel buffer (ATS097), how assistant teachers count (ATS096)
+  const ab = v.abWeeks || {}; c.abWeeks = { enabled: ab.enabled === true, weekAStart: ab.weekAStart && DATE.test(ab.weekAStart) ? ab.weekAStart : '' };
+  if (c.abWeeks.enabled && !c.abWeeks.weekAStart) return { error: 'Choose the Monday that starts week A.' };
+  if (c.abWeeks.enabled && new Date(c.abWeeks.weekAStart + 'T00:00:00Z').getUTCDay() !== 1) return { error: 'Week A must start on a Monday.' };
+  c.rooms = []; for (const r of (Array.isArray(v.rooms) ? v.rooms : []).slice(0, 80)) { const name = str(r && r.name, 30); if (!name) return { error: 'Give each room a name.' }; if (c.rooms.some((x) => x.name.toLowerCase() === name.toLowerCase())) return { error: 'Two rooms are called ' + name + '.' };
+    const cap = r.capacity === '' || r.capacity == null ? null : Number(r.capacity); if (cap !== null && !int(cap, 1, 2000)) return { error: 'A room capacity must be 1 to 2000, or empty.' };
+    c.rooms.push({ name, capacity: cap, kind: ['room', 'lab', 'hall', 'computer', 'other'].includes(r.kind) ? r.kind : 'room' }); }
+  c.subjectRooms = {}; const sr = v.subjectRooms && typeof v.subjectRooms === 'object' ? v.subjectRooms : {}; for (const k of Object.keys(sr).slice(0, 100)) if (ID.test(k) && ['lab', 'hall', 'computer'].includes(sr[k])) c.subjectRooms[k] = sr[k];
+  c.capacityHard = v.capacityHard === true; c.travelBuffer = v.travelBuffer === '' || v.travelBuffer == null ? 0 : Number(v.travelBuffer); if (!int(c.travelBuffer, 0, 60)) return { error: 'The travel time between rooms must be 0 to 60 minutes.' };
+  c.assistantCounts = v.assistantCounts !== false;
   // ATS005: every class, on every working day, must fit inside its shift.
   const groups = groupIds ? [...groupIds] : ['_'];
   for (const g of [...new Set([...groups, ...Object.keys(c.groupOverrides)])]) for (const d of c.workingDays) { const r = buildSlots(c, g, d); if (r.error) return { error: (names && names.get(g) ? names.get(g) + ': ' : '') + r.error }; }
@@ -70,7 +84,7 @@ function checkConfig(v, groupIds, names) {
 }
 // ATS005-ATS011, ATS014: the real times of one class on one day. Periods are P1..Pn (stable ids); breaks are B1.. (non-teaching).
 function buildSlots(c, groupId, day) {
-  const go = (c.groupOverrides && c.groupOverrides[groupId]) || {}; const dov = (c.dayOverrides && c.dayOverrides[day]) || {};
+  const go = (c.groupOverrides && c.groupOverrides[groupId]) || {}; const dov = (c.dayOverrides && c.dayOverrides[baseDay(day)]) || {};
   const shift = c.shifts.find((s) => s.id === (go.shift || c.defaultShift)) || c.shifts[0];
   const count = go.periodCount || dov.periodCount || c.periodCount; let t = toMin(go.start || dov.start || shift.start); const out = [];
   const blocksAt = (n) => c.blocks.filter((b) => b.after === n);
@@ -115,7 +129,7 @@ function eligible(elig, teacherId, subjectId, group) {
 function validateDraft({ config, cells, groups, teachers, subjects, elig, work, busy, today }) {
   const errors = []; const warnings = []; const unfilled = []; const byTeacher = new Map(); let filled = 0; let total = 0;
   const gmap = new Map(groups.map((g) => [g.id, g])); const tmap = new Map(teachers.map((t) => [t.id, t])); const smap = new Map(subjects.map((s) => [s.id, s]));
-  for (const g of groups) for (const d of config.workingDays) {
+  for (const g of groups) for (const d of dayKeys(config)) {
     const r = buildSlots(config, g.id, d); if (r.error) { errors.push({ group: g.id, day: d, text: g.name + ': ' + r.error }); continue; }
     for (const s of r.slots.filter((x) => x.kind === 'period')) {
       total += 1; const cell = (((cells || {})[g.id] || {})[d] || {})[s.slotId];
@@ -126,12 +140,13 @@ function validateDraft({ config, cells, groups, teachers, subjects, elig, work, 
       if (!t) { errors.push({ group: g.id, day: d, slotId: s.slotId, text: g.name + ' ' + DAY_NAME[d] + ' ' + s.slotId + ': this teacher is no longer active here.' }); continue; }
       if (cell.subjectId) { const e = eligible(elig, t.id, cell.subjectId, g); if (!e.ok) errors.push({ group: g.id, day: d, slotId: s.slotId, text: g.name + ' ' + DAY_NAME[d] + ' ' + s.slotId + ': ' + t.name + ' (' + t.ref + ') — ' + e.note }); else if (e.why === 'unset') warnings.push({ group: g.id, day: d, slotId: s.slotId, text: t.name + ' (' + t.ref + '): ' + e.note }); }
       filled += cell.subjectId ? 1 : 0;
-      const k = t.id + '|' + d; if (!byTeacher.has(k)) byTeacher.set(k, []); byTeacher.get(k).push({ group: g, slotId: s.slotId, a: toMin(s.start), b: toMin(s.end), time: s.start + '-' + s.end });
+      for (const [who, tt] of [['', t], ...(cell.assistantId && tmap.has(cell.assistantId) && cell.assistantId !== t.id ? [['assistant', tmap.get(cell.assistantId)]] : [])]) { // ATS096: an assistant is checked for clashes too
+        const k = tt.id + '|' + d; if (!byTeacher.has(k)) byTeacher.set(k, []); byTeacher.get(k).push({ group: g, slotId: s.slotId, a: toMin(s.start), b: toMin(s.end), time: s.start + '-' + s.end, combo: cell.combo || '', who }); }
     }
   }
   // ATS019: one teacher may take many periods, but never two that overlap in real time (even with different period numbers or classes).
   for (const [k, list] of byTeacher) { const [tid, d] = k.split('|'); const t = tmap.get(tid); list.sort((x, y) => x.a - y.a);
-    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].a < list[i].b; j++) if (list[i].a < list[j].b && list[j].a < list[i].b)
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].a < list[i].b; j++) if (list[i].a < list[j].b && list[j].a < list[i].b && !(list[i].combo && list[i].combo === list[j].combo)) // ATS088: one combined lesson is one lesson
       errors.push({ group: list[j].group.id, day: Number(d), slotId: list[j].slotId, text: t.name + ' (' + t.ref + ') is in ' + list[i].group.name + ' ' + list[i].time + ' and ' + list[j].group.name + ' ' + list[j].time + ' on ' + DAY_NAME[d] + ' at the same time.' }); }
   // Mark 02 (ATS056-ATS067): availability, duties, workload limits, rooms, removed periods, leave and busy time at another place.
   const x2 = E2().extraChecks({ config, cells, groups, teachers, work, busy, today: today || new Date().toISOString().slice(0, 10), DAY: DAY_NAME }); errors.push(...x2.errors); warnings.push(...x2.warnings);
@@ -142,9 +157,12 @@ function validateDraft({ config, cells, groups, teachers, subjects, elig, work, 
 // Cleans the cells of one class (all days) sent by the browser: only known days, slots P1..P12, ids and short names.
 function cleanGroupCells(v) {
   const out = {}; if (!v || typeof v !== 'object') return out;
-  for (const k of Object.keys(v)) { const d = Number(k); if (!DAYS.includes(d)) continue; const day = v[k] || {}; const o = {};
+  for (const k of Object.keys(v)) { const d = Number(k); if (!DAYS.includes(d) && !DAYS.includes(d - 10)) continue; const day = v[k] || {}; const o = {};
     for (const sid of Object.keys(day)) { if (!/^P([1-9]|1[0-2])$/.test(sid)) continue; const c = day[sid] || {}; const subjectId = ID.test(String(c.subjectId || '')) ? String(c.subjectId) : ''; const teacherId = ID.test(String(c.teacherId || '')) ? String(c.teacherId) : '';
-      if (!subjectId && !teacherId) continue; const room = String(c.room || '').trim().slice(0, 20); o[sid] = { subjectId, teacherId, locked: c.locked === true, ...(room ? { room } : {}) }; }
+      if (!subjectId && !teacherId) continue; const room = String(c.room || '').trim().slice(0, 30);
+      const assistantId = ID.test(String(c.assistantId || '')) && c.assistantId !== teacherId ? String(c.assistantId) : ''; const combo = /^[A-Za-z0-9]{4,20}$/.test(String(c.combo || '')) ? String(c.combo) : '';
+      const mode = ['online', 'hybrid'].includes(c.mode) ? c.mode : ''; const link = mode && /^https:\/\/[^\s"'<>]{4,300}$/.test(String(c.link || '')) ? String(c.link) : ''; // ATS095: a private link, https only, never shown publicly
+      o[sid] = { subjectId, teacherId, locked: c.locked === true, ...(room ? { room } : {}), ...(assistantId ? { assistantId } : {}), ...(combo ? { combo } : {}), ...(mode ? { mode } : {}), ...(link ? { link } : {}) }; }
     if (Object.keys(o).length) out[d] = o; }
   return out;
 }
@@ -171,12 +189,15 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
   async function get(sc) {
     const L = await load(sc); L.kind = sc.kind; const { cfg, draft, elig, vers, src } = L; const config = cfg ? cfg.config : DEFAULT_CONFIG(sc.kind);
     const util = E2().utilisation(src.teachers, L.work, E2().intervals(config, draft ? draft.cells : {}, src.groups).byTeacher);
-    const grid = {}; for (const g of src.groups) { grid[g.id] = {}; for (const d of config.workingDays) { const r = buildSlots(config, g.id, d); grid[g.id][d] = { slots: r.slots || [], error: r.error || '' }; } }
+    const grid = {}; for (const g of src.groups) { grid[g.id] = {}; for (const d of dayKeys(config)) { const r = buildSlots(config, g.id, d); grid[g.id][d] = { slots: r.slots || [], error: r.error || '' }; } }
     const hist = await sc.root.collection('schedEligHistory').orderBy('at', 'desc').limit(30).get().then((q) => q.docs.map((d) => d.data())).catch(() => []);
     const today = new Date(clock() + 5.5 * 3600000).toISOString().slice(0, 10); const from = config.effectiveFrom && config.effectiveFrom > today ? config.effectiveFrom : today;
     return { kind: sc.kind, canEdit: sc.canEdit, year: src.year, tz: TZ, today, holidays: upcomingHolidays(config, src.holidays, from), calendarHolidays: (src.holidays || []).length, configured: !!cfg, config, configRev: cfg ? cfg.rev : 0, grid, groups: src.groups, teachers: src.teachers, subjects: src.subjects,
       draft: draft ? draft.cells || {} : {}, draftRev: draft ? draft.rev : 0, draftAt: draft ? draft.updatedAt : 0, eligibility: elig || { teachers: {}, exceptions: [] }, eligHistory: hist,
-      versions: vers, activeVersion: cfg ? cfg.activeVersion || 0 : 0, days: DAY_NAME, workload: L.work, workRev: L.workRev, demand: L.demand, demandRev: L.demandRev, utilisation: util, busy: src.busy || {} };
+      versions: vers, activeVersion: cfg ? cfg.activeVersion || 0 : 0, days: DAY_NAME, workload: L.work, workRev: L.workRev, demand: L.demand, demandRev: L.demandRev, utilisation: util, busy: src.busy || {},
+      // Mark 03
+      dayKeys: dayKeys(config), week: E3().weekOf(config, today), overrides: await overridesOf(sc, E3().addDays(today, -45)), kinds: E3().KINDS, exams: (src.exams || []).filter((e) => e.date >= E3().addDays(today, -45)).slice(0, 200),
+      scenarios: await sc.root.collection('schedScenarios').orderBy('at', 'desc').limit(20).get().then((q) => q.docs.map((x) => ({ id: x.id, name: x.data().name, at: x.data().at, fromRev: x.data().fromRev }))).catch(() => []), placeName: src.placeName || '' };
   }
   const needEdit = (sc) => { if (!sc.canEdit) throw new HttpsError('permission-denied', 'Only the owner (or the principal in a school) can change the timetable.'); };
 
@@ -220,10 +241,14 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     const out = await db.runTransaction(async (tx) => { const c = await tx.get(cfgRef); const dr = await tx.get(sc.root.collection('schedDraft').doc('main'));
       if ((dr.exists ? dr.data().rev : 0) !== Number(d.draftRev || 0)) throw new HttpsError('aborted', 'The draft changed while you were checking it. Validate again.');
       const version = (c.data().activeVersion || 0) + 1; const tnames = Object.fromEntries(src.teachers.map((t) => [t.id, t.name])); const snames = Object.fromEntries(src.subjects.map((s) => [s.id, s.name]));
-      tx.create(sc.root.collection('schedVersions').doc('v' + String(version).padStart(4, '0')), { version, cells: dr.exists ? dr.data().cells : {}, config: c.data().config, configRev: c.data().rev, draftRev: Number(d.draftRev || 0), teacherNames: tnames, subjectNames: snames,
+      tx.create(sc.root.collection('schedVersions').doc('v' + String(version).padStart(4, '0')), { version, cells: dr.exists ? dr.data().cells : {}, config: c.data().config, configRev: c.data().rev, draftRev: Number(d.draftRev || 0), teacherNames: tnames, subjectNames: snames, groupNames: Object.fromEntries(src.groups.map((g) => [g.id, g.name])),
         publishedAt: clock(), by: sc.uid, effectiveFrom: c.data().config.effectiveFrom || '', tz: TZ, summary: v.summary });
-      tx.update(cfgRef, { activeVersion: version, publishedAt: clock() }); return { version }; });
-    await audit(sc, 'published', { version: out.version, unfilled: v.unfilled.length }); return { published: true, version: out.version, summary: v.summary };
+      tx.update(cfgRef, { activeVersion: version, publishedAt: clock() });
+      tx.create(sc.root.collection('schedEvents').doc('pub-v' + String(version).padStart(4, '0')), { kind: 'published', version, at: clock(), by: sc.uid }); return { version }; }); // ATS081: one event per version (a second write of the same id fails)
+    await audit(sc, 'published', { version: out.version, unfilled: v.unfilled.length });
+    const keyOf = require('crypto').createHash('sha256').update(sc.root.path).digest('hex').slice(0, 16); const teaching = new Set(); for (const g of Object.values((draft && draft.cells) || {})) for (const day of Object.values(g || {})) for (const c of Object.values(day || {})) { if (c.teacherId) teaching.add(c.teacherId); if (c.assistantId) teaching.add(c.assistantId); }
+    await Promise.all(src.teachers.filter((t) => t.uid && teaching.has(t.id) && t.uid !== sc.uid).map((t) => db.doc('userNotices/' + t.uid + '/items/sched-' + keyOf + '-v' + out.version).create({ kind: 'timetable', place: src.placeName || '', version: out.version, effectiveFrom: (cfg.config && cfg.config.effectiveFrom) || '', at: clock(), read: false }).catch(() => null))); // deduplicated by id
+    return { published: true, version: out.version, summary: v.summary };
   }
   // ATS025-ATS032: which subjects and classes a teacher may teach; primary and additional; owner exceptions with a reason; history kept.
   async function eligibilitySave(sc, d) {
@@ -300,8 +325,129 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
       tx.set(ref, { cells, rev: (cur.rev || 0) + 1, updatedAt: clock(), by: sc.uid }); return { rev: (cur.rev || 0) + 1, n }; });
     await audit(sc, 'smart-applied', { count: out.n }); return { applied: out.n, rev: out.rev };
   }
-  const ACTIONS = { get, configSave, draftSave, validate, publish, eligibilitySave, exceptionAdd, exceptionRemove, workloadSave, demandSave, generate, apply };
+  // ---------- Mark 03 (ATS070-ATS099) ----------
+  const overridesOf = (sc, from) => sc.root.collection('schedOverrides').where('date', '>=', from).limit(500).get().then((q) => q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((o) => !o.removed)).catch(() => []);
+  const versionsFull = (sc) => sc.root.collection('schedVersions').orderBy('version', 'desc').limit(20).get().then((q) => q.docs.map((x) => x.data())).catch(() => []);
+  const cfgOf = (L) => (L.cfg ? L.cfg.config : DEFAULT_CONFIG(L.kind));
+  // Writes a whole new draft after the revision check. Used by copy, combine, duplicate, scenarios and the year copy.
+  async function writeDraft(sc, baseRev, mutate, what) {
+    const ref = sc.root.collection('schedDraft').doc('main');
+    const out = await db.runTransaction(async (tx) => { const s0 = await tx.get(ref); const cur = s0.exists ? s0.data() : { cells: {}, rev: 0 };
+      if (Number(baseRev || 0) !== (cur.rev || 0)) throw new HttpsError('aborted', 'The draft was changed by someone else. Reload, then try again.');
+      const cells = mutate(JSON.parse(JSON.stringify(cur.cells || {}))); tx.set(ref, { cells, rev: (cur.rev || 0) + 1, updatedAt: clock(), by: sc.uid }); return { rev: (cur.rev || 0) + 1, cells }; });
+    await audit(sc, what, { rev: out.rev }); return out;
+  }
+  const dayList = (L, v) => [...new Set((Array.isArray(v) ? v : []).map(Number))].filter((d) => dayKeys(cfgOf(L)).includes(d));
+  // ATS072: copy a day to other working days (and between week A and week B).
+  async function copyDay(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const from = Number(d.fromDay); const to = dayList(L, d.toDays); if (!dayKeys(cfgOf(L)).includes(from)) throw bad('Choose the day to copy.'); if (!to.length) throw bad('Choose at least one day to copy to.');
+    const gids = (Array.isArray(d.groupIds) ? d.groupIds : []).map(String).filter((g) => ids(L.src).has(g));
+    const r = E3().copyDay(cfgOf(L), L.draft ? L.draft.cells : {}, L.src.groups, from, to, gids); const before = new Set(checkAll(L, L.draft ? L.draft.cells : {}).errors.map((e) => e.text)); const fresh = checkAll(L, r.cells).errors.filter((e) => !before.has(e.text));
+    if (d.preview === true) return { preview: true, changes: r.changes.length, replaces: r.changes.filter((c) => c.replaces).length, skipped: r.skipped.slice(0, 40), problems: fresh.slice(0, 20), draftRev: L.draft ? L.draft.rev : 0 };
+    if (fresh.length && d.allowProblems !== true) throw new HttpsError('failed-precondition', 'Copying would add ' + fresh.length + ' problem' + (fresh.length === 1 ? '' : 's') + ': ' + fresh[0].text, { errors: fresh.slice(0, 10) });
+    const out = await writeDraft(sc, d.draftRev, () => r.cells, 'day-copied'); return { copied: r.changes.length, rev: out.rev };
+  }
+  // ATS073: copy one class or batch to others, keeping only subjects it has and teachers allowed there.
+  async function copyGroup(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const from = String(d.fromId || ''); const to = (Array.isArray(d.toIds) ? d.toIds : []).map(String).filter((g) => ids(L.src).has(g) && g !== from);
+    if (!ids(L.src).has(from)) throw bad('Choose the class to copy from.'); if (!to.length) throw bad('Choose at least one class to copy to.');
+    const r = E3().copyGroup(cfgOf(L), L.draft ? L.draft.cells : {}, L.src.groups, L.elig, from, to); const before = new Set(checkAll(L, L.draft ? L.draft.cells : {}).errors.map((e) => e.text)); const fresh = checkAll(L, r.cells).errors.filter((e) => !before.has(e.text));
+    if (d.preview === true) return { preview: true, changes: r.changes.length, skipped: r.skipped.slice(0, 60), problems: fresh.slice(0, 20), draftRev: L.draft ? L.draft.rev : 0 };
+    if (fresh.length && d.allowProblems !== true) throw new HttpsError('failed-precondition', 'Copying would add ' + fresh.length + ' problem' + (fresh.length === 1 ? '' : 's') + ': ' + fresh[0].text, { errors: fresh.slice(0, 10) });
+    const out = await writeDraft(sc, d.draftRev, () => r.cells, 'class-copied'); return { copied: r.changes.length, skipped: r.skipped.length, rev: out.rev };
+  }
+  // ATS070, ATS080: a published version (for the class, teacher and room views and printing).
+  async function versionGet(sc, d) {
+    const n = Number(d.version); const s0 = await sc.root.collection('schedVersions').doc('v' + String(n).padStart(4, '0')).get(); if (!s0.exists) throw new HttpsError('not-found', 'That version does not exist.');
+    const v = s0.data(); return { version: v.version, cells: v.cells || {}, config: v.config, publishedAt: v.publishedAt, effectiveFrom: v.effectiveFrom || '', tz: v.tz || TZ, teacherNames: v.teacherNames || {}, subjectNames: v.subjectNames || {} };
+  }
+  // ATS074: start a new draft from an old version. The version itself stays as it was.
+  async function versionToDraft(sc, d) {
+    needEdit(sc); const v = await versionGet(sc, d); let n = 0; for (const g of Object.values(v.cells)) for (const day of Object.values(g || {})) n += Object.keys(day || {}).length;
+    if (d.preview === true) return { preview: true, version: v.version, lessons: n };
+    const out = await writeDraft(sc, d.draftRev, () => JSON.parse(JSON.stringify(v.cells)), 'version-to-draft'); return { draftFrom: v.version, lessons: n, rev: out.rev };
+  }
+  // ATS088: one lesson for several classes or batches at once (same teacher, same subject, same time). It counts once for the teacher.
+  async function combine(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const c = cfgOf(L); const day = Number(d.day); const sid = String(d.slotId || ''); const gids = [...new Set((Array.isArray(d.groupIds) ? d.groupIds : []).map(String))].filter((g) => ids(L.src).has(g));
+    if (!dayKeys(c).includes(day) || !/^P([1-9]|1[0-2])$/.test(sid)) throw bad('Choose the day and period.');
+    if (d.undo === true) { const combo = String(d.combo || ''); const out = await writeDraft(sc, d.draftRev, (cells) => { for (const g of Object.values(cells)) for (const dd of Object.values(g || {})) for (const x of Object.values(dd || {})) if (x.combo === combo) delete x.combo; return cells; }, 'combined-undone'); return { undone: true, rev: out.rev }; }
+    if (gids.length < 2) throw bad('Choose at least two classes or batches to combine.');
+    const t = L.src.teachers.find((x) => x.id === String(d.teacherId || '')); const sub = L.src.subjects.find((x) => x.id === String(d.subjectId || '')); if (!t || !sub) throw bad('Choose the teacher and the subject.');
+    const times = new Set(); for (const g of gids) { const sl = (buildSlots(c, g, day).slots || []).find((x) => x.slotId === sid); if (!sl) throw bad('One of these classes has no ' + sid + ' that day.'); times.add(sl.start + '-' + sl.end); }
+    if (times.size > 1) throw bad('These classes have ' + sid + ' at different times, so one teacher cannot take them together.');
+    for (const g of gids) { const gr = L.src.groups.find((x) => x.id === g); const e = eligible(L.elig, t.id, sub.id, gr); if (!e.ok) throw bad(t.name + ' is not set to teach ' + sub.name + ' in ' + gr.name + ': ' + e.note); }
+    const combo = 'C' + (newId ? newId('CB').replace(/[^A-Za-z0-9]/g, '').slice(-10) : clock().toString(36)); const room = str(d.room, 30);
+    const out = await writeDraft(sc, d.draftRev, (cells) => { for (const g of gids) { cells[g] = cells[g] || {}; cells[g][day] = cells[g][day] || {}; const old = cells[g][day][sid]; if (old && old.locked) throw bad('A chosen period is locked.'); cells[g][day][sid] = { subjectId: sub.id, teacherId: t.id, locked: false, combo, ...(room ? { room } : {}) }; } return cells; }, 'combined');
+    const v = checkAll(L, out.cells); return { combined: gids.length, combo, rev: out.rev, problems: v.errors.filter((e) => gids.includes(e.group)).slice(0, 10) };
+  }
+  // ATS076, ATS077, ATS092-ATS094: dated changes. preview = true shows what would happen and writes nothing (this is also the closure and make-up simulation).
+  async function planBase(sc, L) { const vers = await versionsFull(sc); return { vers, cellsFor: (date) => { const v = E3().versionFor(vers, date); return v ? { cells: v.cells, config: v.config, version: v.version } : { cells: L.draft ? L.draft.cells : {}, config: cfgOf(L), version: 0 }; } }; }
+  const planOn = (L, base, date, overrides) => { const b = base.cellsFor(date); return { ...E3().dayPlan({ config: b.config, cells: b.cells, groups: L.src.groups, date, overrides, holidays: L.src.holidays, exams: L.src.exams }), version: b.version }; };
+  async function overrideSave(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const exams = new Map((L.src.exams || []).map((e) => [e.id, e]));
+    const r = E3().cleanOverride(d.override, { groups: ids(L.src), exams }); if (r.error) throw bad(r.error); const o = r.value;
+    if (L.src.year && L.src.year.startDate && (o.date < L.src.year.startDate || o.date > L.src.year.endDate)) throw bad('That date is outside the academic year ' + L.src.year.name + '.');
+    const all = await overridesOf(sc, E3().addDays(o.date < (o.toDate || o.date) ? o.date : (o.toDate || o.date), -1)); const base = await planBase(sc, L);
+    const before = planOn(L, base, o.date, all); const after = planOn(L, base, o.date, [...all, { ...o, id: 'new' }]);
+    if (o.kind === 'makeup') { const to = planOn(L, base, o.toDate, all); const mk = E3().checkMakeup(o, before, to, L.src.groups, (id) => (L.src.teachers.find((t) => t.id === id) || {}).name); if (mk.error) throw bad(mk.error);
+      if (all.some((x) => x.kind === 'makeup' && x.date === o.date && x.slotId === o.slotId && x.groupIds[0] === o.groupIds[0])) throw bad('This lesson already has a make-up. Remove that one first.'); // never counted twice
+      o.subjectId = mk.subjectId; o.teacherId = mk.teacherId; }
+    const changed = []; for (const [gid, list] of Object.entries(after.groups)) for (const x of list) { const was = (before.groups[gid] || []).find((y) => y.slotId === x.slotId); if (!was || was.status !== x.status) changed.push({ group: (L.src.groups.find((g) => g.id === gid) || {}).name || gid, slotId: x.slotId, time: x.start + '-' + x.end, status: x.status, reason: x.reason }); }
+    if (d.preview === true) return { preview: true, override: o, affected: changed.slice(0, 100), count: changed.length, version: before.version };
+    const id = newId ? newId('OV') : 'ov' + clock().toString(36); await sc.root.collection('schedOverrides').doc(id).set({ ...o, by: sc.uid, at: clock() });
+    await audit(sc, 'override-' + o.kind, { id, date: o.date }); return { saved: true, id, affected: changed.length };
+  }
+  async function overrideRemove(sc, d) { needEdit(sc); const ref = sc.root.collection('schedOverrides').doc(String(d.id || 'x')); const s0 = await ref.get(); if (!s0.exists) throw new HttpsError('not-found', 'That change is already gone.');
+    if (s0.data().kind === 'cancel') { const mk = await sc.root.collection('schedOverrides').where('date', '==', s0.data().date).limit(100).get(); if (mk.docs.some((x) => x.data().kind === 'makeup' && !x.data().removed && x.data().slotId === s0.data().slotId && (x.data().groupIds || [])[0] === (s0.data().groupIds || [])[0])) throw bad('Remove the make-up lesson for this one first.'); }
+    await ref.update({ removed: true, removedAt: clock(), removedBy: sc.uid }); await audit(sc, 'override-removed', { id: ref.id }); return { removed: true }; } // kept for history, never shown again
+  // ATS091: the master calendar. Lessons from the version live on each date (or the draft), with holidays, exams, events and closures.
+  async function calendar(sc, d) {
+    const L = await load(sc); L.kind = sc.kind; const from = String(d.from || ''); const to = String(d.to || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw bad('Choose a date range.');
+    if (E3().daysBetween(from, to) > 62) throw bad('Show at most two months at a time.');
+    const all = await overridesOf(sc, E3().addDays(from, -31)); const base = d.source === 'draft' ? { cellsFor: () => ({ cells: L.draft ? L.draft.cells : {}, config: cfgOf(L), version: 0 }) } : await planBase(sc, L); const days = [];
+    for (let x = from; x <= to; x = E3().addDays(x, 1)) { const p = planOn(L, base, x, all); let lessons = 0; let cancelled = 0; let exams = 0; let makeups = 0; let events = 0;
+      for (const list of Object.values(p.groups)) for (const l of list) { if (l.status === 'cancelled') cancelled++; else if (l.status === 'exam') exams++; else if (l.status === 'makeup') makeups++; else if (l.status === 'event') events++; else lessons++; }
+      const g = d.groupId && p.groups[d.groupId] ? p.groups[d.groupId] : null;
+      days.push({ date: x, weekday: p.weekday, week: p.week, holiday: p.holiday, version: p.version, lessons, cancelled, exams, makeups, eventLessons: events, events: p.events.concat((L.src.calEvents || []).filter((e) => e.date === x).map((e) => ({ kind: e.kind, title: e.title, fromRecords: true }))), ...(g ? { group: g } : {}) }); }
+    return { from, to, days, tz: TZ, source: d.source === 'draft' ? 'draft' : 'published' };
+  }
+  async function plan(sc, d) { const L = await load(sc); L.kind = sc.kind; const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Choose a date.'); const base = await planBase(sc, L); return planOn(L, base, date, await overridesOf(sc, E3().addDays(date, -31))); }
+  // ATS098: weekly needs: in the draft, in the live version, and this week's lessons after cancellations and make-ups.
+  async function progress(sc, d) {
+    const L = await load(sc); L.kind = sc.kind; const today = todayIST(); const mon = E3().addDays(today, 1 - E3().isoDow(today)); const base = await planBase(sc, L); const all = await overridesOf(sc, E3().addDays(mon, -31));
+    const plans = []; for (let i = 0; i < 7; i++) { const x = E3().addDays(mon, i); plans.push({ ...planOn(L, base, x, all), past: x < today }); }
+    const live = base.cellsFor(today); return { weekFrom: mon, weekTo: E3().addDays(mon, 6), version: live.version, rows: E3().demandProgress({ config: cfgOf(L), demand: L.demand, draftCells: L.draft ? L.draft.cells : {}, liveCells: live.version ? live.cells : {}, groups: L.src.groups, plans }) };
+  }
+  // ATS099: scenarios are saved copies of the draft. They can be compared and one can become the draft; nothing here publishes.
+  async function scenarioSave(sc, d) { needEdit(sc); const L = await load(sc); const name = str(d.name, 60); if (name.length < 2) throw bad('Name the scenario.');
+    const n = await sc.root.collection('schedScenarios').limit(25).get(); if (n.size >= 20) throw bad('You can keep 20 scenarios. Delete one first.');
+    const id = newId ? newId('SC') : 'sc' + clock().toString(36); await sc.root.collection('schedScenarios').doc(id).set({ name, cells: L.draft ? L.draft.cells || {} : {}, fromRev: L.draft ? L.draft.rev : 0, at: clock(), by: sc.uid }); await audit(sc, 'scenario-saved', { id }); return { saved: true, id }; }
+  async function cellsOfRef(sc, L, ref, base) { if (ref === 'draft') return { name: 'Current draft', cells: L.draft ? L.draft.cells || {} : {} }; if (ref === 'live') { const b = base.cellsFor(todayIST()); return { name: b.version ? 'Published version ' + b.version : 'Nothing published', cells: b.version ? b.cells : {} }; }
+    const s0 = await sc.root.collection('schedScenarios').doc(String(ref)).get(); if (!s0.exists) throw new HttpsError('not-found', 'That scenario was deleted.'); return { name: s0.data().name, cells: s0.data().cells || {} }; }
+  async function scenarioCompare(sc, d) {
+    const L = await load(sc); L.kind = sc.kind; const refs = (Array.isArray(d.refs) ? d.refs : []).map(String).slice(0, 3); if (refs.length < 2) throw bad('Choose two to compare.'); const base = await planBase(sc, L);
+    const out = []; for (const ref of refs) { const x = await cellsOfRef(sc, L, ref, base); const v = checkAll(L, x.cells); const util = E2().utilisation(L.src.teachers, L.work, E2().intervals(cfgOf(L), x.cells, L.src.groups).byTeacher);
+      const dem = E3().demandProgress({ config: cfgOf(L), demand: L.demand, draftCells: x.cells, liveCells: {}, groups: L.src.groups, plans: [] }); out.push({ ref, name: x.name, ...E3().scenarioScore(v, util, dem), problems: v.errors.slice(0, 5).map((e) => e.text), softList: v.warnings.slice(0, 5).map((e) => e.text) }); }
+    return { compared: out, names: Object.fromEntries(L.src.teachers.map((t) => [t.id, t.name])) };
+  }
+  async function scenarioUse(sc, d) { needEdit(sc); const L = await load(sc); const x = await cellsOfRef(sc, L, String(d.id || ''), await planBase(sc, L)); const out = await writeDraft(sc, d.draftRev, () => JSON.parse(JSON.stringify(x.cells)), 'scenario-used'); return { used: x.name, rev: out.rev }; }
+  async function scenarioDelete(sc, d) { needEdit(sc); await sc.root.collection('schedScenarios').doc(String(d.id || 'x')).delete(); await audit(sc, 'scenario-deleted', { id: String(d.id || '') }); return { deleted: true }; }
+  // ATS090: copy the template into the new year: preview with a class map first, then apply into the draft (never published by itself).
+  async function cloneYear(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const vers = await versionsFull(sc); const v = d.fromVersion ? vers.find((x) => x.version === Number(d.fromVersion)) : vers[0]; if (!v) throw bad('Publish a timetable first: the year copy starts from a published version.');
+    const oldIds = Object.keys(v.cells || {}); const oldGroups = oldIds.map((id) => ({ id, name: (L.src.groups.find((g) => g.id === id) || {}).name || (v.groupNames || {})[id] || id }));
+    const map = d.map && typeof d.map === 'object' ? Object.fromEntries(Object.entries(d.map).map(([k, x]) => [String(k), String(x || '')]).filter(([k, x]) => oldIds.includes(k) && (!x || ids(L.src).has(x)))) : E3().suggestMap(oldGroups, L.src.groups);
+    const r = E3().cloneCells(v.cells, map, L.src.groups, L.src.teachers, L.src.subjects); const targets = [...new Set(Object.values(map).filter(Boolean))];
+    if (new Set(Object.values(map).filter(Boolean)).size !== Object.values(map).filter(Boolean).length) throw bad('Two old classes point to the same new class. Map each to its own class.');
+    const busyT = targets.filter((g) => L.draft && L.draft.cells && L.draft.cells[g] && Object.values(L.draft.cells[g]).some((day) => Object.keys(day || {}).length));
+    if (d.preview === true) return { preview: true, fromVersion: v.version, oldGroups, groups: L.src.groups.map((g) => ({ id: g.id, name: g.name })), map, lessons: r.count, notes: r.notes, overwrite: busyT.map((g) => (L.src.groups.find((x) => x.id === g) || {}).name), year: L.src.year };
+    if (busyT.length && d.overwrite !== true) throw new HttpsError('failed-precondition', busyT.length + ' of these classes already have lessons in the draft. Confirm to replace them.');
+    const out = await writeDraft(sc, d.draftRev, (cells) => { for (const g of targets) cells[g] = r.cells[g] || {}; return cells; }, 'year-copied'); return { copied: r.count, rev: out.rev, notes: r.notes };
+  }
+  const ACTIONS = { get, configSave, draftSave, validate, publish, eligibilitySave, exceptionAdd, exceptionRemove, workloadSave, demandSave, generate, apply,
+    copyDay, copyGroup, versionGet, versionToDraft, combine, overrideSave, overrideRemove, calendar, plan, progress, scenarioSave, scenarioCompare, scenarioUse, scenarioDelete, cloneYear };
   async function handle(request) { const d = request.data || {}; const fn = ACTIONS[d.action]; if (!fn) throw bad('Unknown action.'); const sc = await scopeOf(request); return fn(sc, d); }
   return { handle, ...ACTIONS };
 }
-module.exports = { DAYS, DAY_NAME, DEFAULT_CONFIG, yearCheck, upcomingHolidays, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };
+module.exports = { DAYS, DAY_NAME, dayKeys, baseDay, DEFAULT_CONFIG, yearCheck, upcomingHolidays, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };

@@ -11547,7 +11547,11 @@ const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRe
       return { id: d.id, uid: x.linkedUid || '', name: pr.fullName || x.name || 'Teacher', ref: x.auid || pr.auid || d.id, auid: x.auid || pr.auid || '', qualification: pr.highestQualification || x.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : x.subjects || [] }; });
     if (sc.kind === 'tuition') teachers.unshift({ id: 'owner', uid: ctx.uid, name: p.ownerName || p.fullName || 'You (owner)', ref: 'Owner', auid: '', qualification: p.qualification || '', subjectsKnown: p.subjects || [] });
     const sd = ses && ses.exists ? ses.data() : null;
-    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects, busy: await schedBusyMap(teachers, ctx.ref.path), leave: {} };
+    // Mark 03: batch sizes (room capacity), the existing exam records (exam days), the centre's name (timetable notices)
+    const [st, ex] = await Promise.all([ctx.col('students').where('status', '==', 'active').select('batchId').limit(3000).get().catch(() => ({ docs: [] })), ctx.col('exams').limit(500).get().catch(() => ({ docs: [] }))]);
+    const size = {}; for (const d of st.docs) { const b = d.data().batchId; if (b) size[b] = (size[b] || 0) + 1; } for (const g of groups) g.size = size[g.id] || 0;
+    const exams = ex.docs.map((d) => ({ id: d.id, date: d.data().date || '', groupId: d.data().batchId || '', name: String(d.data().name || 'Exam') + (d.data().subject ? ' · ' + d.data().subject : '') })).filter((e) => e.date);
+    return { year: sd ? { id: ses.id, name: sd.name || ses.id, startDate: sd.startDate || '', endDate: sd.endDate || '' } : null, groups, teachers, subjects, busy: await schedBusyMap(teachers, ctx.ref.path), leave: {}, exams, holidays: [], calEvents: [], placeName: String(ctx.inst.name || p.name || '') };
   } });
 exports.tuitionSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => instSchedule.handle(request));
 // School: the owner or principal edits; groups are sections (or a class with no sections); teachers are the school's active teacher logins.
@@ -11568,7 +11572,12 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
     if (act.length) (await db.getAll(...act.map((d) => db.doc('teacherProfiles/' + d.id)))).forEach((x) => { if (x.exists) prof[x.id] = x.data(); });
     const teachers = act.map((d) => { const x = d.data(); const pr = prof[d.id] || {}; return { id: d.id, uid: d.id, name: pr.fullName || x.name || x.email || 'Teacher', ref: x.auid || pr.auid || d.id.slice(0, 6), auid: x.auid || pr.auid || '', qualification: pr.highestQualification || '', subjectsKnown: Array.isArray(pr.subjects) ? pr.subjects : [] }; });
     const y = yr.docs.map((d) => ({ id: d.id, ...d.data() })).find((x) => x.status === 'active') || null;
-    return { year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })),
+    // Mark 03: section sizes from this year's enrolments; exams, events and meetings from the school calendar; the school's name
+    const [en, ce, sdoc] = await Promise.all([y ? R('enrollments').where('yearId', '==', y.id).select('sectionId', 'classId').limit(5000).get().catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }), R('calendar').where('kind', 'in', ['exam', 'event', 'meeting']).limit(400).get().catch(() => ({ docs: [] })), db.doc('schools/' + sc.schoolId).get()]);
+    const size = {}; for (const d of en.docs) { const k = d.data().sectionId || d.data().classId; if (k) size[k] = (size[k] || 0) + 1; } for (const g of groups) g.size = size[g.id] || 0;
+    const exams = ce.docs.filter((d) => d.data().kind === 'exam').map((d) => ({ id: d.id, date: d.data().date, groupId: '', name: d.data().title || 'Exam' }));
+    const calEvents = ce.docs.filter((d) => d.data().kind !== 'exam').map((d) => ({ date: d.data().date, kind: d.data().kind, title: d.data().title || '' }));
+    return { exams, calEvents, placeName: String((sdoc.exists && (sdoc.data().name || (sdoc.data().profile || {}).name)) || ''), year: y ? { id: y.id, name: y.label, startDate: y.startDate, endDate: y.endDate } : null, groups, teachers, subjects: su.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), holidays: cal.docs.map((d) => ({ date: d.data().date, label: d.data().title || 'Holiday' })),
       leave: lv.docs.reduce((o, d) => { const x = d.data(); if (!x.staffUid || !x.fromDate) return o; (o[x.staffUid] = o[x.staffUid] || []).push({ from: x.fromDate, to: x.toDate || x.fromDate, reason: String(x.reason || 'approved leave').slice(0, 80) }); return o; }, {}),
       busy: await schedBusyMap(teachers, 'schools/' + sc.schoolId) };
   } });

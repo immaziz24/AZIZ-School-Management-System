@@ -138,7 +138,7 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
 
   // ---- Workspaces (ACC056-ACC067) ----
   async function workspaceView(request) {
-    const uid = need(request); const user = await getAuth().getUser(uid); const email = normEmail(user.email);
+    const uid = need(request); const notices = await rows(db.collection('userNotices/' + uid + '/items').orderBy('at', 'desc').limit(10)).catch(() => []); /* Mark 03 ATS081 */ const user = await getAuth().getUser(uid); const email = normEmail(user.email);
     const [ws, idm, tInv, sInv, evs] = await Promise.all([workspacesOf(uid), rows(db.collection('identityMemberships').where('uid', '==', uid).limit(50)), rows(db.collection('teacherInvites').where('teacherUid', '==', uid).limit(50)),
       email ? rows(db.collection('invites').where('email', '==', email).limit(30)) : Promise.resolve([]), rows(db.collection('accountEvents').where('uid', '==', uid))]);
     const names = new Map(); for (const i of sInv) if (!names.has(i.schoolId)) { const s = await one('schools/' + i.schoolId); names.set(i.schoolId, (s && s.name) || i.schoolId); }
@@ -162,7 +162,7 @@ function makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, re
     let limits = { schoolTeaching: MS.DEFAULT_LIMITS.schoolTeaching, coaching: MS.DEFAULT_LIMITS.coaching };
     try { const e = await MS.makeLimits({ db, clock }).effective(uid); limits = { schoolTeaching: e.limits.schoolTeaching, coaching: e.limits.coaching }; } catch { /* defaults */ }
     const tp = await one('teacherProfiles/' + uid);
-    return { shareBusyFree: !!(tp && tp.shareBusyFree === true), hasTeacherProfile: !!tp, workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
+    return { timetableNotices: notices.filter((n) => n.kind === 'timetable').map((n) => ({ place: n.place || '', version: n.version, effectiveFrom: n.effectiveFrom || '', atMs: n.at || 0 })), shareBusyFree: !!(tp && tp.shareBusyFree === true), hasTeacherProfile: !!tp, workspaces: ws.map((w) => { const teach = teachOf(w); return { key: w.key, kind: w.kind, name: w.name, roleName: w.roleName || w.role, roles: roleSets.get(w.key) || [w.roleName || w.role], url: w.url, canLeave: !teach && leaveRule(w, 1).ok, teach }; }), pending, history, places: { usage, limits } };
   }
   async function leave(request) {
     const uid = need(request); requireRecentSignIn(request); await limit(uid, 'account-centre');
