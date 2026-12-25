@@ -9,10 +9,10 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const STYLE = 'body.has-acct #sign-out{display:none!important}'
-  + '#acct-btn{display:flex;align-items:center;gap:10px;padding:5px 14px 5px 5px;border-radius:99px;border:1px solid var(--line,#2a3556);background:rgba(8,13,28,.92);color:var(--ink,#f4f0e6);font:500 .92rem Inter,system-ui,sans-serif;cursor:pointer;width:auto;margin:0;max-width:300px;min-height:44px}'
+  + '#acct-btn{display:flex;align-items:center;gap:10px;padding:5px 14px 5px 5px;border-radius:99px;border:1px solid var(--line,#2a3556);background:rgba(8,13,28,.92);color:var(--ink,#f4f0e6);font:500 .92rem Inter,system-ui,sans-serif;cursor:pointer;width:auto;margin:0;max-width:220px;min-height:44px}'
   + '#acct-btn.fixed{position:fixed;top:22px;right:46px;z-index:45}'
   + '#acct-btn:hover{border-color:var(--gold,#c9a24a)}#acct-btn:focus-visible{outline:3px solid #d7b66c;outline-offset:2px}'
-  + '#acct-btn .acct-who{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;min-width:0}#acct-btn .acct-nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}'
+  + '#acct-btn .acct-who{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;min-width:0}#acct-btn .acct-nm{font-weight:600;white-space:nowrap}'
   + '#acct-btn .acct-rl{font-size:.74rem;color:#a7aebd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}#acct-btn .acct-chev{opacity:.8}'
   + '.acct-av{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:conic-gradient(from 200deg,#8a6a22,#f3dfa2,#c9a24a,#8a6a22);color:#0a0f1d;font-weight:700;flex:none;overflow:hidden}.acct-av img{width:100%;height:100%;object-fit:cover}'
   + '#acct-menu{position:fixed;z-index:1000;width:min(340px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:10px;border:1px solid var(--line,#2a3556);border-radius:16px;background:#0c1326;box-shadow:0 30px 80px -20px #000;color:#f4f0e6;text-align:left}'
@@ -55,8 +55,9 @@ export function mountAccountMenu(opts) {
   const role = () => opts.role || (window.__azizPlan && window.__azizPlan.role ? ROLE[window.__azizPlan.role] || window.__azizPlan.role : '');
   const avatar = (big) => { const pic = cachedAvatar(); return el('span', { class: 'acct-av', 'aria-hidden': 'true' }, pic ? el('img', { src: pic, alt: '' }) : initial); };
   document.getElementById('acct-btn')?.remove();
+  // The button says Account (with the role under it); the person's name is inside the menu and in the label for screen readers.
   const btn = el('button', { id: 'acct-btn', type: 'button', class: opts.anchor ? '' : 'fixed', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Account menu for ' + name + (role() ? ', ' + role() : '') },
-    avatar(), el('span', { class: 'acct-who' }, el('span', { class: 'acct-nm' }, name), el('span', { class: 'acct-rl' }, role() || 'My account')), el('span', { class: 'acct-chev', 'aria-hidden': 'true' }, '▾'));
+    avatar(), el('span', { class: 'acct-who' }, el('span', { class: 'acct-nm' }, 'Account'), el('span', { class: 'acct-rl' }, role() || 'Settings')), el('span', { class: 'acct-chev', 'aria-hidden': 'true' }, '▾'));
   if (opts.anchor) opts.anchor.after(btn); else document.body.append(btn);
   document.body.classList.add('has-acct');
   const close = (refocus) => { const m = document.getElementById('acct-menu'); if (!m) return; m.remove(); btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); };
@@ -100,6 +101,6 @@ export function mountAccountMenu(opts) {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('acct-menu')) { document.getElementById('acct-menu').remove(); const b = document.getElementById('acct-btn'); b?.setAttribute('aria-expanded', 'false'); b?.focus(); } });
     addEventListener('resize', () => { document.getElementById('acct-menu')?.remove(); document.getElementById('acct-btn')?.setAttribute('aria-expanded', 'false'); });
   }
-  document.addEventListener('aziz-plan-info', () => { const rl = btn.querySelector('.acct-rl'); if (rl) rl.textContent = role() || 'My account'; });
+  document.addEventListener('aziz-plan-info', () => { const rl = btn.querySelector('.acct-rl'); if (rl) rl.textContent = role() || 'Settings'; });
   return btn;
 }

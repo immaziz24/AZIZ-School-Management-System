@@ -22,7 +22,8 @@ function entry() {
     e.preventDefault(); const f = new FormData(e.target); const mode = e.submitter && e.submitter.value; say(msg, 'Please wait.', true);
     const email = String(f.get('email')).trim(); const pw = String(f.get('password'));
     try { if (mode === 'new') await createUserWithEmailAndPassword(auth, email, pw); else await signInWithEmailAndPassword(auth, email, pw); }
-    catch (error) { say(msg, mode === 'new' ? 'Could not create the account. If this email is already registered, sign in instead.' : 'That email or password is not right.'); }
+    catch (error) { if (error && error.code === 'auth/multi-factor-auth-required') { try { const m = await import('./mfa-step.mjs?v=mf-1'); say(msg, (await m.finishSecondStep(auth, error)) ? 'Signed in.' : 'Sign-in cancelled.'); } catch (e2) { say(msg, e2.message); } return; }
+      say(msg, mode === 'new' ? 'Could not create the account. If this email is already registered, sign in instead.' : 'That email or password is not right.'); }
   } },
     field('Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
     field('Password', h('input', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'current-password' }), 'At least 8 characters.'),
@@ -178,6 +179,6 @@ async function start() {
 onAuthStateChanged(auth, (user) => {
   start();
   // Account Centre: the same account menu and saved preferences as every other page.
-  if (user) { import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user, role: 'Teacher', signOut: () => signOut(auth) })).catch(() => {}); }
-  else import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user: null })).catch(() => {});
+  if (user) { import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); import('./account-menu.mjs?v=am2-2').then((m) => m.mountAccountMenu({ user, role: 'Teacher', signOut: () => signOut(auth) })).catch(() => {}); }
+  else import('./account-menu.mjs?v=am2-2').then((m) => m.mountAccountMenu({ user: null })).catch(() => {});
 });

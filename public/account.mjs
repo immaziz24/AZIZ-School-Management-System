@@ -3,15 +3,21 @@
 // verified flow (the person types their own password to confirm). Later marks fill the other sections; until then they say so
 // plainly and link to what already exists.
 import { app } from './firebase-client.mjs';
-import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBeforeUpdateEmail, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signOut, sendEmailVerification, verifyBeforeUpdateEmail, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider,
+  updatePassword, sendPasswordResetEmail, validatePassword, multiFactor, TotpMultiFactorGenerator, linkWithPopup, unlink } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { httpsCallable as reauthCallable } from './reauth.mjs?v=ra-1';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { adopt, readPrefs, startPrefs, formatDate, formatTime, THEME_VARS } from './prefs-apply.mjs?v=pa1-1';
-import { mountAccountMenu } from './account-menu.mjs?v=am2-1';
+import { mountAccountMenu } from './account-menu.mjs?v=am2-2';
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-3';
 
 const auth = getAuth(app);
 const api = httpsCallable(getFunctions(app, 'asia-south1'), 'accountCentre');
 const call = async (data) => (await api(data)).data;
+const fns = getFunctions(app, 'asia-south1');
+const secPlain = httpsCallable(fns, 'accountSecurity'); const secSafe = reauthCallable(fns, 'accountSecurity'); // the second asks you to confirm it is you when the server needs a fresh sign-in
+const sec = async (data) => (await secPlain(data)).data; const secSensitive = async (data) => (await secSafe(data)).data;
+const plain = (name) => async (data) => (await httpsCallable(fns, name)(data || {})).data;
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -38,9 +44,10 @@ let data = null; let dirty = false; let current = 'profile';
 const setDirty = (v) => { dirty = v; };
 addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
+const BUILT = new Set(['profile', 'general', 'personalization', 'security', 'devices', 'workspaces']);
 function nav() {
   const box = $('#cats');
-  box.replaceChildren(...SECTIONS.map(([id, label, mark]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label, mark > 1 ? el('span', { class: 'm' }, 'Mark 0' + mark) : null)));
+  box.replaceChildren(...SECTIONS.map(([id, label, mark]) => el('a', { href: '#' + id, 'aria-current': id === current ? 'page' : null }, label, BUILT.has(id) ? null : el('span', { class: 'm' }, 'Mark 0' + mark))));
 }
 function go(id) {
   if (!SECTIONS.some((s) => s[0] === id)) id = 'profile';
@@ -52,6 +59,7 @@ addEventListener('hashchange', () => go(location.hash.slice(1)));
 function render() {
   const main = $('#main'); const title = SECTIONS.find((s) => s[0] === current);
   const head = [el('button', { type: 'button', class: 'mob-back', onclick: () => { $('#wrap').classList.remove('detail'); history.replaceState(null, '', '/account'); } }, '← All settings'), el('h2', {}, title[1])];
+  if (['security', 'devices', 'workspaces'].includes(current)) { main.replaceChildren(...head, el('div', { class: 'card' }, el('div', { class: 'skel' }), el('div', { class: 'skel', style: 'width:70%' }))); const want = current; (current === 'workspaces' ? workspacesView() : securityView(want)).then((b) => { if (current === want) main.replaceChildren(...head, ...[b].flat()); }).catch((e) => { if (current === want) main.replaceChildren(...head, el('div', { class: 'card' }, el('p', {}, 'This could not be loaded. ' + say(e)), el('button', { type: 'button', onclick: () => render() }, 'Try again'))); }); return; }
   const body = current === 'profile' ? profile() : current === 'general' ? general() : current === 'personalization' ? personalization() : later(current);
   main.replaceChildren(...head, ...[body].flat());
 }
@@ -231,6 +239,182 @@ function later(id) {
     billing: [el('p', { class: 'hint' }, 'School owners: Plan and billing in the school app shows invoices and payments.')] };
   box[0].append(...(links[id] || [el('p', { class: 'hint' }, 'Nothing here yet.')]));
   return box;
+}
+
+
+// ---------- Mark 02: shared helpers ----------
+const when = (ms) => (ms ? formatDate(ms) + ' · ' + formatTime(ms) : '');
+const EVENT = { 'session-start': 'Signed in', 'passkey-login': 'Signed in with a passkey', 'email-code-login': 'Signed in with an email code', 'login-failed': 'Wrong sign-in attempt', 'passkey-added': 'Passkey added', 'passkey-removed': 'Passkey removed',
+  'device-revoked': 'A device was signed out', 'signed-out-everywhere': 'Signed out everywhere', 'password-changed': 'Password changed', 'mfa-added': 'Authenticator app turned on', 'mfa-removed': 'Authenticator app turned off',
+  'provider-linked': 'Google account linked', 'provider-unlinked': 'Google account unlinked', 'recovery-email-set': 'Recovery email confirmed', 'recovery-email-removed': 'Recovery email removed', 'account-recovery': 'Account secured (all devices signed out)',
+  'new-device-alert': 'New device notice sent', 'profile-save': 'Profile changed', 'photo-save': 'Photo changed', 'photo-remove': 'Photo removed', 'workspace-left': 'Left a workspace', 'invite-declined': 'Declined an invitation' };
+function askSecret(text, type) {
+  return new Promise((resolve) => {
+    const input = el('input', { type: type || 'password', autocomplete: type === 'password' || !type ? 'current-password' : 'one-time-code', 'aria-label': text });
+    const box = el('dialog', { style: 'max-width:420px;width:92vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    box.append(el('p', {}, text), input, el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: () => done(input.value) }, 'Confirm'), el('button', { type: 'button', onclick: () => done('') }, 'Cancel')));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); }); box.addEventListener('cancel', () => done(''));
+    document.body.append(box); box.showModal(); input.focus();
+  });
+}
+// ACC046: confirm it is you (password, Google, then the authenticator code if the account has one) before a sensitive change.
+async function confirmIt() {
+  const user = auth.currentUser; const ids = (user.providerData || []).map((p) => p.providerId);
+  const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const m = await import('./mfa-step.mjs?v=mf-1'); if (!(await m.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
+  if (ids.includes('password')) { const pw = await askSecret('For your safety, type your current password.'); if (!pw) throw new Error('Not confirmed. Nothing was changed.'); await step(() => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw))); }
+  else if (ids.includes('google.com')) await step(() => reauthenticateWithPopup(user, new GoogleAuthProvider()));
+  else throw new Error('Sign out and sign in again, then try once more.');
+}
+const authSay = (e) => (e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential') ? 'That password is not right.' : e && e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes.' : e && e.code === 'auth/requires-recent-login' ? 'Please confirm it is you and try again.' : say(e));
+
+async function securityView(which) {
+  const s = await sec({ action: 'security' });
+  return which === 'devices' ? devicesBody(s) : securityBody(s);
+}
+
+// ---------- Security (ACC033-ACC047) ----------
+function securityBody(s) {
+  const user = auth.currentUser; const pwd = s.providers.includes('password'); const out = [el('p', { class: 'lead' }, 'Protect your account. Every change here needs you to confirm it is you first.')];
+  // ACC045
+  const done = s.checklist.filter((c) => c.done).length;
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Your security checklist · ' + done + ' of ' + s.checklist.length), el('ul', { class: 'checks' }, ...s.checklist.map((c) => el('li', { class: c.done ? 'done' : '' }, (c.done ? '✓ ' : '○ ') + c.label))),
+    el('p', { class: 'hint' }, 'This list shows what is switched on. It is not a score and cannot promise an account is safe.')));
+  // ACC033-ACC035
+  if (pwd) {
+    const m = msg(); const cur = el('input', { type: 'password', autocomplete: 'current-password' }); const neu = el('input', { type: 'password', autocomplete: 'new-password', 'aria-describedby': 'pw-rules' }); const again = el('input', { type: 'password', autocomplete: 'new-password' });
+    const rules = el('ul', { class: 'checks', id: 'pw-rules', 'aria-live': 'polite' });
+    const check = async () => { if (!neu.value) { rules.replaceChildren(); return null; } let v; try { v = await validatePassword(auth, neu.value); } catch { v = null; }
+      const items = v ? [['At least ' + ((v.passwordPolicy && v.passwordPolicy.customStrengthOptions && v.passwordPolicy.customStrengthOptions.minPasswordLength) || 6) + ' characters', v.meetsMinPasswordLength !== false], ...(v.containsLowercaseLetter !== undefined ? [['A small letter', v.containsLowercaseLetter]] : []), ...(v.containsUppercaseLetter !== undefined ? [['A capital letter', v.containsUppercaseLetter]] : []), ...(v.containsNumericCharacter !== undefined ? [['A number', v.containsNumericCharacter]] : []), ...(v.containsNonAlphanumericCharacter !== undefined ? [['A symbol', v.containsNonAlphanumericCharacter]] : [])] : [['At least 6 characters', neu.value.length >= 6]];
+      rules.replaceChildren(...items.map(([l, ok]) => el('li', { class: ok ? 'done' : '' }, (ok ? '✓ ' : '○ ') + l))); return v ? v.isValid : neu.value.length >= 6; };
+    neu.addEventListener('input', check);
+    const go = el('button', { type: 'button', class: 'gold', onclick: async () => {
+      if (neu.value !== again.value) { fail(m, 'The two new passwords are not the same.'); return; } if (!(await check())) { fail(m, 'The new password does not meet the rules above.'); return; }
+      go.disabled = true; m.className = 'msg'; m.textContent = 'Changing your password.';
+      try { const step = async (fn) => { try { await fn(); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { const x = await import('./mfa-step.mjs?v=mf-1'); if (!(await x.finishSecondStep(auth, e))) throw new Error('Not confirmed. Nothing was changed.'); } else throw e; } };
+        await step(() => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, cur.value))); await updatePassword(auth.currentUser, neu.value);
+        cur.value = neu.value = again.value = ''; rules.replaceChildren(); await sec({ action: 'confirmChange', kind: 'password-changed' }).catch(() => null); ok(m, 'Password changed. Your other devices will ask you to sign in again.'); }
+      catch (e) { fail(m, authSay(e)); } finally { go.disabled = false; } } }, 'Change password');
+    const reset = el('button', { type: 'button', onclick: async () => { try { await sendPasswordResetEmail(auth, user.email); } catch { /* the same answer either way */ } ok(m, 'If this email has a password, a reset link is on its way. Links stop working after a while.'); } }, 'Email me a reset link instead');
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'Password'), el('div', { class: 'grid' }, field('Current password', cur), field('New password', neu), field('New password again', again)), rules,
+      el('p', { class: 'hint' }, 'The rules come from the sign-in system itself. AZIZ never sees or stores your password.'), el('div', { class: 'row' }, go, reset), m));
+  } else out.push(el('div', { class: 'card' }, el('h3', {}, 'Password'), el('p', {}, 'You sign in with ' + (s.providers.includes('google.com') ? 'Google' : 'a passkey or email code') + ', so this account has no AZIZ password to change.')));
+  out.push(mfaCard(s), passkeyCard(s), googleCard(s), recoveryCard(s));
+  // ACC041
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Recovery codes'), el('span', { class: 'chip' }, 'Not available'), el('p', { class: 'hint' }, 'The sign-in system AZIZ uses (Firebase) has no recovery codes for authenticator apps. If you lose your phone, sign in with a passkey, or use your confirmed recovery email to reach AZIZ support, who will check it is you before removing the app. AZIZ never hands out a way round the second step.')));
+  // ACC042, ACC043
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Recent sign-ins'), s.signIns.length ? el('div', { class: 'list' }, ...s.signIns.map((e) => el('div', { class: 'li' }, el('div', {}, el('b', {}, EVENT[e.kind] || e.kind), el('div', { class: 'hint', style: 'margin:0' }, [e.device, e.ip ? 'network ' + e.ip : ''].filter(Boolean).join(' · '))), el('span', { class: 'hint', style: 'margin:0' }, when(e.at)))))
+    : el('p', { class: 'hint' }, 'No sign-ins recorded yet. Older sign-ins from before this record began are not shown.'),
+    el('p', { class: 'hint' }, 'When a device this account has never used signs in, AZIZ emails you (at most once in 6 hours). A new browser or cleared cookies also count as new, so a notice is not proof of misuse.')));
+  // ACC044
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Security activity'), s.activity.length ? el('div', { class: 'list' }, ...s.activity.map((e) => el('div', { class: 'li' }, el('span', {}, EVENT[e.kind] || e.kind), el('span', { class: 'hint', style: 'margin:0' }, when(e.at))))) : el('p', { class: 'hint' }, 'Nothing yet.')));
+  // ACC047
+  const rm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Think someone else used your account?'), el('ol', {}, el('li', {}, pwd ? 'Change your password above.' : 'Check your Google account is safe.'), el('li', {}, 'Press the button: every device, this one too, is signed out.'), el('li', {}, 'Sign in again and check the places listed below.')),
+    el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!confirm('Sign out every device now, including this one?')) return; try { const r = await secSensitive({ action: 'recover' }); rm.className = 'msg ok'; rm.replaceChildren(document.createTextNode(r.devices + ' device(s) signed out. Check these places for changes you did not make: '), ...r.review.map((w) => el('div', {}, '• ' + w.name + ' (' + w.roleName + ')')), el('div', {}, 'You will now be signed out.')); setTimeout(async () => { await signOut(auth); location.href = '/app'; }, 6000); } catch (e) { fail(rm, say(e)); } } }, 'Secure my account now'),
+    el('p', { class: 'hint' }, 'Nobody at AZIZ can see or reset your password for you. If you cannot sign in at all, write to support@azizschoolmanagementsystem.com from your sign-in or recovery email.'), rm));
+  return out;
+}
+// ACC036, ACC037
+function mfaCard(s) {
+  const m = msg(); const box = el('div', {});
+  const start = el('button', { type: 'button', class: 'gold', onclick: async () => {
+    m.textContent = ''; let secret;
+    try { await confirmIt(); secret = await TotpMultiFactorGenerator.generateSecret(await multiFactor(auth.currentUser).getSession()); }
+    catch (e) { fail(m, e && e.code === 'auth/operation-not-allowed' ? 'Authenticator apps are not switched on for AZIZ yet.' : authSay(e)); return; }
+    const canvas = el('canvas', { 'aria-label': 'QR code to scan with your authenticator app' }); try { const { drawQr } = await import('./qr.mjs?v=batch-64'); drawQr(canvas, secret.generateQrCodeUrl(auth.currentUser.email || 'AZIZ account', 'AZIZ'), 200); } catch { /* the key below still works */ }
+    const code = el('input', { inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', 'aria-label': '6-digit code from the app' });
+    box.replaceChildren(el('p', {}, 'Scan this with Google Authenticator, Microsoft Authenticator or a similar app. Or type the key by hand.'), canvas, el('p', { class: 'hint', style: 'word-break:break-all' }, 'Key: ' + secret.secretKey),
+      field('Then type the 6-digit code the app shows', code), el('button', { type: 'button', class: 'gold', onclick: async () => {
+        try { await multiFactor(auth.currentUser).enroll(TotpMultiFactorGenerator.assertionForEnrollment(secret, code.value.trim()), 'Authenticator app'); await sec({ action: 'confirmChange', kind: 'mfa-added' }).catch(() => null); ok(m, 'Two-step sign-in is on. Sign-in now asks for the app code.'); setTimeout(render, 1200); }
+        catch { fail(m, 'That code did not work. Wait for a new code and try again.'); } } }, 'Confirm and turn on'));
+  } }, 'Turn on two-step sign-in');
+  const rows = s.factors.map((f) => el('div', { class: 'li' }, el('div', {}, el('b', {}, f.name), el('div', { class: 'hint', style: 'margin:0' }, f.enrolledAt ? 'Added ' + formatDate(f.enrolledAt) : '')),
+    el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!confirm('Turn off two-step sign-in? Your account will be less safe.')) return; try { await confirmIt(); await multiFactor(auth.currentUser).unenroll(f.uid); await sec({ action: 'confirmChange', kind: 'mfa-removed' }).catch(() => null); ok(m, 'Turned off.'); setTimeout(render, 800); } catch (e) { fail(m, authSay(e)); } } }, 'Turn off')));
+  return el('div', { class: 'card' }, el('h3', {}, 'Two-step sign-in (authenticator app)'), el('span', { class: 'chip ' + (s.factors.length ? 'ok' : 'warn') }, s.factors.length ? '✓ On' : 'Off'),
+    el('p', { class: 'hint' }, 'After your password, sign-in asks for a 6-digit code from an app on your phone. The secret key stays in the app; AZIZ cannot see it again after setup.'),
+    s.factors.length ? el('div', { class: 'list' }, ...rows) : el('div', { class: 'row' }, start), box, m);
+}
+// ACC038
+function passkeyCard(s) {
+  const m = msg();
+  return el('div', { class: 'card' }, el('h3', {}, 'Passkeys'), el('p', { class: 'hint' }, 'Sign in with your fingerprint, face or screen lock on a device you own, instead of a password.'),
+    s.passkeys.length ? el('div', { class: 'list' }, ...s.passkeys.map((k) => el('div', { class: 'li' }, el('div', {}, el('b', {}, k.label), el('div', { class: 'hint', style: 'margin:0' }, k.createdAt ? 'Added ' + formatDate(k.createdAt) : '')),
+      el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!confirm('Remove this passkey?')) return; try { await reauthCallable(fns, 'authPasskeyRemove')({ id: k.id }); ok(m, 'Removed.'); setTimeout(render, 600); } catch (e) { fail(m, say(e)); } } }, 'Remove')))) : el('p', {}, 'No passkeys yet.'),
+    el('button', { type: 'button', onclick: async () => { try { const x = await import('./passwordless-ui.mjs?v=pk-1'); await x.openPasskeys(app, auth); render(); } catch (e) { fail(m, say(e)); } } }, 'Add or manage passkeys'), m);
+}
+// ACC039: linking keeps one account (one UID); a Google account already used by another AZIZ account is refused, never merged.
+function googleCard(s) {
+  const m = msg(); const linked = s.providers.includes('google.com'); const canUnlink = linked && s.providers.length > 1;
+  return el('div', { class: 'card' }, el('h3', {}, 'Google account'), el('span', { class: 'chip ' + (linked ? 'ok' : '') }, linked ? '✓ Linked' : 'Not linked'),
+    el('p', { class: 'hint' }, linked ? 'You can sign in with Google as well.' : 'Link Google to sign in with it as well. Your account, schools and roles stay the same.'),
+    !linked ? el('button', { type: 'button', onclick: async () => { try { await confirmIt(); await linkWithPopup(auth.currentUser, new GoogleAuthProvider()); await sec({ action: 'confirmChange', kind: 'provider-linked' }).catch(() => null); ok(m, 'Google linked.'); setTimeout(render, 800); }
+      catch (e) { fail(m, e && (e.code === 'auth/credential-already-in-use' || e.code === 'auth/email-already-in-use') ? 'That Google account already belongs to another AZIZ account. Nothing was merged or changed.' : e && e.code === 'auth/popup-closed-by-user' ? 'The Google window was closed.' : authSay(e)); } } }, 'Link Google')
+      : canUnlink ? el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!confirm('Unlink Google? You will sign in with your password.')) return; try { await confirmIt(); await unlink(auth.currentUser, 'google.com'); await sec({ action: 'confirmChange', kind: 'provider-unlinked' }).catch(() => null); ok(m, 'Unlinked.'); setTimeout(render, 800); } catch (e) { fail(m, authSay(e)); } } }, 'Unlink Google')
+        : el('p', { class: 'hint' }, 'Google is your only way to sign in, so it cannot be unlinked.'), m);
+}
+// ACC040
+function recoveryCard(s) {
+  const m = msg(); const email = el('input', { type: 'email', maxlength: '120', placeholder: 'another@example.com', 'aria-label': 'Recovery email' }); const code = el('input', { inputmode: 'numeric', maxlength: '6', 'aria-label': '6-digit code' });
+  const send = el('button', { type: 'button', onclick: async () => { send.disabled = true; try { const r = await secSensitive({ action: 'recoverySend', email: email.value }); ok(m, 'A 6-digit code was sent to ' + r.email + '. Type it below.'); codeRow.hidden = false; } catch (e) { fail(m, say(e)); } finally { send.disabled = false; } } }, 'Send code');
+  const codeRow = el('div', { class: 'row', hidden: s.pendingRecovery ? null : true }, code, el('button', { type: 'button', class: 'gold', onclick: async () => { try { await sec({ action: 'recoveryVerify', code: code.value }); ok(m, 'Recovery email confirmed.'); setTimeout(render, 800); } catch (e) { fail(m, say(e)); } } }, 'Confirm'));
+  return el('div', { class: 'card' }, el('h3', {}, 'Recovery email'), s.recoveryEmail ? el('div', { class: 'row' }, el('b', {}, s.recoveryEmail), el('span', { class: 'chip ok' }, '✓ Confirmed'),
+    el('button', { type: 'button', class: 'ruby', onclick: async () => { try { await secSensitive({ action: 'recoveryRemove' }); ok(m, 'Removed.'); setTimeout(render, 600); } catch (e) { fail(m, say(e)); } } }, 'Remove')) : null,
+    el('p', { class: 'hint' }, 'A second address AZIZ support can use to check it is really you if you lose access. It is not a way to sign in and never skips two-step sign-in.'),
+    el('div', { class: 'row' }, email, send), codeRow, s.pendingRecovery ? el('p', { class: 'hint' }, 'Waiting for the code sent to ' + s.pendingRecovery + '.') : null, m);
+}
+
+// ---------- Devices and sessions (ACC048-ACC055) ----------
+function devicesBody(s) {
+  let mine = ''; try { mine = localStorage.getItem('aziz.deviceId') || ''; } catch { /* storage off */ }
+  const m = msg();
+  const rows = s.devices.map((d) => el('div', { class: 'li' }, el('div', {}, el('b', {}, d.label + (d.deviceId === mine ? ' · this device' : '')), el('div', { class: 'hint', style: 'margin:0' }, 'Last active ' + when(d.last) + ' (' + (data.prefs.timeZone || 'Asia/Kolkata').replace(/_/g, ' ') + ') · first seen ' + formatDate(d.first))),
+    d.revoked ? el('span', { class: 'chip off' }, 'Signed out') : d.deviceId === mine ? el('span', { class: 'chip ok' }, 'You are here') : el('button', { type: 'button', onclick: async () => { try { await plain('authSessionRevoke')({ deviceId: d.deviceId }); ok(m, 'That device will be signed out the next time it opens AZIZ.'); setTimeout(render, 800); } catch (e) { fail(m, say(e)); } } }, 'Sign out this device')));
+  return [el('p', { class: 'lead' }, 'Browsers and phones where your account is signed in.'),
+    el('div', { class: 'card' }, el('h3', {}, 'Your devices · ' + s.liveDevices + ' signed in'), rows.length ? el('div', { class: 'list' }, ...rows) : el('p', { class: 'hint' }, 'No devices recorded yet.'),
+      el('p', { class: 'hint' }, 'Device names come from the browser, so they are a best guess. "This device" is matched by a private number kept in this browser, not by its name.'), m),
+    el('div', { class: 'card' }, el('h3', {}, 'Sign out everywhere'), el('p', {}, 'Signs out every device, this one too. Use it if a device is lost or you think someone else used your account.'),
+      el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!confirm('Sign out every device, including this one?')) return; try { await plain('authSignOutEverywhere')({}); await signOut(auth); location.href = '/app'; } catch (e) { fail(m, say(e)); } } }, 'Sign out everywhere'),
+      el('p', { class: 'hint' }, 'How it works: "Sign out everywhere" ends every sign-in at once in the sign-in system. Signing out one device asks that browser to sign itself out the next time it opens AZIZ; a browser that never opens AZIZ again stays listed until then.')),
+    el('div', { class: 'card' }, el('h3', {}, 'Staying signed in'), el('p', {}, 'Your school or centre owner decided that nobody is signed out automatically. You stay signed in until you press Sign out or use the buttons above.'),
+      el('p', { class: 'hint' }, 'Trusted devices (skipping two-step sign-in on a known device) are not offered: the sign-in system AZIZ uses has no safe way to do it.'))];
+}
+
+// ---------- Workspaces and roles (ACC056-ACC067) ----------
+async function workspacesView() {
+  const w = await sec({ action: 'workspaces' }); const m = msg(); const out = [el('p', { class: 'lead' }, 'Every school, centre and tuition you belong to, read from AZIZ records. Opening one loads it fresh, so nothing from another place is carried over.')];
+  const KIND = { school: 'School', family: 'School (student or parent)', tuition: 'Tuition', coaching: 'Coaching centre', admin: 'AZIZ Super Admin' };
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Your workspaces · ' + w.workspaces.length), w.workspaces.length ? el('div', { class: 'list' }, ...w.workspaces.map((x) => el('div', { class: 'li' },
+    el('div', {}, el('b', {}, x.name), el('div', { class: 'hint', style: 'margin:0' }, KIND[x.kind] || x.kind), el('div', { class: 'row', style: 'margin-top:4px' }, ...x.roles.map((r) => el('span', { class: 'chip ok' }, r)))),
+    el('div', { class: 'row' }, el('a', { href: x.url, class: 'chip' }, 'Open'), x.canLeave ? el('button', { type: 'button', class: 'ruby', onclick: () => leaveFlow(x, m) }, 'Leave') : null)))) : el('p', { class: 'hint' }, 'You are not part of any workspace yet.'),
+    el('p', { class: 'hint' }, 'Your role in each place is set by that place and checked by the server on every action. Where you hold more than one role, the place shows all of them; you work with the permissions they give.'), m));
+  // ACC062-ACC064
+  const pm = msg();
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Invitations waiting for you · ' + w.pending.length), w.pending.length ? el('div', { class: 'list' }, ...w.pending.map((i) => el('div', { class: 'li' },
+    el('div', {}, el('b', {}, i.place), el('div', { class: 'hint', style: 'margin:0' }, 'Role: ' + i.role + (i.expiresAtMs ? ' · reply by ' + formatDate(i.expiresAtMs) : '') + (i.expired ? ' · expired' : ''))),
+    el('div', { class: 'row' }, i.kind === 'school' ? el('a', { href: i.url, class: 'chip ok' }, 'Open to accept') : i.expired ? null : el('button', { type: 'button', class: 'gold', onclick: () => acceptTeacher(i, pm) }, 'View and accept'),
+      i.expired ? null : el('button', { type: 'button', onclick: async () => { if (!confirm('Decline the invitation from ' + i.place + '?')) return; try { if (i.kind === 'school') await sec({ action: 'declineSchoolInvite', inviteId: i.id }); else await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'decline' }); ok(pm, 'Declined.'); setTimeout(render, 700); } catch (e) { fail(pm, say(e)); } } }, 'Decline'))))) : el('p', { class: 'hint' }, 'No invitations right now.'), pm));
+  // ACC066
+  out.push(el('div', { class: 'card' }, el('h3', {}, 'Membership history'), w.history.length ? el('div', { class: 'list' }, ...w.history.map((h) => el('div', { class: 'li' }, el('span', {}, h.what), el('span', { class: 'hint', style: 'margin:0' }, h.at ? formatDate(h.at) : '')))) : el('p', { class: 'hint' }, 'Nothing recorded yet. Places you joined before this history began show above but not here.')));
+  return out;
+}
+async function acceptTeacher(i, m) {
+  let d; try { d = await plain('teacherInviteGet')({ inviteId: i.id }); } catch (e) { fail(m, say(e)); return; }
+  const tick = el('input', { type: 'checkbox', id: 'acc-terms' }); const box = el('dialog', { style: 'max-width:560px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
+  const close = () => { box.close(); box.remove(); };
+  box.append(el('h3', {}, 'Invitation from ' + (d.scopeName || i.place)), el('p', {}, 'Role: ' + d.role + ' · ' + (d.employmentType || '')), d.subjects && d.subjects.length ? el('p', {}, 'Subjects: ' + d.subjects.join(', ')) : null, d.terms ? el('p', { style: 'white-space:pre-wrap' }, d.terms) : null,
+    el('label', { for: 'acc-terms', style: 'display:flex;gap:8px;align-items:center;color:var(--ink)' }, tick, 'I have read these terms and I accept them'),
+    el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'gold', onclick: async () => { if (!tick.checked) { tick.focus(); return; } try { const r = await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'accept', confirmed: true }); close(); ok(m, r.status === 'expired' ? 'This invitation had expired.' : 'Accepted. The place now shows in your workspaces.'); setTimeout(render, 900); } catch (e) { close(); fail(m, say(e)); } } }, 'Accept'), el('button', { type: 'button', onclick: close }, 'Close')));
+  document.body.append(box); box.showModal();
+}
+// ACC065
+function leaveFlow(x, m) {
+  const tick = el('input', { type: 'checkbox', id: 'acc-leave' }); const box = el('dialog', { style: 'max-width:520px;width:94vw;border-radius:14px;padding:18px;background:var(--card);color:var(--ink);border:1px solid var(--line)' });
+  const close = () => { box.close(); box.remove(); };
+  box.append(el('h3', {}, 'Leave ' + x.name + '?'), el('p', {}, 'You will no longer be able to open it. Everything you did there (attendance, marks, payments, records) stays with ' + x.name + '. Your own account is not deleted.'),
+    el('label', { for: 'acc-leave', style: 'display:flex;gap:8px;align-items:center;color:var(--ink)' }, tick, 'I understand and want to leave'),
+    el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { type: 'button', class: 'ruby', onclick: async () => { if (!tick.checked) { tick.focus(); return; } try { await secSensitive({ action: 'leave', key: x.key, confirmed: true }); close(); ok(m, 'You left ' + x.name + '.'); setTimeout(render, 900); } catch (e) { close(); fail(m, say(e)); } } }, 'Leave'), el('button', { type: 'button', onclick: close }, 'Cancel')));
+  document.body.append(box); box.showModal();
 }
 
 async function reload() { data = await call({ action: 'get' }); adopt(data.prefs); render(); }
