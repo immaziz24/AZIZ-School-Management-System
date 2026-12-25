@@ -643,6 +643,10 @@ async function notificationsView() {
     el('div', {}, el('b', {}, i.place + ' invited you'), el('div', { class: 'hint', style: 'margin:0' }, 'Role: ' + i.role + (i.expiresAtMs ? ' · reply by ' + formatDate(i.expiresAtMs) : ''))),
     el('div', { class: 'row' }, i.kind === 'school' ? el('a', { href: i.url, class: 'chip ok' }, 'Open to accept') : el('button', { type: 'button', class: 'gold', onclick: () => acceptTeacher(i, vm) }, 'View and accept'),
       el('button', { type: 'button', onclick: async () => { if (!confirm('Decline the invitation from ' + i.place + '?')) return; try { if (i.kind === 'school') await sec({ action: 'declineSchoolInvite', inviteId: i.id }); else await plain('teacherInviteRespond')({ inviteId: i.id, decision: 'decline' }); ok(vm, 'Declined.'); setTimeout(render, 700); } catch (e) { fail(vm, say(e)); } } }, 'Decline'))))) : el('p', { class: 'hint' }, 'No invitations right now. When a school or coaching centre invites you to teach, it shows here and in Workspaces.'), vm));
+  // Batch 24 (ATS081): one line for each newly published timetable at a place where you teach.
+  const tn = (w && w.timetableNotices) || [];
+  if (tn.length) out.push(el('div', { class: 'card' }, el('h3', {}, 'Timetable updates · ' + tn.length), el('div', { class: 'list' }, ...tn.map((x) => el('div', { class: 'li' }, el('div', {}, el('b', {}, (x.place || 'A place where you teach') + ' published timetable version ' + x.version),
+    el('div', { class: 'hint', style: 'margin:0' }, (x.effectiveFrom ? 'From ' + x.effectiveFrom + ' · ' : '') + (x.atMs ? when(x.atMs) : '') + ' · switch to that place to see your periods')))))));
   // ACC092
   const im = msg();
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Messages from AZIZ · ' + n.unread + ' unread'), n.items.length ? el('div', { class: 'list' }, ...n.items.map((x) => el('div', { class: 'li', style: 'display:block' + (x.read ? '' : ';box-shadow:inset 3px 0 0 var(--gold)') },
