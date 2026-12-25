@@ -73,31 +73,27 @@ export function mountCoaching({ section, inst, call, h, body, go }) {
       // 25 Dec 2026: search by AZIZ ID, name, full mobile number or full email; several matches show as small cards with a photo.
       const showOne = (p, back) => { result.replaceChildren(); if (back) result.append(back); const pic = typeof p.photoUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photoUrl) ? (() => { const im = document.createElement('img'); im.alt = 'Photo of ' + p.fullName; im.src = p.photoUrl; im.style.cssText = 'width:72px;height:72px;object-fit:cover;border-radius:50%;border:2px solid #c9a24a;float:left;margin:0 14px 6px 0'; return im; })() : ''; // Batch 9d
           result.append(h('div', { class: 'card', style: 'overflow:hidden' }, pic, h('b', {}, p.fullName), h('div', { style: 'font-family:monospace' }, p.auid), (p.verificationStatus === 'verified' ? h('small', { style: 'color:#3ecf8e;font-weight:700' }, '✓ Verified by AZIZ') : h('small', {}, 'Verification: ' + (p.verificationStatus === 'pending' ? 'being checked by AZIZ' : 'not verified yet'))),
-            Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p.auid, rec)));
+            Object.keys(p).filter((k) => LABELS[k]).map((k) => h('div', {}, h('small', {}, LABELS[k] + ': '), show(p[k]))), h('p', { class: 'hint' }, 'This is all the teacher has chosen to share.'), inviteForm(p, rec)));
         };
       const form = h('form', { onsubmit: async (e) => { e.preventDefault(); msg.textContent = 'Searching.'; result.replaceChildren();
         try { const r = await api('institutionTeacherLookup', { query: input.value }); msg.textContent = '';
           const list = Array.isArray(r.results) ? r.results : r.found && r.preview ? [r.preview] : [];
           if (!list.length) { result.append(h('p', {}, 'No teacher found. Check the ID, the spelling of the name, or the full mobile number or email.')); return; }
           if (list.length === 1) { showOne(list[0]); return; }
-          const { teacherCards } = await import('./auid-card.mjs?v=auid-7-find');
+          const { teacherCards } = await import('./auid-card.mjs?v=auid-8');
           result.append(teacherCards(h, list, (p) => showOne(p, h('button', { type: 'button', onclick: () => form.requestSubmit() }, '← Back to the ' + list.length + ' results'))));
         } catch (er) { msg.textContent = failText(er); } } },
         h('label', {}, 'Teacher AZIZ ID, name, mobile or email', input), h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Find teacher')), msg, result);
       return h('div', {}, h('p', { class: 'hint' }, 'Search by the teacher\'s AZIZ ID (it starts with TCH), their name, or their full mobile number or email. You see only what they share.'), form);
     };
     // Phase 06: invite the teacher you found. Nothing is added to your centre until the teacher accepts.
-    const inviteForm = (auid, rec) => {
-      const m = h('p', { class: 'err', role: 'status' }); const on = (n, d) => h('input', { name: n, ...(d || {}) });
-      const role = h('select', { name: 'role' }, ['teacher', 'head-teacher', 'coordinator'].map((x) => h('option', { value: x }, x)));
-      const emp = h('select', { name: 'employmentType' }, ['full-time', 'part-time', 'visiting', 'contract'].map((x) => h('option', { value: x }, x)));
-      const subjects = on('subjects', { placeholder: 'Maths, Physics' }); const classes = on('classes', { placeholder: 'Class 9, Class 10' }); const batches = on('batches', { placeholder: 'Morning batch' }); const start = on('startDate', { type: 'date' });
-      const terms = h('textarea', { name: 'terms', rows: 4, maxlength: 1000, placeholder: 'Pay, hours and conditions' });
-      const csv = (v) => String(v.value || '').split(',').map((x) => x.trim()).filter(Boolean);
-      return h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault(); m.textContent = 'Sending.';
-        try { const r = await api('institutionTeacherInvite', { auid, ...(rec ? { teacherRecordId: rec.id } : {}), role: role.value, employmentType: emp.value, subjects: csv(subjects), classes: csv(classes), batches: csv(batches), startDate: start.value, terms: terms.value }); m.className = 'ok'; m.textContent = 'Invitation sent. It stays open until ' + new Date(r.expiresAtMs).toLocaleDateString() + '.'; } catch (er) { m.className = 'err'; m.textContent = failText(er); } } },
-        h('b', {}, 'Invite this teacher'), h('label', {}, 'Role', role), h('label', {}, 'Employment', emp), h('label', {}, 'Subjects', subjects), h('label', {}, 'Classes', classes), h('label', {}, 'Batches', batches), h('label', {}, 'Start date', start), h('label', {}, 'Terms', terms),
-        h('div', { class: 'actions' }, h('button', { class: 'gold', type: 'submit' }, 'Send invitation')), m);
+    // Batch 21g: the same invite form as schools (job, pay and time, conditions), with Batches for a coaching centre. Nothing is added until the teacher accepts.
+    const inviteForm = (p, rec) => {
+      const box = h('div', {}, h('p', { class: 'hint' }, 'Loading the invitation form.'));
+      import('./auid-card.mjs?v=auid-8').then((m) => box.replaceChildren(m.inviteForm(h, { auid: p.auid, fullName: p.fullName, profilePending: p.profilePending },
+        (data) => api('institutionTeacherInvite', { ...data, ...(rec ? { teacherRecordId: rec.id } : {}) }), null, { batches: true })))
+        .catch((e) => box.replaceChildren(h('p', { class: 'err' }, failText(e))));
+      return box;
     };
     const invitations = () => {
       const box = h('div', {}, loading()); const m = h('p', { class: 'err', role: 'status' });

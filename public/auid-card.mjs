@@ -93,12 +93,14 @@ export function termsText(t) {
   if (t.other) parts.push('Other: ' + String(t.other).trim());
   return parts.join(' | ').slice(0, 1000);
 }
-function inviteForm(h, p, invite, done) {
+// Batch 21g: also used by coaching centres (with Batches), so the invite looks the same for a school and a coaching centre.
+export function inviteForm(h, p, invite, done, opts = {}) {
   const sel = (opts, label) => { const s = h('select', { 'aria-label': label }); for (const [v, l] of opts) { const o = h('option', { value: v }); o.textContent = l; s.append(o); } return s; };
   const num = (label, ph, max) => h('input', { type: 'text', inputmode: 'numeric', maxlength: String(max), placeholder: ph, 'aria-label': label });
   const role = sel(ROLES, 'Role'); const emp = sel(EMPLOYMENT, 'Employment');
   const subjects = h('input', { maxlength: 300, placeholder: 'Maths, Physics', 'aria-label': 'Subjects' });
   const classes = h('input', { maxlength: 300, placeholder: 'Class 8, Class 9', 'aria-label': 'Classes' });
+  const batches = opts.batches ? h('input', { maxlength: 300, placeholder: 'Morning batch, Evening batch', 'aria-label': 'Batches' }) : null;
   const start = h('input', { type: 'date', 'aria-label': 'Start date' }); start.value = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const pay = num('Pay amount', '15000', 7); const per = sel(PAY_PER, 'Pay per');
   const from = h('input', { type: 'time', value: '09:00', 'aria-label': 'Starts at' }); const to = h('input', { type: 'time', value: '15:00', 'aria-label': 'Ends at' });
@@ -119,7 +121,7 @@ function inviteForm(h, p, invite, done) {
     const terms = termsText({ pay: pay.value.trim(), per: per.value, from: from.value, to: to.value, days: dayBoxes.filter((c) => c.checked).map((c) => c.value), probation: probation.value.trim(), notice: notice.value.trim(), leave: leave.value.trim(), other: other.value });
     go.disabled = true; out.textContent = 'Sending.';
     try {
-      await invite({ auid: p.auid, role: role.value, employmentType: emp.value, subjects: split(subjects.value), classes: split(classes.value), batches: [], startDate: start.value, terms });
+      await invite({ auid: p.auid, role: role.value, employmentType: emp.value, subjects: split(subjects.value), classes: split(classes.value), batches: batches ? split(batches.value) : [], startDate: start.value, terms });
       out.textContent = 'Invitation sent to ' + p.fullName + '. ' + (p.profilePending ? 'They first fill the short teacher profile at /teacher, then accept there.' : 'They accept it at /teacher.');
       if (done) done();
     } catch (er) { out.textContent = (er && er.message ? String(er.message).replace(/^.*?: /, '') : 'Could not send. Try again.'); go.disabled = false; }
@@ -127,7 +129,7 @@ function inviteForm(h, p, invite, done) {
   const sec = (title) => h('h5', { style: 'grid-column:1/-1;margin:8px 0 0;font-size:.95rem;opacity:.85' }, title);
   return h('div', { class: 'card', style: 'margin-top:12px' }, h('h4', {}, 'Invite ' + p.fullName + ' to teach here'),
     h('div', { style: GRID },
-      sec('The job'), cell('Role', role), cell('Employment', emp), cell('Start date', start), cell('Subjects *', subjects), cell('Classes', classes),
+      sec('The job'), cell('Role', role), cell('Employment', emp), cell('Start date', start), cell('Subjects *', subjects), cell('Classes', classes), batches ? cell('Batches', batches) : null,
       sec('Pay and time'), cell('Pay (Rs) *', pay), cell('Pay is', per), cell('Starts at', from), cell('Ends at', to), cell('Working days', days, true),
       sec('Conditions'), cell('Probation (months)', probation), cell('Notice period (days)', notice), cell('Paid leave (days a year)', leave), cell('Other conditions', other, true)),
     h('div', { style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px' }, go, out));
