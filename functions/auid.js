@@ -10,8 +10,8 @@ const crypto = require('node:crypto');
 
 // 31 characters: no I, L, O, 0 or 1, so an ID read aloud or printed cannot be mistaken (ECO016).
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const TYPES = Object.freeze({ teacher: 'TCH', coaching: 'COA', school: 'SCH' });
-const AUID = /^(TCH|COA|SCH)[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{9}$/;
+const TYPES = Object.freeze({ teacher: 'TCH', coaching: 'COA', school: 'SCH', person: 'USR' }); // USR: the personal Account Centre ID (ACC008), one per sign-in account
+const AUID = /^(TCH|COA|SCH|USR)[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{9}$/;
 // Existing contracts that must stay untouched (ECO017, ECO030): per-institution teacher ids, batches, tenants.
 const LEGACY = Object.freeze({ teacher: /^TC-[A-Z0-9]{6,20}$/, batch: /^BT-[A-Z0-9]{6,20}$/, tenant: /^ins-[0-9a-f]{20}$/ });
 const MAX_ATTEMPTS = 8;

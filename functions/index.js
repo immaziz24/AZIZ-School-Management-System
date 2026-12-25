@@ -2840,6 +2840,9 @@ exports.resolveMySchools = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
   const uid = request.auth.uid; const schools = await db.collection('schools').select('name').limit(1000).get();
   const refs = schools.docs.map((x) => db.doc('schools/' + x.id + '/members/' + uid)); const out = [];
   for (let i = 0; i < refs.length; i += 100) { const got = refs.length ? await db.getAll(...refs.slice(i, i + 100)) : []; for (const m of got) if (m.exists && m.data().active === true) { const sid = m.ref.parent.parent.id; out.push({ id: sid, name: String((schools.docs.find((x) => x.id === sid) || { get: () => sid }).get('name') || sid).slice(0, 120), role: String(m.data().role || '') }); } }
+  // ACC020: the default workspace chosen in the Account Centre opens first, but only while this login still belongs to it.
+  try { const pr = await db.doc('userPrefs/' + uid).get(); const want = pr.exists ? String(((pr.data() || {}).prefs || {}).defaultWorkspace || '') : '';
+    if (want.startsWith('school:')) { const at = out.findIndex((x) => x.id === want.slice(7)); if (at > 0) out.unshift(out.splice(at, 1)[0]); } } catch { /* keep the usual order */ }
   return { schools: out.slice(0, 20) };
 });
 // Batch 8: a universal teacher who joined a school by AZIZ ID gets (and loses) the school login with the membership.
@@ -11248,3 +11251,7 @@ exports.feeOrderSweep = onSchedule({ schedule: '*/30 * * * *', timeZone: 'Asia/K
 // ---- School People and profiles: lists of students, staff and parents, and one full profile per person (read only; roles checked here) ----
 const schoolPeopleApi = require('./school-people').makeSchoolPeople({ db, getAuth, bucket: () => getStorage().bucket(), HttpsError });
 exports.schoolPeople = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolPeopleApi.handle(request));
+
+// ---- AZIZ Account Centre (ACC001-ACC032): personal profile, photo and preferences for every role (account-centre.js) ----
+const accountCentreApi = require('./account-centre').makeAccountCentre({ db, getAuth, bucket: () => getStorage().bucket(), HttpsError, Timestamp, gate });
+exports.accountCentre = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => accountCentreApi.handle(request));

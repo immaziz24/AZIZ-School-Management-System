@@ -17,7 +17,7 @@ test('people: plan tier rules and wiring', async () => {
   assert.equal(filterPeople(items, 'asha').length, 1); assert.equal(filterPeople(items, 'b2').length, 1); assert.equal(filterPeople(items, '', (x) => x.status === 'active').length, 1);
   assert.deepEqual(splitStaff([{ role: 'teacher' }, { role: 'principal' }, { role: 'owner' }]).teachers.length, 1);
   assert.match(rd('functions/index.js'), /exports\.schoolPeople = onCall/);
-  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-2/);
+  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-3/);
   assert.match(rd('.htaccess'), /people-hub\\\.mjs/);
   const html = rd('public/index.html'); assert.match(html, /<h3 id="profile360-title">Student profiles<\/h3>/);
   for (const id of ['people-teachers', 'people-staff', 'people-parents']) assert.ok(html.includes('<section id="' + id + '"'), id);

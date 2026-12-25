@@ -49,7 +49,7 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
   assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-6/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-124-people/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-162-vtabs/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-125-acc/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-163-acc/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
   assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
@@ -212,7 +212,7 @@ run('on the emulator (Batch 4): owner upgrade bills the difference and waits for
 test('Batch 5: /app without ?school= finds the login\'s school; old trial date cleared once a plan starts', () => {
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.resolveMySchools = onCall/); assert.match(idx, /trialEnds: FieldValue\.delete\(\), graceDays: FieldValue\.delete\(\)/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /restoreCall\('resolveMySchools', \{\}\)/); assert.match(si, /location\.replace\('\/app\?school=' \+ encodeURIComponent/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-167-find/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-168-acc/);
   assert.match(rd('public/admin.mjs'), /b\.status === 'trial' && b\.trialEnds/);
 });
 
@@ -391,7 +391,7 @@ test('batch 13: school app uses the full width and the plan lives in the Account
   const am = rd('public/activation.mjs');
   assert.match(am, /window\.__azizPlan = \{/); assert.match(am, /g\.stage === 'active'\) return; \/\/ shown in the Account menu/);
   assert.doesNotMatch(am, /'Your plan: '/);
-  assert.match(rd('public/sign-in.mjs'), /account-menu\.mjs\?v=am1-1/);
+  assert.match(rd('public/sign-in.mjs'), /account-menu\.mjs\?v=am2-1/);
   assert.match(rd('.htaccess'), /account-menu\\\.mjs/);
   const { planText } = await import('../public/account-menu.mjs');
   assert.deepEqual(planText({ stage: 'active', plan: 'starter', renewsOn: '2027-12-24', owner: true }), { line: 'Plan: Starter', sub: 'Renews on 2027-12-24', button: 'Upgrade plan' });

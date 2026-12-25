@@ -175,4 +175,9 @@ async function start() {
   if (!u.emailVerified) return verifyEmail();
   try { await profile(); import('./workspace-switch.mjs?v=ws1-1').then((w) => w.mountWorkspaceSwitch({ current: { kind: 'teacher' }, anchor: root })).catch(() => {}); } catch (e) { root.replaceChildren(h('div', { class: 'panel' }, h('p', { class: 'err' }, 'Could not load your profile. Open this page again in a minute.'))); }
 }
-onAuthStateChanged(auth, () => { start(); });
+onAuthStateChanged(auth, (user) => {
+  start();
+  // Account Centre: the same account menu and saved preferences as every other page.
+  if (user) { import('./prefs-apply.mjs?v=pa1-1').then((m) => m.startPrefs(app)).catch(() => {}); import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user, role: 'Teacher', signOut: () => signOut(auth) })).catch(() => {}); }
+  else import('./account-menu.mjs?v=am2-1').then((m) => m.mountAccountMenu({ user: null })).catch(() => {});
+});

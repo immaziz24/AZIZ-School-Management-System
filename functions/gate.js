@@ -41,6 +41,7 @@ const DEFAULT_LIMITS = {
   'auid-check': { max: 20, windowMs: HOUR },
   'teacher-reg': { max: 60, windowMs: HOUR }, // AZIZ One ECO031: registration, profile and recovery checks, per account
   'teacher-cert': { max: 40, windowMs: HOUR },
+  'account-centre': { max: 300, windowMs: HOUR }, // Account Centre (ACC): profile, photo and preference saves, per person
   'teacher-lookup': { max: 30, windowMs: HOUR }, // AZIZ One ECO070: exact teacher ID lookups, counted per person
   'teacher-invite': { max: 20, windowMs: HOUR },
   'teacher-invite-reply': { max: 60, windowMs: HOUR },

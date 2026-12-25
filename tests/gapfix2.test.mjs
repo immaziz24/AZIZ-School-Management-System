@@ -115,7 +115,7 @@ test('every new screen is on the page, loaded by the script, listed in the menu,
     assert.ok(rules.includes("'" + collection + "'"), collection + ' in the rules');
   }
   for (const id of ['payroll-lock', 'payroll-unlock', 'payroll-runs', 'budgets-bank', 'budgets-match']) assert.ok(html.includes('id="' + id + '"'), id);
-  assert.match(html, /sign-in\.mjs\?v=batch-1[0-9][0-9]/); assert.match(html, /ui\.mjs\?v=batch-98-people/); assert.ok(html.includes('sign-in.css?v=batch-88'));
+  assert.match(html, /sign-in\.mjs\?v=batch-1[0-9][0-9]/); assert.match(html, /ui\.mjs\?v=batch-99-acc/); assert.ok(html.includes('sign-in.css?v=batch-88'));
 });
 
 test('134: the rules refuse a change to a locked salary record and the page hides Edit and Remove on it', () => {
