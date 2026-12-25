@@ -43,20 +43,14 @@ export async function mountActivation({ schoolId, billing, role = 'owner', openP
   const planSec = document.getElementById('plan-section');
   if (owner && planSec && !document.getElementById('act-profile-open')) planSec.querySelector('h2')?.after(el('p', {}, el('button', { type: 'button', id: 'act-profile-open', onclick: () => openProfile(schoolId) }, 'School profile')));
   const g = stageOf(billing);
+  // The Account menu (top right) shows the plan and its Upgrade button, so the plan is not a bar on the page any more.
+  window.__azizPlan = { stage: g.stage, daysLeft: g.daysLeft, plan: billing && billing.plan, renewsOn: billing && billing.renewsOn, owner, role };
+  try { document.dispatchEvent(new CustomEvent('aziz-plan-info')); } catch { /* old browser */ }
   let title = ''; let text = ''; let red = false;
   if (g.stage === 'pending') { title = 'Your school is not active yet.'; text = owner ? 'You can explore every module and set up your school. To add teachers, students, the principal or staff, choose a plan and pay the plan with the one-time setup fee.' : 'The school owner has not started a plan yet.'; }
   else if (g.stage === 'trial') { title = 'Free trial: ' + (g.daysLeft === null ? 'running' : g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left') + '.'; text = owner ? 'Everything in AZIZ is open. Choose a plan before the trial ends; after that the school becomes read-only (nothing is deleted).' : 'Everything is open during the trial.'; if (!owner && g.daysLeft > 7) return; }
   else if (g.readOnly) { red = true; title = g.stage === 'trial-ended' ? 'The free trial has ended. The school is read-only.' : 'This school is read-only.'; text = owner ? 'Everyone can still sign in and see the records, but nothing can be added or changed. Nothing is deleted. ' + (g.stage === 'trial-ended' ? 'Choose a plan and pay to switch everything back on.' : 'Pay the open bill in Plan, billing and support, or contact AZIZ.') : 'You can sign in and see the records, but nothing can be added or changed until the school owner renews. Nothing is deleted.'; }
-  else if (g.stage === 'active' && owner) {
-    // Batch 4: an active owner sees the plan and an Upgrade button at the top.
-    const names = { light: 'AZIZ Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' }; const top = billing && billing.plan === 'growth';
-    const bar = el('div', { id: 'act-banner', role: 'status', 'data-stage': 'active', style: 'padding:10px 16px' }, el('b', {}, 'Your plan: ' + (names[billing && billing.plan] || (billing && billing.plan ? billing.plan.charAt(0).toUpperCase() + billing.plan.slice(1) + ' (older plan)' : '-'))),
-      billing && billing.renewsOn ? el('span', {}, ' · renews on ' + billing.renewsOn) : null, ' ',
-      el('button', { type: 'button', style: 'width:auto;margin-left:10px', onclick: () => openPlan && openPlan() }, top ? 'See plan and extras' : 'Upgrade plan'));
-    const anchor = document.getElementById('admission-desk') || document.querySelector('main > *:not(#sign-in)');
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor); else document.querySelector('main')?.prepend(bar);
-    return;
-  }
+  else if (g.stage === 'active') return; // shown in the Account menu instead
   else return;
   let prog = null;
   if (owner && ['pending', 'trial'].includes(g.stage)) { try { prog = (await call({ action: 'status', schoolId })).profile; } catch { prog = null; } }
