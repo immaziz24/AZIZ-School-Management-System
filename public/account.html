@@ -43,12 +43,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .list{display:flex;flex-direction:column;gap:8px}.li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:12px;flex-wrap:wrap}
 .mob-back{display:none}
 @media (max-width:860px){.wrap{grid-template-columns:1fr}nav.cats{position:static}.wrap.detail nav.cats{display:none}.wrap:not(.detail) main{display:none}.mob-back{display:inline-flex}}
-@media (max-width:600px){.top{gap:8px}.top .lbl,.top .back span{display:none}.card{padding:14px}.id{font-size:1.05rem;letter-spacing:.05em;word-break:break-all}input[type=file]{max-width:100%}}
+@media (max-width:600px){.top{gap:8px}.top .lbl,.top .back span{display:none}.card{padding:14px}.id{font-size:1.05rem;letter-spacing:.05em;word-break:break-all}input[type=file]{max-width:100%}input[type=checkbox],input[type=radio]{width:22px;height:22px;min-height:0;padding:0;flex:none;accent-color:var(--gold)}input[type=time]{width:auto;min-width:130px}label:has(>input[type=checkbox]){white-space:nowrap;cursor:pointer}}
 @media print{.top,nav.cats{display:none}}
 </style></head>
 <body>
 <header class="top"><a class="brand" href="/app"><i>A</i><span>AZIZ</span></a><span class="hint lbl" style="margin:0">My account</span><span class="sp"></span><a class="back" id="back-home" href="/app" aria-label="Back to my dashboard">←<span> Back to my dashboard</span></a><span id="acct-anchor"></span></header>
 <div class="wrap" id="wrap"><nav class="cats" id="cats" aria-label="Account sections"></nav><main id="main" tabindex="-1"><div class="card"><div class="skel"></div><div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div></div></main></div>
 <script type="module" src="/error-report.mjs?v=er-1"></script>
-<script type="module">import './prefs-apply.mjs?v=pa1-1'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-2';</script>
+<script type="module">import './prefs-apply.mjs?v=pa1-1'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-3';</script>
 </body></html>

@@ -106,6 +106,10 @@ exports.nightlyBackup = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kol
 });
 
 async function sendToTokens(schoolId, tokenDocs, data) {
+  // Account Centre ACC101: a family member who switched this kind of phone notification off (or is in their own quiet hours) is left out.
+  // The category travels inside data.cat and is taken out before sending.
+  const cat = data && typeof data.cat === 'string' ? data.cat : ''; if (data && 'cat' in data) { data = { ...data }; delete data.cat; }
+  if (cat && tokenDocs.length) { const keep = []; for (const record of tokenDocs) { let ok = true; try { ok = await accountBillingApi.allowPush(record.id, cat); } catch { ok = true; } if (ok) keep.push(record); } tokenDocs = keep; }
   const tokens = [...new Set(tokenDocs.map((record) => record.data().token).filter(Boolean))];
   if (!tokens.length) return 0;
   let sent = 0;
@@ -135,7 +139,7 @@ exports.pushOnNotice = onDocumentCreated('schools/{schoolId}/notices/{noticeId}'
   const notice = event.data?.data();
   if (!notice || !['all', 'families', 'class'].includes(notice.audience)) return;
   const audience = notice.audience === 'class' ? { kind: 'class', classId: String(notice.classId) } : { kind: 'all' };
-  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './' }, sendAudience, 'N-' + event.params.noticeId);
+  const result = await gate.pushOrQueue(event.params.schoolId, audience, { title: String(notice.title).slice(0, 80), body: String(notice.body || '').slice(0, 140), url: './', cat: 'academic' }, sendAudience, 'N-' + event.params.noticeId);
   logger.info('Notice push', { school: event.params.schoolId, ...result });
 });
 
@@ -143,7 +147,7 @@ exports.pushOnFeeReminder = onDocumentCreated('schools/{schoolId}/feeReminders/{
   const reminder = event.data?.data();
   if (!reminder) return;
   const body = (reminder.message ? reminder.message + ' - ' : '') + 'Rs ' + reminder.amount + ' is overdue for ' + reminder.studentName + '.';
-  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './' }, sendAudience, 'F-' + event.params.reminderId);
+  const result = await gate.pushOrQueue(event.params.schoolId, { kind: 'student', studentId: String(reminder.studentId) }, { title: 'Fee reminder', body: body.slice(0, 160), url: './', cat: 'fees' }, sendAudience, 'F-' + event.params.reminderId);
   logger.info('Fee reminder push', { school: event.params.schoolId, ...result });
 });
 
@@ -10896,6 +10900,28 @@ const pdfOwing = (i) => (i.status === 'paid' ? 0 : Math.max(0, (Number(i.amount)
 // A paid invoice always shows the whole amount as received, even when an older record never stored the received figure.
 const pdfReceived = (i) => (i.status === 'paid' ? Math.max(Number(i.amountPaid) || 0, (Number(i.amount) || 0) - (Number(i.refunded) || 0)) : Number(i.amountPaid) || 0);
 const PDF_NAVY = [0.043, 0.122, 0.227]; const PDF_GOLD = [0.788, 0.635, 0.271]; const PDF_INK = [0.114, 0.133, 0.196]; const PDF_GREY = [0.42, 0.45, 0.5]; const PDF_RULE = [0.87, 0.88, 0.9]; const PDF_WHITE = [1, 1, 1];
+// Account Centre ACC082: the receipt for one payment AZIZ verified (online through Razorpay, or recorded by the Super Admin).
+function pdfReceiptItems(billTo, inv, p, nowMs) {
+  const it = []; const T = (text, x, y, o) => it.push({ text, x, y, ...(o || {}) }); const R = (text, right, y, o) => T(text, right - pdfWidth(text, (o && o.size) || 11, o && /Bold/.test(o.font || '')), y, o);
+  it.push({ rect: [0, 742, 595, 100], fill: PDF_NAVY }); it.push({ rect: [0, 738, 595, 4], fill: PDF_GOLD });
+  T('AZIZ', 50, 790, { size: 32, font: 'serifBold', color: PDF_WHITE }); T('SCHOOL MANAGEMENT SYSTEM', 52, 770, { size: 8.5, font: 'sansBold', color: PDF_GOLD, spin: 1.6 });
+  R('PAYMENT RECEIPT', 545, 792, { size: 22, font: 'serifBold', color: PDF_WHITE }); R(pdfClean(p.id, 44), 545, 771, { size: 10, font: 'sans', color: [0.78, 0.82, 0.9] });
+  const on = p.at && p.at.toMillis ? new Date(p.at.toMillis() + 330 * 60000).toISOString().slice(0, 10) : pdfClean(inv.paidOn || '', 20);
+  T('RECEIVED FROM', 50, 700, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T(pdfClean(billTo.legalName, 60), 50, 680, { size: 16, font: 'serifBold', color: PDF_INK });
+  let by = 663; for (const l of pdfWrap(billTo.address || '', 48).slice(0, 3)) { T(l, 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (billTo.gstin) T('GSTIN: ' + pdfClean(billTo.gstin, 20), 50, by, { size: 10, font: 'sansBold', color: PDF_INK });
+  T('RECEIVED BY', 330, 700, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 682, { size: 11, font: 'sansBold', color: PDF_INK }); T('azizschoolmanagementsystem.com', 330, 667, { size: 10, font: 'sans', color: PDF_GREY });
+  it.push({ line: [50, 610, 545, 610], color: PDF_RULE });
+  let y = 585; const row = (k, v) => { T(k, 50, y, { size: 10.5, font: 'sans', color: PDF_GREY }); R(v, 545, y, { size: 10.5, font: 'sansBold', color: PDF_INK }); y -= 22; };
+  row('Date received', on); row('For invoice', pdfClean(inv.id, 40) + (inv.period ? ' (period ' + pdfClean(inv.period, 20) + ')' : ''));
+  row('Paid by', p.method === 'gateway' ? 'Online payment through Razorpay' : pdfClean(String(p.method || 'Recorded payment'), 40));
+  if (p.method === 'gateway' && p.reference) row('Razorpay payment ID', pdfClean(p.reference, 40)); else if (p.reference) row('Reference', pdfClean(p.reference, 40));
+  y -= 10; it.push({ rect: [320, y - 14, 225, 38], fill: [0.1, 0.5, 0.32] }); it.push({ rect: [320, y - 14, 4, 38], fill: PDF_GOLD });
+  T('AMOUNT RECEIVED', 336, y + 2, { size: 8.5, font: 'sansBold', color: PDF_GOLD, spin: 1 }); R(pdfMoney(p.amount), 533, y - 3, { size: 17, font: 'serifBold', color: PDF_WHITE });
+  y -= 60; T('This receipt is for the amount above only. Balance still due on the invoice: ' + pdfMoney(pdfOwing(inv)) + '.', 50, y, { size: 10, font: 'sans', color: PDF_INK });
+  it.push({ line: [50, 72, 545, 72], color: PDF_GOLD, lw: 1 }); T('Thank you for choosing AZIZ School Management System.', 50, 55, { size: 9, font: 'serif', color: PDF_INK });
+  T('Computer-generated receipt for a payment AZIZ verified. Generated ' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST.', 50, 41, { size: 8, font: 'sans', color: PDF_GREY });
+  return it;
+}
 function pdfInvoiceItems(school, inv, pay, nowMs) {
   const it = []; const T = (text, x, y, o) => it.push({ text, x, y, ...(o || {}) }); const R = (text, right, y, o) => T(text, right - pdfWidth(text, (o && o.size) || 11, o && /Bold/.test(o.font || '')), y, o);
   const paid = inv.status === 'paid'; const overdue = inv.status === 'overdue';
@@ -10910,7 +10936,7 @@ function pdfInvoiceItems(school, inv, pay, nowMs) {
   T('DUE DATE', 450, 710, { size: 8, font: 'sansBold', color: PDF_GREY, spin: 1 }); T(pdfClean(inv.dueOn, 20), 450, 695, { size: 12, font: 'sansBold', color: PDF_INK });
   it.push({ line: [50, 676, 545, 676], color: PDF_RULE });
   T('BILLED TO', 50, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T(pdfClean(school.name, 60), 50, 634, { size: 16, font: 'serifBold', color: PDF_INK });
-  let by = 617; for (const l of pdfWrap(school.address || '', 48).slice(0, 3)) { T(l, 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (school.contactEmail) T(pdfClean(school.contactEmail, 60), 50, by, { size: 10, font: 'sans', color: PDF_GREY });
+  let by = 617; for (const l of pdfWrap(school.address || '', 48).slice(0, 3)) { T(l, 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (school.contactEmail) { T(pdfClean(school.contactEmail, 60), 50, by, { size: 10, font: 'sans', color: PDF_GREY }); by -= 14; } if (school.gstin) T('GSTIN: ' + pdfClean(school.gstin, 20), 50, by, { size: 10, font: 'sansBold', color: PDF_INK });
   T('ISSUED BY', 330, 654, { size: 8, font: 'sansBold', color: PDF_GOLD, spin: 1.2 }); T('AZIZ School Management System', 330, 636, { size: 11, font: 'sansBold', color: PDF_INK });
   T('azizschoolmanagementsystem.com', 330, 621, { size: 10, font: 'sans', color: PDF_GREY }); if (pay.gstNumber) T('Tax number: ' + pdfClean(pay.gstNumber, 40), 330, 607, { size: 10, font: 'sans', color: PDF_GREY });
   const top = 560; it.push({ rect: [50, top - 26, 495, 26], fill: PDF_NAVY }); T('DESCRIPTION', 62, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 }); R('AMOUNT', 533, top - 17, { size: 8.5, font: 'sansBold', color: PDF_WHITE, spin: 1 });
@@ -11141,7 +11167,15 @@ const planPay = require('./plan-pay').makePlanPayApi({
   invoicePdf: async (schoolId, invoiceId) => {
     const [school, inv, pay] = await Promise.all([db.doc('schools/' + schoolId).get(), db.doc('schools/' + schoolId + '/invoices/' + invoiceId).get(), db.doc('platformConfig/payment').get()]);
     if (!school.exists || !inv.exists) throw new HttpsError('not-found', 'Unknown invoice.');
-    const s = school.data(); const buf = pdfBuild(pdfInvoiceItems({ name: s.name, address: s.address, contactEmail: s.contactEmail }, { id: inv.id, ...inv.data() }, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
+    // Account Centre ACC081/ACC086: an invoice keeps the billing details it was first issued with. The first download freezes them on the invoice;
+    // a later change of the billing profile never changes an invoice already issued.
+    let billTo = inv.data().billTo || null;
+    if (!billTo) {
+      const prof = await db.doc('schools/' + schoolId + '/billing/profile').get(); const s0 = school.data(); const pr = prof.exists ? prof.data() : null;
+      billTo = pr ? { legalName: pr.legalName || s0.name || '', address: require('./account-billing').addressText(pr), email: pr.email || '', gstin: pr.gstin || '' } : { legalName: String(s0.name || ''), address: String(s0.address || ''), email: String(s0.contactEmail || ''), gstin: '' };
+      await inv.ref.update({ billTo: { ...billTo, frozenOn: today() } }).catch(() => {});
+    }
+    const buf = pdfBuild(pdfInvoiceItems({ name: billTo.legalName, address: billTo.address, contactEmail: billTo.email, gstin: billTo.gstin }, { id: inv.id, ...inv.data() }, pay.exists ? pay.data() : {}, Date.now()), 'Invoice ' + inv.id);
     return { ok: true, fileName: 'invoice-' + inv.id.replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', base64: buf.toString('base64') };
   },
 });
@@ -11210,7 +11244,7 @@ exports.feeLinkConfirm = onCall(gwOpts, (request) => feeGw.linkConfirm(request))
 const schoolFin = require('./school-finance').makeSchoolFinance({ db, HttpsError, Timestamp, todayIST, logger, schoolIdPattern: SCHOOL_ID_PATTERN,
   gateway: { forSchool: (schoolId) => feeGw.forSchool(schoolId), applyFromSync: (orderId, paymentId, schoolId) => feeGw.applyFromSync(orderId, paymentId, schoolId), orders: () => feeGw.orders() },
   phoneOf: require('./fee-gateway').phoneOf, getAuth,
-  notify: { email: (m) => sendEmail(m), push: (schoolId, studentId, data, key) => gate.pushOrQueue(schoolId, { kind: 'student', studentId }, data, sendAudience, key) } });
+  notify: { email: (m) => sendEmail(m), push: (schoolId, studentId, data, key) => gate.pushOrQueue(schoolId, { kind: 'student', studentId }, { ...data, cat: 'fees' }, sendAudience, key) } });
 const finOpts = { memory: '512MiB', timeoutSeconds: 540, secrets: [FEE_GATEWAY_KEY] };
 exports.schoolFinance = onCall(finOpts, (request) => schoolFin.handle(request));
 // Public receipt check from the QR code (no sign-in; only the token on the receipt opens it).
@@ -11261,3 +11295,42 @@ const accountSecurityApi = require('./account-security').makeAccountSecurity({ d
   record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false), workspacesOf: (uid) => accountCentreApi.workspaces(uid),
   requireRecentSignIn: (request) => requireRecentSignIn(request), revokeAll: (uid) => authSessions02.everywhere({ auth: { uid } }) });
 exports.accountSecurity = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => accountSecurityApi.handle(request));
+
+// ---- AZIZ Account Centre Mark 03 (ACC068-ACC101): subscription, billing, notifications (account-billing.js) ----
+// Reuses the plan board, the Razorpay pay code, the downgrade scheduler, the cancellation rules, the refund checks and the inbox.
+let acbNames = null; let acbNamesAt = 0;
+const accountBillingApi = require('./account-billing').makeAccountBilling({ db, Timestamp, HttpsError, accessAudit, newId: newEventId,
+  workspacesOf: (uid) => accountCentreApi.workspaces(uid), activationOptions: (id) => activationApi.options(id),
+  featuresForPlan: (planId) => { try { const t = ['light', 'starter', 'elite', 'growth'].includes(planId) ? planId : ''; return t ? require('./plan-registry').featuresForPlan(t) : []; } catch { return []; } },
+  featureNames: async () => {
+    if (acbNames && Date.now() - acbNamesAt < 600000) return acbNames;
+    const r = {}; try { for (const f of require('./plan-registry').registry.features || []) r[f.id] = String(f.name || f.title || ('Feature ' + f.id)); } catch { /* no names */ }
+    const c = {}; try { const snap = await db.collection('featureCatalogue').limit(500).get(); for (const d of snap.docs) c[d.id] = String(d.data().name || d.id); } catch { /* no names */ }
+    acbNames = { registry: r, catalogue: c }; acbNamesAt = Date.now(); return acbNames;
+  },
+  renewalQuote: async (schoolId) => {
+    const b = await db.doc('schools/' + schoolId + '/billing/main').get(); const plan = b.exists ? b.data() : {}; const months = billCycleMonths(plan);
+    const price = months > 1 ? await db.doc('schools/' + schoolId + '/billing/price').get() : null;
+    const amount = billAgreed(price && price.exists ? price.data() : null, plan, months) ?? Math.round(Number(plan.monthlyPrice) || 0) * months;
+    const g = await gstFor06(amount, months === 12 ? 'yearly' : months === 6 ? 'halfyearly' : months === 3 ? 'quarterly' : 'monthly', '');
+    return { amount, months, gst: g && g.collecting ? { ratePct: g.ratePct, tax: g.tax, total: g.total } : null };
+  },
+  scheduleDowngrade: (d, actor, day) => sub06api.scheduleDowngrade(d, actor, day), cancelDowngrade: (id, actor) => sub06api.cancelDowngrade(id, actor),
+  cancelPlan: (d, billing, day) => require('./cancellations').plan(d, billing, day),
+  refundCheck: (d, inv, settings) => require('./refunds').check(d, inv, settings),
+  refundSettings: async (get) => { const s = await get(db.doc('platformConfig/refundSettings')); const R = require('./refunds'); return { ...R.DEFAULTS, ...(s.exists ? R.cleanSettings(s.data()) : {}) }; },
+  requireRecentSignIn: (request) => requireRecentSignIn(request),
+  receiptPdf: async (schoolId, inv, p) => {
+    const school = await db.doc('schools/' + schoolId).get(); const s0 = school.exists ? school.data() : {};
+    const bt = inv.billTo || { legalName: String(s0.name || ''), address: String(s0.address || ''), email: String(s0.contactEmail || ''), gstin: '' };
+    const buf = pdfBuild(pdfReceiptItems(bt, inv, p, Date.now()), 'Receipt ' + p.id);
+    return { ok: true, fileName: 'receipt-' + String(p.id).replace(/[^A-Za-z0-9_-]/g, '') + '.pdf', base64: buf.toString('base64') };
+  } });
+const ACB_WRITES = ['downgrade', 'downgradeUndo', 'renewalStop', 'renewalResume', 'profileSave', 'refundRequest', 'notifyPrefsSave', 'notifyRead', 'receipt'];
+exports.accountBilling = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  if (request.auth && ACB_WRITES.includes(String((request.data || {}).action || ''))) {
+    let r; try { r = await gate.takeRate('user:' + request.auth.uid, 'account-centre'); } catch { r = { ok: true }; }
+    if (!r.ok) throw new HttpsError('resource-exhausted', 'Too many changes in a short time. Try again in a few minutes.');
+  }
+  return accountBillingApi.handle(request);
+});

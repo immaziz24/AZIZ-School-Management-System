@@ -23,7 +23,7 @@ test('wiring: function, event kinds, second sign-in step on every sign-in page, 
   for (const f of ['public/institution.mjs', 'public/teacher-ui.mjs']) assert.match(rd(f), /mfa-step\.mjs\?v=mf-1/, f);
   assert.match(rd('.htaccess'), /\|mfa-step\\\.mjs\|/);
   const page = rd('public/account.mjs'); for (const fn of ['updatePassword', 'validatePassword', 'sendPasswordResetEmail', 'TotpMultiFactorGenerator.generateSecret', 'unenroll', 'linkWithPopup', 'authPasskeyRemove', 'authSignOutEverywhere', 'authSessionRevoke', 'teacherInviteRespond', "action: 'leave'"]) assert.ok(page.includes(fn), fn);
-  assert.match(page, /BUILT = new Set\(\['profile', 'general', 'personalization', 'security', 'devices', 'workspaces'\]\)/);
+  assert.match(page, /BUILT = new Set\(\['profile', 'general', 'personalization', 'security', 'devices', 'workspaces'/);
   const menu = rd('public/account-menu.mjs'); assert.match(menu, /'acct-nm' \}, 'Account'\)/, 'the button says Account');
   assert.match(rd('public/index.html'), /#clock\{right:286px\}/);
 });

@@ -38,6 +38,17 @@ export function planText(p) {
   return { line: 'Read-only', sub: p.stage === 'trial-ended' ? 'The free trial has ended' : 'The school is read-only', button: p.owner ? 'Choose a plan' : '' };
 }
 // Where the menu goes: under the trigger, flipped left or up so it never runs off the screen (collision-aware positioning).
+// Account Centre ACC094: before signing out, the phone-notification address of THIS device is removed (if it has one), so a
+// signed-out phone gets nothing. It waits at most 1.5 seconds; signing out never depends on it.
+async function forgetThisPhone() {
+  let token = ''; try { token = localStorage.getItem('aziz.pushToken') || ''; } catch { token = ''; }
+  if (!token) return;
+  try {
+    const run = (async () => { const { app } = await import('./firebase-client.mjs'); const f = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+      await f.httpsCallable(f.getFunctions(app, 'asia-south1'), 'accountBilling')({ action: 'pushForget', token }); try { localStorage.removeItem('aziz.pushToken'); } catch { /* storage off */ } })();
+    await Promise.race([run, new Promise((r) => setTimeout(r, 1500))]);
+  } catch { /* signing out goes on */ }
+}
 export function placeMenu(btn, menuW, menuH, vw, vh) {
   const left = Math.max(12, Math.min(btn.right - menuW, vw - menuW - 12));
   const below = btn.bottom + 8; const top = below + menuH > vh - 12 && btn.top - 8 - menuH > 12 ? btn.top - 8 - menuH : Math.min(below, Math.max(12, vh - menuH - 12));
@@ -77,9 +88,8 @@ export function mountAccountMenu(opts) {
       item('Security', go('security')),
       typeof opts.openDevices === 'function' ? item('Devices and sessions', () => { close(); opts.openDevices(); }) : null,
       item('Notifications', go('notifications')),
-      item('AZIZ One app', go('aziz-one')),
       item('Help and support', go('help')),
-      item('Sign out', () => { close(); if (typeof opts.signOut === 'function') opts.signOut(); else document.getElementById('sign-out')?.click(); }, 'acct-out'));
+      item('Sign out', async () => { close(); await forgetThisPhone(); if (typeof opts.signOut === 'function') opts.signOut(); else document.getElementById('sign-out')?.click(); }, 'acct-out'));
     document.body.append(menu); btn.setAttribute('aria-expanded', 'true');
     const r = btn.getBoundingClientRect(); const pos = placeMenu(r, menu.offsetWidth || 340, menu.offsetHeight || 420, innerWidth, innerHeight);
     menu.style.left = pos.left + 'px'; menu.style.top = pos.top + 'px';

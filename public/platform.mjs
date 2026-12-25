@@ -322,7 +322,9 @@ const payError = (error, fallback) => (['functions/failed-precondition', 'functi
 async function payOnline(args) {
   const line = payLine(); line.style.color = ''; line.textContent = 'Opening the secure Razorpay payment window.';
   try {
-    const r = await callPlan('planPayBegin', args); await loadCheckout();
+    const r = await callPlan('planPayBegin', args);
+    if (r.alreadyPaid) { line.textContent = 'This bill was already paid: Razorpay had taken the money. It is now recorded. Nothing more to pay.'; await loadPlan(); return; }
+    await loadCheckout();
     const box = new window.Razorpay({
       key: r.keyId, order_id: r.orderId, amount: r.amountInr * 100, currency: 'INR', name: 'AZIZ School Management System',
       description: r.description, prefill: { email: r.email }, notes: { invoiceId: r.invoiceId }, theme: { color: '#1a4fa0' },

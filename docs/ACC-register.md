@@ -73,40 +73,40 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC065 | 02 | 06 | Leave workspace with safeguards | Built and tested, waiting for your live check | Confirm + fresh sign-in; the only school owner, students, parents and centre owners cannot leave; records stay (emulator) |
 | ACC066 | 02 | 06 | Membership history | Built and tested, waiting for your live check | Joins, decided invitations and leavings from server records |
 | ACC067 | 02 | 06 | Workspace-specific permissions | Built and tested, waiting for your live check | Leave and decline accept only places the server finds for your login; a typed workspace id is refused (emulator) |
-| ACC068 | 03 | 07 | Current subscription plan | Existing, to verify in its Mark | Plan board and plan facts exist (Mark 03) |
-| ACC069 | 03 | 07 | Subscription status | Existing, to verify in its Mark | Trial, active, read-only states exist (Mark 03) |
-| ACC070 | 03 | 07 | Renewal date | Existing, to verify in its Mark | Renewal date exists (Mark 03) |
-| ACC071 | 03 | 07 | Remaining subscription period | Not started |  |
-| ACC072 | 03 | 07 | Feature entitlement list | Existing, to verify in its Mark | Plan locks exist (Mark 03) |
-| ACC073 | 03 | 07 | Student capacity usage | Not started |  |
-| ACC074 | 03 | 07 | Staff capacity usage | Not started |  |
-| ACC075 | 03 | 07 | Storage capacity usage | Not started |  |
-| ACC076 | 03 | 07 | Compare subscription plans | Existing, to verify in its Mark | Plan comparison board exists (Mark 03) |
-| ACC077 | 03 | 07 | Upgrade subscription | Existing, to verify in its Mark | Upgrade exists (Mark 03) |
-| ACC078 | 03 | 07 | Downgrade subscription | Not started |  |
-| ACC079 | 03 | 07 | Cancel or manage renewal | Not started |  |
-| ACC080 | 03 | 08 | Subscription payment history | Existing, to verify in its Mark | Invoices and payments exist (Mark 03) |
-| ACC081 | 03 | 08 | Download invoices | Existing, to verify in its Mark | Invoice PDF exists (Mark 03) |
-| ACC082 | 03 | 08 | Download payment receipts | Not started |  |
-| ACC083 | 03 | 08 | One-time setup fee history | Existing, to verify in its Mark | Setup fee invoices exist (Mark 03) |
-| ACC084 | 03 | 08 | Upcoming payment amount | Not started |  |
-| ACC085 | 03 | 08 | Billing cycle information | Not started |  |
-| ACC086 | 03 | 08 | Billing address management | Not started |  |
-| ACC087 | 03 | 08 | GST information, where applicable | Not started |  |
-| ACC088 | 03 | 08 | Authorized payment mandate management | Blocked | Waiting for Razorpay website approval and Live keys |
-| ACC089 | 03 | 08 | Failed payment retry | Not started |  |
-| ACC090 | 03 | 08 | Refund request | Existing, to verify in its Mark | Refund workflow exists (Mark 03) |
-| ACC091 | 03 | 08 | Refund status tracking | Not started |  |
-| ACC092 | 03 | 09 | In-app notifications | Existing, to verify in its Mark | Notification inbox exists (Mark 03) |
-| ACC093 | 03 | 09 | Email notifications | Not started |  |
-| ACC094 | 03 | 09 | Push notifications | Existing, to verify in its Mark | Push tokens exist (Mark 03) |
-| ACC095 | 03 | 09 | Fee reminders | Not started |  |
-| ACC096 | 03 | 09 | Attendance notifications | Not started |  |
-| ACC097 | 03 | 09 | Academic notifications | Not started |  |
-| ACC098 | 03 | 09 | Subscription reminders | Not started |  |
-| ACC099 | 03 | 09 | Security notifications | Not started |  |
-| ACC100 | 03 | 09 | Product announcements | Not started |  |
-| ACC101 | 03 | 09 | Notification frequency preferences | Not started |  |
+| ACC068 | 03 | 07 | Current subscription plan | Built and tested, waiting for your live check | Plan read from billing/main and the published plans, free trial and tuition/coaching free plan included (emulator) |
+| ACC069 | 03 | 07 | Subscription status | Built and tested, waiting for your live check | Real states: trial, trial ended, active, payment late, grace, suspended, cancelled; the 7 grace days shown (emulator) |
+| ACC070 | 03 | 07 | Renewal date | Built and tested, waiting for your live check | Stored renewal date; says whether AZIZ makes a renewal bill, card AutoPay renews, or it is paid by hand (emulator) |
+| ACC071 | 03 | 07 | Remaining subscription period | Built and tested, waiting for your live check | Days left worked out on the server from the stored date (trial end, renewal or stopped-renewal end), never stretched in the browser (unit) |
+| ACC072 | 03 | 07 | Feature entitlement list | Built and tested, waiting for your live check | Features of the plan from the plan registry, plus anything AZIZ switched on or off for the school; the server still checks on every action |
+| ACC073 | 03 | 07 | Student capacity usage | Built and tested, waiting for your live check | Students counted vs the plan limit; no limit shown as no limit (emulator) |
+| ACC074 | 03 | 07 | Staff capacity usage | Built and tested, waiting for your live check | Staff counted vs the plan limit (emulator) |
+| ACC075 | 03 | 07 | Storage capacity usage | Built and tested, waiting for your live check | Measured storage (files + backups) with the date it was counted and how (emulator) |
+| ACC076 | 03 | 07 | Compare subscription plans | Built and tested, waiting for your live check | The school's own prices per cycle, setup fee and GST note, from the existing plan board |
+| ACC077 | 03 | 07 | Upgrade subscription | Partial | Links to the existing plan page, which shows the exact amount, takes the payment and opens the plan once Razorpay confirms. Live check needed with a test payment |
+| ACC078 | 03 | 07 | Downgrade subscription | Built and tested, waiting for your live check | Preview of features lost and limits passed before saving; refused when over the limit; applied on the renewal date by the existing scheduler; can be undone (emulator). Plans paid for 3-12 months: by support |
+| ACC079 | 03 | 07 | Cancel or manage renewal | Built and tested, waiting for your live check | Stop renewal at the end of the paid period with a tick and fresh sign-in; same records as the Super Admin's cancellation; Keep renewing undoes it; nothing deleted, no refund started (emulator) |
+| ACC080 | 03 | 08 | Subscription payment history | Built and tested, waiting for your live check | Bills from AZIZ to the school only (owner only; parents and staff cannot see them); school fees kept apart (emulator) |
+| ACC081 | 03 | 08 | Download invoices | Built and tested, waiting for your live check | Invoice PDF through the existing maker; billing details frozen on the invoice the first time it is issued |
+| ACC082 | 03 | 08 | Download payment receipts | Built and tested, waiting for your live check | Receipt PDF only for a payment AZIZ verified; a pending payment has no receipt (emulator) |
+| ACC083 | 03 | 08 | One-time setup fee history | Built and tested, waiting for your live check | Setup fee lines from the first bill, waived ones marked (unit, emulator) |
+| ACC084 | 03 | 08 | Upcoming payment amount | Built and tested, waiting for your live check | Bills owed now from real invoices; next renewal shown as an estimate until its bill exists (emulator) |
+| ACC085 | 03 | 08 | Billing cycle information | Built and tested, waiting for your live check | How often, this period, status, grace days, how renewal works |
+| ACC086 | 03 | 08 | Billing address management | Built and tested, waiting for your live check | Billing details saved with a fresh sign-in; invoices already issued keep the old details (emulator) |
+| ACC087 | 03 | 08 | GST information, where applicable | Built and tested, waiting for your live check | GSTIN shape and check character tested, state must match; printed on invoices issued later; old invoices never changed; tax rate comes from AZIZ's GST settings (unit, emulator) |
+| ACC088 | 03 | 08 | Authorized payment mandate management | Blocked | Card/UPI AutoPay waits for Razorpay live approval; the page says so honestly |
+| ACC089 | 03 | 08 | Failed payment retry | Built and tested, waiting for your live check | Pay again reuses the open Razorpay order or records a payment Razorpay already took, so one bill can never be charged twice. Live check needed with a test payment |
+| ACC090 | 03 | 08 | Refund request | Built and tested, waiting for your live check | Owner asks with a reason and a tick; goes into the Super Admin's existing refund list as Requested; the same press twice is one request; a second open request refused (emulator) |
+| ACC091 | 03 | 08 | Refund status tracking | Built and tested, waiting for your live check | Waiting for AZIZ, approved, being paid, refunded, not approved, failed, from the refund records (emulator) |
+| ACC092 | 03 | 09 | In-app notifications | Built and tested, waiting for your live check | Messages from AZIZ to owners with read and unread, owner only (emulator) |
+| ACC093 | 03 | 09 | Email notifications | Partial | AZIZ sends email only for security alerts today; choices are saved for later. Parents' fee and attendance messages are sent by each school its own way |
+| ACC094 | 03 | 09 | Push notifications | Built and tested, waiting for your live check | Phone notifications follow the person's choices; turning them all off removes the phone address; signing out on a phone removes only that phone's address (emulator) |
+| ACC095 | 03 | 09 | Fee reminders | Built and tested, waiting for your live check | Fee reminder phone notifications carry the fees category and follow the parent's choice; sent only to that student's family as before |
+| ACC096 | 03 | 09 | Attendance notifications | Partial | The choice is saved, but AZIZ has no automatic attendance phone notification yet; schools message parents their own way |
+| ACC097 | 03 | 09 | Academic notifications | Built and tested, waiting for your live check | School notices sent to phones carry the academic category and follow the person's choice |
+| ACC098 | 03 | 09 | Subscription reminders | Built and tested, waiting for your live check | Plan and payment messages go only to the owner's inbox; kept apart from other messages |
+| ACC099 | 03 | 09 | Security notifications | Built and tested, waiting for your live check | Security alerts cannot be switched off and ignore quiet hours; new-device emails always sent (unit) |
+| ACC100 | 03 | 09 | Product announcements | Built and tested, waiting for your live check | AZIZ news is off unless the person turns it on; hidden from the inbox when off (unit, emulator) |
+| ACC101 | 03 | 09 | Notification frequency preferences | Built and tested, waiting for your live check | Per-category phone/email choices and personal quiet hours, saved with a version so an old copy cannot overwrite; existing message IDs stop repeats (unit, emulator) |
 | ACC102 | 04 | 10 | Export personal information | Not started |  |
 | ACC103 | 04 | 10 | Download account activity | Not started |  |
 | ACC104 | 04 | 10 | Data correction request | Not started |  |
@@ -157,14 +157,14 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC149 | 05 | 15 | Global account configuration | Not started |  |
 | ACC150 | 05 | 15 | Administrative audit history | Existing, to verify in its Mark | Super Admin audit log exists (Mark 05) |
 
-## Totals (after batch 17: Mark 01 and Mark 02)
+## Totals (after batch 18: Marks 01, 02 and 03)
 
-- Not started: 60
-- Built and tested, waiting for your live check: 52
-- Existing, to verify in its Mark: 22
-- Partial: 12
+- Built and tested, waiting for your live check: 82
+- Not started: 39
+- Partial: 15
+- Existing, to verify in its Mark: 10
 - Blocked: 4
 
-Verified so far: 0 of 150. After your live checks of Mark 01 and Mark 02: 52 of 150 (34.7%).
+Verified so far: 0 of 150, until your live checks.
 
-Batch 16 (Mark 01): functions/account-centre.js and the account page. Batch 17 (Mark 02): functions/account-security.js, functions/authaudit.js (new event kinds), functions/authsessions.js (new-device flag), functions/index.js (accountSecurity, new-device notice), public/mfa-step.mjs, public/account.mjs (Security, Devices, Workspaces), tuition/coaching and teacher sign-in now ask for the authenticator code. Tests: tests/account-security.test.mjs (3 + emulator 1 pass).
+Batch 16 (Mark 01): account-centre.js and the account page. Batch 17 (Mark 02): account-security.js, sign-in code step. Batch 18 (Mark 03): functions/account-billing.js (accountBilling), receipt PDF and frozen invoice details in index.js, phone notification choices in the push sender, no double orders in plan-pay.js; Subscription, Billing history and Notifications on the account page; sections not built yet are hidden. Tests: tests/account-billing.test.mjs (6 + emulator 1).

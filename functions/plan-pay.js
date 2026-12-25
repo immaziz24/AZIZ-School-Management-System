@@ -201,6 +201,24 @@ function makePlanPayApi(deps) {
       const owing = owingOf(inv.data());
       if (!(owing > 0)) throw new HttpsError('failed-precondition', 'This invoice is already paid.');
       if (owing > MAX_INR) throw new HttpsError('failed-precondition', 'This invoice is too large to pay online. Contact support.');
+      // Account Centre ACC089 (retry of a failed or unfinished payment): first look at the orders already made for this invoice.
+      // A payment Razorpay already took is recorded instead of asking again; an order still open for the same amount is reused,
+      // so pressing Pay twice can never make two charges for one bill.
+      const open = await orders().where('schoolId', '==', schoolId).where('invoiceId', '==', invoiceId).where('status', '==', 'created').limit(5).get();
+      for (const doc of open.docs) {
+        const o = doc.data();
+        try {
+          const list = await rzp('GET', '/orders/' + encodeURIComponent(o.orderId) + '/payments');
+          const hit = ((list && list.items) || []).find((x) => x.status === 'captured' || x.status === 'authorized');
+          if (hit) { const r = await verifyAndApply(o, hit.id); if (r.ok) return { alreadyPaid: true, invoiceId }; }
+        } catch (error) { logger.warn('Open order check failed', { orderId: o.orderId }); }
+      }
+      const fresh = open.docs.map((d) => d.data()).find((o) => o.amountInr === owing && o.createdAt && o.createdAt.toMillis && Date.now() - o.createdAt.toMillis() < 12 * 3600000);
+      if (fresh) {
+        const s0 = await school(schoolId).get();
+        return { keyId: keyId(), orderId: fresh.orderId, amountInr: owing, invoiceId, schoolName: String((s0.exists && s0.data().name) || schoolId), email: String(request.auth.token.email || ''),
+          description: String(inv.data().note || ('Invoice ' + invoiceId)).slice(0, 200), reused: true };
+      }
       const order = await rzp('POST', '/orders', orderBody(schoolId, invoiceId, owing));
       if (!order || !ORDER_ID.test(String(order.id))) throw new HttpsError('unavailable', 'Razorpay did not answer. Try again in a minute.');
       await orders().doc(order.id).set({ orderId: order.id, schoolId, invoiceId, amountInr: owing, status: 'created', by: request.auth.uid, createdAt: Timestamp.now() });
