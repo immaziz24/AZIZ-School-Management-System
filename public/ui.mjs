@@ -21,6 +21,7 @@ const OWNER_CATS = [
   ['Transport and campus', ['routes', 'riders', 'vehicles', 'activities', 'members', 'inventory', 'assets', 'tickets', 'vendors', 'lostfound', 'storage']],
   ['Parents and website', ['website', 'siteextras', 'ptm', 'eventregs', 'consents', 'complaints', 'minutes']],
   ['Plan and support', ['plan-section', 'invite-accept']],
+  ['Set up your school', ['checklist', 'school profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'grading', 'setup-receipt', 'siteextras', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']],
 ];
 const TEACHER_CATS = [
   ['Teaching', ['attendance-mark', 'exam-marks', 'teacher-homework', 'teacher-assessments', 'teacher-submissions', 'teacher-lessons', 'teacher-materials', 'teacher-studentleave']],
@@ -136,6 +137,7 @@ function prepare(dash, label) {
     else if (hub && hub.has(key)) hub.show(key, true);
   });
   const open = (section, fromHash) => {
+    if (hub && section.closest('.su-pane')) { hub.show(keyOf(section), fromHash); return; } // a part of Set up your school: open it there
     if (section.hasAttribute('data-plan-lock')) { wanted = ''; lockNotice(section, dash); return; } // Batch 7: not in the school's plan
     wanted = '';
     if (!fromHash && hashKey() !== keyOf(section)) history.pushState(null, '', '#m=' + encodeURIComponent(keyOf(section)));
@@ -152,7 +154,7 @@ function prepare(dash, label) {
   let landingTried = false; setTimeout(() => { landingTried = true; }, 15000); // the landing page applies once, while the screen first loads
   const rebuild = () => {
     queued = false;
-    const modules = [...dash.querySelectorAll(':scope > .mod')].filter((m) => !m.hidden && !m.hasAttribute('data-off') && titleOf(m));
+    const modules = [...dash.querySelectorAll(':scope > .mod, :scope > #school-setup .su-pane > .mod')].filter((m) => !m.hidden && !m.hasAttribute('data-off') && titleOf(m));
     const openNow = dash.querySelector(':scope > .mod-open');
     if (openNow && openNow.hidden) close();
     const words = search.value.trim().toLowerCase();
@@ -228,9 +230,6 @@ function prepare(dash, label) {
       for (const section of list) grid.append(makeTile(section));
       if (grid.children.length) tiles.append(grid);
     }
-    if (hub && words) { const found = hub.matches(words); if (found.length) { const head = document.createElement('p'); head.className = 'su-found'; head.textContent = 'In Set up your school'; const grid = document.createElement('div'); grid.className = 'tiles';
-      for (const [key, label] of found) { const tile = document.createElement('button'); tile.type = 'button'; tile.className = 'tile'; const ic = document.createElement('span'); ic.className = 'ti'; ic.textContent = '⚙️'; const nm = document.createElement('span'); nm.className = 'tt'; nm.textContent = label; tile.append(ic, nm); tile.addEventListener('click', () => hub.show(key)); grid.append(tile); }
-      tiles.append(head, grid); } }
     if (!tiles.children.length) { const none = document.createElement('p'); none.textContent = words ? 'No module matches.' : 'Loading your modules.'; none.style.color = 'var(--mut)'; tiles.append(none); }
     refreshShell();
   };
