@@ -226,6 +226,7 @@ export function mountTuition(args) {
           // Batch 21c: the row keeps the everyday actions (Record payment, Student 360, Edit). Pause, Leave / schedule and Archive are inside Student 360.
           h('td', { class: 'row-actions' }, !isTeacher && s.status !== 'archived' ? h('button', { type: 'button', class: 'gold', onclick: () => { window.__azizPayFor = { tenantId, studentId: s.id }; go('Fees'); } }, 'Record payment') : null,
             h('button', { type: 'button', onclick: () => open360(s) }, 'Student 360'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null,
+            !isTeacher ? h('button', { type: 'button', title: 'Open a receipt to download, print or share', 'aria-label': 'Receipts of ' + s.name, onclick: (e) => receiptsOf(s, e.currentTarget) }, '⬇ Receipt') : null,
             s.status !== 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s, s.status === 'archived' ? 'restore' : 'resume') }, s.status === 'archived' ? 'Restore' : 'Resume') : null))),
           'No students match. Try another search or add a student.'),
           r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + plural(r.total, 'student')),
@@ -239,6 +240,23 @@ export function mountTuition(args) {
         s.status === 'active' ? ['Pause', () => lc(s)] : null, s.status !== 'archived' ? ['Leave / schedule', () => lc(s)] : null,
         s.status !== 'active' ? [s.status === 'archived' ? 'Restore' : 'Resume', () => lc(s, s.status === 'archived' ? 'restore' : 'resume')] : null, s.status !== 'archived' ? ['Archive', () => lc(s, 'archive'), 'danger'] : null] }))
       .catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.')))); };
+    // Batch 21d: ⬇ Receipt opens the receipt viewer (PDF, PNG, JPG, Print, WhatsApp, Email). With several receipts, pick one first; newest on top.
+    const receiptsOf = async (s, btn) => {
+      const old = btn.textContent; btn.disabled = true; btn.textContent = 'Opening…';
+      try {
+        const r = await api('tuitionPayments', { studentId: s.id }); const list = (r.items || []).filter((p) => p.receiptNo && p.status !== 'pending');
+        if (!list.length) { window.alert('No receipt yet for ' + s.name + '. Record a payment first.'); return; }
+        if (list.length === 1) { showReceipt(list[0].receiptNo); return; }
+        const close = () => wrap.remove();
+        const wrap = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Receipts of ' + s.name, style: 'position:fixed;inset:0;z-index:9999;background:rgba(3,6,14,.72);display:flex;align-items:center;justify-content:center;padding:16px', onclick: (e) => { if (e.target === wrap) close(); }, onkeydown: (e) => { if (e.key === 'Escape') close(); } },
+          h('div', { style: 'width:min(560px,100%);max-height:80vh;overflow:auto;background:#0f1626;border:1px solid rgba(216,180,95,.45);border-radius:18px;padding:18px 20px;color:#F5F0E6' },
+            h('h3', { style: 'margin:0 0 4px' }, 'Receipts of ' + s.name), h('p', { style: 'margin:0 0 12px;color:#94A3B8;font-size:.9rem' }, 'Choose a receipt. It opens with Download PDF, PNG or JPG, Print, WhatsApp and Email.'),
+            ...list.map((p) => h('button', { type: 'button', style: 'display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;margin:0 0 8px;padding:10px 14px;border-radius:12px', onclick: () => { close(); showReceipt(p.receiptNo); } },
+              h('span', {}, h('b', {}, p.receiptNo), ' · ' + String(p.paidOn || '').split('-').reverse().join('-') + (p.status === 'reversed' ? ' · reversed' : '')), h('b', {}, money(p.amountPaise)))),
+            h('button', { type: 'button', style: 'margin-top:6px', onclick: close }, 'Close')));
+        document.body.append(wrap); wrap.querySelector('button')?.focus();
+      } catch (e) { window.alert(failText(e)); } finally { btn.disabled = false; btn.textContent = old; }
+    };
     const lc = (s, preset) => import('./lifecycle-ui.mjs?v=lc-4').then((m) => m.openLifecycle({ student: s, api, reload: () => { body.replaceChildren(); students(false); }, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
       let reason = '';
       if (to === 'archived') { reason = window.prompt('Why are you archiving ' + s.name + '? (required)') || ''; if (reason.trim().length < 3) return; }

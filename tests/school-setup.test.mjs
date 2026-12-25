@@ -139,3 +139,11 @@ test('SU-11 Students row: Record payment, Student 360 and Edit; Pause, Leave / s
   assert.match(rd('public/student360-ui.mjs'), /mountStudent360\(\{ body, inst, call, studentId, back, actions \}\)/);
   assert.match(rd('public/fees-ui.mjs'), /window\.__azizPayFor/);
 });
+
+test('SU-12 Students row has a ⬇ Receipt button after Edit that opens the receipt viewer', () => {
+  const t = rd('public/tuition-ui.mjs');
+  const row = t.slice(t.indexOf('Batch 21c: the row keeps'), t.indexOf("'No students match."));
+  assert.ok(row.indexOf("'⬇ Receipt'") > row.indexOf("'Edit'"), 'after Edit');
+  assert.match(t, /const receiptsOf = async \(s, btn\)/); assert.match(t, /api\('tuitionPayments', \{ studentId: s\.id \}\)/); assert.match(t, /showReceipt\(list\[0\]\.receiptNo\)/);
+  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-42-verify/);
+});
