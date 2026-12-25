@@ -6,8 +6,8 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordRe
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
-import { mountTuition } from './tuition-ui.mjs?v=tc-44-verify';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-33-own';
+import { mountTuition } from './tuition-ui.mjs?v=tc-45-s360';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-34-own';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-11';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
@@ -171,13 +171,21 @@ function render(mode) {
   window.__azizAccount = { inst, go }; // read by the Account menu (session-guard.mjs)
   // AZIZ ID (AZIZ One): owners see it at the top of Settings, coaching teachers on their Dashboard.
   if (!mode && current === (isTeacher ? 'Dashboard' : 'Settings')) mountAuidCard({ inst, call, h, body });
-  // Batch 21r: a coaching teacher sees what this centre added about them. It is shown only here, never in their main teacher profile.
-  if (!mode && isTeacher && inst.type === 'coaching' && current === 'Dashboard') { const card = h('div', { class: 'card', style: 'margin:0 0 1rem;padding:1rem 1.2rem' }); body.append(card);
+  // Batch 21r/21s: a coaching teacher's own card at this centre: who they are, their place, what the centre added, and quick actions. None of it goes to their main profile.
+  if (!mode && isTeacher && inst.type === 'coaching' && current === 'Dashboard') { const hh = (t, a, ...k) => h(t, a, ...k.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== '')); const card = hh('div', { class: 'card', style: 'margin:0 0 1rem;padding:1.1rem 1.3rem' }); body.append(card);
     call('coachingMyTeacherDetails', { tenantId: inst.tenantId }).then((r) => { if (!r || !r.found) { card.remove(); return; }
-      const line = (k, v) => (v ? h('p', { style: 'margin:.25rem 0' }, h('span', { style: 'color:var(--mut)' }, k + ': '), v) : null);
-      card.replaceChildren(h('h3', { style: 'margin:0 0 .3rem' }, 'Your details at ' + (r.centre || 'this centre')), h('p', { style: 'color:var(--mut);margin:0 0 .6rem;font-size:.9rem' }, 'Added by ' + (r.centre || 'this centre') + '. Only you and this centre see these; they are not part of your main teacher profile.'),
-        line('Subjects here', (r.subjects || []).join(', ')), line('Classes here', (r.classes || []).join(', ')), line('Joined on', r.joiningDate), line('Notes', r.notes), ...(r.extra || []).map((x) => line(x.label, x.value)),
-        !(r.subjects || []).length && !(r.classes || []).length && !r.joiningDate && !r.notes && !(r.extra || []).length ? h('p', { style: 'color:var(--mut);margin:0' }, 'Nothing added yet.') : null); }).catch(() => card.remove()); }
+      const line = (k, v) => (v ? hh('div', { style: 'display:flex;gap:.6rem;padding:.3rem 0;border-bottom:1px solid #1d2638' }, hh('span', { style: 'color:var(--mut);min-width:150px' }, k), hh('b', { style: 'font-weight:500' }, v)) : null);
+      const chip = (t, c) => hh('span', { style: 'display:inline-block;margin:.2rem .3rem 0 0;padding:.2rem .6rem;border-radius:99px;font-size:.8rem;border:1px solid ' + c + ';color:' + c }, t);
+      const added = [line('Joined on', r.joiningDate), line('Notes', r.notes), ...(r.extra || []).map((x) => line(x.label, x.value))].filter(Boolean);
+      const kids = [hh('div', { style: 'display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:flex-start' },
+          hh('div', {}, hh('h3', { style: 'margin:0' }, 'Your place at ' + (r.centre || 'this centre')), hh('div', {}, chip(r.state === 'notice' ? 'Leaving on ' + r.leavingOn : r.state === 'suspended' ? 'Paused by the centre' : 'Active', r.state === 'active' ? '#3ecf8e' : '#e8c766'), r.employmentType ? chip(r.employmentType, '#9fb0c9') : null, chip('Teacher', '#9fb0c9'))),
+          hh('div', { style: 'display:flex;gap:.5rem;flex-wrap:wrap' }, hh('button', { type: 'button', class: 'gold', onclick: () => go('Attendance') }, 'Mark attendance'), hh('button', { type: 'button', onclick: () => go('Student 360') }, 'My students'), hh('button', { type: 'button', onclick: () => go('Timetable') }, 'Timetable'))),
+        hh('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.2rem;margin-top:.9rem' },
+          hh('div', {}, hh('h4', { style: 'margin:.2rem 0 .4rem' }, 'What you teach here'), line('Subjects', (r.subjects || []).join(', ') || 'Not set yet'), line('Classes', (r.classes || []).join(', ') || 'Not set yet'), line('Batches', (r.batches || []).map((x) => x.name).join(', ') || 'None yet')),
+          hh('div', {}, hh('h4', { style: 'margin:.2rem 0 .4rem' }, 'Added by ' + (r.centre || 'this centre')), ...(added.length ? added : [hh('p', { style: 'color:var(--mut);margin:.3rem 0' }, 'Nothing added yet.')]),
+            hh('p', { style: 'color:var(--mut);font-size:.85rem;margin:.6rem 0 0' }, 'Only you and this centre see these. They are not part of your main teacher profile.'))),
+        hh('p', { style: 'margin:.9rem 0 0;font-size:.9rem;color:var(--mut)' }, 'Your name, photo and qualifications come from your own teacher profile. ', hh('a', { href: '/teacher' }, 'Edit my teacher profile'), ' · ', hh('a', { href: '/account#workspaces' }, 'Resign from this centre'))];
+      card.replaceChildren(...kids); }).catch(() => card.remove()); }
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });
@@ -208,7 +216,7 @@ function render(mode) {
   } else if (args.section === 'Import' && !isTeacher) {
     handled = true; import('./import-ui.mjs?v=im-1').then((m) => m.mountImport(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Import could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Student 360') {
-    handled = true; import('./student360-ui.mjs?v=s3-4').then((m) => m.mountStudent360(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./student360-ui.mjs?v=s3-5').then((m) => m.mountStudent360(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (intel) {
     let sub = ''; try { sub = decodeURIComponent(location.hash.slice(1).split('/')[1] || ''); } catch { sub = ''; }
     mountIntelligence({ ...args, page: INTEL_PAGES.includes(sub) ? sub : undefined });

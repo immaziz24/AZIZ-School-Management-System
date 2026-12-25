@@ -103,3 +103,9 @@ test('WR-12: a teacher who joined with an AZIZ ID owns their details; a place ad
   assert.match(rd('public/people-hub.mjs'), /'Added by this school'/); assert.match(rd('public/sign-in.mjs'), /action: 'myNotes'/);
   assert.doesNotMatch(rd('firestore.rules'), /teacherNotes/, 'the notes are server-only (no browser rule opens them)');
 });
+test('WR-13: the teacher photo falls back to the tuition photo again; Student 360 lists the students a teacher may open; the teacher card has no stray text', () => {
+  const i = rd('functions/index.js'); assert.match(i, /if \(!\(x\.visibility && x\.visibility\.photo === false\)\) selfPhoto\[p\.id\] = true;/);
+  assert.match(i, /batches: mine, photo: !!pd\.hasPhoto/);
+  assert.match(rd('functions/student360.js'), /items\.length >= \(q \? 15 : 300\)/); assert.match(rd('public/student360-ui.mjs'), /S\.found === null && !S\.auto/);
+  const inst = rd('public/institution.mjs'); assert.match(inst, /const hh = \(t, a, \.\.\.k\) => h\(t, a, \.\.\.k\.flat\(\)\.filter/); assert.match(inst, /'Your place at '/);
+});

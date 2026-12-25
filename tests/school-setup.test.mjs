@@ -145,7 +145,7 @@ test('SU-12 Students row has a ⬇ Receipt button after Edit that opens the rece
   const row = t.slice(t.indexOf('Batch 21c: the row keeps'), t.indexOf("'No students match."));
   assert.ok(row.indexOf("'⬇ Receipt'") > row.indexOf("'Edit'"), 'after Edit');
   assert.match(t, /const receiptsOf = async \(s, btn\)/); assert.match(t, /api\('tuitionPayments', \{ studentId: s\.id \}\)/); assert.match(t, /showReceipt\(list\[0\]\.receiptNo\)/);
-  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-44-verify/);
+  assert.match(rd('public/institution.mjs'), /tuition-ui\.mjs\?v=tc-4[45]-[a-z0-9]+/);
 });
 
 test('SU-13 premium receipt: one design everywhere, QR kept, stamp, frame, watermark, security line, half-page size', () => {

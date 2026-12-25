@@ -32,7 +32,7 @@ function makeStudent360({ db, HttpsError, Timestamp, text, validDate, todayIST, 
       const q = text(data.q, 60).toLowerCase(); const snap = await ctx.col('students').limit(600).get(); const cache = new Map(); const items = [];
       for (const d of snap.docs) { const x = d.data(); if (q && !(String(x.name || '').toLowerCase().includes(q) || String(x.guardianName || '').toLowerCase().includes(q) || d.id.toLowerCase().includes(q) || (ctx.role === 'owner' && String(x.guardianMobile || '').includes(q)))) continue;
         if (ctx.role !== 'owner') { const k = x.batchId || ''; if (!cache.has(k)) cache.set(k, canReach ? await canReach(ctx, x) : false); if (!cache.get(k)) continue; }
-        items.push({ id: d.id, name: x.name, className: x.className || '', status: x.status || '' }); if (items.length >= 15) break; }
+        items.push({ id: d.id, name: x.name, className: x.className || '', status: x.status || '' }); if (items.length >= (q ? 15 : 300)) break; } // Batch 21s: an empty search lists everyone this person may open
       return { items: items.sort((a, b) => (String(a.name).toLowerCase() < String(b.name).toLowerCase() ? -1 : 1)) };
     },
     async profile(ctx, data) {
