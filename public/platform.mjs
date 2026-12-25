@@ -441,6 +441,11 @@ async function loadPlan() {
     import('./activation.mjs?v=act3-6').then((m) => m.mountPlanBoard({ schoolId: SCHOOL_ID, container: pb, payInvoice: (invoiceId) => payOnline({ invoiceId }), onChanged: () => loadPlan() })).catch(() => {});
   }
   import('./activation.mjs?v=act3-6').then((m) => m.mountActivation({ schoolId: SCHOOL_ID, billing, role: myRole, openPlan: () => openPlanModule() })).catch(() => {});
+  // Academic Scheduling Mark 01: the timetable planner sits at the top of Timetable for the owner and principal; the old single-slot form stays below it.
+  if (['owner', 'principal'].includes(myRole) && !document.getElementById('timetable-planner')) { const sec = document.getElementById('timetable'); if (sec) {
+    const holder = document.createElement('div'); holder.id = 'timetable-planner'; const old = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'Old timetable form (one slot at a time)'; old.append(sm);
+    const title = sec.querySelector('h3'); [...sec.children].filter((n) => n !== title).forEach((n) => old.append(n)); if (title) title.after(holder, old); else sec.prepend(holder, old);
+    import('./schedule-ui.mjs?v=sp-1').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Timetable planner', api: async (action, data) => { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); return (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolSchedule', { timeout: 60000 })({ schoolId: SCHOOL_ID, action, ...(data || {}) })).data; } })).catch(() => {}); } }
   if (myRole && myRole !== 'staff') import('./people-hub.mjs?v=ph1-4').then((m) => m.mountPeopleHub({ app, schoolId: SCHOOL_ID })).catch(() => {}); // People group: Student, Teacher, Principal and staff, Parent profiles
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
