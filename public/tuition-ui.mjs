@@ -223,14 +223,23 @@ export function mountTuition(args) {
         const r = await api('tuitionStudentList', state); const bname = Object.fromEntries(bl.map((b) => [b.id, b.name]));
         list.replaceChildren(table(['Student', 'Class', 'Guardian', 'Batch', 'Fee / month', 'Status', ''], r.items.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name), h('br'), h('small', {}, subjectSummary(s))), h('td', {}, s.className), h('td', {}, s.guardianName, h('br'), h('small', {}, s.guardianMobile)),
           h('td', {}, bname[s.batchId] || '–'), h('td', {}, money(s.monthlyFeePaise)), h('td', {}, h('span', { class: 'pill ' + s.status }, s.status)),
-          h('td', { class: 'row-actions' }, h('button', { type: 'button', onclick: () => { body.replaceChildren(); import('./student360-ui.mjs?v=s3-3').then((m) => m.mountStudent360({ inst, call, body, studentId: s.id, back: () => { body.replaceChildren(); students(false); } })).catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.')))); } }, 'Student 360'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null, s.status === 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s) }, 'Pause') : null, s.status !== 'archived' ? h('button', { type: 'button', onclick: () => openLifecycle(s) }, 'Leave / schedule') : null,
-            s.status !== 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s, s.status === 'archived' ? 'restore' : 'resume') }, s.status === 'archived' ? 'Restore' : 'Resume') : null, s.status !== 'archived' ? h('button', { type: 'button', class: 'danger', onclick: () => openLifecycle(s, 'archive') }, 'Archive') : null))),
+          // Batch 21c: the row keeps the everyday actions (Record payment, Student 360, Edit). Pause, Leave / schedule and Archive are inside Student 360.
+          h('td', { class: 'row-actions' }, !isTeacher && s.status !== 'archived' ? h('button', { type: 'button', class: 'gold', onclick: () => { window.__azizPayFor = { tenantId, studentId: s.id }; go('Fees'); } }, 'Record payment') : null,
+            h('button', { type: 'button', onclick: () => open360(s) }, 'Student 360'), s.status !== 'archived' ? h('button', { type: 'button', onclick: () => form(s) }, 'Edit') : null,
+            s.status !== 'active' ? h('button', { type: 'button', onclick: () => openLifecycle(s, s.status === 'archived' ? 'restore' : 'resume') }, s.status === 'archived' ? 'Restore' : 'Resume') : null))),
           'No students match. Try another search or add a student.'),
           r.pages > 1 ? h('div', { class: 'actions' }, h('button', { type: 'button', disabled: r.page <= 1, onclick: () => { state.page = r.page - 1; draw(); } }, 'Previous'), h('span', {}, 'Page ' + r.page + ' of ' + r.pages + ' · ' + plural(r.total, 'student')),
             h('button', { type: 'button', disabled: r.page >= r.pages, onclick: () => { state.page = r.page + 1; draw(); } }, 'Next')) : h('p', { class: 'ob-count', style: 'color:var(--mut)' }, plural(r.total, 'student')));
       } catch (e) { list.replaceChildren(h('p', { class: 'err' }, failText(e))); }
     };
-    const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-4').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
+    const openLifecycle = (s, preset) => import('./lifecycle-ui.mjs?v=lc-4').then((m) => m.openLifecycle({ student: s, api, reload: draw, preset })).catch((e) => window.alert(failText(e)));
+    // Student 360 with the less frequent actions of this student (they used to sit on every row).
+    const open360 = (s) => { body.replaceChildren(); import('./student360-ui.mjs?v=s3-4').then((m) => m.mountStudent360({ inst, call, body, studentId: s.id, back: () => { body.replaceChildren(); students(false); },
+      actions: isTeacher ? null : () => [!isTeacher && s.status !== 'archived' ? ['Record payment', () => { window.__azizPayFor = { tenantId, studentId: s.id }; go('Fees'); }, 'gold'] : null,
+        s.status === 'active' ? ['Pause', () => lc(s)] : null, s.status !== 'archived' ? ['Leave / schedule', () => lc(s)] : null,
+        s.status !== 'active' ? [s.status === 'archived' ? 'Restore' : 'Resume', () => lc(s, s.status === 'archived' ? 'restore' : 'resume')] : null, s.status !== 'archived' ? ['Archive', () => lc(s, 'archive'), 'danger'] : null] }))
+      .catch((e) => body.append(h('p', { class: 'empty' }, 'Student 360 could not open: ' + (e && e.message ? e.message : 'try again.')))); };
+    const lc = (s, preset) => import('./lifecycle-ui.mjs?v=lc-4').then((m) => m.openLifecycle({ student: s, api, reload: () => { body.replaceChildren(); students(false); }, preset })).catch((e) => window.alert(failText(e))); const change = (s, to) => {
       let reason = '';
       if (to === 'archived') { reason = window.prompt('Why are you archiving ' + s.name + '? (required)') || ''; if (reason.trim().length < 3) return; }
       else if (!window.confirm((to === 'active' ? 'Activate ' : 'Pause ') + s.name + '?')) return;

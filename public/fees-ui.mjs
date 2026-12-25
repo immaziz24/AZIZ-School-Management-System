@@ -85,6 +85,8 @@ function printCanvas(cv) {
 export function mountFees({ inst, call, h, body, go, section }) {
   const tenantId = inst.tenantId; const profile = inst.profile || {}; const centre = inst.name || profile.centreName || (inst.type === 'tuition' ? 'our tuition' : 'our coaching centre');
   if (S.tenant !== tenantId) { S.tenant = tenantId; S.data = null; S.ledger = ''; S.cls = ''; S.tab = 'Overview'; }
+  // Batch 21c: "Record payment" on the Students page opens this student's payment box here.
+  const hint = window.__azizPayFor; if (hint && hint.tenantId === tenantId) { window.__azizPayFor = null; S.ledger = hint.studentId; S.pay = { open: true }; }
   // Salaries and day-to-day expenses live in their own sidebar section (Expenses); everything else stays in Fees & Finance.
   // A tuition teacher has no Expenses section and no staff: Expenses stays inside Fees & Finance and Salaries is left out.
   const tuition = inst.type === 'tuition';
