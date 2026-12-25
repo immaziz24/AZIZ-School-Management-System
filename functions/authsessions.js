@@ -9,7 +9,7 @@ function makeAuthSessions({ db, HttpsError, revokeTokens }) {
   return {
     async ping({ auth, deviceId, label, now = Date.now() }) {
       const uid = uidOf(auth); const id = devId(deviceId); const ref = refOf(uid, id); const snap = await ref.get();
-      if (!snap.exists) { await ref.set({ uid, deviceId: id, label: clean(label), first: now, last: now, revoked: false }); return { revoked: false, started: true }; }
+      if (!snap.exists) { await ref.set({ uid, deviceId: id, label: clean(label), first: now, last: now, revoked: false }); return { revoked: false, started: true, created: true }; } // created: a device this account has not used before (ACC043)
       const d = snap.data(); if (d.revoked) return { revoked: true };
       const gap = now - Number(d.last || 0); if (gap > 60000) await ref.update({ last: now, label: clean(label) });
       return { revoked: false, started: gap > 1800000 };

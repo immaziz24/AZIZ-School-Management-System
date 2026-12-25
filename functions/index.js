@@ -11061,7 +11061,7 @@ exports.authLoginAttempt = onCall({ memory: '256MiB', timeoutSeconds: 15 }, asyn
 // ---- Authentication Phase 02: device list and session revocation (records are read and written by these functions only) ----
 const authSessions02 = require('./authsessions').makeAuthSessions({ db, HttpsError, revokeTokens: (uid) => require('firebase-admin/auth').getAuth().revokeRefreshTokens(uid) });
 const authSessionOpts02 = { memory: '256MiB', timeoutSeconds: 20 };
-exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; const r = await authSessions02.ping({ auth: request.auth, deviceId: d.deviceId, label: d.label }); if (r && r.started === true) await record04(request, 'session-start', ''); return r; });
+exports.authSessionPing = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; const r = await authSessions02.ping({ auth: request.auth, deviceId: d.deviceId, label: d.label }); if (r && r.started === true) await record04(request, 'session-start', ''); if (r && r.created === true && request.auth) await accountSecurityApi.newDeviceAlert(request.auth.uid, String(d.label || '')); return { revoked: !!(r && r.revoked), started: !!(r && r.started) }; });
 exports.authSessionsList = onCall(authSessionOpts02, async (request) => authSessions02.list({ auth: request.auth }));
 exports.authSessionRevoke = onCall(authSessionOpts02, async (request) => { const d = request.data || {}; const r = await authSessions02.revoke({ auth: request.auth, deviceId: d.deviceId }); await record04(request, 'device-revoked', ''); return r; });
 exports.authSignOutEverywhere = onCall(authSessionOpts02, async (request) => { const r = await authSessions02.everywhere({ auth: request.auth }); await record04(request, 'signed-out-everywhere', ''); return r; });
@@ -11255,3 +11255,9 @@ exports.schoolPeople = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request
 // ---- AZIZ Account Centre (ACC001-ACC032): personal profile, photo and preferences for every role (account-centre.js) ----
 const accountCentreApi = require('./account-centre').makeAccountCentre({ db, getAuth, bucket: () => getStorage().bucket(), HttpsError, Timestamp, gate });
 exports.accountCentre = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => accountCentreApi.handle(request));
+
+// ---- AZIZ Account Centre Mark 02 (ACC033-ACC067): security, devices, workspaces (account-security.js) ----
+const accountSecurityApi = require('./account-security').makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, gate,
+  record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false), workspacesOf: (uid) => accountCentreApi.workspaces(uid),
+  requireRecentSignIn: (request) => requireRecentSignIn(request), revokeAll: (uid) => authSessions02.everywhere({ auth: { uid } }) });
+exports.accountSecurity = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => accountSecurityApi.handle(request));

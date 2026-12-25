@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#090c16;--bg2:#131b29;--card:#111827;--ink:#f4f0e6;--mut:#a7aebd;--gold:#d7b66c;--gold2:#b48a38;--line:rgba(215,182,108,.24);--ok:#3fbf7f;--bad:#c25b5b}
-*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:400 16px/1.55 Inter,system-ui,Segoe UI,sans-serif;overflow-x:hidden}
+*{box-sizing:border-box}html,body{margin:0}html{overflow-x:hidden}main{overflow-wrap:anywhere}[hidden]{display:none!important}body{background:var(--bg);color:var(--ink);font:400 16px/1.55 Inter,system-ui,Segoe UI,sans-serif;overflow-x:hidden}
 a{color:var(--gold)}h1,h2{font-family:"Cormorant Garamond",Georgia,serif;font-weight:700;letter-spacing:.01em;margin:0 0 .4rem}h2{font-size:1.7rem}h3{font-size:1.05rem;margin:1.4rem 0 .5rem}
 .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px clamp(12px,3vw,32px);background:var(--bg);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font:700 1.3rem "Cormorant Garamond",Georgia,serif}.brand i{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:conic-gradient(from 200deg,#8a6a22,#f3dfa2,#c9a24a,#8a6a22);color:#0a0f1d;font:700 1.1rem Georgia,serif;font-style:normal}
@@ -50,5 +50,5 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <header class="top"><a class="brand" href="/app"><i>A</i><span>AZIZ</span></a><span class="hint lbl" style="margin:0">My account</span><span class="sp"></span><a class="back" id="back-home" href="/app" aria-label="Back to my dashboard">←<span> Back to my dashboard</span></a><span id="acct-anchor"></span></header>
 <div class="wrap" id="wrap"><nav class="cats" id="cats" aria-label="Account sections"></nav><main id="main" tabindex="-1"><div class="card"><div class="skel"></div><div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div></div></main></div>
 <script type="module" src="/error-report.mjs?v=er-1"></script>
-<script type="module">import './prefs-apply.mjs?v=pa1-1'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-1';</script>
+<script type="module">import './prefs-apply.mjs?v=pa1-1'; import './i18n.mjs?v=batch-64'; import './account.mjs?v=ac1-2';</script>
 </body></html>

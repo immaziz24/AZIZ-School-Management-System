@@ -53,7 +53,7 @@ test('ACC016-018, ACC023-032: display helpers, themes, system mode and the menu 
 test('wiring: one menu and the preferences on every shell, the /account page, server function and hosting', () => {
   assert.match(rd('functions/index.js'), /exports\.accountCentre = onCall/); assert.match(rd('functions/gate.js'), /'account-centre'/);
   assert.match(rd('.htaccess'), /RewriteRule \^account\/\?\$ public\/account\.html/); assert.match(rd('.htaccess'), /\|account\\\.mjs\|prefs-apply\\\.mjs\|/);
-  for (const f of ['public/sign-in.mjs', 'public/institution.mjs', 'public/teacher-ui.mjs', 'public/admin.mjs']) { const s = rd(f); assert.match(s, /account-menu\.mjs\?v=am2-1/, f); assert.match(s, /prefs-apply\.mjs\?v=pa1-1/, f); }
+  for (const f of ['public/sign-in.mjs', 'public/institution.mjs', 'public/teacher-ui.mjs', 'public/admin.mjs']) { const s = rd(f); assert.match(s, /account-menu\.mjs\?v=am2-2/, f); assert.match(s, /prefs-apply\.mjs\?v=pa1-1/, f); }
   for (const f of ['public/index.html', 'public/institution.html', 'public/teacher.html', 'public/admin.html', 'public/account.html']) assert.match(rd(f), /prefs-apply\.mjs\?v=pa1-1/, f);
   assert.doesNotMatch(rd('public/institution.mjs'), /h\('span', \{\}, 'Sign out'\)\)\)\);/, 'the bare Sign out button is replaced by the menu');
   const page = rd('public/account.mjs'); assert.doesNotMatch(page, /innerHTML/); assert.match(page, /verifyBeforeUpdateEmail/); assert.match(page, /reauthenticateWithCredential/);

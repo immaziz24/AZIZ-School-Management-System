@@ -38,41 +38,41 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC030 | 01 | 03 | Comfortable dashboard mode | Built and tested, waiting for your live check | Comfortable is the default |
 | ACC031 | 01 | 03 | Favourite module pinning | Built and tested, waiting for your live check | Pin from inside any school module; Favourites tab first; locked modules removed by themselves |
 | ACC032 | 01 | 03 | Reduced animation mode | Built and tested, waiting for your live check | Follows the device or your choice; animations switched off |
-| ACC033 | 02 | 04 | Change password | Not started |  |
-| ACC034 | 02 | 04 | Password reset | Not started |  |
-| ACC035 | 02 | 04 | Password strength indicator | Not started |  |
-| ACC036 | 02 | 04 | Two-factor authentication | Existing, to verify in its Mark | Super Admin already uses TOTP two-factor; for everyone needs Identity Platform (Mark 02) |
-| ACC037 | 02 | 04 | Authenticator app support | Existing, to verify in its Mark | Super Admin TOTP exists (Mark 02) |
-| ACC038 | 02 | 04 | Passkey authentication | Existing, to verify in its Mark | Passkey sign-in already exists (Mark 02 to verify) |
-| ACC039 | 02 | 04 | Google account linking | Not started |  |
-| ACC040 | 02 | 04 | Recovery email | Not started |  |
-| ACC041 | 02 | 04 | Recovery codes | Not started |  |
-| ACC042 | 02 | 04 | Recent login history | Existing, to verify in its Mark | Login history already recorded (authaudit) (Mark 02) |
-| ACC043 | 02 | 04 | Suspicious login alerts | Not started |  |
-| ACC044 | 02 | 04 | Security activity history | Not started |  |
-| ACC045 | 02 | 04 | Account security assessment | Not started |  |
-| ACC046 | 02 | 04 | Reauthentication for sensitive actions | Not started |  |
-| ACC047 | 02 | 04 | Compromised account recovery | Not started |  |
-| ACC048 | 02 | 05 | Active device list | Existing, to verify in its Mark | Devices and sessions list exists (Mark 02) |
-| ACC049 | 02 | 05 | Current device identification | Not started |  |
-| ACC050 | 02 | 05 | Last active timestamp | Not started |  |
-| ACC051 | 02 | 05 | Browser and operating system | Not started |  |
-| ACC052 | 02 | 05 | Individual session revocation | Existing, to verify in its Mark | Per-device sign-out exists in the UI; backend enforcement to be proven (Mark 02) |
-| ACC053 | 02 | 05 | Sign out all other devices | Existing, to verify in its Mark | "Sign out everywhere" exists (Mark 02) |
-| ACC054 | 02 | 05 | Trusted device management | Not started |  |
-| ACC055 | 02 | 05 | Session expiration controls | Existing, to verify in its Mark | No automatic sign-out by your rule of 23 Dec (Mark 02) |
-| ACC056 | 02 | 06 | Linked school workspaces | Existing, to verify in its Mark | Workspace list exists (myWorkspaces) (Mark 02) |
-| ACC057 | 02 | 06 | Linked coaching centres | Existing, to verify in its Mark | Workspace list exists (Mark 02) |
-| ACC058 | 02 | 06 | Personal tuition workspace | Existing, to verify in its Mark | Tuition workspace exists (Mark 02) |
-| ACC059 | 02 | 06 | Multiple authorized roles | Not started |  |
-| ACC060 | 02 | 06 | Workspace switching | Existing, to verify in its Mark | Workspace switch exists (Mark 02) |
-| ACC061 | 02 | 06 | Role switching | Not started |  |
-| ACC062 | 02 | 06 | Pending invitations | Existing, to verify in its Mark | Teacher invitations exist (Mark 02) |
-| ACC063 | 02 | 06 | Accept invitation | Existing, to verify in its Mark | Accept invitation exists (Mark 02) |
-| ACC064 | 02 | 06 | Decline invitation | Existing, to verify in its Mark | Decline invitation exists (Mark 02) |
-| ACC065 | 02 | 06 | Leave workspace with safeguards | Not started |  |
-| ACC066 | 02 | 06 | Membership history | Not started |  |
-| ACC067 | 02 | 06 | Workspace-specific permissions | Not started |  |
+| ACC033 | 02 | 04 | Change password | Built and tested, waiting for your live check | Firebase re-sign-in then updatePassword; password never stored or logged; change recorded only when the sign-in system shows it (emulator) |
+| ACC034 | 02 | 04 | Password reset | Built and tested, waiting for your live check | Firebase reset email; the same answer whether or not the email exists |
+| ACC035 | 02 | 04 | Password strength indicator | Built and tested, waiting for your live check | Live checklist from Firebase validatePassword, so it matches the rules really enforced |
+| ACC036 | 02 | 04 | Two-factor authentication | Built and tested, waiting for your live check | Authenticator-app two-step sign-in for every role through Firebase; tuition, coaching and teacher sign-in now ask for the code. Live check needed with a real phone |
+| ACC037 | 02 | 04 | Authenticator app support | Built and tested, waiting for your live check | TOTP enrol (QR + key, shown once), confirm, turn off after re-sign-in. Live check needed with a real phone |
+| ACC038 | 02 | 04 | Passkey authentication | Built and tested, waiting for your live check | Existing passkeys listed, added and removed (removal needs a fresh sign-in) |
+| ACC039 | 02 | 04 | Google account linking | Built and tested, waiting for your live check | linkWithPopup after re-sign-in; a Google account used by another AZIZ account is refused, never merged |
+| ACC040 | 02 | 04 | Recovery email | Built and tested, waiting for your live check | 6-digit code to the second address, hashed, 10 minutes, 5 tries; never a sign-in method (emulator) |
+| ACC041 | 02 | 04 | Recovery codes | Blocked | Firebase has no recovery codes for authenticator apps; AZIZ will not invent a bypass. Recovery goes through passkey or verified support |
+| ACC042 | 02 | 04 | Recent login history | Built and tested, waiting for your live check | From the existing sign-in history (authEvents): device, masked network, time |
+| ACC043 | 02 | 04 | Suspicious login alerts | Built and tested, waiting for your live check | Email when a new device signs in to an account that already had one, at most once in 6 hours; wording says it is a notice, not proof (emulator) |
+| ACC044 | 02 | 04 | Security activity history | Built and tested, waiting for your live check | Password, two-step, Google link/unlink, recovery email, self-recovery, devices, passkeys - only changes the server can see are recorded (emulator) |
+| ACC045 | 02 | 04 | Account security assessment | Built and tested, waiting for your live check | Checklist of 5 real settings, no score (unit) |
+| ACC046 | 02 | 04 | Reauthentication for sensitive actions | Built and tested, waiting for your live check | Password, Google and authenticator-code confirmation before password, email, two-step, Google, passkey removal, recovery, leaving and self-recovery; server checks the sign-in is under 10 minutes old (emulator) |
+| ACC047 | 02 | 04 | Compromised account recovery | Built and tested, waiting for your live check | Change password, sign out every device (this one too), list the places to review; nobody at AZIZ can see a password (emulator) |
+| ACC048 | 02 | 05 | Active device list | Built and tested, waiting for your live check | Existing device list shown inside the Account Centre |
+| ACC049 | 02 | 05 | Current device identification | Built and tested, waiting for your live check | Matched by the private device number kept in the browser, not the name |
+| ACC050 | 02 | 05 | Last active timestamp | Built and tested, waiting for your live check | Last active shown in your time zone; the heartbeat is limited to once a minute |
+| ACC051 | 02 | 05 | Browser and operating system | Built and tested, waiting for your live check | Coarse browser and system name, labelled a best guess |
+| ACC052 | 02 | 05 | Individual session revocation | Partial | One device is told to sign itself out the next time it opens AZIZ. The server cannot force it sooner because pages read the database directly; true per-device cut-off needs a redesign |
+| ACC053 | 02 | 05 | Sign out all other devices | Built and tested, waiting for your live check | Explicit "Sign out everywhere": every sign-in ends in Firebase, this device too, then sign in again |
+| ACC054 | 02 | 05 | Trusted device management | Blocked | Firebase has no safe "trust this device, skip two-step" policy, so it is not offered |
+| ACC055 | 02 | 05 | Session expiration controls | Partial | Your rule of 23 Dec: no idle or time-limit sign-out. Revocation works through Sign out everywhere |
+| ACC056 | 02 | 06 | Linked school workspaces | Built and tested, waiting for your live check | School memberships from the server with role |
+| ACC057 | 02 | 06 | Linked coaching centres | Built and tested, waiting for your live check | Coaching memberships from the server |
+| ACC058 | 02 | 06 | Personal tuition workspace | Built and tested, waiting for your live check | Own tuition workspace from the server |
+| ACC059 | 02 | 06 | Multiple authorized roles | Built and tested, waiting for your live check | All memberships and roles from server records, not from the browser |
+| ACC060 | 02 | 06 | Workspace switching | Built and tested, waiting for your live check | Open loads the place fresh (full page), so nothing from another place is carried over; the server re-checks on load |
+| ACC061 | 02 | 06 | Role switching | Partial | All roles a place gave you are shown; each place works with its roles together, there is no separate role switch inside one place |
+| ACC062 | 02 | 06 | Pending invitations | Built and tested, waiting for your live check | Teacher invitations (place, role, reply-by, expired) and school staff invitations for your email (emulator) |
+| ACC063 | 02 | 06 | Accept invitation | Built and tested, waiting for your live check | Existing atomic accept with terms tick, expiry and limits (teacher); school staff invitations open the school to accept |
+| ACC064 | 02 | 06 | Decline invitation | Built and tested, waiting for your live check | Decline once, repeat-safe; a school invitation can only be declined by its own email (emulator) |
+| ACC065 | 02 | 06 | Leave workspace with safeguards | Built and tested, waiting for your live check | Confirm + fresh sign-in; the only school owner, students, parents and centre owners cannot leave; records stay (emulator) |
+| ACC066 | 02 | 06 | Membership history | Built and tested, waiting for your live check | Joins, decided invitations and leavings from server records |
+| ACC067 | 02 | 06 | Workspace-specific permissions | Built and tested, waiting for your live check | Leave and decline accept only places the server finds for your login; a typed workspace id is refused (emulator) |
 | ACC068 | 03 | 07 | Current subscription plan | Existing, to verify in its Mark | Plan board and plan facts exist (Mark 03) |
 | ACC069 | 03 | 07 | Subscription status | Existing, to verify in its Mark | Trial, active, read-only states exist (Mark 03) |
 | ACC070 | 03 | 07 | Renewal date | Existing, to verify in its Mark | Renewal date exists (Mark 03) |
@@ -157,15 +157,14 @@ Statuses: Verified · Built and tested, waiting for your live check · Partial �
 | ACC149 | 05 | 15 | Global account configuration | Not started |  |
 | ACC150 | 05 | 15 | Administrative audit history | Existing, to verify in its Mark | Super Admin audit log exists (Mark 05) |
 
-## Totals (Mark 01 delivered in batch 16)
+## Totals (after batch 17: Mark 01 and Mark 02)
 
-- Not started: 80
-- Existing, to verify in its Mark: 37
-- Built and tested, waiting for your live check: 22
-- Partial: 9
-- Blocked: 2
+- Not started: 60
+- Built and tested, waiting for your live check: 52
+- Existing, to verify in its Mark: 22
+- Partial: 12
+- Blocked: 4
 
-Verified so far: 0 of 150 (0%). After your live check of Mark 01: 22 of 150 (14.7%).
+Verified so far: 0 of 150. After your live checks of Mark 01 and Mark 02: 52 of 150 (34.7%).
 
-Files (batch 16): functions/account-centre.js, functions/auid.js (USR type), functions/gate.js (account-centre bucket), functions/index.js (accountCentre, default workspace in resolveMySchools), public/account.html, public/account.mjs, public/prefs-apply.mjs, public/account-menu.mjs, public/ui.mjs (favourites, landing, clock), public/sign-in.mjs, public/institution.mjs, public/teacher-ui.mjs, public/admin.mjs and their HTML pages, .htaccess, tests/account-centre.test.mjs.
-Tests: node --test tests/account-centre.test.mjs (7 pass) and the same on the Firestore emulator (8 pass); full suite 1654 pass, 158 old failures, 0 new.
+Batch 16 (Mark 01): functions/account-centre.js and the account page. Batch 17 (Mark 02): functions/account-security.js, functions/authaudit.js (new event kinds), functions/authsessions.js (new-device flag), functions/index.js (accountSecurity, new-device notice), public/mfa-step.mjs, public/account.mjs (Security, Devices, Workspaces), tuition/coaching and teacher sign-in now ask for the authenticator code. Tests: tests/account-security.test.mjs (3 + emulator 1 pass).

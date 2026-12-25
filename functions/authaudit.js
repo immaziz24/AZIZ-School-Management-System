@@ -2,7 +2,9 @@
 // Authentication Phase 04 (WA017): sign-in history and a permission-scoped audit view. Records are written and read by Cloud Functions only (no browser rules).
 // An event holds: who (uid, or nothing for a failed try), what (kind, method), a masked network address, a short device label and the time. Never a password, code, token or full address.
 // Who sees what: every account sees its own events; a school or institution owner sees only the people in that school or institution; the platform administrator sees all.
-const KINDS = ['session-start', 'passkey-login', 'email-code-login', 'login-failed', 'passkey-added', 'passkey-removed', 'device-revoked', 'signed-out-everywhere'];
+const KINDS = ['session-start', 'passkey-login', 'email-code-login', 'login-failed', 'passkey-added', 'passkey-removed', 'device-revoked', 'signed-out-everywhere',
+  // Account Centre Mark 02 (ACC043, ACC044): security changes seen in the sign-in system, recovery email, self-recovery and new-device notices.
+  'password-changed', 'mfa-added', 'mfa-removed', 'provider-linked', 'provider-unlinked', 'recovery-email-set', 'recovery-email-removed', 'account-recovery', 'new-device-alert'];
 // Two retention classes, each configurable (platformConfig/authOptions: routineDays, securityDays). Routine sign-ins are kept 90 days by default;
 // security events (wrong tries, passkey changes, devices signed out) are kept 365 days by default, because an investigation needs them longer.
 const ROUTINE_KINDS = ['session-start', 'passkey-login', 'email-code-login'];
