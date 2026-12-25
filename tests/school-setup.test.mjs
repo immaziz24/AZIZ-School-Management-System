@@ -164,3 +164,8 @@ test('SU-14 fee status on the Students list (tuition, coaching, school) and the 
   assert.match(s, /sum\.textContent = 'More ▾'/);
   const f = rd('public/fin-centre.mjs'); assert.match(f, /export async function finStatusMap\(schoolId\)/); assert.match(f, /export async function openStudentReceipts\(schoolId, studentId, name\)/); assert.match(f, /'aziz-fin-pay'/);
 });
+
+test('SU-15 coaching invites a teacher with the same form as a school (job, pay and time, conditions) plus Batches', () => {
+  const a = rd('public/auid-card.mjs'); assert.match(a, /export function inviteForm\(h, p, invite, done, opts = \{\}\)/); assert.match(a, /batches \? cell\('Batches', batches\) : null/);
+  const c = rd('public/coaching-ui.mjs'); assert.match(c, /m\.inviteForm\(h, \{ auid: p\.auid/); assert.match(c, /api\('institutionTeacherInvite', \{ \.\.\.data/); assert.doesNotMatch(c, /placeholder: 'Pay, hours and conditions'/);
+});
