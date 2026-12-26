@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Timetable | AZIZ</title>
+<style>
+  :root { --gold: #d7b66c; --line: #263048; --mut: #9aa3b2; }
+  body { margin: 0; background: #070b14; color: #eef1f6; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 18px 14px 40px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  header .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--gold); color: #111; display: grid; place-items: center; font-weight: 800; }
+  .hint { color: var(--mut); }
+  button, input, select { background: #131b29; color: #eef1f6; border: 1px solid var(--line); border-radius: 99px; padding: .4rem .8rem; font: inherit; }
+  .card2 { border: 1px solid var(--line); border-radius: 14px; padding: .8rem 1rem; margin: .6rem 0; background: #0c1322; }
+  .msg.bad { color: #f87171; }
+</style>
+</head>
+<body>
+<main>
+  <header><div class="logo" aria-hidden="true">A</div><div><b>AZIZ</b><div class="hint" style="font-size:13px">Class timetable</div></div></header>
+  <div id="box"><p class="hint">Loading the timetable.</p></div>
+  <p class="hint" style="font-size:13px;margin-top:24px">This page shows only this class's published timetable. Ask the centre if anything looks wrong.</p>
+</main>
+<script type="module">
+  // Batch 28 (ATS113): a private, read-only link from the centre. No sign-in; the link itself is the key, and the centre can switch it off.
+  import { app } from '/firebase-client.mjs';
+  import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+  import { mountMyTimetable } from '/schedule-ui.mjs?v=sp-8';
+  const k = new URLSearchParams(location.search).get('k') || '';
+  const box = document.getElementById('box');
+  if (!/^[A-Za-z0-9_-]{20,40}$/.test(k)) { box.textContent = 'This timetable link is not complete. Ask the centre to send it again.'; }
+  else { const fn = httpsCallable(getFunctions(app, 'asia-south1'), 'scheduleShared'); mountMyTimetable({ box, api: async () => (await fn({ token: k })).data }); }
+</script>
+</body>
+</html>
