@@ -198,7 +198,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
       draft: draft ? draft.cells || {} : {}, draftRev: draft ? draft.rev : 0, draftAt: draft ? draft.updatedAt : 0, eligibility: elig || { teachers: {}, exceptions: [] }, eligHistory: hist,
       versions: vers, activeVersion: cfg ? cfg.activeVersion || 0 : 0, days: DAY_NAME, workload: L.work, workRev: L.workRev, demand: L.demand, demandRev: L.demandRev, utilisation: util, busy: src.busy || {},
       // Mark 03
-      dayKeys: dayKeys(config), week: E3().weekOf(config, today), overrides: await overridesOf(sc, E3().addDays(today, -45)), kinds: E3().KINDS, exams: (src.exams || []).filter((e) => e.date >= E3().addDays(today, -45)).slice(0, 200),
+      dayKeys: dayKeys(config), week: E3().weekOf(config, today), overrides: await overridesOf(sc, E3().addDays(today, -45)), kinds: E3().KINDS, offTypes: E3().OFF_TYPES, exams: (src.exams || []).filter((e) => e.date >= E3().addDays(today, -45)).slice(0, 200),
       scenarios: await sc.root.collection('schedScenarios').orderBy('at', 'desc').limit(20).get().then((q) => q.docs.map((x) => ({ id: x.id, name: x.data().name, at: x.data().at, fromRev: x.data().fromRev }))).catch(() => []), placeName: src.placeName || '' };
   }
   const needEdit = (sc) => { if (!sc.canEdit) throw new HttpsError('permission-denied', 'Only the owner (or the principal in a school) can change the timetable.'); };
@@ -330,7 +330,9 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     await audit(sc, 'smart-applied', { count: out.n }); return { applied: out.n, rev: out.rev };
   }
   // ---------- Mark 03 (ATS070-ATS099) ----------
-  const overridesOf = (sc, from) => sc.root.collection('schedOverrides').where('date', '>=', from).limit(500).get().then((q) => q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((o) => !o.removed)).catch(() => []);
+  const overridesOf = (sc, from) => Promise.all([sc.root.collection('schedOverrides').where('date', '>=', from).limit(500).get().then((q) => q.docs).catch(() => []),
+    sc.root.collection('schedOverrides').where('kind', '==', 'off').limit(300).get().then((q) => q.docs).catch(() => [])]) // Batch 31: a long break or a weekly day off may start before the range
+    .then(([a, b]) => { const seen = new Set(); return [...a, ...b].filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({ id: x.id, ...x.data() })).filter((o) => !o.removed && (o.kind !== 'off' || (o.endDate || o.date) >= from)); });
   const vCache = new Map(); // ATS148: published versions never change, so a short cache per place saves reads; it is cleared whenever this server writes a version
   const versionsFull = async (sc) => { const k = sc.root.path; const c = vCache.get(k); if (c && clock() - c.at < 30000) return c.v; const v = await sc.root.collection('schedVersions').orderBy('version', 'desc').limit(20).get().then((q) => q.docs.map((x) => x.data())).catch(() => []); vCache.set(k, { at: clock(), v }); if (vCache.size > 200) vCache.delete(vCache.keys().next().value); return v; };
   const vDrop = (sc) => vCache.delete(sc.root.path);
@@ -394,6 +396,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     needEdit(sc); const L = await load(sc); L.kind = sc.kind; const exams = new Map((L.src.exams || []).map((e) => [e.id, e]));
     const r = E3().cleanOverride(d.override, { groups: ids(L.src), exams }); if (r.error) throw bad(r.error); const o = r.value;
     if (L.src.year && L.src.year.startDate && (o.date < L.src.year.startDate || o.date > L.src.year.endDate)) throw bad('That date is outside the academic year ' + L.src.year.name + '.');
+    if (o.kind === 'off') return offSave(sc, L, o, d);
     const all = await overridesOf(sc, E3().addDays(o.date < (o.toDate || o.date) ? o.date : (o.toDate || o.date), -1)); const base = await planBase(sc, L);
     const before = planOn(L, base, o.date, all); const after = planOn(L, base, o.date, [...all, { ...o, id: 'new' }]);
     if (o.kind === 'makeup') { const to = planOn(L, base, o.toDate, all); const mk = E3().checkMakeup(o, before, to, L.src.groups, (id) => (L.src.teachers.find((t) => t.id === id) || {}).name); if (mk.error) throw bad(mk.error);
@@ -403,6 +406,18 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     if (d.preview === true) return { preview: true, override: o, affected: changed.slice(0, 100), count: changed.length, version: before.version };
     const id = newId ? newId('OV') : 'ov' + clock().toString(36); await sc.root.collection('schedOverrides').doc(id).set({ ...o, by: sc.uid, at: clock() });
     await audit(sc, 'override-' + o.kind, { id, date: o.date }); await tellChange(sc, L.src, before, after, o); return { saved: true, id, affected: changed.length };
+  }
+  // Batch 31: a holiday or day off over one date, a range, or every week on chosen days. Lessons on those dates are cancelled; the weekly timetable is not changed.
+  async function offSave(sc, L, o, d) {
+    if (L.src.year && L.src.year.endDate && o.endDate > L.src.year.endDate) throw bad('The last date is after the end of the academic year ' + L.src.year.name + ' (' + L.src.year.endDate + ').');
+    const all = await overridesOf(sc, E3().addDays(o.date, -1)); const base = await planBase(sc, L); const changed = []; let dates = 0; const tell = []; const today = todayIST();
+    for (let x = o.date; x <= o.endDate; x = E3().addDays(x, 1)) { if (!E3().offHits(o, x)) continue; dates++; const before = planOn(L, base, x, all); const after = planOn(L, base, x, [...all, { ...o, id: 'new' }]); let n = 0;
+      for (const [gid, list] of Object.entries(after.groups)) for (const y of list) { const was = (before.groups[gid] || []).find((z) => z.slotId === y.slotId); if (!was || was.status !== y.status) { n++; if (changed.length < 100) changed.push({ group: (L.src.groups.find((g) => g.id === gid) || {}).name || gid, slotId: y.slotId, time: x + ' ' + y.start + '-' + y.end, status: y.status, reason: y.reason }); } }
+      if (n && x >= today && E3().daysBetween(today, x) <= 7) tell.push([before, after]); changed.n = (changed.n || 0) + n; }
+    if (!dates) throw bad('None of those dates falls on the chosen weekdays.');
+    if (d.preview === true) return { preview: true, override: o, affected: changed.slice(0, 100), count: changed.n || 0, dates };
+    const id = newId ? newId('OV') : 'ov' + clock().toString(36); await sc.root.collection('schedOverrides').doc(id).set({ ...o, by: sc.uid, at: clock() });
+    await audit(sc, 'override-off', { id, date: o.date, endDate: o.endDate }); for (const [b, a] of tell) await tellChange(sc, L.src, b, a, o); return { saved: true, id, affected: changed.n || 0, dates };
   }
   async function overrideRemove(sc, d) { needEdit(sc); const ref = sc.root.collection('schedOverrides').doc(String(d.id || 'x')); const s0 = await ref.get(); if (!s0.exists) throw new HttpsError('not-found', 'That change is already gone.');
     if (s0.data().kind === 'cancel') { const mk = await sc.root.collection('schedOverrides').where('date', '==', s0.data().date).limit(100).get(); if (mk.docs.some((x) => x.data().kind === 'makeup' && !x.data().removed && x.data().slotId === s0.data().slotId && (x.data().groupIds || [])[0] === (s0.data().groupIds || [])[0])) throw bad('Remove the make-up lesson for this one first.'); }
@@ -415,7 +430,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     for (let x = from; x <= to; x = E3().addDays(x, 1)) { const p = planOn(L, base, x, all); let lessons = 0; let cancelled = 0; let exams = 0; let makeups = 0; let events = 0;
       for (const list of Object.values(p.groups)) for (const l of list) { if (l.status === 'cancelled') cancelled++; else if (l.status === 'exam') exams++; else if (l.status === 'makeup') makeups++; else if (l.status === 'event') events++; else lessons++; }
       const g = d.groupId && p.groups[d.groupId] ? p.groups[d.groupId] : null;
-      days.push({ date: x, weekday: p.weekday, week: p.week, holiday: p.holiday, version: p.version, lessons, cancelled, exams, makeups, eventLessons: events, events: p.events.concat((L.src.calEvents || []).filter((e) => e.date === x).map((e) => ({ kind: e.kind, title: e.title, fromRecords: true }))), ...(g ? { group: g } : {}) }); }
+      days.push({ date: x, weekday: p.weekday, week: p.week, holiday: p.holiday, closedDay: p.closedDay, version: p.version, lessons, cancelled, exams, makeups, eventLessons: events, events: p.events.concat((L.src.calEvents || []).filter((e) => e.date === x).map((e) => ({ kind: e.kind, title: e.title, fromRecords: true }))), ...(g ? { group: g } : {}) }); }
     return { from, to, days, tz: TZ, source: d.source === 'draft' ? 'draft' : 'published' };
   }
   async function plan(sc, d) { const L = await load(sc); L.kind = sc.kind; const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Choose a date.'); const base = await planBase(sc, L); const p = planOn(L, base, date, await overridesOf(sc, E3().addDays(date, -31)));

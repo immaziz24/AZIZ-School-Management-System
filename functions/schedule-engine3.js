@@ -8,21 +8,31 @@ const isoDow = (date) => ((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7) +
 const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
-const KINDS = { event: 'Special event', closure: 'Closure', short: 'Short day', exam: 'Exam', cancel: 'Lesson cancelled', makeup: 'Make-up lesson', sub: 'Substitute' };
+const KINDS = { off: 'Holiday or day off', event: 'Special event', closure: 'Closure', short: 'Short day', exam: 'Exam', cancel: 'Lesson cancelled', makeup: 'Make-up lesson', sub: 'Substitute' };
 
 // ATS075: week A or B for a date. Week A starts on the chosen Monday; weeks before it alternate the same way.
 function weekOf(config, date) { const ab = config.abWeeks || {}; if (!ab.enabled || !ab.weekAStart) return ''; const w = Math.floor(daysBetween(ab.weekAStart, date) / 7); return ((w % 2) + 2) % 2 === 0 ? 'A' : 'B'; }
 function dayKeyFor(config, date) { const d = isoDow(date); if (!config.workingDays.includes(d)) return 0; return weekOf(config, date) === 'B' ? d + 10 : d; }
 
 // ATS076, ATS077, ATS092-ATS094: one dated override. known = { groups:Set, exams:Map(id -> exam) }.
+// Batch 31: a holiday or day off: one date, a range of dates, or the same weekday every week (for example every Sunday).
+const OFF_TYPES = { holiday: 'Holiday', vacation: 'Vacation', festival: 'Festival or local holiday', weather: 'Weather or emergency closure', other: 'Other day off' };
+const offHits = (o, date) => o.kind === 'off' && o.date <= date && date <= (o.endDate || o.date) && (!o.weekdays || !o.weekdays.length || o.weekdays.includes(isoDow(date)));
 function cleanOverride(v, known) {
   v = v || {}; const kind = String(v.kind || ''); if (!KINDS[kind] || kind === 'sub') return { error: kind === 'sub' ? 'Choose substitutes in the Substitutes tab.' : 'Choose what kind of change this is.' };
   const date = String(v.date || ''); if (!DATE.test(date)) return { error: 'Choose the date.' };
   const groupIds = [...new Set((Array.isArray(v.groupIds) ? v.groupIds : []).map(String))].slice(0, 200);
   if (groupIds.some((g) => !known.groups.has(g))) return { error: 'Choose your own classes or batches.' };
+  if (known.groups.size && groupIds.length === known.groups.size) groupIds.length = 0; // Batch 31: every class ticked means everyone (shows as a holiday for the whole place)
   const from = String(v.from || ''); const to = String(v.to || ''); const timed = !!(from || to);
   if (timed && (!TIME.test(from) || !TIME.test(to) || m(to) <= m(from))) return { error: 'Enter a start and end time, with the end after the start.' };
   const o = { kind, date, groupIds, ...(timed ? { from, to } : {}), title: str(v.title, 80), note: str(v.note, 200) };
+  if (kind === 'off') { const t = String(v.offType || 'holiday'); if (!OFF_TYPES[t]) return { error: 'Choose the type of day off.' }; o.offType = t; delete o.from; delete o.to;
+    if (t === 'other' && o.title.length < 3) return { error: 'Write what the day off is for.' }; if (!o.title) o.title = OFF_TYPES[t];
+    const end = String(v.endDate || '') || date; if (!DATE.test(end) || end < date) return { error: 'The last date must be on or after the first date.' };
+    const wd = [...new Set((Array.isArray(v.weekdays) ? v.weekdays : []).map(Number))].filter((x) => x >= 1 && x <= 7).sort();
+    if (daysBetween(date, end) > (wd.length ? 400 : 62)) return { error: wd.length ? 'A weekly day off can run for at most 400 days. Set the last date.' : 'A holiday can be at most 63 days long. Save a longer break in two parts.' };
+    o.endDate = end; if (wd.length) o.weekdays = wd; }
   if (kind === 'event' && o.title.length < 2) return { error: 'Give the event a name.' };
   if (kind === 'closure' && o.title.length < 3) return { error: 'Write why it is closed (for example "Power cut").' };
   if (kind === 'short') { const n = Number(v.duration); if (!Number.isInteger(n) || n < 15 || n > 90) return { error: 'A short-day period must be 15 to 90 minutes.' }; o.duration = n; if (!o.title) o.title = 'Short day'; delete o.from; delete o.to; }
@@ -39,9 +49,11 @@ const hits = (ov, gid) => !ov.groupIds || !ov.groupIds.length || ov.groupIds.inc
 const overlaps = (ov, s) => !ov.from || (m(ov.from) < m(s.end) && m(s.start) < m(ov.to));
 // The lessons each group has on one date. holidays: [{date,label}] (own list and calendar). exams: [{id,date,groupId,name}] (existing exam records).
 function dayPlan({ config, cells, groups, date, overrides, holidays, exams }) {
-  const { buildSlots } = S1(); const out = { date, weekday: isoDow(date), week: weekOf(config, date), holiday: null, groups: {}, events: [] };
+  const { buildSlots } = S1(); const out = { date, weekday: isoDow(date), week: weekOf(config, date), holiday: null, closedDay: !(config.workingDays || []).includes(isoDow(date)), groups: {}, events: [] };
   const hol = [...(config.holidays || []), ...(holidays || [])].find((h) => h && h.date === date); if (hol) out.holiday = hol.label || 'Holiday'; // ATS078
-  const todays = (overrides || []).filter((o) => o.date === date && o.kind !== 'makeup'); const key = dayKeyFor(config, date);
+  const todays = (overrides || []).filter((o) => (o.kind === 'off' ? offHits(o, date) : o.date === date) && o.kind !== 'makeup');
+  const offs = todays.filter((o) => o.kind === 'off'); const allOff = offs.find((o) => !o.groupIds || !o.groupIds.length); if (allOff && !out.holiday) out.holiday = allOff.title; // Batch 31
+  for (const o of offs) if (o !== allOff) out.events.push({ id: o.id, kind: 'off', title: o.title, from: '', to: '', groupIds: o.groupIds || [] }); const key = dayKeyFor(config, date);
   for (const o of todays) if (['event', 'closure', 'exam', 'short'].includes(o.kind)) // subs and single cancels show on the lesson itself
     out.events.push({ id: o.id, kind: o.kind, title: o.title, from: o.from || '', to: o.to || '', groupIds: o.groupIds || [] });
   const exOf = (exams || []).filter((e) => e.date === date);
@@ -57,7 +69,9 @@ function dayPlan({ config, cells, groups, date, overrides, holidays, exams }) {
       const cn = todays.find((o) => o.kind === 'cancel' && hits(o, g.id) && o.slotId === s.slotId);
       const sub = todays.find((o) => o.kind === 'sub' && o.groupIds && o.groupIds[0] === g.id && o.slotId === s.slotId && o.originalTeacherId === it.teacherId); // Mark 04 ATS105: a cover for this date only
       if (sub) Object.assign(it, { subFor: it.teacherId, teacherId: sub.substituteId, subId: sub.id });
+      const off = offs.find((o) => hits(o, g.id));
       if (out.holiday) Object.assign(it, { status: 'cancelled', reason: out.holiday });
+      else if (off) Object.assign(it, { status: 'cancelled', reason: off.title });
       else if (cl) Object.assign(it, { status: 'cancelled', reason: cl.title }); // ATS094: closures flag the lessons they cover
       else if (exam) Object.assign(it, { status: 'exam', reason: 'Exam: ' + exam.title });
       else if (ev) Object.assign(it, { status: 'event', reason: ev.title });
@@ -147,4 +161,4 @@ function scenarioScore(check, util, demandRows) {
     demandPct: need ? Math.round((met / need) * 100) : 100, busiest: busy.length ? Math.max(...busy) : 0, evenness: Math.round(spread * 10) / 10, teachers: util.map((u) => ({ id: u.teacherId, periods: u.periods, minutes: u.minutes })) };
 }
 
-module.exports = { KINDS, weekOf, dayKeyFor, isoDow, addDays, daysBetween, cleanOverride, dayPlan, versionFor, checkMakeup, copyDay, copyGroup, cloneCells, suggestMap, demandProgress, scenarioScore };
+module.exports = { KINDS, OFF_TYPES, offHits, weekOf, dayKeyFor, isoDow, addDays, daysBetween, cleanOverride, dayPlan, versionFor, checkMakeup, copyDay, copyGroup, cloneCells, suggestMap, demandProgress, scenarioScore };
