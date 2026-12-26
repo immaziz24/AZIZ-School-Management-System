@@ -7,7 +7,7 @@ import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-4';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-45-s360';
-import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-40-m4';
+import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-41-m5';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
 import { mountFees } from './fees-ui.mjs?v=fx-11';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
@@ -188,7 +188,7 @@ function render(mode) {
       card.replaceChildren(...kids); }).catch(() => card.remove());
     // Mark 04 (ATS112): this teacher's own published timetable here, with this week's changes; they can ask to cancel or move a lesson.
     const tt = h('div', { class: 'card', style: 'margin-top:1rem' }); card.after(tt);
-    import('./schedule-ui.mjs?v=sp-6').then((m) => m.mountMyTimetable({ box: tt, api: (action, data) => call('coachingMySchedule', { tenantId: inst.tenantId, action, ...(data || {}) }) })).catch(() => tt.remove()); }
+    import('./schedule-ui.mjs?v=sp-7').then((m) => m.mountMyTimetable({ box: tt, api: (action, data) => call('coachingMySchedule', { tenantId: inst.tenantId, action, ...(data || {}) }) })).catch(() => tt.remove()); }
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });

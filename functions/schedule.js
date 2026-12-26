@@ -12,7 +12,8 @@
 const DAYS = [1, 2, 3, 4, 5, 6, 7]; // 1 Monday ... 7 Sunday
 const E2 = () => require('./schedule-engine2'); // Mark 02: workload, availability, conflicts and the smart assignment
 const E3 = () => require('./schedule-engine3');
-const E4 = () => require('./schedule-engine4'); // Mark 04: substitutes, teacher and family timetables, automation // Mark 03: dated plans, overrides, copying, calendar, scenarios
+const E4 = () => require('./schedule-engine4');
+const E5 = () => require('./schedule-engine5'); // Mark 05: reports, history and audit, reliability // Mark 04: substitutes, teacher and family timetables, automation // Mark 03: dated plans, overrides, copying, calendar, scenarios
 const DAY_NAME = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday', 11: 'Monday (week B)', 12: 'Tuesday (week B)', 13: 'Wednesday (week B)', 14: 'Thursday (week B)', 15: 'Friday (week B)', 16: 'Saturday (week B)', 17: 'Sunday (week B)' };
 // Mark 03 ATS075: with A/B weeks on, week B days are keys 11-17 (Monday B = 11). Week A keeps 1-7, so nothing saved earlier changes.
 const dayKeys = (c) => (c.abWeeks && c.abWeeks.enabled ? [...c.workingDays, ...c.workingDays.map((d) => d + 10)] : [...c.workingDays]);
@@ -247,7 +248,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
         publishedAt: clock(), by: sc.uid, effectiveFrom: c.data().config.effectiveFrom || '', tz: TZ, summary: v.summary });
       tx.update(cfgRef, { activeVersion: version, publishedAt: clock() });
       tx.create(sc.root.collection('schedEvents').doc('pub-v' + String(version).padStart(4, '0')), { kind: 'published', version, at: clock(), by: sc.uid }); return { version }; }); // ATS081: one event per version (a second write of the same id fails)
-    await audit(sc, 'published', { version: out.version, unfilled: v.unfilled.length });
+    vDrop(sc); await audit(sc, 'published', { version: out.version, from: cfg.activeVersion || 0, unfilled: v.unfilled.length, old: 'version ' + (cfg.activeVersion || 0), new: 'version ' + out.version });
     const changed = E4().changedTeachers(prevCells, (draft && draft.cells) || {}); const eff = (cfg.config && cfg.config.effectiveFrom) || todayIST(); // ATS109: only teachers whose periods changed are told
     await sc.root.collection('schedEvents').doc('pub-v' + String(out.version).padStart(4, '0')).set({ scope: sc.kind, place: placeKey(sc), effectiveFrom: eff, changedTeachers: changed.size }, { merge: true }); // ATS108: the event carries its scope
     await notify(sc, src, src.teachers.filter((t) => changed.has(t.id)).map((t) => t.uid), eff, 'Timetable version ' + out.version + ' changes your periods from ' + eff + '.');
@@ -330,7 +331,9 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
   }
   // ---------- Mark 03 (ATS070-ATS099) ----------
   const overridesOf = (sc, from) => sc.root.collection('schedOverrides').where('date', '>=', from).limit(500).get().then((q) => q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((o) => !o.removed)).catch(() => []);
-  const versionsFull = (sc) => sc.root.collection('schedVersions').orderBy('version', 'desc').limit(20).get().then((q) => q.docs.map((x) => x.data())).catch(() => []);
+  const vCache = new Map(); // ATS148: published versions never change, so a short cache per place saves reads; it is cleared whenever this server writes a version
+  const versionsFull = async (sc) => { const k = sc.root.path; const c = vCache.get(k); if (c && clock() - c.at < 30000) return c.v; const v = await sc.root.collection('schedVersions').orderBy('version', 'desc').limit(20).get().then((q) => q.docs.map((x) => x.data())).catch(() => []); vCache.set(k, { at: clock(), v }); if (vCache.size > 200) vCache.delete(vCache.keys().next().value); return v; };
+  const vDrop = (sc) => vCache.delete(sc.root.path);
   const cfgOf = (L) => (L.cfg ? L.cfg.config : DEFAULT_CONFIG(L.kind));
   // Writes a whole new draft after the revision check. Used by copy, combine, duplicate, scenarios and the year copy.
   async function writeDraft(sc, baseRev, mutate, what) {
@@ -415,7 +418,8 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
       days.push({ date: x, weekday: p.weekday, week: p.week, holiday: p.holiday, version: p.version, lessons, cancelled, exams, makeups, eventLessons: events, events: p.events.concat((L.src.calEvents || []).filter((e) => e.date === x).map((e) => ({ kind: e.kind, title: e.title, fromRecords: true }))), ...(g ? { group: g } : {}) }); }
     return { from, to, days, tz: TZ, source: d.source === 'draft' ? 'draft' : 'published' };
   }
-  async function plan(sc, d) { const L = await load(sc); L.kind = sc.kind; const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Choose a date.'); const base = await planBase(sc, L); return planOn(L, base, date, await overridesOf(sc, E3().addDays(date, -31))); }
+  async function plan(sc, d) { const L = await load(sc); L.kind = sc.kind; const date = String(d.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Choose a date.'); const base = await planBase(sc, L); const p = planOn(L, base, date, await overridesOf(sc, E3().addDays(date, -31)));
+    return { ...p, original: planOn(L, base, date, []).groups }; } // ATS146: the version live that day, with and without the dated changes
   // ATS098: weekly needs: in the draft, in the live version, and this week's lessons after cancellations and make-ups.
   async function progress(sc, d) {
     const L = await load(sc); L.kind = sc.kind; const today = todayIST(); const mon = E3().addDays(today, 1 - E3().isoDow(today)); const base = await planBase(sc, L); const all = await overridesOf(sc, E3().addDays(mon, -31));
@@ -493,7 +497,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     const c = E4().candidates({ plan: p, lesson: l, group: L.src.groups.find((g) => g.id === d.groupId), teachers: L.src.teachers, elig: L.elig, work: L.work }); const pick = c.ok.find((x) => x.teacherId === String(d.substituteId || ''));
     if (!pick) { const why = (c.no.find((x) => x.teacherId === String(d.substituteId || '')) || {}).why; throw bad(why ? 'That teacher cannot cover it: ' + why.join(', ') + '.' : 'Choose one of the teachers who are free.'); }
     const o = { kind: 'sub', date: d.date, groupIds: [String(d.groupId)], slotId: l.slotId, originalTeacherId: l.teacherId, substituteId: pick.teacherId, expiresOn: d.date, title: 'Substitute', note: str(d.note, 120), approvedBy: sc.uid };
-    const id = newId ? newId('SB') : 'sb' + clock().toString(36); await sc.root.collection('schedOverrides').doc(id).set({ ...o, by: sc.uid, at: clock() }); await audit(sc, 'substitute', { id, date: d.date });
+    const id = newId ? newId('SB') : 'sb' + clock().toString(36); await sc.root.collection('schedOverrides').doc(id).set({ ...o, by: sc.uid, at: clock() }); await audit(sc, 'substitute', { id, date: d.date, target: d.groupId + ' ' + l.slotId, old: l.teacherId, new: pick.teacherId, reason: str(d.note, 120) });
     const after = planOn(L, await planBase(sc, L), d.date, [...all, { ...o, id }]); await tellChange(sc, L.src, p, after, o); return { saved: true, id, substitute: pick.name };
   }
   // ATS118, ATS119: a teacher asks to cancel or move one of their lessons; the owner approves (checked again) or declines. Nothing changes until approved.
@@ -544,7 +548,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
       const version = await db.runTransaction(async (tx) => { const c = await tx.get(cfgRef); const q2 = await tx.get(x.ref); if (q2.data().status !== 'queued') return 0; const n = (c.data().activeVersion || 0) + 1;
         tx.create(sc.root.collection('schedVersions').doc('v' + String(n).padStart(4, '0')), { version: n, cells: Q.cells, config: c.data().config, configRev: c.data().rev, draftRev: Q.draftRev, teacherNames: Object.fromEntries(L.src.teachers.map((t) => [t.id, t.name])), subjectNames: Object.fromEntries(L.src.subjects.map((s) => [s.id, s.name])), groupNames: Object.fromEntries(L.src.groups.map((g) => [g.id, g.name])), publishedAt: clock(), by: Q.by, effectiveFrom: Q.effectiveFrom, tz: TZ, summary: v.summary, fromQueue: x.id });
         tx.update(cfgRef, { activeVersion: n, publishedAt: clock() }); tx.update(x.ref, { status: 'activated', version: n, checkedAt: clock() }); tx.create(sc.root.collection('schedEvents').doc('pub-v' + String(n).padStart(4, '0')), { kind: 'published', version: n, at: clock(), by: Q.by, scope: sc.kind, place: placeKey(sc), effectiveFrom: Q.effectiveFrom, fromQueue: x.id }); return n; });
-      if (!version) continue; await idx.set({ status: 'activated' }, { merge: true }); const changed = E4().changedTeachers(prevCells, Q.cells);
+      vDrop(sc); if (!version) continue; await idx.set({ status: 'activated' }, { merge: true }); await audit(sc, 'published-scheduled', { version, old: 'queued ' + x.id, new: 'version ' + version }); const changed = E4().changedTeachers(prevCells, Q.cells);
       await notify({ ...sc, uid: 'system' }, L.src, L.src.teachers.filter((t) => changed.has(t.id)).map((t) => t.uid), Q.effectiveFrom, 'Timetable version ' + version + ' changes your periods from ' + Q.effectiveFrom + '.'); done.push({ id: x.id, version }); }
     return { done };
   }
@@ -570,18 +574,79 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     const id = newId ? newId('RQ') : 'rq' + clock().toString(36); await sc.root.collection('schedRequests').doc(id).set({ type, date: d.date, groupId: String(d.groupId), slotId: l.slotId, reason, ...(type === 'reschedule' ? { toDate: d.toDate, toFrom: d.toFrom, toTo: d.toTo } : {}), uid: sc.uid, teacherId: sc.teacherId, teacherName: ((L.src.teachers.find((t) => t.id === sc.teacherId) || {}).name || ''), status: 'open', at: clock() });
     await notify(sc, L.src, L.src.ownerUids || [], d.date, ((L.src.teachers.find((t) => t.id === sc.teacherId) || {}).name || 'A teacher') + ' asks to ' + (type === 'cancel' ? 'cancel' : 'move') + ' ' + l.slotId + ' on ' + d.date + '. Open Assign to classes → Substitutes to answer.'); return { sent: true, id };
   }
+  // ---------- Mark 05 (ATS125-ATS150) ----------
+  const rangeOf = (d, max) => { const from = String(d.from || ''); const to = String(d.to || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw bad('Choose a date range.'); if (E3().daysBetween(from, to) > max) throw bad('Choose at most ' + (max + 1) + ' days.'); return { from, to }; };
+  const namesOf = (L) => ({ teachers: Object.fromEntries(L.src.teachers.map((t) => [t.id, t.name])), subjects: Object.fromEntries(L.src.subjects.map((x) => [x.id, x.name])), groups: Object.fromEntries(L.src.groups.map((g) => [g.id, g.name])), days: DAY_NAME });
+  // ATS125-ATS131, ATS143-ATS145: one report over a date range, from the version live on each date plus the dated changes.
+  async function reports(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const { from, to } = rangeOf(d, 92); const today = todayIST(); const base = await planBase(sc, L); const all = await overridesOf(sc, E3().addDays(from, -31));
+    const gsel = (Array.isArray(d.groupIds) ? d.groupIds : []).map(String).filter((g) => ids(L.src).has(g)); const groups = gsel.length ? L.src.groups.filter((g) => gsel.includes(g.id)) : L.src.groups;
+    const plans = []; for (let x = from; x <= to; x = E3().addDays(x, 1)) { const p = planOn(L, base, x, all); if (gsel.length) p.groups = Object.fromEntries(Object.entries(p.groups).filter(([g]) => gsel.includes(g))); plans.push(p); }
+    const demand = (L.demand || []).filter((x) => !gsel.length || gsel.includes(x.groupId)); const att = await (L.src.attendanceKeys ? L.src.attendanceKeys(from, to < today ? to : E3().addDays(today, -1)).catch(() => new Set()) : Promise.resolve(new Set()));
+    const live = base.cellsFor(today); const liveCells = live.version ? live.cells : {}; const liveCfg = live.version ? live.config : cfgOf(L);
+    const load2 = E5().teacherLoad({ plans, teachers: L.src.teachers, work: L.work }); const versions = [...new Set(plans.map((p) => p.version))].filter(Boolean);
+    return { from, to, today, versions, filters: { groups: groups.map((g) => g.name) }, tz: TZ, place: L.src.placeName || '',
+      coverage: E5().coverage({ demand, plans }), load: load2.map((r) => ({ ...r, days: E3().daysBetween(from, to) <= 31 ? r.days : undefined })), exceptions: E5().workloadExceptions(load2, L.work),
+      subjectCoverage: E5().subjectCoverage({ demand, cells: liveCells, config: liveCfg, groups, subjects: L.src.subjects }), attendance: E5().plannedVsAttendance({ plans, groups, attKeys: att, today }),
+      substitutions: E5().substitutionAnalysis({ plans, groups, teachers: L.src.teachers, work: L.work, attKeys: att, today }), absence: E5().absenceTrend({ work: L.work, teachers: L.src.teachers, plans }),
+      distribution: E5().distribution({ cells: liveCells, config: liveCfg, groups, subjects: L.src.subjects }), hasAttendance: !!L.src.attendanceKeys };
+  }
+  // ATS141, ATS142
+  async function readiness(sc) { needEdit(sc); const L = await load(sc); L.kind = sc.kind; const cells = L.draft ? L.draft.cells || {} : {}; const v = checkAll(L, cells);
+    return { ...E5().readiness({ check: v, cells, config: cfgOf(L), groups: L.src.groups, demand: L.demand, subjects: L.src.subjects, year: L.src.year, today: todayIST() }), draftRev: L.draft ? L.draft.rev : 0 }; }
+  // ATS137
+  async function versionDiff(sc, d) { needEdit(sc); const L = await load(sc); const vers = await versionsFull(sc); const pick = (k) => (k === 'draft' ? { cells: L.draft ? L.draft.cells : {}, config: cfgOf(L), version: 'draft' } : vers.find((v) => v.version === Number(k)));
+    const A = pick(String(d.a || '')); const B = pick(String(d.b || '')); if (!A || !B) throw bad('Choose two versions.'); const r = E5().versionDiff(A, B, namesOf(L)); return { a: A.version, b: B.version, ...r, changes: r.changes.slice(0, 300), more: Math.max(0, r.changes.length - 300) }; }
+  // ATS138: put an older version back by publishing it again as a NEW version from today. Nothing earlier is changed; past dates keep the version they had.
+  async function rollback(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const vers = await versionsFull(sc); const old = vers.find((v) => v.version === Number(d.version)); if (!old) throw bad('Choose a published version.');
+    const reason = str(d.reason, 200); const cur = vers[0];
+    if (cur && cur.version === old.version) throw bad('Version ' + old.version + ' is already the live one.');
+    const Lv = { ...L, cfg: { ...(L.cfg || {}), config: old.config } }; const v = checkAll(Lv, old.cells || {});
+    if (d.preview === true) return { preview: true, version: old.version, problems: v.errors.slice(0, 10), problemCount: v.errors.length, diff: E5().versionDiff(cur || { cells: {} }, old, namesOf(L)).summary };
+    if (reason.length < 5) throw bad('Write why you are going back (at least 5 characters).');
+    if (v.errors.length && d.force !== true) throw new HttpsError('failed-precondition', 'Version ' + old.version + ' no longer passes ' + v.errors.length + ' checks with today\u2019s teachers and setup (for example: ' + v.errors[0].text + '). Fix them in the draft instead, or confirm to restore it anyway.', { errors: v.errors.slice(0, 10) });
+    const cfgRef = sc.root.collection('schedConfig').doc('main'); const draftRef = sc.root.collection('schedDraft').doc('main'); const today = todayIST();
+    const out = await db.runTransaction(async (tx) => { const c = await tx.get(cfgRef); const dr = await tx.get(draftRef); const n = ((c.exists && c.data().activeVersion) || 0) + 1;
+      tx.create(sc.root.collection('schedVersions').doc('v' + String(n).padStart(4, '0')), { version: n, cells: old.cells || {}, config: old.config, configRev: ((c.exists && c.data().rev) || 0) + 1, draftRev: dr.exists ? (dr.data().rev || 0) + 1 : 1, teacherNames: old.teacherNames || {}, subjectNames: old.subjectNames || {}, groupNames: old.groupNames || {}, publishedAt: clock(), by: sc.uid, effectiveFrom: today, tz: TZ, summary: v.summary, restoredFrom: old.version, reason });
+      tx.set(cfgRef, { ...(c.exists ? c.data() : {}), config: old.config, rev: ((c.exists && c.data().rev) || 0) + 1, activeVersion: n, publishedAt: clock() }); tx.set(draftRef, { cells: old.cells || {}, rev: dr.exists ? (dr.data().rev || 0) + 1 : 1, updatedAt: clock(), by: sc.uid });
+      tx.create(sc.root.collection('schedEvents').doc('pub-v' + String(n).padStart(4, '0')), { kind: 'published', version: n, at: clock(), by: sc.uid, scope: sc.kind, place: placeKey(sc), effectiveFrom: today, restoredFrom: old.version }); return n; });
+    vDrop(sc); await audit(sc, 'rolled-back', { version: out, old: 'version ' + (cur ? cur.version : 0), new: 'version ' + out + ' (a copy of version ' + old.version + ')', reason });
+    const changed = E4().changedTeachers(cur ? cur.cells : {}, old.cells || {}); await notify(sc, L.src, L.src.teachers.filter((t) => changed.has(t.id)).map((t) => t.uid), today, 'Timetable version ' + out + ' (going back to version ' + old.version + ') changes your periods from ' + today + '.');
+    return { version: out, restoredFrom: old.version };
+  }
+  // ATS136: who did what, when, the old and new value, and why.
+  async function auditLog(sc) { needEdit(sc); const q = await sc.root.collection(sc.kind === 'school' ? 'auditLog' : 'audit').where('action', '>=', 'schedule-').where('action', '<', 'schedule.').limit(300).get().catch(() => ({ docs: [] }));
+    const L = await load(sc); const who = Object.fromEntries(L.src.teachers.filter((t) => t.uid).map((t) => [t.uid, t.name])); const ms = (x) => (typeof x === 'number' ? x : x && x.toMillis ? x.toMillis() : 0);
+    return { items: q.docs.map((x) => x.data()).map((x) => ({ action: String(x.action).replace(/^schedule-/, ''), by: x.by === sc.uid ? 'You' : x.by === 'system' ? 'AZIZ (automatic)' : who[x.by] || 'Owner or principal', at: ms(x.at), target: x.target || x.date || x.id || '', old: x.old || '', new: x.new || '', reason: x.reason || '' })).sort((a, b) => b.at - a.at).slice(0, 200) }; }
+  // ATS139: old tick-box grants, listed beside the timetable; they become teaching permissions only for the subjects the owner picks.
+  async function grants(sc) { needEdit(sc); const L = await load(sc); return { items: E5().grantsReport({ grants: L.src.legacyGrants || [], elig: L.elig, groups: L.src.groups }), note: 'These are the quick-access tick boxes. They let a teacher open students; they are not periods and are never turned into periods.' }; }
+  async function grantMap(sc, d) { needEdit(sc); const L = await load(sc); const items = (Array.isArray(d.items) ? d.items : []).slice(0, 50); let n = 0;
+    for (const it of items) { const t = L.src.teachers.find((x) => x.id === String(it.teacherId || '')); const sub = L.src.subjects.find((x) => x.id === String(it.subjectId || '')); if (!t || !sub) continue;
+      const cur = ((L.elig && L.elig.teachers) || {})[t.id] || { subjects: [], primary: [], levels: [] }; const lv = cur.levels || []; const level = String(it.className || '');
+      await eligibilitySave(sc, { teacherId: t.id, subjects: [...new Set([...(cur.subjects || []), sub.id])], primary: cur.primary || [], levels: lv.length && level ? [...new Set([...lv, level])] : lv }); L.elig = await sc.root.collection('schedEligibility').doc('main').get().then((x) => x.data()); n++; }
+    await audit(sc, 'grants-mapped', { new: n + ' teaching permissions from tick boxes' }); return { mapped: n }; }
+  // ATS149: the same read-only check twice must give the same answer.
+  async function integrityCheck(sc) { needEdit(sc); const L = await load(sc); const vers = await sc.root.collection('schedVersions').orderBy('version', 'desc').limit(200).get().then((q) => q.docs.map((x) => x.data())); const ovs = await overridesOf(sc, '2000-01-01');
+    const a = E5().integrity({ versions: vers, activeVersion: (L.cfg && L.cfg.activeVersion) || 0, overrides: ovs }); const b = E5().integrity({ versions: vers, activeVersion: (L.cfg && L.cfg.activeVersion) || 0, overrides: ovs });
+    const g = E5().grantsReport({ grants: L.src.legacyGrants || [], elig: L.elig, groups: L.src.groups }); return { ...a, repeatable: JSON.stringify(a) === JSON.stringify(b), grants: g.length, grantsMapped: g.filter((x) => x.mapped).length }; }
+  // ATS140, ATS150: AZIZ can pause the planner (all places, or one) for a release problem; published timetables keep working.
+  let flagCache = { at: 0, v: null }; const READ_ACTIONS = new Set(['get', 'mine', 'plan', 'calendar', 'versionGet', 'reports', 'progress', 'auditLog', 'readiness', 'versionDiff', 'acks', 'requests', 'absences', 'integrityCheck', 'grants']);
+  async function paused(sc) { if (clock() - flagCache.at > 60000) { flagCache = { at: clock(), v: await db.doc('platformFlags/scheduling').get().then((x) => (x.exists ? x.data() : {})).catch(() => ({})) }; } const f = flagCache.v || {}; return f.paused === true || (Array.isArray(f.pausedPlaces) && f.pausedPlaces.includes(placeKey(sc))); }
   const VIEW_ACTIONS = new Set(['mine', 'myRequest']);
   const ACTIONS = { get, configSave, draftSave, validate, publish, eligibilitySave, exceptionAdd, exceptionRemove, workloadSave, demandSave, generate, apply,
     copyDay, copyGroup, versionGet, versionToDraft, combine, overrideSave, overrideRemove, calendar, plan, progress, scenarioSave, scenarioCompare, scenarioUse, scenarioDelete, cloneYear,
-    absences, subCandidates, subAssign, requests, requestDecide, importCsv, bulk, queuePublish, queueCancel, acks, mine, myRequest };
+    absences, subCandidates, subAssign, requests, requestDecide, importCsv, bulk, queuePublish, queueCancel, acks, mine, myRequest,
+    reports, readiness, versionDiff, rollback, auditLog, grants, grantMap, integrityCheck };
   async function handle(request) { const d = request.data || {}; const fn = ACTIONS[d.action]; if (!fn) throw bad('Unknown action.'); const sc = await scopeOf(request);
     if (sc.viewOnly && !VIEW_ACTIONS.has(d.action)) throw new HttpsError('permission-denied', 'You can only see your own timetable here.');
+    if (!READ_ACTIONS.has(d.action) && d.action !== 'myRequest' && await paused(sc)) throw new HttpsError('unavailable', 'AZIZ has paused timetable changes for a short while. The published timetable keeps working; please try again later.'); // ATS150
     if (!sc.viewOnly && sc.canEdit && d.action === 'get') await activateDue(sc).catch(() => null); // ATS122: a due publication is checked and activated when the planner opens too
     try { return await fn(sc, d); } catch (e) { // ATS124: a reference number and a safe record (action, code, first part of the message; never the data sent)
       const corr = require('crypto').randomBytes(4).toString('hex').toUpperCase(); const code = e && e.code ? String(e.code) : 'internal';
       await sc.root.collection('schedErrors').doc(corr).set({ corr, action: String(d.action), code, message: String((e && e.message) || '').slice(0, 200), at: clock(), uid: sc.uid }).catch(() => null);
       if (e instanceof HttpsError) throw new HttpsError(e.code, e.message + ' (Reference ' + corr + ')', e.details);
       throw new HttpsError('internal', 'Something went wrong in the timetable. Please try again. (Reference ' + corr + ')'); } }
-  return { handle, activateDue, absences, sourceOf, ...ACTIONS };
+  return { handle, activateDue, absences, sourceOf, placeKey, ...ACTIONS };
 }
 module.exports = { DAYS, DAY_NAME, dayKeys, baseDay, DEFAULT_CONFIG, yearCheck, upcomingHolidays, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };

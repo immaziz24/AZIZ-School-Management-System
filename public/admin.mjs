@@ -2365,6 +2365,7 @@ async function route() {
     else if (name === 'backuptools') { const m = await import('./backup-admin.mjs?v=m4b9-1'); await m.viewBackupTools({ h, show, toast, parts }); }
     else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=gf4-1'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
+    else if (name === 'timetables') { setCrumbs('Timetable planner'); const m = await import('./schedule-admin.mjs?v=sa-1'); await m.viewScheduleAdmin({ h, show, toast, callFn }); } // Academic Scheduling ATS140
     else if (name === 'plantools') { const m = await import('./plans2-admin.mjs?v=prc8-1'); await m.viewPlanTools({ h, show, toast, parts }); }
     else if (name === 'planregistry') { const m = await import('./plan-registry-admin.mjs?v=fp2-1'); await m.viewPlanRegistry({ h, show, toast }); }
     else if (name === 'pricingrev') { const m = await import('./pricing-revenue-admin.mjs?v=p7b-1'); await m.viewPricingRevenue({ h, show, toast }); }
@@ -2426,7 +2427,7 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./admin-nav.mjs?v=nav1-1').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
+  import('./admin-nav.mjs?v=nav1-2').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
   import('./plan-hub-admin.mjs?v=fp4-5').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
