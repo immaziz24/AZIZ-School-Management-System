@@ -36,10 +36,14 @@ if (siteLinks && burger) {
   menuQuery.addEventListener('change', () => setMenu(false));
 }
 
+// A tall section can never be 12% on screen, so it stayed invisible: any part showing is enough. Sections already scrolled past
+// (coming back with the Back button lands lower down the page) are shown straight away, so the page is never empty above the footer.
 const io = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-}, { threshold: .12 });
-$$('.reveal').forEach((el) => io.observe(el));
+}, { threshold: 0, rootMargin: '0px 0px -6% 0px' });
+const showPassed = () => { for (const el of $$('.reveal:not(.in)')) if (el.getBoundingClientRect().top < innerHeight) { el.classList.add('in'); io.unobserve(el); } };
+$$('.reveal').forEach((el) => io.observe(el)); showPassed();
+addEventListener('pageshow', showPassed); addEventListener('load', showPassed); setTimeout(showPassed, 600);
 
 // Tilt: cards turn toward the pointer.
 if (!reduced && matchMedia('(hover: hover)').matches) {
