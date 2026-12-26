@@ -5,6 +5,7 @@ import { savedUserExists, loadAuth, readWorkspace, confirmWorkspace, forgetWorks
 import { startSessionPolicy, openDevices } from './session-policy.mjs?v=sp-4';
 const IDLE_MINUTES = 0; // 0 = never sign out automatically (the owner's current choice for the school app). Set minutes to switch it on.
 const path = location.pathname.replace(/\/+$/, '');
+import('./back-guard.mjs?v=bg-1').then((g) => g.guardBack(path === '/admin' ? '#/dashboard' : '#Dashboard')).catch(() => {}); // Back never leaves the dashboard
 // Restore only a confirmed workspace belonging to this account.
 loadAuth().then(({ auth }) => {
   const uid = auth.currentUser?.uid;

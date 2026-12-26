@@ -13,7 +13,7 @@ test('every public page, the registration page included, loads the same new styl
   for (const p of pages) {
     const html = read('public/site/' + p + '.html');
     assert.match(html, /\/site\.css\?v=m1-2/, p);
-    assert.match(html, /<script type="module" src="\/site\.js\?v=lc1-1"><\/script>/, p);
+    assert.match(html, /<script type="module" src="\/site\.js\?v=lc1-2"><\/script>/, p);
     assert.doesNotMatch(html, /batch-57/, p);
     assert.match(html, /<button class="burger"[^>]*aria-controls="site-links"/, p);
   }
