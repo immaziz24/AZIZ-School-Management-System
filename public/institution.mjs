@@ -4,7 +4,7 @@ import { confirmWorkspace } from './session-core.mjs?v=ws3';
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { googleButton } from './google-signin.mjs?v=gs-1';
-import { rememberBox, reasonText } from './session-policy.mjs?v=sp-3';
+import { rememberBox, reasonText } from './session-policy.mjs?v=sp-4';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-45-s360';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-40-m4';
