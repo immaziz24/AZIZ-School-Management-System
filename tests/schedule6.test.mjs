@@ -69,3 +69,9 @@ test('Switch account: tuition and teachers only', () => {
   const p = rd('public/platform.mjs'); assert.match(p, /if \(role === 'teacher'\) getDoc\(schoolRef\)\.then\(\(sd\) => import\('\.\/workspace-switch\.mjs/);
   assert.match(rd('public/teacher-ui.mjs'), /workspace-switch\.mjs/, 'the teacher panel keeps it');
 });
+
+// Batch 30: Period setup and Teacher subjects are buttons beside "Draft saved", not in the tab row (coaching and school share this screen).
+test('Period setup and Teacher subjects sit beside Draft saved', () => {
+  const u = rd('public/schedule-ui.mjs'); assert.match(u, /\[\['setup', '⚙️', 'Period setup'\], \['elig', '📚', 'Teacher subjects'\]\]/);
+  assert.doesNotMatch(u, /\['imp', 'Import & bulk'\], \['setup', 'Period setup'\]/, 'no longer in the tab row');
+});
