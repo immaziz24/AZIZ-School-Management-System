@@ -2472,7 +2472,7 @@ body:not(.signed-in) #signup>summary{font:400 1rem/1.6 Inter,system-ui,sans-seri
       const recovery = loginForm.querySelector('#forgot-password')?.closest('p');
       if (recovery) loginForm.append(recovery);
       await import('./platform.mjs?v=batch-136-b31');
-      import('./back-guard.mjs?v=bg-1').then((g) => g.guardWhenSignedIn('')).catch(() => {}); // signed in: Back stays in the dashboard
+      import('./back-guard.mjs?v=bg-2').then((g) => g.guardWhenSignedIn('')).catch(() => {}); // signed in: Back stays in the dashboard
     } catch (error) {
       status.textContent = 'Sign-in could not load. Refresh to try again.'; window.__bootDone?.();
       console.error(error);

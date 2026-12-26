@@ -3,6 +3,7 @@
 // Sign-out still goes to the sign-in page, because it uses location.replace, not Back.
 export function guardBack(home) {
   if (typeof window === 'undefined' || window.__azBackGuard) return false; window.__azBackGuard = true;
+  try { sessionStorage.setItem('azDash', location.pathname + location.search + (home || '')); } catch { /* private mode: the page still works */ } // the website sends Back here
   const here = () => location.pathname + location.search + location.hash;
   const st = history.state && typeof history.state === 'object' ? history.state : {};
   if (!st.azTop) { history.replaceState({ ...st, azBase: true }, '', here()); history.pushState({ azTop: true }, '', here()); }
