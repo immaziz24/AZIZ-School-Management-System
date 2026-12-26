@@ -4795,7 +4795,7 @@ async function readBySlot(schoolRef, name, classIds) {
 // Mark 04 (ATS112, ATS113): the published timetable from the planner, with this week's changes (covers, cancellations, make-ups). Shown above the older routine list.
 function mountPlannerTimetable(section) {
   let box = section.querySelector('.sp-mine'); if (!box) { box = document.createElement('div'); box.className = 'sp-mine'; section.prepend(box); }
-  import('./schedule-ui.mjs?v=sp-9').then((m) => m.mountMyTimetable({ box, api: (action, data) => restoreCall('schoolScheduleView', { action, ...(data || {}) }) })).catch(() => box.remove());
+  import('./schedule-ui.mjs?v=sp-10').then((m) => m.mountMyTimetable({ box, api: (action, data) => restoreCall('schoolScheduleView', { action, ...(data || {}) }) })).catch(() => box.remove());
 }
 async function loadTeacherTimetable(request, schoolRef, uid) {
   const { collection, query, where, getDocsFromServer } = firestoreTools;

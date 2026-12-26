@@ -28,7 +28,7 @@
   // Batch 28 (ATS113): a private, read-only link from the centre. No sign-in; the link itself is the key, and the centre can switch it off.
   import { app } from '/firebase-client.mjs';
   import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-  import { mountMyTimetable } from '/schedule-ui.mjs?v=sp-9';
+  import { mountMyTimetable } from '/schedule-ui.mjs?v=sp-10';
   const k = new URLSearchParams(location.search).get('k') || '';
   const box = document.getElementById('box');
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(k)) { box.textContent = 'This timetable link is not complete. Ask the centre to send it again.'; }
