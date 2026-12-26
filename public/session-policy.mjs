@@ -29,7 +29,12 @@ export async function startSessionPolicy({ app, auth, kindFn }) {
   const out = async (why) => { ls.set(K.reason, why); try { await m.signOut(auth); } catch { /* the sign-out event below still cleans up */ } try { location.reload(); } catch { /* ignore */ } };
   const bump = () => { const n = Date.now(); if (n - Number(ls.get(K.active) || 0) > 10000) ls.set(K.active, String(n)); if (bar) { bar.remove(); bar = null; } };
   for (const ev of ['click', 'keydown', 'pointerdown', 'touchstart', 'scroll']) document.addEventListener(ev, bump, { passive: true });
-  async function ping() { try { const r = await callable('authSessionPing', { deviceId: deviceId(), label: deviceLabel() }); if (r.revoked) out('revoked'); } catch (e) { if (e && (e.code === 'functions/unauthenticated' || e.code === 'auth/user-token-expired')) out('expired'); /* a network error never signs anyone out */ } }
+  // Batch 26: a failed check never signs anyone out. Just after a computer wakes, the browser can send this check before it has refreshed the sign-in,
+  // so the server sees no sign-in and answers "unauthenticated" although the person is still signed in. Only two things sign out: the server saying
+  // this device was signed out (Devices and sessions, or Sign out everywhere), or Firebase itself ending the sign-in (it does that on its own).
+  async function ping() { if (!auth.currentUser || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    try { await auth.currentUser.getIdToken(); } catch { return; } // not refreshed yet (network still waking up): try again at the next check
+    try { const r = await callable('authSessionPing', { deviceId: deviceId(), label: deviceLabel() }); if (r && r.revoked === true) out('revoked'); } catch { /* never a reason to sign out */ } }
   function check() {
     if (!AUTO_SIGN_OUT) { if (bar) { bar.remove(); bar = null; } return; } // no idle, time-limit or browser-closed sign-out
     const start = Number(ls.get(K.start) || 0); if (!start) return;

@@ -12,9 +12,9 @@ test('no automatic sign-out: switch off, check() stops before any timer rule, no
   assert.ok(policy.includes("session-policy-logic.mjs?v=sp-3"));
   assert.match(read('public/sign-in.mjs'), /const IDLE_MINUTES = 0;/);
   assert.match(read('public/session-guard.mjs'), /const IDLE_MINUTES = 0;/);
-  for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.ok(read(p).includes('session-policy.mjs?v=sp-3'), p);
-  assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-183-m4/g) || []).length, 2);
-  for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-11-hdr'), p);
+  for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.ok(read(p).includes('session-policy.mjs?v=sp-4'), p);
+  assert.equal((read('public/index.html').match(/sign-in\.mjs\?v=batch-184-ss/g) || []).length, 2);
+  for (const p of ['public/admin.html', 'public/institution.html']) assert.ok(read(p).includes('session-guard.mjs?v=sg-12-ss'), p);
   // Manual and remote sign-out still work.
   assert.ok(policy.includes("callable('authSignOutEverywhere')") && policy.includes("out('revoked')"));
 });
@@ -22,8 +22,18 @@ test('no automatic sign-out: switch off, check() stops before any timer rule, no
 test('nobody is signed out by time: new file versions so browsers drop the old timed copy, and old time-out notes are hidden', () => {
   const logic = readFileSync('public/session-policy-logic.mjs', 'utf8');
   assert.match(logic, /AUTO_SIGN_OUT = false/);
-  for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.match(readFileSync(p, 'utf8'), /session-policy\.mjs\?v=sp-3/);
+  for (const p of ['public/sign-in.mjs', 'public/session-guard.mjs', 'public/institution.mjs']) assert.match(readFileSync(p, 'utf8'), /session-policy\.mjs\?v=sp-4/);
   assert.match(readFileSync('public/session-policy.mjs', 'utf8'), /session-policy-logic\.mjs\?v=sp-3/);
   assert.match(readFileSync('public/session-policy.mjs', 'utf8'), /if \(!AUTO_SIGN_OUT && r !== 'revoked'\) return '';/);
-  for (const p of ['public/admin.html', 'public/institution.html']) assert.match(readFileSync(p, 'utf8'), /session-guard\.mjs\?v=sg-11-hdr/);
+  for (const p of ['public/admin.html', 'public/institution.html']) assert.match(readFileSync(p, 'utf8'), /session-guard\.mjs\?v=sg-12-ss/);
+});
+
+// Batch 26: browsers were signed out overnight. After the computer woke, the session check left before the sign-in was refreshed,
+// the server saw no sign-in (401 "auth: MISSING" in the logs) and the page took that as "expired" and signed the person out.
+test('Batch 26: a failed session check never signs anyone out; only "revoked" from the server does', () => {
+  const s = read('public/session-policy.mjs'); const ping = s.slice(s.indexOf('async function ping()'), s.indexOf('function check()'));
+  assert.doesNotMatch(ping, /out\('expired'\)/, 'no sign-out on an error'); assert.match(ping, /r\.revoked === true\) out\('revoked'\)/); assert.match(ping, /catch \{ \/\* never a reason to sign out \*\/ \}/);
+  assert.match(ping, /getIdToken\(\); \} catch \{ return; \}/, 'waits for a fresh sign-in first');
+  assert.match(read('functions/index.js'), /exports\.authSessionPing = onCall\(authSessionOpts02, async \(request\) => \{ if \(!request\.auth\) return \{ revoked: false, skipped: true \};/);
+  assert.equal(read('public/session-policy-logic.mjs').includes('export const AUTO_SIGN_OUT = false;'), true, 'automatic sign-out stays off');
 });
