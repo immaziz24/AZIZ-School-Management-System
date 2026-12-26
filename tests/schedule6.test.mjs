@@ -62,3 +62,10 @@ run('on the emulator: free teachers next to a clash, a private batch link, one p
   await db.doc('platformFlags/scheduling').set({ rollout: 'pilot', pilotPlaces: [api.placeKey({ root: A })] }); now += 120000; await call('draftSave', { groupId: 'b1', cells: { 1: { P1: L('en', 't1') } }, baseRev: g.draftRev });
   await db.doc('platformFlags/scheduling').delete();
 });
+
+// Batch 29: Switch account is only for teachers (own tuition, and as a teacher at a coaching centre or school). Coaching owners and school owners/principals do not get it.
+test('Switch account: tuition and teachers only', () => {
+  const i = rd('public/institution.mjs'); assert.match(i, /if \(pathType === 'tuition' \|\| list\[chosen\]\.role === 'teacher'\) import\('\.\/workspace-switch\.mjs/);
+  const p = rd('public/platform.mjs'); assert.match(p, /if \(role === 'teacher'\) getDoc\(schoolRef\)\.then\(\(sd\) => import\('\.\/workspace-switch\.mjs/);
+  assert.match(rd('public/teacher-ui.mjs'), /workspace-switch\.mjs/, 'the teacher panel keeps it');
+});
