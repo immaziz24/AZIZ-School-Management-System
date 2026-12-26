@@ -172,7 +172,7 @@ function cleanGroupCells(v) {
 // ---------- The API ----------
 // scopeOf(request) → { kind: 'school'|'coaching'|'tuition', root (doc ref), uid, canEdit, name } after checking the member.
 // sourceOf(scope) → { year, groups: [{id, name, className, section, subjectIds}], teachers: [{id, name, ref, auid, qualification, active}], subjects: [{id, name}] }
-function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date.now(), newId }) {
+function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date.now(), newId, deliver = null }) {
   const bad = (m) => new HttpsError('invalid-argument', m);
   const one = async (ref) => { const s = await ref.get(); return s.exists ? s.data() : null; };
   const audit = (sc, action, extra) => sc.root.collection(sc.kind === 'school' ? 'auditLog' : 'audit').add({ action: 'schedule-' + action, by: sc.uid, at: clock(), ...(extra || {}) }).catch(() => null);
@@ -458,8 +458,12 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
   async function notify(sc, src, uids, date, line) {
     const list = [...new Set((uids || []).filter((u) => u && u !== sc.uid))].slice(0, 300); const key = placeKey(sc);
     await Promise.all(list.map(async (uid) => { const ref = db.doc('userNotices/' + uid + '/items/day-' + key + '-' + date); const log = sc.root.collection('schedNoticeLog').doc(uid.slice(0, 60) + '_' + date);
-      try { await db.runTransaction(async (tx) => { const s0 = await tx.get(ref); const cur = s0.exists ? s0.data() : { lines: [] }; if ((cur.lines || []).includes(line)) return; const lines = [...(cur.lines || []), line].slice(-30);
-        tx.set(ref, { kind: 'timetable-day', place: src.placeName || '', date, lines, at: clock(), read: false, ackAt: 0, log: log.path }); tx.set(log, { uid, date, lines, deliveredAt: clock(), ackAt: 0 }); }); } catch { /* a notice is best effort; the timetable change itself is saved */ } }));
+      let send = false; let count = 0;
+      try { await db.runTransaction(async (tx) => { const s0 = await tx.get(ref); const cur = s0.exists ? s0.data() : { lines: [] }; if ((cur.lines || []).includes(line)) return; const lines = [...(cur.lines || []), line].slice(-30); count = lines.length;
+        send = !cur.sentAt || clock() - cur.sentAt > 30 * 60000; // ATS114, ATS123: one phone alert and one email per notice, and at most one more every 30 minutes while changes keep coming
+        tx.set(ref, { kind: 'timetable-day', place: src.placeName || '', date, lines, at: clock(), read: false, ackAt: 0, log: log.path, sentAt: send ? clock() : cur.sentAt || 0, delivery: cur.delivery || {} }); tx.set(log, { uid, date, lines, deliveredAt: clock(), ackAt: 0, delivery: cur.delivery || {} }, { merge: true }); }); } catch { /* a notice is best effort; the timetable change itself is saved */ }
+      if (send && deliver) { let res = {}; try { res = await deliver(uid, { title: 'Timetable change' + (src.placeName ? ' at ' + src.placeName : ''), body: (count > 1 ? count + ' changes on ' + date + '. Latest: ' : '') + line, date }); } catch { res = { push: 'failed', email: 'failed' }; }
+        const delivery = { push: res.push || 'not sent', email: res.email || 'not sent', at: clock() }; await Promise.all([ref.set({ delivery }, { merge: true }), log.set({ delivery }, { merge: true })]).catch(() => null); } }));
     return list.length;
   }
   const uidOf = (src, tid) => ((src.teachers || []).find((t) => t.id === tid) || {}).uid || '';
@@ -553,7 +557,7 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     return { done };
   }
   async function acks(sc) { needEdit(sc); const L = await load(sc); const nm = Object.fromEntries(L.src.teachers.filter((t) => t.uid).map((t) => [t.uid, t.name + ' · ' + t.ref]));
-    const items = await sc.root.collection('schedNoticeLog').orderBy('deliveredAt', 'desc').limit(60).get().then((q) => q.docs.map((x) => ({ who: nm[x.data().uid] || 'A family member', date: x.data().date, lines: x.data().lines || [], deliveredAt: x.data().deliveredAt, ackAt: x.data().ackAt || 0 }))).catch(() => []);
+    const items = await sc.root.collection('schedNoticeLog').orderBy('deliveredAt', 'desc').limit(60).get().then((q) => q.docs.map((x) => ({ who: nm[x.data().uid] || 'A family member', date: x.data().date, lines: x.data().lines || [], deliveredAt: x.data().deliveredAt, ackAt: x.data().ackAt || 0, delivery: x.data().delivery || {} }))).catch(() => []);
     const queue = await sc.root.collection('schedQueue').orderBy('at', 'desc').limit(10).get().then((q) => q.docs.map((x) => ({ id: x.id, effectiveFrom: x.data().effectiveFrom, status: x.data().status, version: x.data().version || 0, problems: x.data().problems || [] }))).catch(() => []);
     const errors = await sc.root.collection('schedErrors').orderBy('at', 'desc').limit(15).get().then((q) => q.docs.map((x) => x.data())).catch(() => []); return { items, queue, errors }; }
   // ATS112, ATS113: what a teacher or a family member may see: published lessons only, never the draft, only their own (or their class's).
@@ -631,22 +635,39 @@ function makeScheduleApi({ db, HttpsError, scopeOf, sourceOf, clock = () => Date
     const a = E5().integrity({ versions: vers, activeVersion: (L.cfg && L.cfg.activeVersion) || 0, overrides: ovs }); const b = E5().integrity({ versions: vers, activeVersion: (L.cfg && L.cfg.activeVersion) || 0, overrides: ovs });
     const g = E5().grantsReport({ grants: L.src.legacyGrants || [], elig: L.elig, groups: L.src.groups }); return { ...a, repeatable: JSON.stringify(a) === JSON.stringify(b), grants: g.length, grantsMapped: g.filter((x) => x.mapped).length }; }
   // ATS140, ATS150: AZIZ can pause the planner (all places, or one) for a release problem; published timetables keep working.
-  let flagCache = { at: 0, v: null }; const READ_ACTIONS = new Set(['get', 'mine', 'plan', 'calendar', 'versionGet', 'reports', 'progress', 'auditLog', 'readiness', 'versionDiff', 'acks', 'requests', 'absences', 'integrityCheck', 'grants']);
-  async function paused(sc) { if (clock() - flagCache.at > 60000) { flagCache = { at: clock(), v: await db.doc('platformFlags/scheduling').get().then((x) => (x.exists ? x.data() : {})).catch(() => ({})) }; } const f = flagCache.v || {}; return f.paused === true || (Array.isArray(f.pausedPlaces) && f.pausedPlaces.includes(placeKey(sc))); }
+  let flagCache = { at: 0, v: null }; const READ_ACTIONS = new Set(['alternatives', 'shareList', 'get', 'mine', 'plan', 'calendar', 'versionGet', 'reports', 'progress', 'auditLog', 'readiness', 'versionDiff', 'acks', 'requests', 'absences', 'integrityCheck', 'grants']);
+  async function paused(sc) { if (clock() - flagCache.at > 60000) { flagCache = { at: clock(), v: await db.doc('platformFlags/scheduling').get().then((x) => (x.exists ? x.data() : {})).catch(() => ({})) }; } const f = flagCache.v || {}; if (f.rollout === 'pilot' && !(Array.isArray(f.pilotPlaces) && f.pilotPlaces.includes(placeKey(sc)))) return 'pilot'; return f.paused === true || (Array.isArray(f.pausedPlaces) && f.pausedPlaces.includes(placeKey(sc))); }
+  // ---------- Batch 28: the last partly-done items ----------
+  // ATS069: for one period, the teachers who could take it instead (allowed for the subject and class, free then, working, within limits).
+  async function alternatives(sc, d) {
+    needEdit(sc); const L = await load(sc); L.kind = sc.kind; const c = cfgOf(L); const day = Number(d.day); const gid = String(d.groupId || ''); const sid = String(d.slotId || ''); const cells = L.draft ? L.draft.cells || {} : {};
+    const g = L.src.groups.find((x) => x.id === gid); const slot = g ? (buildSlots(c, gid, day).slots || []).find((x) => x.slotId === sid) : null; const cell = ((cells[gid] || {})[day] || {})[sid];
+    if (!g || !slot || !cell || !cell.subjectId) throw bad('There is no lesson there.'); const groups = {};
+    for (const x of L.src.groups) { groups[x.id] = []; for (const s0 of (buildSlots(c, x.id, day).slots || []).filter((q) => q.kind === 'period')) { const cc = ((cells[x.id] || {})[day] || {})[s0.slotId]; if (cc && cc.teacherId && !(x.id === gid && s0.slotId === sid)) groups[x.id].push({ slotId: s0.slotId, start: s0.start, end: s0.end, teacherId: cc.teacherId, assistantId: cc.assistantId || '', status: 'lesson' }); } }
+    const busy = L.src.busy || {}; const r = E4().candidates({ plan: { date: '', weekday: baseDay(day), groups }, lesson: { slotId: sid, start: slot.start, end: slot.end, subjectId: cell.subjectId, teacherId: cell.teacherId }, group: g, teachers: L.src.teachers, elig: L.elig, work: L.work });
+    const ok = r.ok.filter((t) => !((busy[t.teacherId] || []).some((b) => b.day === baseDay(day) && b.start < slot.end && slot.start < b.end))); // busy at another place (only when the teacher shares it)
+    return { lesson: { groupId: gid, group: g.name, day, slotId: sid, time: slot.start + '-' + slot.end, subjectId: cell.subjectId, teacherId: cell.teacherId }, ok: ok.slice(0, 10), no: r.no.slice(0, 30), draftRev: L.draft ? L.draft.rev : 0 };
+  }
+  // ATS113: coaching and tuition students have no AZIZ login, so the owner can make a private link for one batch's timetable (no teacher IDs, no online links, no other batch). It can be switched off at any time.
+  async function shareList(sc) { needEdit(sc); const q = await db.collection('schedShares').where('path', '==', sc.root.path).limit(100).get().catch(() => ({ docs: [] })); return { items: q.docs.map((x) => ({ token: x.id, groupId: x.data().groupId, active: x.data().active === true, at: x.data().at })).filter((x) => x.active) }; }
+  async function shareCreate(sc, d) { needEdit(sc); const L = await load(sc); const gid = String(d.groupId || ''); if (!ids(L.src).has(gid)) throw bad('Choose a class or batch.');
+    const old = await db.collection('schedShares').where('path', '==', sc.root.path).where('groupId', '==', gid).limit(20).get().catch(() => ({ docs: [] })); await Promise.all(old.docs.filter((x) => x.data().active).map((x) => x.ref.update({ active: false, stoppedAt: clock() })));
+    const token = require('crypto').randomBytes(18).toString('base64url'); await db.collection('schedShares').doc(token).set({ path: sc.root.path, kind: sc.kind, groupId: gid, active: true, at: clock(), by: sc.uid }); await audit(sc, 'share-link', { target: gid, new: 'new private link' }); return { token }; }
+  async function shareStop(sc, d) { needEdit(sc); const ref = db.collection('schedShares').doc(String(d.token || 'x')); const s0 = await ref.get(); if (!s0.exists || s0.data().path !== sc.root.path) throw bad('Unknown link.'); await ref.update({ active: false, stoppedAt: clock() }); await audit(sc, 'share-link-stopped', { target: s0.data().groupId }); return { stopped: true }; }
   const VIEW_ACTIONS = new Set(['mine', 'myRequest']);
   const ACTIONS = { get, configSave, draftSave, validate, publish, eligibilitySave, exceptionAdd, exceptionRemove, workloadSave, demandSave, generate, apply,
     copyDay, copyGroup, versionGet, versionToDraft, combine, overrideSave, overrideRemove, calendar, plan, progress, scenarioSave, scenarioCompare, scenarioUse, scenarioDelete, cloneYear,
     absences, subCandidates, subAssign, requests, requestDecide, importCsv, bulk, queuePublish, queueCancel, acks, mine, myRequest,
-    reports, readiness, versionDiff, rollback, auditLog, grants, grantMap, integrityCheck };
+    reports, readiness, versionDiff, rollback, auditLog, grants, grantMap, integrityCheck, alternatives, shareList, shareCreate, shareStop };
   async function handle(request) { const d = request.data || {}; const fn = ACTIONS[d.action]; if (!fn) throw bad('Unknown action.'); const sc = await scopeOf(request);
     if (sc.viewOnly && !VIEW_ACTIONS.has(d.action)) throw new HttpsError('permission-denied', 'You can only see your own timetable here.');
-    if (!READ_ACTIONS.has(d.action) && d.action !== 'myRequest' && await paused(sc)) throw new HttpsError('unavailable', 'AZIZ has paused timetable changes for a short while. The published timetable keeps working; please try again later.'); // ATS150
+    if (!READ_ACTIONS.has(d.action) && d.action !== 'myRequest') { const ps = await paused(sc); if (ps === 'pilot') throw new HttpsError('unavailable', 'The new timetable planner is being switched on in stages and is not on for your place yet. The published timetable keeps working.'); if (ps) throw new HttpsError('unavailable', 'AZIZ has paused timetable changes for a short while. The published timetable keeps working; please try again later.'); } // ATS150
     if (!sc.viewOnly && sc.canEdit && d.action === 'get') await activateDue(sc).catch(() => null); // ATS122: a due publication is checked and activated when the planner opens too
     try { return await fn(sc, d); } catch (e) { // ATS124: a reference number and a safe record (action, code, first part of the message; never the data sent)
       const corr = require('crypto').randomBytes(4).toString('hex').toUpperCase(); const code = e && e.code ? String(e.code) : 'internal';
       await sc.root.collection('schedErrors').doc(corr).set({ corr, action: String(d.action), code, message: String((e && e.message) || '').slice(0, 200), at: clock(), uid: sc.uid }).catch(() => null);
       if (e instanceof HttpsError) throw new HttpsError(e.code, e.message + ' (Reference ' + corr + ')', e.details);
       throw new HttpsError('internal', 'Something went wrong in the timetable. Please try again. (Reference ' + corr + ')'); } }
-  return { handle, activateDue, absences, sourceOf, placeKey, ...ACTIONS };
+  return { handle, activateDue, absences, sourceOf, placeKey, mineFor: (sc) => mine(sc, { days: 7 }), ...ACTIONS };
 }
 module.exports = { DAYS, DAY_NAME, dayKeys, baseDay, DEFAULT_CONFIG, yearCheck, upcomingHolidays, checkConfig, buildSlots, eligible, validateDraft, cleanGroupCells, toMin, toTime, makeScheduleApi };

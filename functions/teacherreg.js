@@ -160,7 +160,7 @@ function makeTeacherRegApi({ db, gate, bucket, reserveAuid, HttpsError, logger, 
       // ECO044: a contact already held by another account is never merged by name. The person is told to sign in to that account.
       const other = taken.find((s) => s.exists && s.data().uid !== uid);
       if (other) return { duplicate: true, via: other.data().kind, hint: other.data().kind === 'email' ? maskEmail(email) : '' };
-      tx.create(profRef(uid), { uid, fullName: checked.clean.fullName, mobile: checked.clean.mobile, email, emailVerified: true, mobileVerified: false, verificationStatus: 'unverified', proof: {},
+      tx.create(profRef(uid), { uid, fullName: checked.clean.fullName, mobile: checked.clean.mobile, email, emailVerified: true, mobileVerified: false, verificationStatus: (await db.doc('teacherVerification/' + uid).get().then((v) => (v.exists && v.data().status === 'verified' ? 'verified' : 'unverified')).catch(() => 'unverified')) /* Batch 28: keep an earlier verification */, proof: {},
         subjects: [], classes: [], visibility: {}, hasPhoto: false, status: 'active', createdAt: now0, updatedAt: now0 });
       keys.forEach((k, i) => tx.create(db.doc('teacherContacts/' + k), { uid, kind: i === 0 ? 'email' : 'mobile', createdAt: now0 }));
       tx.create(db.doc('teacherProfiles/' + uid + '/audit/' + newEventId('A')), { actor: uid, action: 'teacher-registered', at: now0 });

@@ -11530,12 +11530,17 @@ async function schedBusyElsewhere(uid, selfPath) {
 }
 async function schedBusyMap(teachers, selfPath) { const busy = {}; for (const t of teachers) if (t.uid) { try { const b = await schedBusyElsewhere(t.uid, selfPath); if (b.length) busy[t.id] = b; } catch { /* busy time is optional */ } } return busy; }
 const scheduleCore = require('./schedule');
+// Batch 28 (ATS114): a timetable notice also goes to the person's phone (the AZIZ app or browser alerts, if switched on) and to their own sign-in email. Both results are kept for "Notices sent and seen".
+async function schedDeliver(uid, m) { const out = {};
+  try { await sendTeacherPush(uid, { kind: 'timetable', inviteId: '', title: m.title, body: String(m.body).slice(0, 180) }); out.push = 'sent'; } catch { out.push = 'not sent'; }
+  try { const u = await getAuth().getUser(uid); if (u.email) { const r = await sendEmail({ to: u.email, subject: m.title, text: m.body + '\n\nOpen AZIZ, then Account and Notifications, to see the change and press "I have seen this".' }); out.email = r && r.ok ? 'sent' : 'not sent'; } else out.email = 'no email'; } catch { out.email = 'not sent'; }
+  return out; }
 // Mark 04: who runs the timetable at a centre (they get escalations and teachers' requests).
 async function schedInstOwners(ctx) { if (ctx.inst && ctx.inst.ownerUid) return [ctx.inst.ownerUid]; const q = await db.collection('memberships').where('tenantId', '==', ctx.tenantId).where('role', '==', 'owner').limit(5).get().catch(() => ({ docs: [] })); return q.docs.map((d) => d.data().uid).filter(Boolean); }
 const schedInstCtx = async (tenantId) => { const i = await db.doc('institutions/' + tenantId).get(); if (!i.exists) return null; return { uid: 'system', tenantId, role: 'owner', teacherId: '', teacherClasses: [], inst: i.data(), ref: i.ref, col: (n) => db.collection('institutions/' + tenantId + '/' + n), doc: (p) => db.doc('institutions/' + tenantId + '/' + p) }; };
 const schedSlug = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 // Coaching centre and tuition: the owner edits; groups are the active batches; teachers are the teacher list (a tuition also has its owner).
-const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId,
+const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, deliver: (uid, m) => schedDeliver(uid, m),
   scopeOf: async (request) => { const ctx = await requireMember(request, request.data, ['owner']); return { kind: ctx.inst.type === 'coaching' ? 'coaching' : 'tuition', root: ctx.ref, uid: ctx.uid, canEdit: ctx.role === 'owner', ctx }; },
   sourceOf: async (sc) => { const ctx = sc.ctx; const p = ctx.inst.profile || {};
     const [b, t, s, ses] = await Promise.all([ctx.col('batches').where('status', '==', 'active').limit(100).get(), ctx.col('teachers').limit(100).get(), ctx.col('subjects').limit(80).get(), ctx.inst.currentSessionId ? ctx.doc('sessions/' + ctx.inst.currentSessionId).get() : Promise.resolve(null)]);
@@ -11562,7 +11567,7 @@ const instSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRe
   } });
 exports.tuitionSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => instSchedule.handle(request));
 // School: the owner or principal edits; groups are sections (or a class with no sections); teachers are the school's active teacher logins.
-const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId,
+const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, deliver: (uid, m) => schedDeliver(uid, m),
   scopeOf: async (request) => { if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); const schoolId = String((request.data || {}).schoolId || '');
     if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
     const m = await db.doc('schools/' + schoolId + '/members/' + request.auth.uid).get(); if (!m.exists || m.data().active !== true || !['owner', 'principal'].includes(m.data().role)) throw new HttpsError('permission-denied', 'Only the owner or the principal can open the timetable planner.');
@@ -11596,7 +11601,7 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
   } });
 exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolSchedule.handle(request));
 // Mark 04 ATS112, ATS113: a teacher's own timetable and a family's class timetable at a school. Published lessons only (never the draft), only their own.
-const schoolScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, sourceOf: (sc) => schoolSchedule.sourceOf(sc),
+const schoolScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, deliver: (uid, m) => schedDeliver(uid, m), sourceOf: (sc) => schoolSchedule.sourceOf(sc),
   scopeOf: async (request) => { if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); const schoolId = String((request.data || {}).schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
     const uid = request.auth.uid; const m = await db.doc('schools/' + schoolId + '/members/' + uid).get(); if (!m.exists || m.data().active !== true) throw new HttpsError('permission-denied', 'You do not have access to this school.');
     const base = { kind: 'school', root: db.doc('schools/' + schoolId), uid, canEdit: false, viewOnly: true, schoolId };
@@ -11607,15 +11612,26 @@ const schoolScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, new
     return { ...base, groupId: en ? en.data().sectionId || en.data().classId : '' }; } });
 exports.schoolScheduleView = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolScheduleViewApi.handle(request));
 // The same for a coaching teacher (through the institution gateway).
-const coachScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, sourceOf: (sc) => instSchedule.sourceOf(sc),
+const coachScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, deliver: (uid, m) => schedDeliver(uid, m), sourceOf: (sc) => instSchedule.sourceOf(sc),
   scopeOf: async (request) => { const ctx = await requireCoaching(request, request.data, ['teacher']); if (!ctx.teacherId) throw new HttpsError('permission-denied', 'Your teacher record is not linked yet.'); return { kind: 'coaching', root: ctx.ref, uid: ctx.uid, canEdit: false, viewOnly: true, teacherId: ctx.teacherId, ctx }; } });
 exports.coachingMySchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => coachScheduleViewApi.handle(request));
+// Batch 28 (ATS113): a private link to one class's or batch's timetable, for students and parents without an AZIZ login. Read only; the owner can switch it off.
+exports.scheduleShared = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => {
+  const token = String((request.data || {}).token || ''); if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) throw new HttpsError('invalid-argument', 'This timetable link is not valid.');
+  const sh = await db.doc('schedShares/' + token).get(); if (!sh.exists || sh.data().active !== true) throw new HttpsError('not-found', 'This timetable link was switched off. Ask the centre for the new one.');
+  const path = String(sh.data().path || ''); const groupId = String(sh.data().groupId || '');
+  if (path.startsWith('schools/')) { const schoolId = path.split('/')[1]; return schoolSchedule.mineFor({ kind: 'school', root: db.doc(path), uid: 'public', canEdit: false, viewOnly: true, schoolId, groupId }); }
+  const ctx = await schedInstCtx(path.split('/')[1]); if (!ctx) throw new HttpsError('not-found', 'This centre is no longer on AZIZ.');
+  return instSchedule.mineFor({ kind: ctx.inst.type === 'coaching' ? 'coaching' : 'tuition', root: ctx.ref, uid: 'public', canEdit: false, viewOnly: true, groupId, ctx });
+});
 // Mark 05 ATS140, ATS150: Super Admin oversight. Counts and error records only, never anyone's timetable; and the pause switch (all places or one place).
 exports.scheduleOversight = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); const a = await db.doc('platformAdmins/' + request.auth.uid).get(); if (!a.exists) throw new HttpsError('permission-denied', 'Only the Super Admin can open this.');
   const d = request.data || {}; const flagRef = db.doc('platformFlags/scheduling');
   if (d.action === 'setFlag') { const f = (await flagRef.get()).data() || {}; let places = Array.isArray(f.pausedPlaces) ? f.pausedPlaces : []; const key = String(d.place || '');
     if (key && !/^[a-f0-9]{16}$/.test(key)) throw new HttpsError('invalid-argument', 'Unknown place.');
+    if (d.rollout === 'all' || d.rollout === 'pilot') { const next = { ...f, rollout: d.rollout }; await flagRef.set({ ...next, updatedAt: Date.now(), updatedBy: request.auth.uid }); await db.collection('adminAudit').add({ action: 'scheduling-rollout-' + d.rollout, by: request.auth.uid, at: Date.now() }).catch(() => null); return { ok: true, flag: next }; } // ATS150: staged rollout
+    if (key && typeof d.pilot === 'boolean') { const pp = Array.isArray(f.pilotPlaces) ? f.pilotPlaces : []; const next = { ...f, pilotPlaces: d.pilot ? [...new Set([...pp, key])] : pp.filter((x) => x !== key) }; await flagRef.set({ ...next, updatedAt: Date.now(), updatedBy: request.auth.uid }); return { ok: true, flag: next }; }
     if (key) places = d.paused === true ? [...new Set([...places, key])] : places.filter((x) => x !== key); const next = key ? { ...f, pausedPlaces: places } : { ...f, paused: d.paused === true };
     await flagRef.set({ ...next, updatedAt: Date.now(), updatedBy: request.auth.uid }); await db.collection('adminAudit').add({ action: 'scheduling-' + (d.paused === true ? 'paused' : 'resumed'), place: key || 'all', by: request.auth.uid, at: Date.now() }).catch(() => null); return { ok: true, flag: next }; }
   const flag = (await flagRef.get()).data() || {}; const places = await db.collection('schedPlaces').limit(300).get(); const week = Date.now() - 7 * 86400000; const rows = [];
@@ -11623,8 +11639,8 @@ exports.scheduleOversight = onCall({ memory: '512MiB', timeoutSeconds: 120 }, as
     const [cfg, err, q] = await Promise.all([db.doc(path + '/schedConfig/main').get(), db.collection(path + '/schedErrors').where('at', '>=', week).limit(50).get().catch(() => ({ size: 0, docs: [] })), db.collection(path + '/schedQueue').where('status', '==', 'queued').limit(10).get().catch(() => ({ size: 0 }))]);
     const owner = path.startsWith('schools/') ? await db.doc(path).get() : await db.doc(path).get();
     rows.push({ place: p.id, kind: p.data().kind || '', name: String((owner.exists && (owner.data().name || (owner.data().profile || {}).name)) || path.split('/')[1]), activeVersion: cfg.exists ? cfg.data().activeVersion || 0 : 0, publishedAt: cfg.exists ? cfg.data().publishedAt || 0 : 0,
-      errors7d: err.size, lastError: err.docs.length ? err.docs.map((x) => x.data()).sort((x, y) => y.at - x.at)[0].code : '', queued: q.size, paused: (flag.pausedPlaces || []).includes(p.id) }); }
-  return { flag: { paused: flag.paused === true, pausedPlaces: flag.pausedPlaces || [] }, places: rows.sort((x, y) => y.errors7d - x.errors7d || x.name.localeCompare(y.name)), totals: { places: rows.length, published: rows.filter((r) => r.activeVersion).length, errors7d: rows.reduce((t, r) => t + r.errors7d, 0), queued: rows.reduce((t, r) => t + r.queued, 0) } };
+      errors7d: err.size, lastError: err.docs.length ? err.docs.map((x) => x.data()).sort((x, y) => y.at - x.at)[0].code : '', queued: q.size, paused: (flag.pausedPlaces || []).includes(p.id), pilot: (flag.pilotPlaces || []).includes(p.id) }); }
+  return { flag: { paused: flag.paused === true, pausedPlaces: flag.pausedPlaces || [], rollout: flag.rollout === 'pilot' ? 'pilot' : 'all', pilotPlaces: flag.pilotPlaces || [] }, places: rows.sort((x, y) => y.errors7d - x.errors7d || x.name.localeCompare(y.name)), totals: { places: rows.length, published: rows.filter((r) => r.activeVersion).length, errors7d: rows.reduce((t, r) => t + r.errors7d, 0), queued: rows.reduce((t, r) => t + r.queued, 0) } };
 });
 // ATS116, ATS122: every night, due scheduled publications are checked again and published (or refused), and tomorrow's lessons with nobody to cover are escalated.
 exports.scheduleDaily = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => {

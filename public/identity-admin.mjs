@@ -11,7 +11,7 @@ const TABS = [['', 'Teacher IDs'], ['verify', 'Verification ✓'], ['coaching', 
 
 export async function viewIdentity({ h, show, toast, sub }) {
   const lead = h('h1', {}, 'Teachers, IDs and release');
-  const tabs = (cur) => h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin:.6rem 0' }, TABS.map(([k, l]) => h('a', { class: 'btn' + (cur === k ? ' gold' : ''), href: '#/identity' + (k ? '/' + k : '') }, l)));
+  const tabs = (cur) => h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin:.6rem 0' }, [...TABS.map(([k, l]) => h('a', { class: 'btn' + (cur === k ? ' gold' : ''), href: '#/identity' + (k ? '/' + k : '') }, l)), h('a', { class: 'btn', href: '#/timetables' }, 'Timetable planner')]); // Batch 28: the planner oversight page sits with the teacher pages
   const table = (head, rows, empty) => (rows.length ? h('div', { class: 'card', style: 'overflow:auto' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))), h('tbody', {}, rows))) : h('div', { class: 'empty' }, empty));
   const stat = (label, value) => h('div', { class: 'card' }, h('div', { class: 'muted' }, label), h('div', { style: 'font-size:1.5rem;font-weight:700' }, value));
   const grid = (...c) => h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem' }, ...c);

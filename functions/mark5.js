@@ -1,4 +1,6 @@
 'use strict';
+// Batch 28: the verification decision (teacherVerification) is the truth; the copy on the teacher profile could be missing or old, which showed "unverified" for verified teachers.
+const verifyWord = (tv, pd) => { const st = tv && tv.exists ? String(tv.data().status || '') : ''; if (st === 'verified') return 'verified'; if (st === 'pending') return 'waiting for check'; if (st === 'rejected') return 'not verified'; return (pd && pd.verificationStatus) || 'unverified'; };
 // AZIZ One Mark 05 Phase 17 and Phase 19 (website side): Super Admin tools for the identity system, free fair-use policy, resource report, and the closed-beta record.
 // Every call here is for a platform administrator only (requirePlatformAdmin) and every change writes platformAudit. New data (Functions only, no browser rules):
 //   platformConfig/fairUse   the free-workspace limits and warning level that were reviewed (ECO247, ECO276)
@@ -65,7 +67,7 @@ function makeMark5Api({ db, requirePlatformAdmin, adminAudit, HttpsError, newId,
     const more = docs.length > limit; docs = docs.slice(0, limit); const rows = [];
     for (const x of docs) {
       const r = x.data(); const row = { auid: x.id, type: r.type, status: r.status || 'active', createdMs: r.createdAt && r.createdAt.toMillis ? r.createdAt.toMillis() : 0 };
-      if (kind === 'teacher') { const p = await db.doc('teacherProfiles/' + r.uid).get(); const pd = p.exists ? p.data() : {}; row.name = str(pd.fullName, 80); row.verification = pd.verificationStatus || 'unverified'; row.suspended = pd.suspended === true; }
+      if (kind === 'teacher') { const [p, tv] = await Promise.all([db.doc('teacherProfiles/' + r.uid).get(), db.doc('teacherVerification/' + r.uid).get()]); const pd = p.exists ? p.data() : {}; row.name = str(pd.fullName, 80); row.verification = verifyWord(tv, pd); row.suspended = pd.suspended === true; }
       else { const i = await db.doc('institutions/' + r.tenantId).get(); row.name = i.exists ? str(i.data().name, 80) : ''; row.verification = 'registered'; row.suspended = i.exists && i.data().status === 'suspended'; }
       rows.push(row);
     }
@@ -80,7 +82,7 @@ function makeMark5Api({ db, requirePlatformAdmin, adminAudit, HttpsError, newId,
       const ms = await db.collection('identityMemberships').where('uid', '==', r.uid).limit(50).get(); const now = clock();
       out.affiliations = ms.docs.map((m) => ({ scope: m.data().scope, scopeId: m.data().scopeId, role: m.data().role || '', state: MS.stateOf(m.data(), now), startedMs: Number(m.data().startedMs || 0), endedMs: Number(m.data().endedMs || 0) }));
       const inv = await db.collection('teacherInvites').where('teacherUid', '==', r.uid).limit(50).get(); out.invitations = inv.docs.map((x) => ({ id: x.id, scope: x.data().scope, scopeId: x.data().scopeId, status: x.data().status, createdMs: Number(x.data().createdAtMs || 0) })).sort((a, b) => b.createdMs - a.createdMs);
-      const p = await db.doc('teacherProfiles/' + r.uid).get(); out.name = p.exists ? str(p.data().fullName, 80) : ''; out.verification = p.exists ? p.data().verificationStatus || 'unverified' : 'unverified';
+      const [p, tv] = await Promise.all([db.doc('teacherProfiles/' + r.uid).get(), db.doc('teacherVerification/' + r.uid).get()]); out.name = p.exists ? str(p.data().fullName, 80) : ''; out.verification = verifyWord(tv, p.exists ? p.data() : {});
     } else if (r.tenantId) { const i = await db.doc('institutions/' + r.tenantId).get(); out.name = i.exists ? str(i.data().name, 80) : ''; out.tenantId = r.tenantId; out.institutionStatus = i.exists ? i.data().status || 'active' : 'missing'; }
     await audit(who, 'identity-viewed', '', { auid: id }); return out;
   }

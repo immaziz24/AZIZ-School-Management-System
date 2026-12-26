@@ -68,7 +68,7 @@ test('wiring and accessibility (ATS133, ATS140, ATS147, ATS150)', () => {
   assert.match(s, /AZIZ has paused timetable changes/); assert.match(s, /doc\('platformFlags\/scheduling'\)/);
   const i = rd('functions/index.js'); assert.match(i, /exports\.scheduleOversight = onCall/); assert.match(i, /doc\('platformAdmins\/' \+ request\.auth\.uid\)/); assert.doesNotMatch(i.slice(i.indexOf('exports.scheduleOversight'), i.indexOf('exports.scheduleOversight') + 3000), /cells/, 'the Super Admin never gets timetables');
   const u = rd('public/schedule-ui.mjs'); assert.match(u, /:focus-visible\{outline:3px/); assert.match(u, /'aria-live': 'polite'/); assert.match(u, /'aria-label': x\.date \+/); assert.match(u, /@media \(max-width:600px\)\{\.sp \.cal button/);
-  for (const k of ["'Before publishing'", "'Reports'", "'History'", "'Go back to this'", "'Show the differences'", "'Check the stored versions'", "'Add as teaching permissions'"]) assert.ok(u.includes(k), k);
+  for (const k of ["'Publish checklist'", "'Reports'", "'History'", "'Go back to this'", "'Show the differences'", "'Check the stored versions'", "'Add as teaching permissions'"]) assert.ok(u.includes(k), k);
   const a = rd('public/schedule-admin.mjs'); assert.match(a, /Pause changes everywhere/); assert.doesNotMatch(a, /prompt\(/, 'no reason box for the Super Admin'); assert.match(rd('.htaccess'), /schedule-admin\\\.mjs/);
 });
 
