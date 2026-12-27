@@ -29,7 +29,8 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 // The same class list as the coaching centre (academic-ui.mjs), with the school's usual names first.
 export const SCHOOL_CLASSES = ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'];
-export const COMMON_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Mathematics', 'Science', 'Social Science', 'EVS', 'Computer', 'Physics', 'Chemistry', 'Biology', 'History', 'Geography', 'Economics', 'Physical Education', 'Drawing'];
+// The coaching centre's full subject list (academic-ui.mjs ALL_SUBJECTS), plus Physical Education for schools.
+export const COMMON_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance', 'Physical Education'];
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 // What the lists already hold (sign-in.mjs writes them): "1. Class 8", "Class 8 - Section A", "English (ENG)", "Class 8 - English", "2026-27 (2026-04-01 to 2027-03-31) - active".
 const itemsOf = (ul) => [...ul.children].map((li) => (li.firstChild && li.firstChild.nodeType === 3 ? li.firstChild.textContent : li.textContent).trim()).filter(Boolean);
@@ -37,16 +38,11 @@ export function countsFrom({ years, classes, sections, subjects, mappings }) {
   const classNames = classes.map((t) => t.replace(/^\d+\.\s*/, ''));
   const mapped = new Set(mappings.map((t) => t.split(' - ')[0]));
   const active = years.find((t) => / - active\b/.test(t));
-  return { years: years.length, active: active ? active.split(' (')[0] : '', classes: classNames.length, classNames, sections: sections.length, subjects: subjects.length,
+  return { years: years.length, active: active ? active.split(' (')[0] : '', classes: classNames.length, classNames, sections: sections.length, subjects: subjects.length, usedIn: (name) => mappings.filter((t) => same(t.split(' - ').slice(1).join(' - '), name)).length,
     subjectNames: subjects.map((t) => t.replace(/\s*\([^)]*\)\s*$/, '')), configured: classNames.filter((c) => mapped.has(c)).length };
 }
-// The next April-to-March year after the latest one listed (or this one), for the "Fill next year" button.
+// The display order for a tapped class: Class 6 → 6; Nursery, LKG and UKG come first.
 export const orderOf = (name, count) => { const m = /^Class (\d{1,2})$/.exec(name); return m ? Number(m[1]) : SCHOOL_CLASSES.indexOf(name) >= 0 && SCHOOL_CLASSES.indexOf(name) < 3 ? 1 : Math.min(100, count + 1); };
-export function nextYear(years, today = new Date()) {
-  let start = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-  for (const t of years) { const m = /\((\d{4})-\d{2}-\d{2} to (\d{4})-\d{2}-\d{2}\)/.exec(t); if (m) start = Math.max(start, Number(m[2])); }
-  return { label: start + '-' + String(start + 1).slice(2), startDate: start + '-04-01', endDate: (start + 1) + '-03-31' };
-}
 
 export function enhanceAcademic() {
   const section = document.getElementById('academic-setup'); if (!section || section.dataset.asReady) return; section.dataset.asReady = '1';
@@ -76,14 +72,13 @@ export function enhanceAcademic() {
   }
   // Quick picks, like the coaching centre's tiles: tap a class or subject to add it (the school's own form saves it).
   const classTiles = el('div', { class: 'as-tiles', 'aria-label': 'Classes' });
-  const subjectTiles = el('div', { class: 'as-tiles', 'aria-label': 'Common subjects' });
+  const subjectTiles = el('div', { class: 'as-subjtiles', 'aria-label': 'Subjects' });
   const submit = (form) => { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.querySelector('button[type="submit"]').click(); };
   const addClass = (name) => { const c = read(); if (c.classNames.some((x) => same(x, name))) return; forms.classes.elements.namedItem('name').value = name; forms.classes.elements.namedItem('order').value = String(orderOf(name, c.classes)); /* Class 6 → 6; Nursery, LKG and UKG come first */ submit(forms.classes); };
   const addSubject = (name) => { const c = read(); if (c.subjectNames.some((x) => same(x, name))) return; forms.subjects.elements.namedItem('name').value = name; forms.subjects.elements.namedItem('code').value = ''; submit(forms.subjects); };
   panes.classes.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Tap the classes you teach'), el('p', { class: 'as-hint' }, 'Gold = already added. Tap a class to add it; for any other name, use the form below.'), classTiles), panes.classes.children[1]);
-  panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Common subjects'), el('p', { class: 'as-hint' }, 'Tap to add. For any other subject or a subject code, use the form below.'), subjectTiles), panes.subjects.children[1]);
-  const nextBtn = el('button', { type: 'button', class: 'as-soft', onclick: () => { const n = nextYear(itemsOf(lists.years)); for (const [k, v] of Object.entries(n)) forms.years.elements.namedItem(k).value = v; } }, 'Fill the next year (1 April to 31 March)');
-  panes.years.querySelector('.as-card').prepend(el('p', { class: 'as-hint' }, 'Add the year, then press Activate next to it in the list. Only one year can be active; close it at the end of the year.'), nextBtn);
+  panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Subjects (' + COMMON_SUBJECTS.length + ')'), el('p', { class: 'as-hint' }, 'The same subjects as the coaching centre. Tap to add; gold = in your library. For any other subject or a subject code, use the form below.'), subjectTiles), panes.subjects.children[1]);
+  panes.years.querySelector('.as-card').prepend(el('p', { class: 'as-hint' }, 'Add the year, then press Activate next to it in the list. Only one year can be active; close it at the end of the year.'));
 
   const stats = el('div', { class: 'as-stats' }); const cards = el('div', { class: 'as-cards' });
   const overview = el('div', { class: 'as-overview' }, el('p', { class: 'as-hint as-lead' }, 'Configure once. New students then get the right classes and subjects automatically.'), stats, cards);
@@ -113,7 +108,9 @@ export function enhanceAcademic() {
     classTiles.replaceChildren(...[...SCHOOL_CLASSES, ...c.classNames.filter((n) => !SCHOOL_CLASSES.some((s) => same(s, n)))].map((n) => { const on = c.classNames.some((x) => same(x, n));
       return el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addClass(n) }, (on ? '✓ ' : '+ ') + n); }));
     subjectTiles.replaceChildren(...[...COMMON_SUBJECTS, ...c.subjectNames.filter((n) => !COMMON_SUBJECTS.some((s) => same(s, n)))].map((n) => { const on = c.subjectNames.some((x) => same(x, n));
-      return el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addSubject(n) }, (on ? '✓ ' : '+ ') + n); }));
+      const used = on ? c.usedIn(n) : 0; /* like the coaching centre: how many classes use it */
+      return el('div', { class: 'as-subj' }, el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addSubject(n) }, (on ? '✓ ' : '+ ') + n),
+        el('small', {}, on ? (used ? 'Used in ' + used + ' class' + (used === 1 ? '' : 'es') : 'Not used yet') : 'Tap to add')); }));
     for (const [k, ul] of Object.entries(lists)) { const e = panes[k].querySelector('.as-empty'); if (e) e.hidden = ul.children.length > 0; }
   }
   const mo = new MutationObserver(draw); for (const ul of Object.values(lists)) mo.observe(ul, { childList: true, subtree: true, characterData: true }); // the lists only: draw changes the tiles
@@ -135,4 +132,4 @@ const CSS = '#academic-setup .as-lead{margin:-4px 0 16px}#academic-setup .as-hin
   + '#academic-setup .as-listcard ul{margin:0;padding-left:1.1rem}#academic-setup .as-listcard li{margin:.35rem 0}#academic-setup .as-empty{color:var(--mut,#9fa8bd);margin:0}'
   + '#academic-setup .as-tiles{display:flex;flex-wrap:wrap;gap:8px}#academic-setup .as-tile{width:auto;min-height:40px;padding:8px 14px;border-radius:12px;border:1px solid rgba(201,162,74,.3);background:rgba(8,13,28,.6);color:var(--ink,#f4efe3);cursor:pointer;font:inherit}'
   + '#academic-setup .as-tile:hover:not([disabled]){border-color:var(--gold,#c9a24a)}#academic-setup .as-tile.on{background:rgba(201,162,74,.18);border-color:var(--gold,#c9a24a);color:var(--gold2,#ecd592);cursor:default;opacity:1}'
-  + '#academic-setup .as-soft{width:auto;margin:0 0 10px}';
+  + '#academic-setup .as-subjtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}#academic-setup .as-subj{display:flex;flex-direction:column;gap:4px}#academic-setup .as-subj small{color:var(--mut,#9fa8bd);font-size:.8rem;padding-left:4px}#academic-setup .as-subj .as-tile{width:100%;text-align:left}';
