@@ -21,7 +21,7 @@ const OWNER_CATS = [
   ['Transport and campus', ['routes', 'riders', 'vehicles', 'activities', 'members', 'inventory', 'assets', 'tickets', 'vendors', 'lostfound', 'storage']],
   ['Parents and website', ['website', 'siteextras', 'ptm', 'eventregs', 'consents', 'complaints', 'minutes']],
   ['Plan and support', ['plan-section', 'invite-accept']],
-  ['Set up your school', ['checklist', 'school profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'grading', 'setup-receipt', 'siteextras', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']],
+  /* Batch 45: no "Set up your school" category: those modules open from the ⚙️ Set up your school button above Search modules */
 ];
 const TEACHER_CATS = [
   ['Teaching', ['attendance-mark', 'exam-marks', 'teacher-homework', 'teacher-assessments', 'teacher-submissions', 'teacher-lessons', 'teacher-materials', 'teacher-studentleave']],
@@ -191,7 +191,9 @@ function prepare(dash, label) {
     const lockRank = (s) => { const t = s.getAttribute('data-plan-lock'); return t ? 1 + Math.max(0, ['light', 'starter', 'elite', 'growth'].indexOf(t)) : 0; };
     const az = (a, b) => lockRank(a) - lockRank(b) || titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
     const openCount = (list) => { const n = list.filter((x) => !x.hasAttribute('data-plan-lock')).length; return n === list.length ? String(n) : n + '/' + list.length; };
-    const shown = modules.filter((section) => !section.hasAttribute('data-notile') && (!words || titleOf(section).toLowerCase().includes(words))).sort(az);
+    // Batch 45: a part of Set up your school that belongs to no other category gets no tile (it opens from the ⚙️ button); a search still finds it.
+    const onlyInHub = (section) => !!(catList && section.closest('.su-pane') && groupOf(section) === REST_NAME);
+    const shown = modules.filter((section) => !section.hasAttribute('data-notile') && (words ? titleOf(section).toLowerCase().includes(words) : !onlyInHub(section))).sort(az);
     if (!catList || modules.length <= 8) {
       const grid = document.createElement('div'); grid.className = 'tiles';
       for (const section of shown) grid.append(makeTile(section));

@@ -1,0 +1,12 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const rd = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+test('Batch 45: the module home has no "Set up your school" category; its parts open only from the ⚙️ button (search still finds them)', () => {
+  const u = rd('public/ui.mjs');
+  assert.ok(!/\['Set up your school', \[/.test(u), 'category removed');
+  assert.match(u, /const onlyInHub = \(section\) => !!\(catList && section\.closest\('\.su-pane'\) && groupOf\(section\) === REST_NAME\)/);
+  assert.match(u, /words \? titleOf\(section\)\.toLowerCase\(\)\.includes\(words\) : !onlyInHub\(section\)/);
+  assert.match(u, /su-cta/);
+  assert.match(rd('public/index.html'), /ui\.mjs\?v=batch-100-b45/);
+});
