@@ -11,6 +11,6 @@ test('Nursery comes before KG 1 and KG 2, then Class 1 to 12, then other classes
 });
 test('finance lists use that order and say "no fees yet"', () => {
   const s = rd('functions/school-finance.js'); assert.match(s, /require\('\.\/school-setup'\)/); assert.match(s, /order: classRank\(c\.name, c\.saved\)/);
-  const f = rd('public/fin-centre.mjs'); assert.doesNotMatch(f, /\(not set\)/); assert.match(f, /\(no fees yet\)/);
+  const f = rd('public/fin-centre.mjs'); assert.doesNotMatch(f, /\(not set\)/); assert.match(f, /no fees yet|No fees yet/);
   assert.match(rd('public/academic-school.mjs'), /'kg 1': 'lkg'/);
 });

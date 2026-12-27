@@ -77,7 +77,7 @@ const CSS = `
 .fc .sx-count{display:flex;align-items:center;gap:.6rem;margin-left:auto;padding-bottom:.3rem}
 .fc .sx-table{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;background:#141D2D}.fc .sx-table table{min-width:980px}.fc .sx-table th{color:#EACB80;font-weight:600;padding:.8rem .7rem;white-space:nowrap}.fc .sx-table td{padding:.75rem .7rem;vertical-align:middle}
 .fc .sx-table tbody tr:hover{background:rgba(216,180,95,.05)}.fc .sx-c{width:36px}.fc .sx-sort{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}.fc .sx-sort em{font-style:normal;opacity:.7}
-.fc .sx-who{display:flex;align-items:center;gap:.7rem}.fc .sx-who small{display:block;color:var(--mut)}.fc .sx-who small.sx-par{font-size:.78em;opacity:.85}.fc .sx-av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#C6A45D,#8A6D2F);color:#0B101C;font-weight:700;flex:0 0 auto}
+.fc .sx-who{display:flex;align-items:center;gap:.7rem}.fc .sx-who small{display:block;color:var(--mut)}.fc .fsx-grid{display:grid;grid-template-columns:minmax(170px,250px) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){.fc .fsx-grid{grid-template-columns:1fr}}.fc .fsx-panel{min-width:0}.fc .fsx-list{display:flex;flex-direction:column;gap:6px;border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:8px;background:rgba(12,19,38,.55);max-height:70vh;overflow:auto}.fc .fsx-item{display:grid;grid-template-columns:14px 1fr;column-gap:10px;text-align:left;width:100%;padding:10px 12px;border:0;border-left:3px solid transparent;border-radius:10px;background:none;color:inherit;cursor:pointer;font:inherit}.fc .fsx-item.on{background:rgba(201,162,74,.12);border-left-color:var(--gold,#c9a24a)}.fc .fsx-item small{grid-column:2;color:var(--mut);font-size:.85rem}.fc .fsx-cn{font-weight:600}.fc .fsx-dot{width:9px;height:9px;border-radius:50%;align-self:center;grid-row:1/3}.fc .fsx-dot.good{background:#3fb37f}.fc .fsx-dot.warn{background:#d9a03f}.fc .fsx-copy{margin:14px 0;padding:14px;border:1px solid rgba(201,162,74,.3);border-radius:14px}.fc .fsx-tiles{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.fc .fsx-tile{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid rgba(201,162,74,.3);border-radius:10px;background:none;color:inherit;cursor:pointer;font:inherit}.fc .fsx-tile.on{background:rgba(201,162,74,.15);border-color:var(--gold,#c9a24a)}.fc .fsx-sq{display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:4px;font-size:12px}.fc .fsx-tile small{color:var(--mut)}.fc .sx-who small.sx-par{font-size:.78em;opacity:.85}.fc .sx-av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#C6A45D,#8A6D2F);color:#0B101C;font-weight:700;flex:0 0 auto}
 .fc .sx-chip{display:inline-block;border:1px solid rgba(96,165,250,.5);background:rgba(37,99,235,.18);border-radius:99px;padding:.2rem .7rem;white-space:nowrap}.fc .sx-g{color:#34D399}.fc .sx-r{color:#F87171}.fc .sx-od{display:block;color:#F87171;font-size:.78em}
 .fc .sx-prog{display:flex;align-items:center;gap:.6rem;min-width:150px}.fc .sx-prog .pb{flex:1;margin:0}.fc .sx-prog span{width:3em;text-align:right;color:var(--mut)}
 .fc .sx-st{display:inline-block;border-radius:99px;padding:.25rem .8rem;font-weight:600;white-space:nowrap;background:#26324A}.fc .sx-st.ok{background:#047857;color:#fff}.fc .sx-st.warn{background:#FBBF24;color:#0B101C}.fc .sx-st.bad{background:#9F1239;color:#fff}
@@ -568,9 +568,24 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   // ---------- Fee structures ----------
   async function structures() {
     loading(); let d; try { d = await call('structures', { yearId: filters.yearId }); } catch (e) { failBox(e, structures); return; }
-    let classId = (d.classes[0] || {}).id || ''; const smsg = h('p', { class: 'msg', role: 'status' }); const editor = h('div', {});
+    let classId = (d.classes[0] || {}).id || ''; const smsg = h('p', { class: 'msg', role: 'status' }); const editor = h('div', { class: 'fsx-panel' });
+    // Batch 60b: laid out like Class-subject mapping: every class on the left with its fee status, the chosen class's fees on the right.
+    const left = h('div', { class: 'fsx-list', role: 'tablist', 'aria-label': 'Classes' }); const sumLine = h('p', { class: 'mut fsx-sum' });
+    let dirty = false; editor.addEventListener('input', () => { dirty = true; }); editor.addEventListener('change', (e) => { if (!e.target.closest('.fsx-copy')) dirty = true; });
     const catName = (c) => st.categoryNames[c] || c;
+    const yearly = (heads) => (heads || []).reduce((t, x) => t + (x.frequency === 'monthly' ? (x.amountPaise || 0) * 12 : x.frequency === 'quarterly' ? (x.amountPaise || 0) * 4 : x.frequency === 'installments' ? (x.installments || []).reduce((a, i) => a + (i.amountPaise || 0), 0) : x.amountPaise || 0), 0);
+    const structOf = (id) => d.structures.find((x) => x.classId === id);
+    function paintLeft() {
+      const done = d.classes.filter((c) => structOf(c.id)).length;
+      sumLine.textContent = done + ' of ' + d.classes.length + ' classes have fees for ' + d.year.label + (done < d.classes.length ? '. Amber classes still need them.' : '.');
+      left.replaceChildren(...d.classes.map((c) => { const cs = structOf(c.id); const on = c.id === classId;
+        return h('button', { type: 'button', role: 'tab', class: 'fsx-item' + (on ? ' on' : ''), 'aria-selected': String(on), onclick: () => {
+          if (on) return; if (dirty && typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; classId = c.id; smsg.textContent = ''; paint(); } },
+        h('i', { class: 'fsx-dot ' + (cs ? 'good' : 'warn'), 'aria-hidden': 'true' }), h('span', { class: 'fsx-cn' }, c.name),
+        h('small', {}, cs ? money(yearly(cs.heads)) + ' a year \u00b7 ' + cs.heads.length + ' fee' + (cs.heads.length === 1 ? '' : 's') : 'No fees yet')); }));
+    }
     function paint() {
+      dirty = false; paintLeft();
       const cur = d.structures.find((x) => x.classId === classId); const heads = ((cur || {}).heads || []).map((x) => ({ ...x }));
       const rowsBox = h('div', {});
       const headRow = (hd) => {
@@ -588,7 +603,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
           installments: inst.value.split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [dt, a] = x.split('='); return { dueOn: (dt || '').trim(), amount: Number(a) }; }) }); };
         return h('div', { class: 'hd' }, h('label', { class: 'f' }, 'Fee name', name), h('label', { class: 'f' }, 'Category', cat), h('label', { class: 'f' }, 'How often', freq), h('label', { class: 'f' }, 'Amount (Rs)' + (hd.frequency === 'monthly' ? ' per month' : hd.frequency === 'quarterly' ? ' per quarter' : ''), amount),
           h('label', { class: 'f' }, hd.frequency === 'monthly' || hd.frequency === 'quarterly' ? 'Due day of month' : 'Due date', due), h('span', { class: 'f', style: 'font-size:.8em;color:var(--mut)' }, h('label', {}, opt, ' Optional (chosen students)'), h('label', {}, only, ' New admissions only')),
-          st.canWrite ? h('button', { class: 'b', type: 'button', 'aria-label': 'Remove this fee', onclick: () => { read(); heads.splice(heads.indexOf(hd), 1); rowsBox.replaceChildren(...heads.map(headRow)); } }, 'Remove') : h('span'), inst, ids);
+          st.canWrite ? h('button', { class: 'b', type: 'button', 'aria-label': 'Remove this fee', onclick: () => { read(); heads.splice(heads.indexOf(hd), 1); dirty = true; rowsBox.replaceChildren(...heads.map(headRow)); } }, 'Remove') : h('span'), inst, ids);
       };
       const read = () => heads.forEach((x) => x.read && x.read());
       rowsBox.replaceChildren(...heads.map(headRow));
@@ -599,7 +614,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
           const i = r.impact; smsg.className = 'msg ok';
           smsg.replaceChildren('Saved as version ' + r.version + '. ' + i.students + ' student(s) in this class: ' + i.newBills + ' new bill(s), ' + i.changedUnpaid + ' unpaid bill(s) would change, ' + i.removedUnpaid + ' unpaid bill(s) would be cancelled, ' + i.lockedPaid + ' paid bill(s) stay as they are. ',
             h('label', {}, upd, ' Also update unpaid bills'), ' ', h('button', { class: 'b p', type: 'button', onclick: issue }, 'Issue bills now'));
-          d = await call('structures', { yearId: d.year.id });
+          d = await call('structures', { yearId: d.year.id }); dirty = false; paintLeft();
         } catch (e) { smsg.className = 'msg bad'; smsg.textContent = errText(e); } finally { ev.target.disabled = false; }
       };
       const upd = h('input', { type: 'checkbox' }); const note = h('input', { placeholder: 'Note for the history (optional)', maxLength: 200, style: 'min-width:260px' });
@@ -610,20 +625,38 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       const showHistory = async () => { history.replaceChildren(h('p', { class: 'mut' }, 'Loading history.')); try { const r = await call('structureLog', { yearId: d.year.id, classId });
         history.replaceChildren(r.versions.length ? dataTable(['Version', 'When', 'By', 'Fees', 'Note'], r.versions.map((v) => ['v' + v.version, new Date(v.at).toLocaleString('en-IN'), v.byEmail || '-', v.heads.map((x) => x.name + ' ' + money(x.amountPaise) + (x.frequency !== 'once' ? ' (' + x.frequency + ')' : '')).join('; '), v.note || ''])) : h('p', { class: 'mut' }, 'No saved versions yet.')); }
         catch (e) { history.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); } };
-      const total = heads.reduce((t, x) => t + (x.frequency === 'monthly' ? (x.amountPaise || 0) * 12 : x.frequency === 'quarterly' ? (x.amountPaise || 0) * 4 : x.amountPaise || 0), 0);
+      const total = yearly(heads);
+      // Copy to classes: the saved fees of this class become the fees of the ticked classes (each gets its own new version; bills are issued separately).
+      const className = (d.classes.find((c) => c.id === classId) || {}).name || '';
+      const copyBox = h('div', { class: 'fsx-copy', hidden: true }); const chosen = new Set();
+      const paintCopy = () => { const targets = d.classes.filter((c) => c.id !== classId); const picked = targets.filter((c) => chosen.has(c.id));
+        const apply = h('button', { class: 'b p', type: 'button', disabled: !picked.length, onclick: async (ev) => {
+          const over = picked.filter((c) => structOf(c.id)); if (over.length && typeof confirm === 'function' && !confirm('Replace the fees of ' + over.map((c) => c.name).join(', ') + '? Bills already issued stay as they are.')) return;
+          ev.target.disabled = true; smsg.className = 'msg'; smsg.textContent = 'Copying.'; const okNames = []; let err = '';
+          const copyHeads = cur.heads.map(({ amountPaise, installments, ...x }) => ({ ...x, studentIds: [], amount: (amountPaise || 0) / 100, installments: (installments || []).map((i) => ({ dueOn: i.dueOn, amount: (i.amountPaise || 0) / 100 })) }));
+          for (const c of picked) { try { await call('structureSave', { yearId: d.year.id, classId: c.id, heads: copyHeads, note: 'Copied from ' + className }); okNames.push(c.name); } catch (e) { err = c.name + ': ' + errText(e); break; } }
+          try { d = await call('structures', { yearId: d.year.id }); } catch (e) { /* keep the old list */ } chosen.clear(); copyBox.hidden = true; paintLeft();
+          smsg.className = 'msg ' + (err ? 'bad' : 'ok'); smsg.textContent = (okNames.length ? 'Copied to ' + okNames.join(', ') + '. Use "Issue bills for all classes" when ready. ' : '') + (err ? 'Stopped at ' + err : ''); } }, 'Copy to ' + picked.length + ' class' + (picked.length === 1 ? '' : 'es'));
+        copyBox.replaceChildren(h('h5', {}, 'Copy these fees to other classes'), h('p', { class: 'mut' }, 'Fees: ' + cur.heads.map((x) => x.name + ' ' + money(x.amountPaise || 0)).join(', ')),
+          h('div', { class: 'chips' }, h('button', { class: 'b', type: 'button', onclick: () => { targets.forEach((c) => chosen.add(c.id)); paintCopy(); } }, 'Select all'), h('button', { class: 'b', type: 'button', onclick: () => { chosen.clear(); paintCopy(); } }, 'Clear')),
+          h('div', { class: 'fsx-tiles' }, ...targets.map((c) => { const on = chosen.has(c.id); const has = structOf(c.id);
+            return h('button', { type: 'button', role: 'checkbox', class: 'fsx-tile' + (on ? ' on' : ''), 'aria-checked': String(on), onclick: () => { if (on) chosen.delete(c.id); else chosen.add(c.id); paintCopy(); } },
+              h('span', { class: 'fsx-sq', 'aria-hidden': 'true' }, on ? '\u2713' : ''), c.name, has ? h('small', {}, ' (has fees, will be replaced)') : null); })),
+          h('div', { class: 'chips' }, h('button', { class: 'b', type: 'button', onclick: () => { chosen.clear(); copyBox.hidden = true; } }, 'Cancel'), apply)); };
       editor.replaceChildren(h('div', { class: 'card' }, h('h5', {}, h('span', {}, (d.classes.find((c) => c.id === classId) || {}).name + ' - ' + d.year.label + (cur ? ' (version ' + cur.version + ')' : ' (no fees yet: add them below and Save structure)')), h('span', { class: 'mut' }, 'Yearly total about ' + money(total))),
-        rowsBox, st.canWrite ? h('div', { class: 'chips' }, h('button', { class: 'b', type: 'button', onclick: () => { read(); heads.push({ name: '', category: 'tuition', frequency: 'once', amountPaise: 0, dueOn: d.year.startDate }); rowsBox.replaceChildren(...heads.map(headRow)); } }, 'Add a fee'),
-          note, h('button', { class: 'b p', type: 'button', onclick: save }, 'Save structure'), h('button', { class: 'b', type: 'button', onclick: issue }, 'Issue bills for this class')) : h('p', { class: 'mut' }, 'Only the owner can change fee structures.'),
-        smsg, h('details', { ontoggle: (e) => { if (e.target.open) showHistory(); } }, h('summary', {}, 'Revision history'), history)));
+        rowsBox, st.canWrite ? h('div', { class: 'chips' }, h('button', { class: 'b', type: 'button', onclick: () => { read(); heads.push({ name: '', category: 'tuition', frequency: 'once', amountPaise: 0, dueOn: d.year.startDate }); dirty = true; rowsBox.replaceChildren(...heads.map(headRow)); } }, 'Add a fee'),
+          note, h('button', { class: 'b p', type: 'button', onclick: save }, 'Save structure'), h('button', { class: 'b', type: 'button', onclick: issue }, 'Issue bills for this class'),
+          cur ? h('button', { class: 'b', type: 'button', title: 'Give other classes these same fees', onclick: () => { if (dirty) { smsg.className = 'msg bad'; smsg.textContent = 'Save this class first, then copy.'; return; } copyBox.hidden = !copyBox.hidden; if (!copyBox.hidden) paintCopy(); } }, 'Copy to classes') : null) : h('p', { class: 'mut' }, 'Only the owner can change fee structures.'),
+        copyBox, smsg, h('details', { ontoggle: (e) => { if (e.target.open) showHistory(); } }, h('summary', {}, 'Revision history'), history)));
     }
     const copyFrom = h('select', {}, st.years.filter((y) => y.id !== d.year.id).map((y) => h('option', { value: y.id }, y.label)));
     const copy = async (ev) => { if (!copyFrom.value) return; ev.target.disabled = true; smsg.className = 'msg'; smsg.textContent = 'Copying.';
       try { const r = await call('structureCopy', { fromYearId: copyFrom.value, toYearId: d.year.id }); smsg.className = 'msg ok'; smsg.textContent = r.copied + ' class structure(s) copied, ' + r.skipped + ' skipped because this year already has them. Due dates moved to this year. Issue bills when ready.'; d = await call('structures', { yearId: d.year.id }); paint(); }
       catch (e) { smsg.className = 'msg bad'; smsg.textContent = errText(e); } finally { ev.target.disabled = false; } };
-    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), h('label', { class: 'f' }, 'Class', h('select', { onchange: (e) => { classId = e.target.value; smsg.textContent = ''; paint(); } }, d.classes.map((c) => h('option', { value: c.id }, c.name + (d.structures.some((x) => x.classId === c.id) ? '' : ' (no fees yet)'))))),
+    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), 
       st.canWrite && copyFrom.options.length ? h('span', { style: 'display:contents' }, h('label', { class: 'f' }, 'Copy all classes from', copyFrom), h('button', { class: 'b', type: 'button', onclick: copy }, 'Copy year')) : null,
       st.canWrite ? h('button', { class: 'b', type: 'button', style: 'margin-left:auto', onclick: async (ev) => { ev.target.disabled = true; smsg.className = 'msg'; smsg.textContent = 'Issuing bills for every class.'; try { const r = await call('structureApply', { yearId: d.year.id, classId: '' }); smsg.className = 'msg ok'; smsg.textContent = 'Done for ' + r.students + ' student(s): ' + r.created + ' new bill(s).'; } catch (e) { smsg.className = 'msg bad'; smsg.textContent = errText(e); } finally { ev.target.disabled = false; } } }, 'Issue bills for all classes') : null),
-      h('p', { class: 'mut' }, 'Saving a structure never changes bills already issued. Issue bills to create the new ones; tick "Also update unpaid bills" to change bills nobody has paid yet. Paid bills always stay as they were.'), editor);
+      h('p', { class: 'mut' }, 'Saving a structure never changes bills already issued. Issue bills to create the new ones; tick "Also update unpaid bills" to change bills nobody has paid yet. Paid bills always stay as they were.'), sumLine, h('div', { class: 'fsx-grid' }, left, editor));
     paint();
   }
 

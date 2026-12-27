@@ -1,0 +1,9 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+const rd = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r/g, '');
+test('Fee structures look like Class-subject mapping: class list on the left, fees on the right, copy to classes', () => {
+  const s = rd('public/fin-centre.mjs');
+  assert.match(s, /class: 'fsx-list', role: 'tablist'/); assert.match(s, /'No fees yet'/); assert.match(s, /classes have fees for/);
+  assert.match(s, /'Copy to classes'/); assert.match(s, /note: 'Copied from ' \+ className/); assert.match(s, /studentIds: \[\]/);
+  assert.match(s, /You have changes that are not saved/);
+  assert.doesNotMatch(s, /h\('label', \{ class: 'f' \}, 'Class', h\('select', \{ onchange: \(e\) => \{ classId = e\.target\.value/);
+});
