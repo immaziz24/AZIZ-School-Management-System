@@ -5,7 +5,8 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
-const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolActivation', { timeout: 30000 })(data || {})).data;
+const callOwner = async (data) => call(data); const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolActivation', { timeout: 30000 })(data || {})).data;
+const adminCall = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'adminSchoolActivation', { timeout: 30000 })(data || {})).data; // Batch 36: Super Admin
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and try again.');
 // Sections the owner fills (the plan, login, verification and domain parts stay with the AZIZ team).
 const OWNER_SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
@@ -16,6 +17,7 @@ const STYLE = '#act-banner{margin:12px 0;padding:14px 16px;border:1px solid #c9a
   + '#act-profile .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}#act-profile .tabs button{width:auto;padding:6px 10px;font-size:.85rem}#act-profile .tabs button.on{background:#c9a227;color:#111}#act-profile .tabs button.done::after{content:" ✓"}'
   + '#act-profile .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 16px}#act-profile label{display:flex;flex-direction:column;gap:4px;font-size:.92rem}#act-profile .wide{grid-column:1/-1}#act-profile .help{font-size:.8rem;opacity:.75}'
   + '#act-profile .err{color:#ffb4b6;font-size:.84rem;font-weight:600}#act-profile .bad{outline:2px solid #e5484d}#act-profile .multi{display:flex;flex-wrap:wrap;gap:6px 14px}#act-profile .multi label,#act-profile label.tog{flex-direction:row;align-items:center;gap:6px}#act-profile .multi input,#act-profile label.tog input{width:auto}'
+  + '#act-profile-card{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0 18px;padding:16px 18px;border:1px solid rgba(201,162,39,.55);border-radius:16px;background:rgba(201,162,39,.08)}#act-profile-card .ttl{font-size:1.15rem;color:#e8c766}#act-profile-card p{margin:.3rem 0;color:#cfc8b6}#act-profile-card button{width:auto}'
   + '#act-profile .foot{display:flex;gap:8px;justify-content:flex-end;margin:18px 0 40px}#act-profile .foot button{width:auto}';
 
 let fieldsP = null;
@@ -42,6 +44,8 @@ export async function mountActivation({ schoolId, billing, role = 'owner', openP
   const owner = role === 'owner';
   const planSec = document.getElementById('plan-section');
   if (owner && planSec && !document.getElementById('act-profile-open')) planSec.querySelector('h2')?.after(el('p', {}, el('button', { type: 'button', id: 'act-profile-open', onclick: () => openProfile(schoolId) }, 'School profile')));
+  // Batch 36: after registration the full school profile is always reachable, whatever the stage: a card at the top of School profile.
+  if (owner) profileCard(schoolId);
   const g = stageOf(billing);
   // The Account menu (top right) shows the plan and its Upgrade button, so the plan is not a bar on the page any more.
   window.__azizPlan = { stage: g.stage, daysLeft: g.daysLeft, plan: billing && billing.plan, renewsOn: billing && billing.renewsOn, owner, role };
@@ -62,8 +66,19 @@ export async function mountActivation({ schoolId, billing, role = 'owner', openP
   if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(banner, anchor); else document.querySelector('main')?.prepend(banner);
 }
 
+// Batch 36: the card inside "School profile" (Set up your school). It shows how many sections are done and opens the full profile.
+async function profileCard(schoolId) {
+  const form = document.getElementById('school-profile'); if (!form || document.getElementById('act-profile-card')) return;
+  const count = el('b', {}, '…'); const card = el('div', { id: 'act-profile-card' },
+    el('div', {}, el('b', { class: 'ttl' }, 'Full school profile'), el('p', {}, 'The details asked at registration: basic information, recognition and board, address and contact, principal and management, facilities and more. Fill them after registration; you can come back any time.'), el('p', {}, 'Sections done: ', count)),
+    el('button', { type: 'button', class: 'gold', onclick: () => openProfile(schoolId, null, { onSaved: (p) => { count.textContent = p.done + ' of ' + p.total; } }) }, 'Open full school profile'));
+  form.before(card);
+  try { const s = await call({ action: 'status', schoolId }); if (s.profile) count.textContent = s.profile.done + ' of ' + s.profile.total; } catch { count.textContent = '-'; }
+}
+
 // The profile: one section on screen at a time, saved to the school's registration record.
-export async function openProfile(schoolId, startAt) {
+export async function openProfile(schoolId, startAt, opts = {}) {
+  const call = opts.admin ? adminCall : callOwner; const onSaved = opts.onSaved || (() => {});
   if (!document.getElementById('act-style')) document.head.append(el('style', { id: 'act-style' }, STYLE));
   document.getElementById('act-profile')?.remove();
   const root = el('div', { id: 'act-profile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'School profile' }); const wrap = el('div', { class: 'wrap' }, 'Loading…'); root.append(wrap);
@@ -109,7 +124,7 @@ export async function openProfile(schoolId, startAt) {
     const idx = OWNER_SECTIONS.indexOf(cat);
     wrap.replaceChildren(
       el('div', { class: 'top' }, el('h2', { style: 'margin:0' }, 'School profile'), el('span', {}, progress.done + ' of ' + progress.total + ' sections done'), el('button', { type: 'button', style: 'width:auto', onclick: close }, 'Close')),
-      el('p', { class: 'help' }, 'Fill what you know now; you can come back any time. Login: ' + (data.loginEmail || '-') + ' (only the AZIZ team changes the login email).'),
+      el('p', { class: 'help' }, opts.admin ? 'Super Admin: you are editing this school\'s profile. Every save is recorded in the audit log. Owner login: ' + (data.loginEmail || '-') + '.' : 'Fill what you know now; you can come back any time. Login: ' + (data.loginEmail || '-') + ' (only the AZIZ team changes the login email).'),
       tabs, el('h3', {}, cat + '. ' + title(cat)), fieldsBox, saveLine,
       el('div', { class: 'foot' },
         idx > 0 ? el('button', { type: 'button', onclick: () => { cat = OWNER_SECTIONS[idx - 1]; draw(); } }, 'Back') : null,
@@ -129,7 +144,7 @@ export async function openProfile(schoolId, startAt) {
     saveLine.textContent = 'Saving…';
     try {
       const r = await call({ action: 'profileSave', schoolId, section: cat, values }); progress = r.progress; Object.assign(v, r.values);
-      saveLine.textContent = 'Saved.';
+      saveLine.textContent = 'Saved.'; onSaved(progress);
       const idx = OWNER_SECTIONS.indexOf(cat);
       if (next && idx < OWNER_SECTIONS.length - 1) { cat = OWNER_SECTIONS[idx + 1]; draw(); } else if (next) { close(); } else draw();
       const b = document.querySelector('#act-banner button'); if (b) b.textContent = 'Complete school profile (' + progress.done + '/' + progress.total + ')';

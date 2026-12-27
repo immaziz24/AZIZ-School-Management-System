@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-6/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-136-b31/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-171-fix/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-7/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-137-b36/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-172-b36/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-5/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-6/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
@@ -88,6 +88,11 @@ run('on the emulator: pending school, profile, owner plan choice at the school\'
   assert.equal(saved.progress.done, 1); assert.equal(saved.progress.sections.find((s) => s.id === 'C').done, true);
   const card = (await S().get()).data(); assert.equal(card.phone, '+919830012345'); assert.match(card.address, /Malda/);
   await assert.rejects(own({ action: 'profileSave', section: 'Z', values: {} }), /Unknown section/);
+  // Batch 36: the Super Admin reads and edits the same profile; saved and audited, no reason asked.
+  const bp = await boss({ action: 'profileGet' }); assert.equal(bp.values.town, 'Malda'); assert.equal(bp.progress.done, 1);
+  const bs = await boss({ action: 'profileSave', section: 'A', values: { name: 'Green Valley School', estYear: '1998' } }); assert.equal(bs.progress.done, 2); assert.equal(bs.values.estYear, '1998');
+  assert.equal((await S().get()).data().name, 'Green Valley School'); assert.ok(audits.includes('school-profile-edited'));
+  await assert.rejects(api.adminHandle({ auth: { uid: 'own' }, data: { schoolId: id, action: 'profileGet' } }), /no/, 'only the Super Admin');
 
   // Super Admin's own price for this school, then the owner sees and chooses it.
   await assert.rejects(boss({ action: 'saveOffer', plans: { light: { Monthly: 0 } } }), /whole number/);
@@ -112,7 +117,7 @@ run('on the emulator: pending school, profile, owner plan choice at the school\'
   await api.assertActive(id); // no longer throws
   await assert.rejects(boss({ action: 'markPaid', method: 'cash' }), /not started a plan yet/, 'cannot be paid twice');
   await assert.rejects(own({ action: 'planChoose', planId: 'light', cycle: 'Monthly' }), /already has an active plan/);
-  assert.deepEqual(audits, ['school-offer-saved', 'school-marked-paid']);
+  assert.deepEqual(audits, ['school-profile-edited', 'school-offer-saved', 'school-marked-paid']);
 });
 
 test('Batch 3: stages - trial, trial ended (read-only), suspended, pending; the server guard agrees', () => {

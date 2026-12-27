@@ -171,7 +171,7 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
     },
     async profileSave(o, d) {
       const section = String(d.section || ''); if (!SECTIONS.includes(section)) throw bad('Unknown section.');
-      await assertWritable(o.schoolId);
+      if (!o.byAdmin) await assertWritable(o.schoolId); // Batch 36: the Super Admin may correct the profile even when the school is read-only
       const c = cleanProfile(d.values); if (!c.ok) throw bad(c.error);
       const v = c.value; const t = Timestamp.fromMillis(nowMs());
       await db.runTransaction(async (tx) => {
@@ -230,6 +230,17 @@ function makeActivation({ db, HttpsError, Timestamp, requirePlatformAdmin, audit
   }
 
   const adminActions = {
+    // Batch 36: the Super Admin sees and edits the full school profile (the registration questions). No reason box; recorded in the audit log.
+    async profileGet(who, d) {
+      const id = String(d.schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(id) || !(await S(id).get()).exists) throw bad('Unknown school.');
+      return ownerActions.profileGet({ schoolId: id, uid: who.uid });
+    },
+    async profileSave(who, d) {
+      const id = String(d.schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(id) || !(await S(id).get()).exists) throw bad('Unknown school.');
+      const r = await ownerActions.profileSave({ schoolId: id, uid: who.uid, byAdmin: true }, d);
+      await audit(who.uid, who.email, 'school-profile-edited', id, '', { section: String(d.section || '') });
+      return r;
+    },
     async get(who, d) {
       const id = String(d.schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(id)) throw bad('Unknown school.');
       const [opt, offer, st] = await Promise.all([options(id), S(id, 'billing/offer').get(), state(id)]);
