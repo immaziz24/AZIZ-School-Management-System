@@ -13,7 +13,7 @@ test('counts, next year and class order', () => {
   assert.equal(orderOf('Nursery', 3), 1); assert.equal(orderOf('LKG', 3), 2); assert.equal(orderOf('UKG', 3), 3); assert.equal(orderOf('Class 1', 3), 4); assert.equal(orderOf('Class 12', 3), 15); assert.ok(orderOf('Class 9 Science', 3) >= 16); assert.equal(SCHOOL_CLASSES.length, 15);
 });
 test('wired into the school only; the coaching screen is untouched; served by the web server', () => {
-  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-6'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
+  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-[67]'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
   assert.doesNotMatch(rd('public/academic-ui.mjs'), /academic-school/); assert.match(rd('.htaccess'), /\|academic-school\\\.mjs\|/);
   const a = rd('public/academic-school.mjs'); assert.doesNotMatch(a, /innerHTML|insertAdjacentHTML/); 
 });

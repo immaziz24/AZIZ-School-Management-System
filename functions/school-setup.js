@@ -48,7 +48,13 @@ function nextAdmissionNo(prefix, existing, digits = 4) {
 
 // Batch 43: the natural order of the usual school classes (as in Classes offered); other classes follow by their own order.
 const STANDARD_CLASSES = ['nursery', 'lkg', 'ukg', 'class 1', 'class 2', 'class 3', 'class 4', 'class 5', 'class 6', 'class 7', 'class 8', 'class 9', 'class 10', 'class 11', 'class 12'];
-const naturalOrder = (name) => { const i = STANDARD_CLASSES.indexOf(String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')); return i >= 0 ? i + 1 : 0; };
+// Batch 60: other common names for the early years sit in the same place: KG 1 / Jr KG = LKG, KG 2 / Sr KG = UKG, Pre-Nursery / Play group before Nursery.
+const CLASS_ALIAS = { 'kg 1': 'lkg', 'kg1': 'lkg', 'kg-1': 'lkg', 'kg i': 'lkg', 'jr kg': 'lkg', 'junior kg': 'lkg', 'lower kg': 'lkg', 'kg 2': 'ukg', 'kg2': 'ukg', 'kg-2': 'ukg', 'kg ii': 'ukg', 'sr kg': 'ukg', 'senior kg': 'ukg', 'upper kg': 'ukg' };
+const EARLY = ['pre-nursery', 'pre nursery', 'play group', 'playgroup'];
+const classKey = (name) => { const k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/^(std|standard|grade)\.? ?(\d+)$/, 'class $2'); return CLASS_ALIAS[k] || (/^\d{1,2}$/.test(k) ? 'class ' + k : k); };
+const naturalOrder = (name) => { const i = STANDARD_CLASSES.indexOf(classKey(name)); return i >= 0 ? i + 1 : 0; };
+// Display rank for any list: early years first, then Nursery … Class 12, then any other class by its own saved order.
+const classRank = (name, order) => (EARLY.includes(classKey(name)) ? 0.5 : naturalOrder(name) || 100 + (Number(order) || 99));
 const byNatural = (a, b) => { const ia = naturalOrder(a.name); const ib = naturalOrder(b.name); const ka = ia || 100 + a.order; const kb = ib || 100 + b.order; return ka - kb || a.name.localeCompare(b.name); };
 
 function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPattern, checkReceiptSettings, checkLogo, crypto }) {
@@ -259,4 +265,4 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
   return { handle, receiptLook };
 }
 
-module.exports = { naturalOrder, makeSchoolSetup, checkTemplates, checkAdmission, nextAdmissionNo, OPTIONAL_FIELDS, REQUIRABLE };
+module.exports = { naturalOrder, classRank, makeSchoolSetup, checkTemplates, checkAdmission, nextAdmissionNo, OPTIONAL_FIELDS, REQUIRABLE };

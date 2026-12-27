@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const { classRank } = require('./school-setup'); // Batch 60: Nursery, LKG/KG 1, UKG/KG 2, Class 1 … in every finance list
 // Financial Intelligence Centre, Batch 1 (schools): real bills, a canonical ledger, overview, student, class and fee-structure screens.
 // Money is whole paise inside (school amounts are whole rupees, so every figure is a multiple of 100). Only the server writes these records:
 //   schools/{id}/finSettings/main       on/off switch, late fee rule, extra categories
@@ -733,7 +734,8 @@ function makeSchoolFinance(deps) {
   async function names(schoolId) {
     const [cl, se, st] = await Promise.all([C(schoolId, 'classes').get(), C(schoolId, 'sections').get().catch(() => ({ docs: [] })), C(schoolId, 'students').select('name', 'admissionNo', 'guardianName', 'guardianPhone', 'status').get()]);
     return { classes: Object.fromEntries(cl.docs.map((d) => [d.id, String(d.data().name || d.id)])), sections: Object.fromEntries(se.docs.map((d) => [d.id, String(d.data().name || d.id)])),
-      students: new Map(st.docs.map((d) => [d.id, d.data()])), classOrder: cl.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id), order: Number(d.data().order) || 0 })) };
+      students: new Map(st.docs.map((d) => [d.id, d.data()])), classOrder: cl.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id), saved: Number(d.data().order) || 0 })).map((c) => ({ id: c.id, name: c.name, order: classRank(c.name, c.saved) }))
+        .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'en', { numeric: true })) };
   }
   function pickYear(years, yearId) { const y = years.find((x) => x.id === yearId) || activeYear(years); if (!y) throw fail('failed-precondition', 'Create an academic year first.'); return y; }
   async function status(ctx) {
