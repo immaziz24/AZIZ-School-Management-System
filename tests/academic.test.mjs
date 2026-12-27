@@ -130,7 +130,7 @@ test('preferences save sends all six switches', async () => {
 test('Settings remembers where you were across a refresh, and West Bengal science subjects are in the library', () => {
   const saved = []; globalThis.location = { hash: '#Settings/academic/mapping' }; globalThis.history = { replaceState: (a, b, url) => { saved.push(url); } };
   const { body } = setup(); assert.match(body.textContent, /Class-subject mapping/); assert.match(body.textContent, /Class 5/); assert.ok(saved.includes('#Settings/academic/mapping'));
-  press(body, 'button', 'Fee Settings'); assert.equal(saved.at(-1), '#Settings/fees');
+  press(body, 'button', 'Branding & Logo'); assert.equal(saved.at(-1), '#Settings/branding');
   assert.ok(ui.ALL_SUBJECTS.includes('Physical Science') && ui.ALL_SUBJECTS.includes('Life Science'));
   delete globalThis.location; delete globalThis.history;
 });
@@ -159,8 +159,11 @@ test('students by class: classes list totals, a class opens its students with pa
   delete globalThis.__feeItems;
 });
 
-test('coaching Settings: fee settings point to Fees & Finance and keep no second copy of the fee screens', () => {
-  const { body, nav } = setup(); press(body, 'button', 'Fee Settings');
-  assert.match(body.textContent, /Fees & Finance/); assert.ok(!/Students by class/.test(body.textContent) && !/Save class fees/.test(body.textContent));
-  press(body, 'button', 'Open Fees & Finance'); assert.deepEqual(nav, ['Fees']);
+test('Batch 44: coaching Settings has no Fee Settings; an old #Settings/fees link opens Fees & Finance on its Fee Settings tab', async () => {
+  const store = {}; globalThis.sessionStorage = { setItem: (k, v) => { store[k] = v; }, getItem: (k) => store[k] ?? null, removeItem: (k) => { delete store[k]; } };
+  globalThis.location = { hash: '#Settings/fees' }; globalThis.history = { replaceState: () => {} };
+  const { body, nav } = setup();
+  assert.ok(![...body.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Fee Settings'), 'no Fee Settings button');
+  await new Promise((r) => setTimeout(r, 5)); assert.deepEqual(nav, ['Fees']); assert.equal(store.azFeesTab, 'Fee Settings');
+  delete globalThis.sessionStorage; globalThis.location = { hash: '' };
 });

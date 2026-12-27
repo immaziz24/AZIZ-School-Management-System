@@ -91,6 +91,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
   // A tuition teacher has no Expenses section and no staff: Expenses stays inside Fees & Finance and Salaries is left out.
   const tuition = inst.type === 'tuition';
   const EXP_TABS = ['Salaries', 'Expenses']; const tabs = tuition ? TABS.filter((t) => t !== 'Salaries') : section === 'Expenses' ? EXP_TABS : TABS.filter((t) => !EXP_TABS.includes(t));
+  try { const want = sessionStorage.getItem('azFeesTab'); if (want) { sessionStorage.removeItem('azFeesTab'); if (tabs.includes(want)) { S.tab = want; S.ledger = ''; } } } catch { /* no storage */ } /* Batch 44 */
   if (!tabs.includes(S.tab)) { S.tab = tabs[0]; S.ledger = ''; }
   if (section === 'Expenses') S.ledger = '';
   const api = (name, data) => call(name, { tenantId, ...(data || {}) });
