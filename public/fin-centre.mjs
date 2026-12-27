@@ -194,8 +194,11 @@ let payHook = null; // the open Fees & Finance screen answers "Record payment" f
 export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEnabledChange } = {}) {
   style(); const call = api(schoolId); const root = h('div', { class: 'fc' }); box.replaceChildren(root);
   let st; const msg = h('p', { class: 'msg', role: 'status' });
+  // Batch 50: a refresh keeps the tab (and billing month) you were on.
+  const KEEP = 'azFin-' + schoolId; const kept = (() => { try { return JSON.parse(sessionStorage.getItem(KEEP) || '{}') || {}; } catch { return {}; } })();
+  const keep = (o) => { try { sessionStorage.setItem(KEEP, JSON.stringify({ ...kept, ...o })); Object.assign(kept, o); } catch { /* private mode */ } };
   // Batch 49 (declared before the early return of the switched-off view, which uses them too)
-  let cwMonth = ''; let cwMode = 'cards';
+  let cwMonth = kept.month || ''; let cwMode = 'cards';
   const shiftM = (c, n) => { const [yy, mm] = c.split('-').map(Number); return new Date(Date.UTC(yy, mm - 1 + n, 1)).toISOString().slice(0, 7); };
   const monthName = (c) => new Date(c + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const pbar = (v, tone, label) => h('div', { class: 'pb', role: 'progressbar', 'aria-label': label || 'Collected of billed', 'aria-valuenow': String(Math.round(v || 0)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: tone || '', style: 'width:' + Math.max(0, Math.min(100, v || 0)) + '%' }));
@@ -217,7 +220,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
   root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
   payHook = (studentId) => go('collections', { studentId });
-  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome, collections, transactions, outstanding, students, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
+  function go(k, extra) { current = k; if (tabs.some((t) => t[0] === k)) keep({ on: k }); tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome, collections, transactions, outstanding, students, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
@@ -229,7 +232,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     return h('div', { class: 'cwbar' }, h('button', { class: 'b', type: 'button', 'aria-label': 'Previous month', disabled: d.month <= first, onclick: () => { cwMonth = shiftM(d.month, -1); reload(); } }, '\u2039'),
       h('label', { class: 'cwm' }, h('span', {}, 'Billing month'), inp), h('button', { class: 'b', type: 'button', 'aria-label': 'Next month', disabled: d.month >= last, onclick: () => { cwMonth = shiftM(d.month, 1); reload(); } }, '\u203a'), extra || null);
   }
-  async function monthData(reload) { let d; try { d = await call('monthView', { yearId: filters.yearId, month: cwMonth }); } catch (e) { failBox(e, reload); return null; } cwMonth = d.month; return d; }
+  async function monthData(reload) { let d; try { d = await call('monthView', { yearId: filters.yearId, month: cwMonth }); } catch (e) { failBox(e, reload); return null; } cwMonth = d.month; keep({ month: d.month }); return d; }
   async function coachOverview() {
     loading(); const d = await monthData(coachOverview); if (!d) return; const k = d.kpi;
     const tile = (n, v, tone, sub, onclick) => h('button', { class: 'kpi' + (tone ? ' ' + tone : ''), type: 'button', onclick }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v), sub ? h('div', { class: 's' }, sub) : null);
@@ -323,10 +326,10 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       pane.hidden = true; panes.set(k, pane); bview.append(pane);
     }
     const bar = h('div', { class: 'tabs', role: 'tablist' }, parts.map(([k, l]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': 'false', onclick: () => pick(k) }, l)));
-    function pick(k) { bar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); for (const [key, p] of panes) p.hidden = key !== k; if (k === 'otherincome' && !oiLoaded) { oiLoaded = true; otherIncome(oi); } }
+    function pick(k) { keep({ off: k }); bar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); for (const [key, p] of panes) p.hidden = key !== k; if (k === 'otherincome' && !oiLoaded) { oiLoaded = true; otherIncome(oi); } }
     const note = document.getElementById('fee-old-note'); if (note) note.hidden = true;
     root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office' : 'Principal')), bar, bview, msg);
-    pick(st.canWrite ? 'amounts' : 'payment');
+    pick(parts.some((x) => x[0] === kept.off) ? kept.off : st.canWrite ? 'amounts' : 'payment'); // Batch 50: back to the tab you were on
     payHook = (studentId) => { pick('payment'); const sel = document.querySelector('#payment-form [name="studentId"]'); if (sel) { sel.focus(); sel.value = studentId; sel.dispatchEvent(new Event('change', { bubbles: true })); } document.querySelector('#payment-form [name="amount"]')?.focus(); };
   }
 
@@ -1052,7 +1055,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     function catNameOf(c) { return st.categoryNames[c] || c; }
   }
 
-  go('overview');
+  go(tabs.some((t) => t[0] === kept.on) ? kept.on : 'overview'); // Batch 50: back to the tab you were on
 }
 
 // Opens a receipt in the receipt designer (A4, A5, A6, thermal, PDF, print, share). load() returns the server's receipt; reprints are counted as duplicate copies.

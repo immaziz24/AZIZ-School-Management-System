@@ -112,7 +112,7 @@ function prepare(dash, label) {
   document.addEventListener('aziz-prefs', () => { showPin(); lastSig = ''; schedule(); });
   const first = dash.querySelector(':scope > .mod');
   (first ?? dash).before(bar, launcher);
-  const hub = dash === owner ? setupHub(dash, launcher, (section) => open(section), keyOf, (s) => titleOf(s)) : null;
+  const hub = dash === owner ? setupHub(dash, launcher, (section, fromHash) => open(section, fromHash), keyOf, (s) => titleOf(s)) : null;
   const search = launcher.querySelector('input');
   const tiles = launcher.querySelector('.cats');
   const catList = dash === owner ? OWNER_CATS : dash === teacher ? TEACHER_CATS : dash === portal ? PORTAL_CATS : null;
@@ -311,12 +311,14 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   };
   function show(key, fromHash) {
     const item = SETUP_ITEMS.find((x) => x[0] === key); if (!item) return;
-    if (!dash.querySelector(':scope > #school-setup.mod-open')) openModule(section);
-    if (!fromHash && hashKey() !== key) history.replaceState(null, '', '#m=' + encodeURIComponent(key));
+    // Batch 50: the address names the part (#m=fees, #m=academic-setup...) before the page opens, so a refresh comes back to the same part.
+    if (!fromHash && hashKey() !== key) history.pushState(null, '', '#m=' + encodeURIComponent(key)); else if (fromHash && hashKey() !== key) history.replaceState(null, '', '#m=' + encodeURIComponent(key));
+    if (!dash.querySelector(':scope > #school-setup.mod-open')) openModule(section, true);
     select(key);
   }
   const known = (k) => moved.has(k) || (SETUP_ITEMS.find((x) => x[0] === k)?.[2] === 'borrow' && !!borrowEl(k));
-  section.addEventListener('mod-open', (e) => { if (e.target !== section) return; const first = visible().find((x) => !x[2]); const k = known(hashKey()) ? hashKey() : current && known(current) && (!moved.get(current) || !moved.get(current).hidden) ? current : first && first[0]; if (k) select(k); else draw(); });
+  section.addEventListener('mod-open', (e) => { if (e.target !== section) return; const first = visible().find((x) => !x[2]); const k = known(hashKey()) ? hashKey() : current && known(current) && (!moved.get(current) || !moved.get(current).hidden) ? current : first && first[0];
+    if (k) { if (hashKey() !== k) history.replaceState(null, '', '#m=' + encodeURIComponent(k)); select(k); } else draw(); }); // Batch 50: the address always names the open part
   new MutationObserver(() => { if (!section.classList.contains('mod-open')) giveBack(); }).observe(section, { attributes: true, attributeFilter: ['class'] }); // leaving Set up your school puts a borrowed screen back
   cta.addEventListener('click', () => openModule(section));
   document.addEventListener('aziz-open-setup', (e) => show(e.detail || 'checklist'));
