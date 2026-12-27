@@ -43,6 +43,7 @@ const SETUP_ITEMS = [
   ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security', 'link'], ['plan-section', 'Plan and billing', 'link'],
 ];
 const SETUP_KEYS = new Set(SETUP_ITEMS.filter((x) => !x[2]).map((x) => x[0]));
+const SETUP_ALL = new Set(SETUP_ITEMS.map((x) => x[0])); /* Batch 47: every key the Set up your school menu holds */
 const REST_NAME = 'More';
 const FAV_NAME = '★ Favourites';
 const COLLAPSE_KEY = 'aziz-collapsed-groups';
@@ -192,9 +193,11 @@ function prepare(dash, label) {
     const az = (a, b) => lockRank(a) - lockRank(b) || titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
     const openCount = (list) => { const n = list.filter((x) => !x.hasAttribute('data-plan-lock')).length; return n === list.length ? String(n) : n + '/' + list.length; };
     // Batch 45: a part of Set up your school that belongs to no other category gets no tile (it opens from the ⚙️ button); a search still finds it.
-    const onlyInHub = (section) => !!(catList && section.closest('.su-pane') && groupOf(section) === REST_NAME);
-    const shown = modules.filter((section) => !section.hasAttribute('data-notile') && (words ? titleOf(section).toLowerCase().includes(words) : !onlyInHub(section))).sort(az);
-    const counted = words ? shown : modules.filter((section) => !section.hasAttribute('data-notile')); /* Batch 46: All still counts the Set up your school parts (40/115) */
+    // Batch 47: anything that is also in ⚙️ Set up your school (moved there, or a menu item that opens it, like Fees & Finance) gets no tile
+    // in the category area. It still counts (All 40/115 and each category's count), keeps its plan lock, and a search still finds it.
+    const inSetup = (section) => !!(catList && (section.closest('.su-pane') || SETUP_ALL.has(keyOf(section))));
+    const counted = modules.filter((section) => !section.hasAttribute('data-notile') && (!words || titleOf(section).toLowerCase().includes(words))).sort(az);
+    const shown = words ? counted : counted.filter((section) => !inSetup(section));
     if (!catList || modules.length <= 8) {
       const grid = document.createElement('div'); grid.className = 'tiles';
       for (const section of shown) grid.append(makeTile(section));
@@ -208,6 +211,7 @@ function prepare(dash, label) {
         made.get(name).push(section);
       }
       for (const [nm, list] of made) if (nm !== FAV_NAME) list.sort(az);
+      const countIn = new Map(); for (const section of counted) { const nm = groupOf(section); countIn.set(nm, (countIn.get(nm) || 0) + 1); countIn.set(nm + '\u0000list', [...(countIn.get(nm + '\u0000list') || []), section]); }
       // ACC031: Favourites first. A pinned module that is now locked (plan or role changed) is removed from the list automatically.
       const favList = favs(); const lockedFav = favList.filter((k) => modules.some((m) => keyOf(m) === k && m.hasAttribute('data-plan-lock')));
       if (lockedFav.length) setTimeout(() => saveFavs(favs().filter((k) => !lockedFav.includes(k))), 0);
@@ -222,7 +226,7 @@ function prepare(dash, label) {
         const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'cat-tab' + (name === active ? ' on' : '');
         tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(name === active));
         const label = document.createElement('span'); label.textContent = name;
-        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = openCount(name === 'All' ? counted : made.get(name));
+        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = openCount(name === 'All' ? counted : name === FAV_NAME ? made.get(name) : (countIn.get(name + '\u0000list') || made.get(name)));
         tab.append(label, count);
         tab.addEventListener('click', () => { if (words) search.value = ''; const next = readCollapsed(); next[dash.id] = name; saveCollapsed(next); rebuild(); });
         strip.append(tab);
