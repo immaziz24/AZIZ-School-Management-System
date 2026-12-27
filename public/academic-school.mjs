@@ -1,0 +1,138 @@
+// Batch 38: the school's Academic Setup, laid out like the coaching centre's (Settings → Academic Setup).
+// Count tiles on top, then cards; each card opens one part with "← Academic Setup" to go back.
+// The forms and lists are the school's own (sign-in.mjs saves them); this file only arranges them and adds quick picks.
+// Everything is built with createElement: no markup is parsed from text.
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PATHS = {
+  cal: [['rect', { x: 3, y: 5, width: 18, height: 16, rx: 2 }], ['path', { d: 'M3 10h18M8 3v4M16 3v4' }]],
+  cap: [['path', { d: 'M2 9l10-5 10 5-10 5z' }], ['path', { d: 'M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5' }]],
+  split: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['path', { d: 'M12 4v16M3 12h18' }]],
+  book: [['path', { d: 'M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z' }], ['path', { d: 'M4 19V5' }]],
+  grid: [['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1 }], ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1 }], ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1 }], ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1 }]],
+  layers: [['path', { d: 'M12 3l9 5-9 5-9-5z' }], ['path', { d: 'M3 13l9 5 9-5' }]],
+  sliders: [['path', { d: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12' }], ['circle', { cx: 16, cy: 6, r: 2 }], ['circle', { cx: 10, cy: 12, r: 2 }], ['circle', { cx: 18, cy: 18, r: 2 }]],
+  arrow: [['path', { d: 'M9 6l6 6-6 6' }]],
+};
+const icon = (name) => {
+  const span = document.createElement('span'); span.className = 'as-ico'; span.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
+  for (const [tag, attrs] of PATHS[name] || []) { const e = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); svg.append(e); }
+  span.append(svg); return span;
+};
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined && v !== false) n.setAttribute(k, v === true ? '' : String(v)); }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c);
+  return n;
+};
+// The same class list as the coaching centre (academic-ui.mjs), with the school's usual names first.
+export const SCHOOL_CLASSES = ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'];
+export const COMMON_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Mathematics', 'Science', 'Social Science', 'EVS', 'Computer', 'Physics', 'Chemistry', 'Biology', 'History', 'Geography', 'Economics', 'Physical Education', 'Drawing'];
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+// What the lists already hold (sign-in.mjs writes them): "1. Class 8", "Class 8 - Section A", "English (ENG)", "Class 8 - English", "2026-27 (2026-04-01 to 2027-03-31) - active".
+const itemsOf = (ul) => [...ul.children].map((li) => (li.firstChild && li.firstChild.nodeType === 3 ? li.firstChild.textContent : li.textContent).trim()).filter(Boolean);
+export function countsFrom({ years, classes, sections, subjects, mappings }) {
+  const classNames = classes.map((t) => t.replace(/^\d+\.\s*/, ''));
+  const mapped = new Set(mappings.map((t) => t.split(' - ')[0]));
+  const active = years.find((t) => / - active\b/.test(t));
+  return { years: years.length, active: active ? active.split(' (')[0] : '', classes: classNames.length, classNames, sections: sections.length, subjects: subjects.length,
+    subjectNames: subjects.map((t) => t.replace(/\s*\([^)]*\)\s*$/, '')), configured: classNames.filter((c) => mapped.has(c)).length };
+}
+// The next April-to-March year after the latest one listed (or this one), for the "Fill next year" button.
+export const orderOf = (name, count) => { const m = /^Class (\d{1,2})$/.exec(name); return m ? Number(m[1]) : SCHOOL_CLASSES.indexOf(name) >= 0 && SCHOOL_CLASSES.indexOf(name) < 3 ? 1 : Math.min(100, count + 1); };
+export function nextYear(years, today = new Date()) {
+  let start = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  for (const t of years) { const m = /\((\d{4})-\d{2}-\d{2} to (\d{4})-\d{2}-\d{2}\)/.exec(t); if (m) start = Math.max(start, Number(m[2])); }
+  return { label: start + '-' + String(start + 1).slice(2), startDate: start + '-04-01', endDate: (start + 1) + '-03-31' };
+}
+
+export function enhanceAcademic() {
+  const section = document.getElementById('academic-setup'); if (!section || section.dataset.asReady) return; section.dataset.asReady = '1';
+  if (!document.getElementById('as-style')) document.head.append(el('style', { id: 'as-style' }, CSS));
+  const lists = { years: '#year-list', classes: '#class-list', sections: '#section-list', subjects: '#subject-list', mappings: '#mapping-list' };
+  for (const k of Object.keys(lists)) lists[k] = section.querySelector(lists[k]);
+  const forms = { years: '#year-form', classes: '#class-form', sections: '#section-form', subjects: '#subject-form', mappings: '#mapping-form' };
+  for (const k of Object.keys(forms)) forms[k] = section.querySelector(forms[k]);
+  if (Object.values(lists).some((x) => !x) || Object.values(forms).some((x) => !x)) return;
+  const title = section.querySelector('#academic-title'); const status = section.querySelector('#academic-status');
+  const read = () => countsFrom(Object.fromEntries(Object.entries(lists).map(([k, ul]) => [k, itemsOf(ul)])));
+
+  // The parts: each holds its old heading's list and form.
+  const PARTS = [
+    ['years', 'Academic years', 'Add the school year and make it active.', 'cal', 'Academic years'],
+    ['classes', 'Classes offered', 'Choose the classes your school teaches.', 'cap', 'Classes offered'],
+    ['sections', 'Sections', 'Divide a class into sections, for example A and B.', 'split', 'Sections'],
+    ['subjects', 'Subject library', 'One list of subjects for your school.', 'book', 'Subject library'],
+    ['mappings', 'Class-subject mapping', 'Set the subjects taught in each class.', 'grid', 'Class-subject mapping'],
+  ];
+  const panes = {};
+  for (const [k, , hint, , heading] of PARTS) {
+    const old = forms[k].previousElementSibling && forms[k].previousElementSibling.previousElementSibling; // the old <h4>
+    if (old && old.tagName === 'H4') old.remove();
+    panes[k] = el('div', { class: 'as-pane', hidden: true, 'data-part': k }, el('div', { class: 'as-head' }, el('h4', {}, heading), el('p', { class: 'as-hint' }, hint)));
+    panes[k].append(el('div', { class: 'as-card' }, forms[k]), el('div', { class: 'as-card as-listcard' }, el('h5', {}, 'Saved'), lists[k], el('p', { class: 'as-empty' }, 'Nothing saved yet.')));
+  }
+  // Quick picks, like the coaching centre's tiles: tap a class or subject to add it (the school's own form saves it).
+  const classTiles = el('div', { class: 'as-tiles', 'aria-label': 'Classes' });
+  const subjectTiles = el('div', { class: 'as-tiles', 'aria-label': 'Common subjects' });
+  const submit = (form) => { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.querySelector('button[type="submit"]').click(); };
+  const addClass = (name) => { const c = read(); if (c.classNames.some((x) => same(x, name))) return; forms.classes.elements.namedItem('name').value = name; forms.classes.elements.namedItem('order').value = String(orderOf(name, c.classes)); /* Class 6 → 6; Nursery, LKG and UKG come first */ submit(forms.classes); };
+  const addSubject = (name) => { const c = read(); if (c.subjectNames.some((x) => same(x, name))) return; forms.subjects.elements.namedItem('name').value = name; forms.subjects.elements.namedItem('code').value = ''; submit(forms.subjects); };
+  panes.classes.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Tap the classes you teach'), el('p', { class: 'as-hint' }, 'Gold = already added. Tap a class to add it; for any other name, use the form below.'), classTiles), panes.classes.children[1]);
+  panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Common subjects'), el('p', { class: 'as-hint' }, 'Tap to add. For any other subject or a subject code, use the form below.'), subjectTiles), panes.subjects.children[1]);
+  const nextBtn = el('button', { type: 'button', class: 'as-soft', onclick: () => { const n = nextYear(itemsOf(lists.years)); for (const [k, v] of Object.entries(n)) forms.years.elements.namedItem(k).value = v; } }, 'Fill the next year (1 April to 31 March)');
+  panes.years.querySelector('.as-card').prepend(el('p', { class: 'as-hint' }, 'Add the year, then press Activate next to it in the list. Only one year can be active; close it at the end of the year.'), nextBtn);
+
+  const stats = el('div', { class: 'as-stats' }); const cards = el('div', { class: 'as-cards' });
+  const overview = el('div', { class: 'as-overview' }, el('p', { class: 'as-hint as-lead' }, 'Configure once. New students then get the right classes and subjects automatically.'), stats, cards);
+  const crumb = el('div', { class: 'as-crumb', hidden: true }, el('button', { type: 'button', class: 'as-back', onclick: () => show('') }, '← Academic Setup'), el('span', {}));
+  status.after(crumb, overview, ...Object.values(panes));
+  if (title) title.textContent = 'Academic Setup';
+
+  const open = (k) => () => show(k);
+  const hub = (key) => () => document.dispatchEvent(new CustomEvent('aziz-open-setup', { detail: key }));
+  const CARDS = [...PARTS.map(([k, t, d, ic]) => [t, d, ic, open(k)]),
+    ['Curriculum templates', 'Save a subject combination and reuse it.', 'layers', hub('setup-curriculum')],
+    ['Admission preferences', 'How the new-student form behaves.', 'sliders', hub('setup-admission')]];
+  cards.append(...CARDS.map(([t, d, ic, go]) => el('button', { type: 'button', class: 'as-navcard', onclick: go }, icon(ic), el('span', { class: 'as-nct' }, el('b', {}, t), el('small', {}, d)), icon('arrow'))));
+
+  let current = '';
+  function show(k) {
+    current = k; overview.hidden = !!k; crumb.hidden = !k;
+    for (const [pk, p] of Object.entries(panes)) p.hidden = pk !== k;
+    const part = PARTS.find((x) => x[0] === k); crumb.lastChild.textContent = part ? part[1] : '';
+    if (k === 'classes' && !forms.classes.elements.namedItem('order').value) forms.classes.elements.namedItem('order').value = String(read().classes + 1);
+    if (k) section.scrollIntoView({ block: 'start' });
+  }
+  function draw() {
+    const c = read();
+    const stat = (label, value) => el('div', { class: 'as-stat' }, el('small', {}, label), el('b', {}, String(value)));
+    stats.replaceChildren(stat('Active year', c.active || 'None'), stat('Classes', c.classes), stat('Sections', c.sections), stat('Subject library', c.subjects), stat('Configured classes', c.configured + '/' + c.classes));
+    classTiles.replaceChildren(...[...SCHOOL_CLASSES, ...c.classNames.filter((n) => !SCHOOL_CLASSES.some((s) => same(s, n)))].map((n) => { const on = c.classNames.some((x) => same(x, n));
+      return el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addClass(n) }, (on ? '✓ ' : '+ ') + n); }));
+    subjectTiles.replaceChildren(...[...COMMON_SUBJECTS, ...c.subjectNames.filter((n) => !COMMON_SUBJECTS.some((s) => same(s, n)))].map((n) => { const on = c.subjectNames.some((x) => same(x, n));
+      return el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addSubject(n) }, (on ? '✓ ' : '+ ') + n); }));
+    for (const [k, ul] of Object.entries(lists)) { const e = panes[k].querySelector('.as-empty'); if (e) e.hidden = ul.children.length > 0; }
+  }
+  const mo = new MutationObserver(draw); for (const ul of Object.values(lists)) mo.observe(ul, { childList: true, subtree: true, characterData: true }); // the lists only: draw changes the tiles
+  // Opening the module again shows the overview.
+  section.addEventListener('mod-open', () => show(''));
+  draw(); show('');
+  return { show, draw, get current() { return current; } };
+}
+
+const CSS = '#academic-setup .as-lead{margin:-4px 0 16px}#academic-setup .as-hint{color:var(--mut,#9fa8bd);font-size:.92rem;margin:.2rem 0 .7rem}'
+  + '#academic-setup .as-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:0 0 18px}#academic-setup .as-stat{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:14px 18px;background:rgba(12,19,38,.6)}'
+  + '#academic-setup .as-stat small{display:block;color:var(--mut,#9fa8bd);font-size:.85rem;margin-bottom:6px}#academic-setup .as-stat b{display:block;font-size:1.45rem;color:var(--gold2,#ecd592);font-variant-numeric:tabular-nums}'
+  + '#academic-setup .as-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}'
+  + '#academic-setup .as-navcard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:18px;border:1px solid rgba(201,162,74,.25);border-radius:16px;background:rgba(12,19,38,.6);color:var(--ink,#f4efe3);cursor:pointer;font:inherit}'
+  + '#academic-setup .as-navcard:hover,#academic-setup .as-navcard:focus-visible{border-color:var(--gold,#c9a24a)}#academic-setup .as-navcard>.as-ico:first-child{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:rgba(201,162,74,.14);color:var(--gold,#c9a24a)}'
+  + '#academic-setup .as-navcard>.as-ico:last-child{margin-left:auto;color:var(--mut,#9fa8bd)}#academic-setup .as-nct b{display:block;font-size:1.05rem;margin-bottom:3px}#academic-setup .as-nct small{display:block;color:var(--mut,#9fa8bd);font-size:.88rem}'
+  + '#academic-setup .as-crumb{display:flex;align-items:center;gap:12px;margin:0 0 12px}#academic-setup .as-crumb span{color:var(--mut,#9fa8bd)}#academic-setup .as-back{width:auto}'
+  + '#academic-setup .as-head h4{margin:0 0 2px;font-size:1.3rem}#academic-setup .as-card{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:16px 18px;margin:12px 0;background:rgba(12,19,38,.55)}#academic-setup .as-card h5{margin:0 0 6px;font-size:1rem}'
+  + '#academic-setup .as-listcard ul{margin:0;padding-left:1.1rem}#academic-setup .as-listcard li{margin:.35rem 0}#academic-setup .as-empty{color:var(--mut,#9fa8bd);margin:0}'
+  + '#academic-setup .as-tiles{display:flex;flex-wrap:wrap;gap:8px}#academic-setup .as-tile{width:auto;min-height:40px;padding:8px 14px;border-radius:12px;border:1px solid rgba(201,162,74,.3);background:rgba(8,13,28,.6);color:var(--ink,#f4efe3);cursor:pointer;font:inherit}'
+  + '#academic-setup .as-tile:hover:not([disabled]){border-color:var(--gold,#c9a24a)}#academic-setup .as-tile.on{background:rgba(201,162,74,.18);border-color:var(--gold,#c9a24a);color:var(--gold2,#ecd592);cursor:default;opacity:1}'
+  + '#academic-setup .as-soft{width:auto;margin:0 0 10px}';
