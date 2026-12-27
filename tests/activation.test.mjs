@@ -48,11 +48,11 @@ test('wiring: functions, locks, owner banner and profile, plan picker, admin car
   assert.match(idx, /afterStart: async \(schoolId\) => \{ await applyPendingUpgrade06\(schoolId\); await markActivated\(schoolId\); \}/);
   assert.match(rd('firestore.rules'), /get\(billing\)\.data\.status != 'pending'/);
   const pf = rd('public/platform.mjs');
-  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-7/); assert.match(pf, /Paying activates your school today/);
-  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-137-b36/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-172-b36/);
+  assert.match(pf, /\['trial', 'pending'\]\.includes\(billing\.status\)/); assert.match(pf, /activation\.mjs\?v=act3-8/); assert.match(pf, /Paying activates your school today/);
+  assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-138-b37/); assert.match(rd('public/admin.html'), /admin\.mjs\?v=batch-173-b37/);
   const am = rd('public/activation.mjs'); assert.doesNotMatch(am, /innerHTML/); assert.match(am, /cannot add|To add teachers, students, the principal or staff/);
   const ad = rd('public/activation-admin.mjs'); assert.doesNotMatch(ad, /innerHTML|prompt\(|confirm\(|Reason/); assert.match(ad, /Mark as paid and activate/); assert.match(ad, /Give free trial/); assert.match(ad, /plan-board\.mjs\?v=pb1-4/); assert.match(ad, /Free \/ complimentary/); assert.match(ad, /Price for this school/);
-  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-6/);
+  assert.match(rd('public/admin.mjs'), /activation-admin\.mjs\?v=act3-7/);
   const ht = rd('.htaccess'); assert.match(ht, /activation\\\.mjs/); assert.match(ht, /activation-admin\\\.mjs/);
 });
 
