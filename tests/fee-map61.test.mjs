@@ -12,3 +12,10 @@ test('Batch 62: each fee is a tidy card with tick chips, Copy fees from, a live 
   assert.match(s, /class: 'fsx-fee'/); assert.match(s, /class: 'fsx-flag'/); assert.match(s, /'Copy fees from…'/); assert.match(s, /'Save changes'/);
   assert.match(s, /const refresh = \(\) =>/); assert.match(s, /'\+ Add a fee'/); assert.match(s, /Add at least one fee first/);
 });
+test('Batch 64: per year, per quarter and per month boxes fill each other; Tuition Fee monthly is the starting row', () => {
+  const s = rd('public/fin-centre.mjs');
+  assert.match(s, /'Per year \(Rs\)'/); assert.match(s, /'Per quarter \(Rs\)'/); assert.match(s, /'Per month \(Rs\)'/);
+  assert.match(s, /yr\.value = y \? String\(Math\.round\(y\)\)/); assert.match(s, /qt\.value = y \? String\(Math\.round\(y \/ 4\)\)/); assert.match(s, /mo\.value = y \? String\(Math\.round\(y \/ 12\)\)/);
+  assert.match(s, /name: 'Tuition Fee', category: 'tuition', frequency: 'monthly', amountPaise: 0, dueDay: 10, starter: true/);
+  assert.match(s, /Type the amount for /); assert.match(s, /_boxes: _b, starter: _s/);
+});
