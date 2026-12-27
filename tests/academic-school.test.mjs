@@ -13,14 +13,14 @@ test('counts, next year and class order', () => {
   assert.equal(orderOf('Class 6', 3), 6); assert.equal(orderOf('LKG', 3), 1); assert.equal(orderOf('Class 9 Science', 3), 4); assert.equal(SCHOOL_CLASSES.length, 15);
 });
 test('wired into the school only; the coaching screen is untouched; served by the web server', () => {
-  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-3'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
+  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-4'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
   assert.doesNotMatch(rd('public/academic-ui.mjs'), /academic-school/); assert.match(rd('.htaccess'), /\|academic-school\\\.mjs\|/);
   const a = rd('public/academic-school.mjs'); assert.doesNotMatch(a, /innerHTML|insertAdjacentHTML/); 
 });
 
 test('Batch 40: tick boxes that untick, mapping Remove buttons, templates and admission inside Academic Setup', () => {
-  const a = rd('public/academic-school.mjs'); assert.match(a, /role: 'checkbox'/); assert.match(a, /untick\('class'/); assert.match(a, /untick\('subject'/); assert.match(a, /untick\('mapping'/);
+  const a = rd('public/academic-school.mjs'); assert.match(a, /role: 'checkbox'/); assert.doesNotMatch(a, /untick\('class'|untick\('subject'|requestSubmit\(\)/, 'no saving on a single tap'); assert.match(a, /untick\('mapping'/); assert.match(a, /saveBar\('class', 'classes'\)/); assert.match(a, /saveBar\('subject', 'subjects'\)/); assert.match(a, /Leave without saving\?/);
   assert.match(a, /\['templates', 'setup-curriculum'/); assert.match(a, /\['prefs', 'setup-admission'/); assert.doesNotMatch(a, /aziz-open-setup/);
   const items = /const SETUP_ITEMS = \[([\s\S]*?)\n\];/.exec(rd('public/ui.mjs'))[1]; assert.doesNotMatch(items, /'setup-curriculum'|'setup-admission'/, 'not in the Set up your school menu any more');
-  assert.match(rd('public/sign-in.mjs'), /restoreCall\('schoolSetup', \{ action: 'academicRemove', kind, id \}\)/);
+  assert.match(rd('public/sign-in.mjs'), /restoreCall\('schoolSetup', \{ action: 'academicRemove', kind, id \}\)/); assert.match(rd('public/sign-in.mjs'), /restoreCall\('schoolSetup', \{ action: 'academicApply', kind, add, remove \}\)/);
 });

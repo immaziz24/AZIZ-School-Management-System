@@ -190,8 +190,30 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
     }
     throw fail('invalid-argument', 'Choose a class, subject or class subject.');
   }
+  // Batch 41: the Save button of Classes offered / Subject library (like the coaching centre: tick boxes, then one Save).
+  // Adds the newly ticked ones and removes the unticked ones that nothing uses; reports the ones that could not be removed.
+  const idOf = (text, max) => String(text || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '');
+  async function academicApply(request) {
+    const schoolId = await requireOwner(request); const d = request.data || {}; const kind = d.kind === 'subject' ? 'subject' : d.kind === 'class' ? 'class' : '';
+    if (!kind) throw fail('invalid-argument', 'Choose classes or subjects.');
+    const add = (Array.isArray(d.add) ? d.add : []).slice(0, 60); const drop = [...new Set((Array.isArray(d.remove) ? d.remove : []).map(String))].slice(0, 60);
+    const coll = kind === 'class' ? 'classes' : 'subjects'; const max = kind === 'class' ? 20 : 30; const batch = db.batch(); const added = [];
+    for (const x of add) {
+      const name = clean(x && x.name, kind === 'class' ? 40 : 80); const id = idOf(name, max); if (!name || !id) continue;
+      if (kind === 'class') { const order = Number(x.order); if (!Number.isInteger(order) || order < 1 || order > 100) throw fail('invalid-argument', 'The order of ' + name + ' must be a whole number from 1 to 100.'); batch.set(S(schoolId, 'classes/' + id), { name, order }); }
+      else batch.set(S(schoolId, 'subjects/' + id), { name, code: clean(x.code, 12) });
+      added.push(name);
+    }
+    if (added.length) { await batch.commit(); await audit(schoolId, request.auth.uid, coll, added.length + ' ' + coll + ' added: ' + added.join(', ').slice(0, 150)); }
+    const removed = []; const kept = [];
+    for (const id of drop) {
+      try { const r = await academicRemove({ ...request, data: { schoolId, kind, id } }); if (r.removed) removed.push(r.name || id); }
+      catch (e) { kept.push(String(e.message || id).replace(' Nothing was changed.', '')); }
+    }
+    return { ok: true, added: added.length, removed: removed.length, kept };
+  }
 
-  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave, academicRemove };
+  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave, academicRemove, academicApply };
   async function handle(request) {
     const fn = ACTIONS[String((request.data || {}).action || '')]; if (!fn) throw fail('invalid-argument', 'Unknown action.');
     return fn(request);

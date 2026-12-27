@@ -196,3 +196,16 @@ test('Batch 40: untick a class, subject or class subject only when nothing real 
   await assert.rejects(setup(db, false).handle(req('p1', 'academicRemove', { kind: 'subject', id: 'english' })), /Only the school owner/);
   await assert.rejects(api.handle(req('u1', 'academicRemove', { kind: 'class', id: '../x' })), /Unknown class/);
 });
+
+test('Batch 41: Save classes / Save subjects adds the ticked ones and removes the unticked ones nothing uses', async () => {
+  const db = fakeDb({ ...base(), 'schools/S1/enrollments/y_s1': { classId: 'class-1', studentId: 's1' } });
+  const api = setup(db);
+  const r = await api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'Class 6', order: 6 }, { name: '  LKG ', order: 1 }], remove: ['class-1', 'class-2'] }));
+  assert.equal(r.added, 2); assert.equal(r.removed, 1); assert.equal(r.kept.length, 1); assert.match(r.kept[0], /Class 1 cannot be removed because students are placed in it\.$/);
+  assert.deepEqual(db.docs.get('schools/S1/classes/class-6'), { name: 'Class 6', order: 6 }); assert.deepEqual(db.docs.get('schools/S1/classes/lkg'), { name: 'LKG', order: 1 });
+  assert.ok(db.docs.has('schools/S1/classes/class-1') && !db.docs.has('schools/S1/classes/class-2'));
+  await assert.rejects(api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'Class 7', order: 0 }] })), /whole number from 1 to 100/);
+  const s2 = await api.handle(req('u1', 'academicApply', { kind: 'subject', add: [{ name: 'Sanskrit', code: '' }], remove: ['maths', 'english'] }));
+  assert.deepEqual([s2.added, s2.removed, s2.kept.length], [1, 1, 1]); assert.ok(db.docs.has('schools/S1/subjects/sanskrit') && db.docs.has('schools/S1/subjects/maths') && !db.docs.has('schools/S1/subjects/english'));
+  await assert.rejects(setup(db, false).handle(req('p1', 'academicApply', { kind: 'class', add: [] })), /Only the school owner/);
+});
