@@ -6,6 +6,15 @@
 // tuition (no parent login): the owner shares a private payment link. A payment counts only after the server checks Razorpay's
 // signature and asks Razorpay that the payment is captured for that exact order and amount. Every payment counts once.
 const crypto = require('crypto');
+const { tierOf, opens } = require('./school-people'); // Batch 63: online fee payment for schools is a Growth and Elite feature
+const PLAN_LOCK_TEXT = 'Online fee payment is on the Growth and Elite plans. Upgrade the plan to switch it on.';
+// Batch 63: the parent picks how many months to pay (1, 2, 3 ...). The amount is the balance of every open bill due up to that month,
+// oldest first, which is exactly how a payment is shared out over the bills. Months come from the server, never from the browser.
+function throughMonthAmount(months, throughMonth) {
+  const i = (months || []).findIndex((m) => m.month === String(throughMonth || ''));
+  if (i < 0) return { error: 'Choose the months to pay for.' };
+  return { amount: months[i].cumulativeInr, count: i + 1, label: months[i].label };
+}
 
 const KEY_ID = /^rzp_(test|live)_[A-Za-z0-9]{8,32}$/;
 const ORDER_ID = /^order_[A-Za-z0-9]{6,40}$/;
@@ -95,6 +104,11 @@ function makeFeeGateway(deps) {
   }
   const view = (v) => (v ? { connected: true, keyId: v.keyId, mode: String(v.keyId).startsWith('rzp_live_') ? 'live' : 'test', enabled: v.enabled === true, allowPartial: v.allowPartial === true,
     connectedOn: v.connectedOn || '', by: v.byEmail || '' } : { connected: false });
+  // Plan check for schools (trial, pending and older plans without a base plan count as open, the same as the other locks).
+  async function schoolPlanOk(schoolId) {
+    const [b, p] = await Promise.all([db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/price').get()]);
+    return opens(tierOf(b.exists ? b.data() : null, p.exists ? p.data() : null), 'elite');
+  }
   async function ownerKey(request) {
     const d = request.data || {};
     if (typeof d.schoolId === 'string' && d.schoolId) { const id = await requireSchoolOwner(request); return { key: tenantKey('school', id), kind: 'school', id }; }
@@ -202,9 +216,10 @@ function makeFeeGateway(deps) {
   return {
     familyOf, forSchool, applyFromSync, orders,
     // ---- Owner settings ----
-    async get(request) { const t = await ownerKey(request); const g = await gw(t.key).get(); return view(g.exists ? g.data() : null); },
+    async get(request) { const t = await ownerKey(request); const g = await gw(t.key).get(); const planOk = t.kind === 'school' ? await schoolPlanOk(t.id) : true; return { ...view(g.exists ? g.data() : null), planOk, ...(planOk ? {} : { planText: PLAN_LOCK_TEXT }) }; },
     async save(request) {
       const t = await ownerKey(request); const d = request.data || {};
+      if (t.kind === 'school' && d.enabled !== false && !(await schoolPlanOk(t.id))) throw fail('permission-denied', PLAN_LOCK_TEXT);
       const ref = gw(t.key); const old = await ref.get();
       const keyId = String(d.keyId || (old.exists ? old.data().keyId : '')).trim();
       if (!KEY_ID.test(keyId)) throw fail('invalid-argument', 'The Key ID starts with rzp_test_ or rzp_live_. Copy it from Razorpay > Account & Settings > API keys.');
@@ -242,18 +257,27 @@ function makeFeeGateway(deps) {
     // ---- School parent portal ----
     async schoolInfo(request) {
       const f = await familyOf(request); const g = await gw(tenantKey('school', f.schoolId)).get();
+      if (!(await schoolPlanOk(f.schoolId))) return { online: false, planLocked: true, years: [] };
       const on = g.exists && g.data().enabled === true;
-      return { online: on, allowPartial: on && g.data().allowPartial === true, years: on ? await schoolOwed(f.schoolId, f.studentId) : [] };
+      const years = on ? await schoolOwed(f.schoolId, f.studentId) : [];
+      if (on && deps.monthsOwed) for (const y of years) { if (y.balance > 0) { const m = await deps.monthsOwed(f.schoolId, f.studentId, y.yearId); if (m && m.length) y.months = m; } }
+      return { online: on, allowPartial: on && g.data().allowPartial === true, years };
     },
     async schoolBegin(request) {
-      const f = await familyOf(request); const cred = await credOf(tenantKey('school', f.schoolId)); const d = request.data || {};
+      const f = await familyOf(request); if (!(await schoolPlanOk(f.schoolId))) throw fail('permission-denied', PLAN_LOCK_TEXT);
+      const cred = await credOf(tenantKey('school', f.schoolId)); const d = request.data || {};
       const row = (await schoolOwed(f.schoolId, f.studentId)).find((y) => y.yearId === String(d.yearId || ''));
       if (!row) throw fail('invalid-argument', 'Choose the year to pay for.');
-      const a = amountToPay(row.balance, d.amount, cred.allowPartial); if (a.error) throw fail('failed-precondition', a.error);
+      let a; let what = '';
+      if (d.throughMonth && deps.monthsOwed) { // Batch 63: pay 1, 2, 3 ... months
+        const m = throughMonthAmount(await deps.monthsOwed(f.schoolId, f.studentId, row.yearId), d.throughMonth); if (m.error) throw fail('invalid-argument', m.error);
+        a = { amount: Math.min(row.balance, m.amount) }; what = ' (' + m.count + ' month' + (m.count === 1 ? '' : 's') + ', up to ' + m.label + ')';
+      } else a = amountToPay(row.balance, d.amount, cred.allowPartial);
+      if (a.error) throw fail('failed-precondition', a.error);
       const amountPaise = Math.round(a.amount) * 100; if (amountPaise > MAX_PAISE) throw fail('failed-precondition', 'This amount is too large to pay online.');
       const orderId = await makeOrder(cred, { kind: 'school', tenant: tenantKey('school', f.schoolId), schoolId: f.schoolId, studentId: f.studentId, yearId: row.yearId, amountPaise, by: request.auth.uid });
       const [s, stu] = await Promise.all([db.doc('schools/' + f.schoolId).get(), db.doc('schools/' + f.schoolId + '/students/' + f.studentId).get()]);
-      return { keyId: cred.keyId, orderId, amountInr: amountPaise / 100, name: String((s.exists && s.data().name) || 'School'), description: 'School fees ' + row.yearId, email: String(request.auth.token && request.auth.token.email || ''),
+      return { keyId: cred.keyId, orderId, amountInr: amountPaise / 100, name: String((s.exists && s.data().name) || 'School'), description: ('School fees ' + row.yearId + what).slice(0, 250), email: String(request.auth.token && request.auth.token.email || ''),
         contact: phoneOf(stu.exists ? stu.data().guardianPhone : '') };
     },
     async schoolConfirm(request) {
@@ -320,4 +344,4 @@ function makeFeeGateway(deps) {
   };
 }
 
-module.exports = { phoneOf, gatewayFields, encrypt, decrypt, signatureOk, schoolBalances, amountToPay, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };
+module.exports = { phoneOf, gatewayFields, encrypt, decrypt, signatureOk, schoolBalances, amountToPay, throughMonthAmount, PLAN_LOCK_TEXT, tenantKey, receiptFor, paymentMatches, makeFeeGateway, KEY_ID, LINK_DAYS };

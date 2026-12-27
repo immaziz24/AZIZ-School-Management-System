@@ -95,6 +95,12 @@ function billsFor({ yearId, year, classId, sectionId, studentId, heads, isNew, v
 }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (c) => MON[Number(c.slice(5, 7)) - 1] + ' ' + c.slice(0, 4);
+function monthsOfBills(bills, today) {
+  const by = new Map();
+  for (const b of bills || []) { if (b.status === 'cancelled' || !(Number(b.balancePaise) > 0) || !DATE.test(String(b.dueOn || ''))) continue; const m = b.dueOn.slice(0, 7); by.set(m, (by.get(m) || 0) + Number(b.balancePaise)); }
+  let run = 0; const cur = String(today || '').slice(0, 7);
+  return [...by.keys()].sort().map((m) => { run += by.get(m); return { month: m, label: monthLabel(m), dueInr: by.get(m) / 100, cumulativeInr: run / 100, overdue: !!cur && m < cur }; });
+}
 function transportBillFor({ yearId, year, classId, sectionId, studentId, monthlyRupees, months }) {
   const gross = paiseOf(monthlyRupees) * (Number(months) || 0);
   if (!(gross > 0)) return null;
@@ -1023,6 +1029,13 @@ function makeSchoolFinance(deps) {
     return { enabled: true, ...p, prefs: { email: !opt.exists || opt.data().email !== false, push: !opt.exists || opt.data().push !== false } };
   }
   // For online payment: what the family owes per year when the ledger is on (rupees, like the old way), or null to use the old way.
+  // Batch 63: what a parent can pay month by month: every open bill of the year grouped by the month it is due, oldest first,
+  // with the running total (pay 1 month, 2 months, 3 months ...). A payment always clears the oldest bills first, so the totals match.
+  async function monthsForGateway(schoolId, studentId, yearId) {
+    if (!(await enabledOf(schoolId))) return null;
+    const q = await C(schoolId, 'finBills').where('studentId', '==', studentId).get();
+    return monthsOfBills(q.docs.map((x) => x.data()).filter((b) => b.yearId === yearId), todayIST());
+  }
   async function owedForGateway(schoolId, studentId) {
     if (!(await enabledOf(schoolId))) return null;
     const q = await C(schoolId, 'finStudents').where('studentId', '==', studentId).get();
@@ -1708,7 +1721,7 @@ function makeSchoolFinance(deps) {
     const d = request.data || {}; const a = ACTIONS[String(d.action || '')]; if (!a) throw fail('invalid-argument', 'Unknown action.');
     const ctx = await member(request, a[1]); return a[0](ctx, d);
   }
-  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, profileOf, planFrom, issueReceipt, syncAll, syncSchool, receiptData, verifyReceipt, remindersRun, remindersAll, noticeForPayment, noticeForFailed, sendFamily };
+  return { handle, recompute, issueStudent, onSourceChange, onConcession, onRider, lateSweep, mine, owedForGateway, monthsForGateway, profileOf, planFrom, issueReceipt, syncAll, syncSchool, receiptData, verifyReceipt, remindersRun, remindersAll, noticeForPayment, noticeForFailed, sendFamily };
 }
 const METHOD = { cash: 'Cash', upi: 'UPI', bank: 'Bank', cheque: 'Cheque', online: 'Online (Razorpay)', card: 'Card' };
 // A stored head back into the shape the owner sends (rupees), for copying a year.
@@ -1720,4 +1733,4 @@ function headToInput(h) {
   return x;
 }
 
-module.exports = { monthViewOf, INCOME_CATEGORIES, profitOf, PERMISSIONS, agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
+module.exports = { monthsOfBills, monthViewOf, INCOME_CATEGORIES, profitOf, PERMISSIONS, agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };

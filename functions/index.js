@@ -11348,6 +11348,7 @@ const feeGw = require('./fee-gateway').makeFeeGateway({
   db, Timestamp, HttpsError, logger, masterKey: () => FEE_GATEWAY_KEY.value(), fetchFn: (...a) => fetch(...a), today: todayIST, newId: newEventId,
   requireSchoolOwner: (request) => requireOwner(request), requireInstOwner: (request, data) => requireInstitution(request, data), postInstitutionPayment: postOnlineInstitutionPayment,
   ledgerOwed: (schoolId, studentId) => schoolFin.owedForGateway(schoolId, studentId),
+  monthsOwed: (schoolId, studentId, yearId) => schoolFin.monthsForGateway(schoolId, studentId, yearId), // Batch 63: pay 1, 2, 3 ... months
 });
 const gwOpts = { memory: '256MiB', timeoutSeconds: 60, secrets: [FEE_GATEWAY_KEY] };
 // School owner settings, and the same for coaching / tuition owners (their names start with "institution" so the fast gateway can reach them).
