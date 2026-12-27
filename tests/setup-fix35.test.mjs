@@ -8,6 +8,6 @@ test('moved modules are shown, checklist steps open their screen, Fees for each 
   assert.match(s, /querySelectorAll\('#owner-dashboard > \.mod, #owner-dashboard #school-setup \.su-pane > \.mod'\)/);
   assert.match(s, /\['Classes are created', examData\.classes\.length > 0, 'academic-setup'\]/); assert.match(s, /\['Fees are set for this year', [^\n]+'fees'\]/);
   assert.match(s, /go\.textContent = 'Do it now →'/); assert.match(s, /function openScreen\(key\)/); assert.match(s, /Add classes now →/);
-  assert.match(u, /\['fees', 'Fees for each class', 'borrow'\]/); assert.match(u, /kind === 'borrow'/); /* Batch 48: opens inside Set up your school */
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-195-b43/);
+  assert.match(u, /\['fees', 'Fees & Finance', 'borrow'\]/); assert.match(u, /kind === 'borrow'/); /* Batch 48: opens inside Set up your school */
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-196-b49/);
 });

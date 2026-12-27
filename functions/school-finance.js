@@ -471,7 +471,38 @@ const SALARY_LIKE = /salar|payroll|wage|stipend/i;
 const netPay = (p) => ((Number(p.basic) || 0) + (Number(p.allowances) || 0) - (Number(p.deductions) || 0)) * 100;
 // N001 to N008 for a date range. Cash in = fees received - refunds - Razorpay charges. Out = salaries (by pay month) + approved expenses (by date).
 // Expenses that look like salaries are left out for a month that has payroll records, so salaries are never counted twice; they are listed as excluded.
-function profitOf({ payments, refunds = [], expenses = [], payroll = [], roleOf = () => '', bills = [], budgets = [], from, to }) {
+// Batch 49: Fees & Finance in the coaching layout, for one billing month (a calendar month of the academic year).
+// bills: finBills of the year (with their computed fields); students: finStudents rows; payments: receipts; structures: finStructures of the year.
+const INCOME_CATEGORIES = ['Exam form fee', 'Study material', 'Uniform and books', 'Workshop or event', 'Donation', 'Hall or ground rent', 'Late fee', 'Other'];
+function monthViewOf({ bills = [], students = [], payments = [], structures = [], month, today, classNames = {}, sectionNames = {}, classOrder = [] }) {
+  const live = bills.filter((b) => b.status !== 'cancelled'); const inM = (b) => String(b.dueOn || '').slice(0, 7) === month; const before = (b) => String(b.dueOn || '').slice(0, 7) < month;
+  const mb = live.filter(inM);
+  const g = collectedOf(payments).filter((p) => String(p.date || '').slice(0, 7) === month).map((p) => ({ ...p, paise: paiseOf(p.amount) }));
+  const methods = {}; for (const p of g) methods[p.method] = (methods[p.method] || 0) + p.paise;
+  const overdueStu = new Set(live.filter((b) => (b.overduePaise || 0) > 0).map((b) => b.studentId));
+  const ageOf = (b) => { if (!((b.balancePaise || 0) > 0)) return ''; if (!(b.dueOn < today)) return 'notDue'; const days = dayNum(today) - dayNum(b.dueOn); return days <= 30 ? 'd30' : days <= 60 ? 'd60' : days <= 90 ? 'd90' : 'd90plus'; };
+  const aging = { notDue: 0, d30: 0, d60: 0, d90: 0, d90plus: 0 }; for (const b of live) { const k = ageOf(b); if (k) aging[k] += b.balancePaise; }
+  const monthlyFee = {}; for (const st of structures) { const fee = sum((st.heads || []).filter((h) => h.frequency === 'monthly' && !h.optional), (h) => h.amountPaise || 0); monthlyFee[st.classId] = fee; }
+  const make = (id, name) => ({ id, name, students: 0, expectedPaise: 0, billedPaise: 0, collectedPaise: 0, pendingPaise: 0, earlierPaise: 0, paid: 0, partial: 0, unpaid: 0, overdue: 0, sections: {} });
+  const classes = {}; const stuClass = new Map(students.map((x) => [x.studentId, x]));
+  for (const x of students) { const c = classes[x.classId] || (classes[x.classId] = make(x.classId, classNames[x.classId] || x.classId)); const sid = x.sectionId || '-';
+    const sec = c.sections[sid] || (c.sections[sid] = make(sid, sid === '-' ? 'No section' : sectionNames[sid] || sid)); c.students += 1; sec.students += 1; if (overdueStu.has(x.studentId)) { c.overdue += 1; sec.overdue += 1; } }
+  const perStu = new Map();
+  for (const b of live) { const x = stuClass.get(b.studentId); const cid = (x && x.classId) || b.classId; const c = classes[cid] || (classes[cid] = make(cid, classNames[cid] || cid));
+    const sid = (x && x.sectionId) || b.sectionId || '-'; const sec = c.sections[sid] || (c.sections[sid] = make(sid, sid === '-' ? 'No section' : sectionNames[sid] || sid));
+    if (inM(b)) { for (const t of [c, sec]) { t.expectedPaise += b.grossPaise || 0; t.billedPaise += b.netPaise || 0; t.collectedPaise += b.paidPaise || 0; t.pendingPaise += b.balancePaise || 0; }
+      const q = perStu.get(b.studentId) || { net: 0, paid: 0, bal: 0, cid, sid }; q.net += b.netPaise || 0; q.paid += b.paidPaise || 0; q.bal += b.balancePaise || 0; perStu.set(b.studentId, q); }
+    else if (before(b)) for (const t of [c, sec]) t.earlierPaise += b.balancePaise || 0; }
+  for (const [, q] of perStu) { const k = q.bal <= 0 ? 'paid' : q.paid > 0 ? 'partial' : 'unpaid'; const c = classes[q.cid]; if (!c) continue; c[k] += 1; const sec = c.sections[q.sid]; if (sec) sec[k] += 1; }
+  const rank = new Map(classOrder.map((c, i) => [c.id, c.order || i + 1])); const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+  const list = Object.values(classes).filter((c) => c.students || c.billedPaise || c.earlierPaise).map((c) => ({ ...c, defaultMonthlyPaise: monthlyFee[c.id] || 0, efficiency: pct(c.collectedPaise, c.billedPaise),
+    sections: Object.values(c.sections).filter((x) => x.students || x.billedPaise).map((x) => ({ ...x, sections: undefined, efficiency: pct(x.collectedPaise, x.billedPaise) })).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true })) }))
+    .sort((a, b) => (rank.get(a.id) || 999) - (rank.get(b.id) || 999) || String(a.name).localeCompare(String(b.name), 'en', { numeric: true }));
+  const T = (k) => sum(list, (c) => c[k]);
+  return { month, kpi: { expectedPaise: T('expectedPaise'), billedPaise: T('billedPaise'), collectedPaise: T('collectedPaise'), pendingPaise: T('pendingPaise'), earlierPaise: sum(live.filter(before), (b) => b.balancePaise || 0),
+    overdueStudents: overdueStu.size, advancePaise: sum(students, (x) => x.advancePaise || 0), cashPaise: sum(g, (p) => p.paise), receipts: g.length, efficiency: pct(T('collectedPaise'), T('billedPaise')) }, aging, methods, classes: list };
+}
+function profitOf({ payments, refunds = [], expenses = [], payroll = [], roleOf = () => '', bills = [], budgets = [], from, to, income = [] }) {
   const months = monthsBetween(from, to); const inM = (d, m) => String(d || '').slice(0, 7) === m && d >= from && d <= to;
   const pays = collectedOf(payments); const payrollMonths = new Set(payroll.map((p) => p.month));
   const rows = months.map((m) => {
@@ -482,8 +513,9 @@ function profitOf({ payments, refunds = [], expenses = [], payroll = [], roleOf 
     const salaryLike = payrollMonths.has(m) ? approved.filter((e) => SALARY_LIKE.test(String(e.category || ''))) : [];
     const counted = approved.filter((e) => !salaryLike.includes(e)); const exp = sum(counted, (e) => paiseOf(e.amount));
     const recognised = sum(bills.filter((b) => b.status !== 'cancelled' && String(b.dueOn).slice(0, 7) === m), (b) => b.netPaise || 0);
-    const cashIn = cash - ref - fees; const out = teach + other + exp;
-    return { month: m, feesReceivedPaise: cash, refundsPaise: ref, gatewayChargesPaise: fees, cashInPaise: cashIn, recognisedPaise: recognised, teachingSalaryPaise: teach, otherSalaryPaise: other,
+    const otherIn = sum(income.filter((x) => x.status !== 'reversed' && inM(x.date, m)), (x) => x.amountPaise || 0); // Batch 49: Other Income
+    const cashIn = cash - ref - fees + otherIn; const out = teach + other + exp;
+    return { month: m, otherIncomePaise: otherIn, feesReceivedPaise: cash, refundsPaise: ref, gatewayChargesPaise: fees, cashInPaise: cashIn, recognisedPaise: recognised, teachingSalaryPaise: teach, otherSalaryPaise: other,
       expensesPaise: exp, pendingExpensesPaise: sum(ex.filter((e) => e.status === 'pending'), (e) => paiseOf(e.amount)), excludedSalaryLikePaise: sum(salaryLike, (e) => paiseOf(e.amount)), outPaise: out, surplusPaise: cashIn - out };
   });
   let run = 0; for (const r of rows) { run += r.surplusPaise; r.cumulativePaise = run; }
@@ -494,7 +526,7 @@ function profitOf({ payments, refunds = [], expenses = [], payroll = [], roleOf 
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : String(a.category).localeCompare(String(b.category))));
   const T = (k) => sum(rows, (r) => r[k]);
   return { from, to, months: rows, categories: Object.entries(cats).map(([category, paise]) => ({ category, paise })).sort((a, b) => b.paise - a.paise), budget,
-    totals: { feesReceivedPaise: T('feesReceivedPaise'), refundsPaise: T('refundsPaise'), gatewayChargesPaise: T('gatewayChargesPaise'), cashInPaise: T('cashInPaise'), recognisedPaise: T('recognisedPaise'), teachingSalaryPaise: T('teachingSalaryPaise'),
+    totals: { otherIncomePaise: T('otherIncomePaise'), feesReceivedPaise: T('feesReceivedPaise'), refundsPaise: T('refundsPaise'), gatewayChargesPaise: T('gatewayChargesPaise'), cashInPaise: T('cashInPaise'), recognisedPaise: T('recognisedPaise'), teachingSalaryPaise: T('teachingSalaryPaise'),
       otherSalaryPaise: T('otherSalaryPaise'), expensesPaise: T('expensesPaise'), pendingExpensesPaise: T('pendingExpensesPaise'), excludedSalaryLikePaise: T('excludedSalaryLikePaise'), outPaise: T('outPaise'), surplusPaise: T('surplusPaise'),
       budgetPaise: sum(budget, (b) => b.budgetPaise), budgetActualPaise: sum(budget, (b) => b.actualPaise) } };
 }
@@ -723,6 +755,46 @@ function makeSchoolFinance(deps) {
     const out = overviewOf({ students, payments, refunds: refs.docs.map((x) => x.data()), today, year, from, to, classNames: nm.classes });
     out.recent = out.recent.map((r) => ({ ...r, name: String((nm.students.get(r.studentId) || {}).name || r.studentId) }));
     return { ...out, year: { id: year.id, label: year.label || year.id, startDate: year.startDate, endDate: year.endDate }, today, refreshedAt: new Date().toISOString() };
+  }
+  // Batch 49: the coaching Overview and Class-wise Fees, for one billing month.
+  async function monthView(ctx, d) {
+    await requireOn(ctx.schoolId);
+    const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const today = todayIST();
+    const months = monthsBetween(year.startDate, year.endDate); const want = /^\d{4}-\d{2}$/.test(String(d.month || '')) ? d.month : today.slice(0, 7);
+    const month = months.includes(want) ? want : want < months[0] ? months[0] : months[months.length - 1];
+    const [bills, studs, pays, sts, nm] = await Promise.all([C(ctx.schoolId, 'finBills').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'finStudents').where('yearId', '==', year.id).get(),
+      C(ctx.schoolId, 'payments').where('date', '>=', month + '-01').get(), C(ctx.schoolId, 'finStructures').where('yearId', '==', year.id).get(), names(ctx.schoolId)]);
+    const out = monthViewOf({ bills: bills.docs.map((x) => x.data()), students: studs.docs.map((x) => x.data()), payments: pays.docs.map((x) => x.data()), structures: sts.docs.map((x) => x.data()), month, today,
+      classNames: nm.classes, sectionNames: nm.sections, classOrder: nm.classOrder });
+    return { ...out, months, year: { id: year.id, label: year.label || year.id, startDate: year.startDate, endDate: year.endDate }, today, refreshedAt: new Date().toISOString() };
+  }
+  // Batch 49: Other Income (money that is not student fees), like the coaching centre. Entries are never deleted: a wrong one is reversed.
+  async function incomeList(ctx, d) {
+    requireRole(ctx, ['owner', 'principal', 'accountant']);
+    const today = todayIST(); const from = DATE.test(String(d.from || '')) ? d.from : today.slice(0, 8) + '01'; const to = DATE.test(String(d.to || '')) ? d.to : today;
+    if (from > to) throw fail('invalid-argument', 'The start date is after the end date.');
+    const q = await C(ctx.schoolId, 'finIncome').where('date', '>=', from).get();
+    const items = q.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.date <= to).map((x) => ({ id: x.id, date: x.date, category: x.category, title: x.title, from: x.from || '', amountPaise: x.amountPaise, method: x.method, reference: x.reference || '', status: x.status }))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const live = items.filter((x) => x.status !== 'reversed'); const cats = {}; for (const x of live) cats[x.category] = (cats[x.category] || 0) + x.amountPaise;
+    return { from, to, items, totalPaise: sum(live, (x) => x.amountPaise), byCategory: Object.entries(cats).map(([category, paise]) => ({ category, paise })).sort((a, b) => b.paise - a.paise), categories: INCOME_CATEGORIES, canWrite: ctx.role === 'owner' };
+  }
+  async function incomeSave(ctx, d) {
+    const amountPaise = rupeeToPaise(d.amount); if (!(amountPaise > 0)) throw fail('invalid-argument', 'Enter the amount in whole rupees.');
+    const date = String(d.date || ''); if (!DATE.test(date) || date > todayIST()) throw fail('invalid-argument', 'Choose the date the money came in (not in the future).');
+    const category = INCOME_CATEGORIES.includes(d.category) ? d.category : 'Other'; const title = String(d.title || '').trim().slice(0, 80); if (!title) throw fail('invalid-argument', 'Write what the money was for.');
+    const method = Object.prototype.hasOwnProperty.call(METHOD, d.method) && d.method !== 'online' ? d.method : 'cash';
+    const ref = await C(ctx.schoolId, 'finIncome').add({ date, category, title, from: String(d.from || '').trim().slice(0, 80), amountPaise, method, reference: String(d.reference || '').trim().slice(0, 60), status: 'posted', by: ctx.uid, at: Timestamp.now() });
+    await audit(ctx.schoolId, ctx.uid, 'other-income-added', { id: ref.id, date, category, title, amountPaise, method });
+    return { ok: true, id: ref.id };
+  }
+  async function incomeReverse(ctx, d) {
+    const id = String(d.id || ''); if (!/^[A-Za-z0-9]{10,40}$/.test(id)) throw fail('invalid-argument', 'Choose an entry.');
+    const ref = S(ctx.schoolId, 'finIncome/' + id); const x = await ref.get(); if (!x.exists) throw fail('not-found', 'Entry not found.');
+    if (x.data().status === 'reversed') return { ok: true, already: true };
+    await ref.update({ status: 'reversed', reversedBy: ctx.uid, reversedAt: Timestamp.now() });
+    await audit(ctx.schoolId, ctx.uid, 'other-income-reversed', { id, amountPaise: x.data().amountPaise });
+    return { ok: true };
   }
   async function students(ctx, d) {
     await requireOn(ctx.schoolId);
@@ -1529,9 +1601,10 @@ function makeSchoolFinance(deps) {
     if (from > to || dayNum(to) - dayNum(from) > 800) throw fail('invalid-argument', 'Choose up to two years at a time.');
     const [pays, refs, exps, pay, roles, bills, budgets] = await Promise.all([paymentsBetween(ctx.schoolId, from, to), C(ctx.schoolId, 'finRefunds').where('status', '==', 'done').get(), C(ctx.schoolId, 'expenses').where('date', '>=', from).get().catch(() => ({ docs: [] })),
       C(ctx.schoolId, 'payroll').get().catch(() => ({ docs: [] })), rolesOf(ctx.schoolId), C(ctx.schoolId, 'finBills').where('yearId', '==', year.id).get(), C(ctx.schoolId, 'budgets').get().catch(() => ({ docs: [] }))]);
+    const inc = await C(ctx.schoolId, 'finIncome').where('date', '>=', from).get().catch(() => ({ docs: [] }));
     const months = new Set(monthsBetween(from, to));
     const out = profitOf({ payments: pays, refunds: refs.docs.map((x) => x.data()), expenses: exps.docs.map((x) => x.data()).filter((e) => e.date <= to), payroll: pay.docs.map((x) => ({ id: x.id, ...x.data() })).filter((p) => months.has(p.month)),
-      roleOf: (uid) => (roles.get(uid) || {}).role || (String(uid).startsWith('SD') ? 'staff' : ''), bills: bills.docs.map((x) => x.data()), budgets: budgets.docs.map((x) => x.data()), from, to });
+      roleOf: (uid) => (roles.get(uid) || {}).role || (String(uid).startsWith('SD') ? 'staff' : ''), bills: bills.docs.map((x) => x.data()), budgets: budgets.docs.map((x) => x.data()), from, to, income: inc.docs.map((x) => x.data()).filter((x) => x.date <= to) });
     return { ...out, year: { id: year.id, label: year.label || year.id }, today };
   }
   // N003: salaries of non-teaching staff (staff with an account, or people on the staff list without one), in the same payroll records the Payroll page uses.
@@ -1616,7 +1689,7 @@ function makeSchoolFinance(deps) {
     await audit(ctx.schoolId, ctx.uid, 'finance-reconcile', { ok: result.ok, failed: checks.filter((c) => !c.ok).map((c) => c.key) }); return result;
   }
 
-  const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], students: [students, false],
+  const ACTIONS = { status: [status, false], preview: [preview, true], enable: [enable, true], disable: [disable, true], rebuild: [rebuild, true], overview: [overview, false], monthView: [monthView, false], incomeList: [incomeList, false], incomeSave: [incomeSave, true], incomeReverse: [incomeReverse, true], students: [students, false],
     student: [student, false], classes: [classes, false], structures: [structures, false], structureSave: [structureSave, true], structureApply: [structureApply, true], structureCopy: [structureCopy, true],
     structureLog: [structureLog, false], settingsSave: [settingsSave, true], adjust: [adjust, false],
     recordPayment: [recordPayment, false], receipt: [receipt, false], chequeStatus: [chequeStatus, false], reversePayment: [reversePayment, false], refundRequest: [refundRequest, false], refundDecide: [refundDecide, false],
@@ -1644,4 +1717,4 @@ function headToInput(h) {
   return x;
 }
 
-module.exports = { profitOf, PERMISSIONS, agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
+module.exports = { monthViewOf, INCOME_CATEGORIES, profitOf, PERMISSIONS, agingOf, priorityOf, promiseStatus, recoveryOf, reminderFor, reminderText, waLink, discountsFor, analyticsOf, forecastOf, reportOf, risksOf, monthlyOutflow, allocationRecords, CATEGORIES, CATEGORY_NAMES, guessCategory, normalizeHead, normalizeHeads, billsFor, transportBillFor, computeLedger, lateFeeFor, normalizeLateRule, overviewOf, classesOf, oldWayBalance, headToInput, monthsBetween, makeSchoolFinance };
