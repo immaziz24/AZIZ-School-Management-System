@@ -65,6 +65,27 @@ const CSS = `
 .fc .card{background:#141D2D;border-color:rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.2rem}.fc .mbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}.fc .mbar b{font-size:1.15rem;color:#EACB80;min-width:9.5em;text-align:center}
 .fc .mbar button{border-radius:99px;min-width:38px}.fc .fc-old h4{color:#EACB80}.fc .fc-old form p{margin:.5rem 0}.fc .sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 .8rem}
 /* Batch 49: coaching layout */
+.fc .sx-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin:.3rem 0 1rem}.fc .sx-head h3{margin:0;font-size:1.6rem}.fc .sx-head p{margin:.2rem 0 0}.fc .sx-btns{display:flex;gap:.5rem;flex-wrap:wrap}
+.fc .sx-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem;margin-bottom:1rem}.fc .sx-tile{display:flex;align-items:center;gap:1rem;border-radius:18px;padding:1.1rem 1.2rem;color:#fff;border:1px solid rgba(255,255,255,.08)}
+.fc .sx-tile b{display:block;font-size:1.55rem;line-height:1.2}.fc .sx-tile small{opacity:.92}.fc .sx-ti{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.18);flex:0 0 auto}.fc .sx-ti .ico{width:26px;height:26px;stroke:#fff}
+.fc .sx-tile.t1{background:linear-gradient(135deg,#1D4ED8,#2563EB)}.fc .sx-tile.t2{background:linear-gradient(135deg,#047857,#10B981)}.fc .sx-tile.t3{background:linear-gradient(135deg,#6D28D9,#8B5CF6)}.fc .sx-tile.t4{background:linear-gradient(135deg,#B91C1C,#E11D48)}
+.fc .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fc .sx-filters{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;background:#141D2D;border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:.9rem 1rem;margin-bottom:1rem}.fc .sx-filters .grow{flex:1;min-width:220px}
+.fc .sx-search{display:flex;align-items:center;gap:.4rem;background:var(--navy);border:1px solid var(--line);border-radius:8px;padding:0 .6rem}.fc .sx-search input{border:0;background:transparent;flex:1;min-height:36px;padding-left:0}.fc .sx-search .ico{color:var(--mut)}
+.fc .sx-count{display:flex;align-items:center;gap:.6rem;margin-left:auto;padding-bottom:.3rem}
+.fc .sx-table{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;background:#141D2D}.fc .sx-table table{min-width:980px}.fc .sx-table th{color:#EACB80;font-weight:600;padding:.8rem .7rem;white-space:nowrap}.fc .sx-table td{padding:.75rem .7rem;vertical-align:middle}
+.fc .sx-table tbody tr:hover{background:rgba(216,180,95,.05)}.fc .sx-c{width:36px}.fc .sx-sort{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}.fc .sx-sort em{font-style:normal;opacity:.7}
+.fc .sx-who{display:flex;align-items:center;gap:.7rem}.fc .sx-who small{display:block;color:var(--mut)}.fc .sx-av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#C6A45D,#8A6D2F);color:#0B101C;font-weight:700;flex:0 0 auto}
+.fc .sx-chip{display:inline-block;border:1px solid rgba(96,165,250,.5);background:rgba(37,99,235,.18);border-radius:99px;padding:.2rem .7rem;white-space:nowrap}.fc .sx-g{color:#34D399}.fc .sx-r{color:#F87171}.fc .sx-od{display:block;color:#F87171;font-size:.78em}
+.fc .sx-prog{display:flex;align-items:center;gap:.6rem;min-width:150px}.fc .sx-prog .pb{flex:1;margin:0}.fc .sx-prog span{width:3em;text-align:right;color:var(--mut)}
+.fc .sx-st{display:inline-block;border-radius:99px;padding:.25rem .8rem;font-weight:600;white-space:nowrap;background:#26324A}.fc .sx-st.ok{background:#047857;color:#fff}.fc .sx-st.warn{background:#FBBF24;color:#0B101C}.fc .sx-st.bad{background:#9F1239;color:#fff}
+.fc .sx-acts{display:flex;align-items:center;gap:.35rem}.fc .ib{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--navy2);color:var(--ivory);cursor:pointer}.fc .ib:hover{border-color:var(--gold)}.fc .ib.gold{background:var(--gold);color:var(--mid);border-color:var(--gold)}
+.fc .sx-menu,.fc .sx-drop{position:relative}.fc summary.b{display:inline-flex;align-items:center;min-height:38px;background:var(--navy2);color:var(--ivory);border:1px solid var(--gold);border-radius:8px;padding:7px 14px;cursor:pointer;font-size:.9em}.fc .sx-menu summary{border:1px solid var(--line);background:var(--navy2);color:var(--ivory)}.fc .sx-menu summary .ico{stroke-width:3}.fc .sx-menu summary{list-style:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;cursor:pointer}.fc .sx-menu summary::-webkit-details-marker,.fc .sx-drop summary::-webkit-details-marker{display:none}.fc .sx-drop summary{list-style:none}
+.fc .sx-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:5;min-width:220px;display:flex;flex-direction:column;background:#0F1626;border:1px solid rgba(216,180,95,.45);border-radius:12px;padding:.35rem;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.fc .sx-pop button{background:none;border:0;color:var(--ivory);text-align:left;padding:.55rem .7rem;border-radius:8px;cursor:pointer;font:inherit}.fc .sx-pop button:hover{background:#1B2539}
+.fc .sx-foot{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;background:#141D2D;border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:.8rem 1rem;margin-top:1rem}
+.fc .sx-per{display:flex;align-items:center;gap:.5rem;color:var(--mut)}.fc .sx-pages{display:flex;gap:.3rem;align-items:center}.fc .sx-pg{min-width:38px;height:38px;border-radius:9px;border:1px solid var(--line);background:var(--navy2);color:var(--ivory);cursor:pointer;font:inherit}.fc .sx-pg.on{background:var(--gold);color:var(--mid);border-color:var(--gold);font-weight:700}.fc .sx-pg:disabled{opacity:.4;cursor:default}
+@media (max-width:900px){.fc .sx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fc .stname{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}.fc .stname:hover b{text-decoration:underline}.fc .rows .row .stacts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;justify-content:flex-end;margin-top:.2rem}.fc .rows .row .stacts .b{padding:.45rem .9rem;border-radius:99px}
 .fc [hidden]{display:none!important}
 .fc .cwbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fc .cwbar>button{border-radius:99px;min-width:42px;min-height:42px}.fc .cwm{display:flex;align-items:center;gap:.6rem;color:var(--mut)}.fc .cwm input{min-height:42px}
@@ -438,38 +459,75 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
 
   // ---------- Students ----------
   async function students(extra) {
+    // Batch 54: the Students screen in the dashboard layout: totals, filters, a sortable table with progress, row actions and pages.
     loading(); let d; try { d = await call('students', { yearId: filters.yearId }); } catch (e) { failBox(e, () => students(extra)); return; }
-    const f = { q: '', classId: (extra && extra.classId) || filters.classId || '', status: (extra && extra.status) || '', who: 'active', page: 0 }; // Batch 53: active students first, like coaching
-    const canRec = ['owner', 'accountant'].includes(st.role);
-    const act = (label, aria, fn, cls) => h('button', { class: 'b' + (cls ? ' ' + cls : ''), type: 'button', 'aria-label': aria, onclick: (e) => { e.stopPropagation(); fn(e); } }, label);
-    const list = h('div', { class: 'rows' }); const count = h('span', { class: 'mut' });
+    const f = { q: '', classId: (extra && extra.classId) || filters.classId || '', status: (extra && extra.status) || '', who: 'active', page: 0, per: Number(kept.per) || 10, sort: kept.sort || 'name', dir: kept.dir || 1 };
+    const canRec = ['owner', 'accountant'].includes(st.role); const picked = new Set();
+    const SVG = { pay: 'M3 7h18v10H3zM3 10h18M7 14h3', edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', rcpt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', more: 'M12 5h.01M12 12h.01M12 19h.01', ref: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5', users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-5-6', bill: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4', ok: 'M4 12l5 5L20 6', due: 'M12 8v5M12 17h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6A2 2 0 0 0 22 18L13.7 3.9a2 2 0 0 0-3.4 0z' };
+    const ico = (k) => { const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'ico'); const pth = document.createElementNS(NS, 'path'); pth.setAttribute('d', SVG[k]); svg.append(pth); return svg; };
+    const iconBtn = (k, label, fn, cls) => h('button', { class: 'ib' + (cls ? ' ' + cls : ''), type: 'button', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); fn(e); } }, ico(k));
+    const live = (r) => (r.studentStatus || 'active') === 'active';
     const match = (r) => (f.who === 'all' || (r.studentStatus || 'active') === f.who) && (!f.classId || r.classId === f.classId) && (!f.status || (f.status === 'owing' ? r.balancePaise > 0 : f.status === 'overdue' ? r.overduePaise > 0 : r.status === f.status))
       && (!f.q || (r.name + ' ' + r.admissionNo + ' ' + r.guardianName).toLowerCase().includes(f.q.toLowerCase()));
-    const PAGE = 50;
+    const SORT = { name: (a, b) => a.name.localeCompare(b.name), cls: (a, b) => (a.className + ' ' + a.sectionName).localeCompare(b.className + ' ' + b.sectionName, 'en', { numeric: true }) || a.name.localeCompare(b.name), billed: (a, b) => a.netPaise - b.netPaise, paid: (a, b) => a.paidPaise - b.paidPaise, balance: (a, b) => a.balancePaise - b.balancePaise };
+    const rowsNow = () => d.rows.filter(match).sort((a, b) => f.dir * SORT[f.sort](a, b));
+    const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+    const ST = { full: ['Paid', 'ok'], partial: ['Partly paid', 'warn'], unpaid: ['Unpaid', 'bad'], none: ['Nothing billed', ''] };
+    const tiles = h('div', { class: 'sx-tiles' }); const body = h('tbody', {}); const foot = h('div', { class: 'sx-foot' }); const count = h('b', {});
+    const csvOf = (list, name) => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Fee status', 'Student status', 'Next due'],
+      list.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.studentStatus || 'active', r.nextDueOn]))], { type: 'text/csv' }), name);
+    const save = () => keep({ per: f.per, sort: f.sort, dir: f.dir });
+    const menuOf = (r) => { const det = h('details', { class: 'sx-menu', onclick: (e) => e.stopPropagation() }, h('summary', { 'aria-label': 'More actions for ' + r.name, title: 'More' }, ico('more')),
+      h('div', { class: 'sx-pop' }, h('button', { type: 'button', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-360', { detail: { studentId: r.studentId } })) }, 'Student 360'),
+        h('button', { type: 'button', onclick: () => profile(r.studentId) }, 'Fee ledger'), canRec && r.balancePaise > 0 ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send a reminder') : null)); return det; };
     function paint() {
-      const rows = d.rows.filter(match); const page = rows.slice(f.page * PAGE, f.page * PAGE + PAGE); count.textContent = rows.length + ' student(s)';
-      list.replaceChildren(h('div', { class: 'row', style: 'cursor:default;color:var(--mut);font-size:.8em' }, h('span', {}, 'Student'), h('span', { class: 'hide-s' }, 'Class'), h('span', {}, 'Billed'), h('span', { class: 'hide-s' }, 'Paid'), h('span', {}, 'Balance'), h('span', {}, '')),
-        ...page.map((r) => h('div', { class: 'row', onclick: () => profile(r.studentId) },
-          h('span', {}, h('button', { class: 'stname', type: 'button', title: 'Open the fee ledger', onclick: (e) => { e.stopPropagation(); profile(r.studentId); } }, h('b', {}, r.name)), h('div', { class: 'mut' }, r.admissionNo)), h('span', { class: 'hide-s' }, r.className + (r.sectionName ? ' ' + r.sectionName : '')), h('span', {}, money(r.netPaise)), h('span', { class: 'hide-s' }, money(r.paidPaise)),
-          h('span', {}, money(r.balancePaise), r.overduePaise ? h('div', { class: 'mut', style: 'color:' + T.ruby }, money(r.overduePaise) + ' overdue') : null), statusPill(r.status),
-          // Batch 53: the coaching row buttons: active tag, Record payment, Student 360, Edit, Receipt.
-          h('div', { class: 'stacts', onclick: (e) => e.stopPropagation() }, h('span', { class: 'pill ' + ((r.studentStatus || 'active') === 'active' ? 'ok' : '') }, r.studentStatus || 'active'),
-            canRec && (r.studentStatus || 'active') === 'active' ? act('Record payment', 'Record payment for ' + r.name, () => go('collections', { studentId: r.studentId }), 'p') : null,
-            act('Student 360', 'Student 360 of ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-open-360', { detail: { studentId: r.studentId } }))),
-            st.canWrite ? act('Edit', 'Edit ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: r.studentId } }))) : null,
-            act('\u2b07 Receipt', 'Receipt for ' + r.name, async (e) => { const b = e.target; b.disabled = true; try { await openStudentReceipts(schoolId, r.studentId, r.name); } catch (er) { alert(errText(er)); } finally { b.disabled = false; } })))),
-        rows.length > PAGE ? h('div', { class: 'chips', style: 'margin-top:8px' }, h('button', { class: 'b', type: 'button', disabled: f.page === 0, onclick: () => { f.page -= 1; paint(); } }, 'Previous'), h('span', { class: 'mut' }, 'Page ' + (f.page + 1) + ' of ' + Math.ceil(rows.length / PAGE)),
-          h('button', { class: 'b', type: 'button', disabled: (f.page + 1) * PAGE >= rows.length, onclick: () => { f.page += 1; paint(); } }, 'Next')) : null,
-        rows.length ? null : h('p', { class: 'mut' }, 'No students match.'));
-      for (const n of [...list.childNodes]) if (n.nodeType === 3 && n.textContent === 'null') n.remove(); // Batch 53: no stray "null" under the list
+      const rows = rowsNow(); const pages = Math.max(1, Math.ceil(rows.length / f.per)); if (f.page >= pages) f.page = pages - 1;
+      const page = rows.slice(f.page * f.per, f.page * f.per + f.per);
+      const T = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+      const tile = (cls, icon, v, l) => h('div', { class: 'sx-tile ' + cls }, h('span', { class: 'sx-ti' }, ico(icon)), h('div', {}, h('b', {}, v), h('small', {}, l)));
+      tiles.replaceChildren(tile('t1', 'users', String(rows.length), 'Total students'), tile('t2', 'bill', money(T('netPaise')), 'Total billed'), tile('t3', 'ok', money(T('paidPaise')), 'Total paid'), tile('t4', 'due', money(T('balancePaise')), 'Total balance (due)'));
+      count.textContent = rows.length + ' student' + (rows.length === 1 ? '' : 's');
+      body.replaceChildren(...page.map((r) => { const pc = r.netPaise > 0 ? Math.round((r.paidPaise / r.netPaise) * 100) : 0; const [sl, sk] = ST[r.status] || [STATUS[r.status] || r.status, ''];
+        const box = h('input', { type: 'checkbox', 'aria-label': 'Choose ' + r.name, onchange: (e) => { if (e.target.checked) picked.add(r.studentId); else picked.delete(r.studentId); } }); box.checked = picked.has(r.studentId);
+        return h('tr', {}, h('td', { class: 'sx-c' }, box),
+          h('td', {}, h('div', { class: 'sx-who' }, h('span', { class: 'sx-av', 'aria-hidden': 'true' }, initials(r.name)), h('div', {}, h('button', { class: 'stname', type: 'button', title: 'Open the fee ledger', onclick: () => profile(r.studentId) }, h('b', {}, r.name)),
+            h('small', {}, r.admissionNo, live(r) ? '' : ' \u00b7 inactive')))),
+          h('td', {}, h('span', { class: 'sx-chip' }, r.className + (r.sectionName ? ' ' + r.sectionName : ''))), h('td', { class: 'r' }, money(r.netPaise)), h('td', { class: 'r sx-g' }, money(r.paidPaise)),
+          h('td', { class: 'r ' + (r.balancePaise > 0 ? 'sx-r' : '') }, money(r.balancePaise), r.overduePaise ? h('small', { class: 'sx-od' }, money(r.overduePaise) + ' overdue') : null),
+          h('td', {}, h('div', { class: 'sx-prog' }, h('div', { class: 'pb', role: 'progressbar', 'aria-label': 'Paid of billed for ' + r.name, 'aria-valuenow': String(pc), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: pc >= 100 ? 'good' : pc >= 50 ? 'good' : pc > 0 ? 'warn' : '', style: 'width:' + Math.min(100, pc) + '%' })), h('span', {}, pc + '%'))),
+          h('td', {}, h('span', { class: 'sx-st ' + sk }, sk === 'ok' ? '\u2713 ' : '', sl)),
+          h('td', {}, h('div', { class: 'sx-acts' }, canRec && live(r) ? iconBtn('pay', 'Record payment for ' + r.name, () => go('collections', { studentId: r.studentId }), 'gold') : null,
+            st.canWrite ? iconBtn('edit', 'Edit ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: r.studentId } }))) : null,
+            iconBtn('rcpt', 'Receipt for ' + r.name, async (e) => { const b = e.currentTarget; b.disabled = true; try { await openStudentReceipts(schoolId, r.studentId, r.name); } catch (er) { alert(errText(er)); } finally { b.disabled = false; } }), menuOf(r)))); }));
+      if (!page.length) body.replaceChildren(h('tr', {}, h('td', { colspan: '9', class: 'mut', style: 'text-align:center;padding:1.5rem' }, 'No students match.')));
+      const from = rows.length ? f.page * f.per + 1 : 0; const to = Math.min(rows.length, (f.page + 1) * f.per);
+      const pg = (n, label, aria) => h('button', { class: 'sx-pg' + (n === f.page ? ' on' : ''), type: 'button', 'aria-label': aria || 'Page ' + (n + 1), 'aria-current': n === f.page ? 'page' : null, disabled: n < 0 || n >= pages, onclick: () => { f.page = n; paint(); } }, label);
+      const nums = []; const near = [...new Set([0, f.page - 1, f.page, f.page + 1, pages - 1])].filter((n) => n >= 0 && n < pages).sort((a, b) => a - b);
+      near.forEach((n, i) => { if (i && n - near[i - 1] > 1) nums.push(h('span', { class: 'mut' }, '\u2026')); nums.push(pg(n, String(n + 1))); });
+      foot.replaceChildren(h('span', {}, 'Showing ', h('b', {}, from + '\u2013' + to), ' of ', h('b', {}, String(rows.length)), ' students'),
+        h('label', { class: 'sx-per' }, 'Rows per page', h('select', { onchange: (e) => { f.per = Number(e.target.value); f.page = 0; save(); paint(); } }, [10, 25, 50, 100].map((n) => h('option', { value: String(n), selected: n === f.per }, String(n))))),
+        h('div', { class: 'sx-pages' }, pg(f.page - 1, '\u00ab', 'Previous page'), nums, pg(f.page + 1, '\u00bb', 'Next page')));
+      head.querySelectorAll('[data-sort]').forEach((th) => { const on = th.dataset.sort === f.sort; th.setAttribute('aria-sort', on ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'); th.querySelector('em').textContent = on ? (f.dir > 0 ? ' \u25b2' : ' \u25bc') : ' \u21c5'; });
+      all.checked = page.length > 0 && page.every((r) => picked.has(r.studentId));
     }
-    const exportCsv = () => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Status', 'Next due'],
-      d.rows.filter(match).map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.nextDueOn]))], { type: 'text/csv' }), 'students-fees-' + d.year.label + '.csv');
-    view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), h('label', { class: 'f', style: 'flex:1;min-width:160px' }, 'Search', h('input', { type: 'search', placeholder: 'Name, admission no or parent', oninput: (e) => { f.q = e.target.value; f.page = 0; paint(); } })),
-      h('label', { class: 'f' }, 'Class', h('select', { onchange: (e) => { f.classId = e.target.value; f.page = 0; paint(); } }, [['', 'All classes'], ...d.classes.map((c) => [c.id, c.name])].map(([v, l]) => h('option', { value: v, selected: v === f.classId }, l)))),
-      h('label', { class: 'f' }, 'Students', h('select', { onchange: (e) => { f.who = e.target.value; f.page = 0; paint(); } }, [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All students']].map(([v, l]) => h('option', { value: v, selected: v === f.who }, l)))),
-      h('label', { class: 'f' }, 'Fee status', h('select', { onchange: (e) => { f.status = e.target.value; f.page = 0; paint(); } }, [['', 'All'], ['owing', 'Owes something'], ['overdue', 'Overdue'], ['full', 'Fully paid'], ['partial', 'Partly paid'], ['unpaid', 'Unpaid']].map(([v, l]) => h('option', { value: v, selected: v === f.status }, l)))),
-      count, h('button', { class: 'b', type: 'button', onclick: exportCsv }, 'CSV')), list);
+    const all = h('input', { type: 'checkbox', 'aria-label': 'Choose every student on this page', onchange: (e) => { for (const r of rowsNow().slice(f.page * f.per, f.page * f.per + f.per)) { if (e.target.checked) picked.add(r.studentId); else picked.delete(r.studentId); } paint(); } });
+    const sortTh = (k, label, cls) => h('th', { class: cls || '', 'data-sort': k }, h('button', { class: 'sx-sort', type: 'button', onclick: () => { f.dir = f.sort === k ? -f.dir : 1; f.sort = k; save(); paint(); } }, label, h('em', { 'aria-hidden': 'true' }, '')));
+    const head = h('tr', {}, h('th', { class: 'sx-c' }, all), sortTh('name', 'Student'), sortTh('cls', 'Class'), sortTh('billed', 'Billed', 'r'), sortTh('paid', 'Paid', 'r'), sortTh('balance', 'Balance', 'r'), h('th', {}, 'Payment progress'), h('th', {}, 'Status'), h('th', {}, 'Actions'));
+    const drop = (label, items) => h('details', { class: 'sx-drop' }, h('summary', { class: 'b' }, label + ' \u25be'), h('div', { class: 'sx-pop' }, items));
+    const bulk = drop('Bulk actions', [h('button', { type: 'button', onclick: () => { const list = d.rows.filter((r) => picked.has(r.studentId)); if (!list.length) { alert('Tick one or more students first.'); return; } csvOf(list, 'students-selected-' + d.year.label + '.csv'); } }, 'Download the ticked students (CSV)'),
+      h('button', { type: 'button', onclick: () => { picked.clear(); paint(); } }, 'Clear the ticks'), canRec ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send reminders (Outstanding)') : null]);
+    const exp = drop('Export', [h('button', { type: 'button', onclick: () => csvOf(rowsNow(), 'students-fees-' + d.year.label + '.csv') }, 'This list (CSV)'), h('button', { type: 'button', onclick: () => csvOf(d.rows, 'students-fees-all-' + d.year.label + '.csv') }, 'Every student (CSV)')]);
+    const lab = (t, el, extra) => h('label', { class: 'f' + (extra ? ' ' + extra : '') }, t, el);
+    const searchBox = h('div', { class: 'sx-search' }, ico('search'), h('input', { type: 'search', placeholder: 'Name, admission no or parent', 'aria-label': 'Search student', oninput: (e) => { f.q = e.target.value; f.page = 0; paint(); } }));
+    view.replaceChildren(
+      h('div', { class: 'sx-head' }, h('div', {}, h('h3', {}, 'Students'), h('p', { class: 'mut' }, 'Student fees, payments and balances in one place')), h('div', { class: 'sx-btns' }, canRec ? h('button', { class: 'b p', type: 'button', onclick: () => go('collections') }, '+ Record payment') : null, bulk, exp)),
+      tiles,
+      h('div', { class: 'sx-filters' }, lab('Academic year', yearSel()), lab('Search student', searchBox, 'grow'),
+        lab('Class', h('select', { onchange: (e) => { f.classId = e.target.value; f.page = 0; paint(); } }, [['', 'All classes'], ...d.classes.map((c) => [c.id, c.name])].map(([v, l]) => h('option', { value: v, selected: v === f.classId }, l)))),
+        lab('Fee status', h('select', { onchange: (e) => { f.status = e.target.value; f.page = 0; paint(); } }, [['', 'All status'], ['owing', 'Owes something'], ['overdue', 'Overdue'], ['full', 'Paid'], ['partial', 'Partly paid'], ['unpaid', 'Unpaid']].map(([v, l]) => h('option', { value: v, selected: v === f.status }, l)))),
+        lab('Students', h('select', { onchange: (e) => { f.who = e.target.value; f.page = 0; paint(); } }, [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All students']].map(([v, l]) => h('option', { value: v, selected: v === f.who }, l)))),
+        h('div', { class: 'sx-count' }, count, iconBtn('ref', 'Refresh the list', () => students(extra)))),
+      h('div', { class: 'sx-table' }, h('table', {}, h('thead', {}, head), body)), foot);
     paint();
   }
   const statusPill = (x) => h('span', { class: 'pill ' + (x === 'full' ? 'ok' : x === 'unpaid' ? 'bad' : x === 'partial' ? 'warn' : '') }, STATUS[x] || x);
