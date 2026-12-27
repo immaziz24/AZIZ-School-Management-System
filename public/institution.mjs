@@ -6,10 +6,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordRe
 import { googleButton } from './google-signin.mjs?v=gs-1';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-4';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
-import { mountTuition } from './tuition-ui.mjs?v=tc-45-s360';
+import { mountTuition } from './tuition-ui.mjs?v=tc-46-b44';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-44-b31';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
-import { mountFees } from './fees-ui.mjs?v=fx-11';
+import { mountFees } from './fees-ui.mjs?v=fx-12';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-11';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
