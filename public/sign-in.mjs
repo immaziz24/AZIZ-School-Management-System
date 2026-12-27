@@ -791,15 +791,32 @@ function startStudentEdit(record) {
   if (photoMap.has(record.id)) studentPhotoPreview.src = photoMap.get(record.id);
   studentForm.elements.namedItem('name').focus();
 }
+// Batch 58: Edit from Student 360 (or anywhere outside the Students list) opens that one student's form in a popup.
+// The real form is moved into the popup and put back after Save or Cancel, so it keeps every check and the history note.
 document.addEventListener('aziz-edit-student', (e) => {
-  const rec = studentRecords.find((r) => r.id === (e.detail && e.detail.studentId)); if (!rec) return;
-  document.querySelector('#owner-dashboard')?.dispatchEvent(new CustomEvent('ui-open', { detail: 'student-roster' }));
-  setTimeout(() => { startStudentEdit(rec); studentForm.scrollIntoView({ block: 'start' }); }, 150);
+  const rec = studentRecords.find((r) => r.id === (e.detail && e.detail.studentId)); if (!rec || document.getElementById('st-edit-veil')) return;
+  const mark = document.createComment('student-form'); studentForm.before(mark); const statusMark = document.createComment('student-status'); studentStatus.before(statusMark);
+  const opener = document.activeElement;
+  const veil = document.createElement('div'); veil.id = 'st-edit-veil'; veil.style.cssText = 'position:fixed;inset:0;z-index:76;background:rgba(3,6,14,.75);display:grid;place-items:center;padding:16px';
+  const box = document.createElement('div'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Edit ' + rec.data().name);
+  box.style.cssText = 'width:min(1100px,100%);max-height:92vh;overflow:auto;background:#0F1626;border:1px solid rgba(216,180,95,.5);border-radius:20px;padding:1.2rem 1.4rem;box-shadow:0 30px 80px rgba(0,0,0,.6)';
+  const head = document.createElement('div'); head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.6rem';
+  const h = document.createElement('h3'); h.style.margin = '0'; h.textContent = 'Edit ' + rec.data().name + ' (' + (rec.data().admissionNo || '') + ')';
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u2715'; x.setAttribute('aria-label', 'Close without saving'); x.style.cssText = 'width:auto;margin:0';
+  head.append(h, x); box.append(head, studentStatus, studentForm); veil.append(box); document.body.append(veil);
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; studentForm.removeEventListener('reset', onReset); document.removeEventListener('keydown', esc);
+    mark.replaceWith(studentForm); statusMark.replaceWith(studentStatus); veil.remove(); try { if (opener) opener.focus(); } catch { /* gone */ } };
+  const onReset = () => setTimeout(close, 0); // Save (the form resets itself) or Cancel
+  const esc = (ev) => { if (ev.key === 'Escape') studentForm.reset(); };
+  studentForm.addEventListener('reset', onReset); document.addEventListener('keydown', esc);
+  x.addEventListener('click', () => studentForm.reset()); veil.addEventListener('click', (ev) => { if (ev.target === veil) studentForm.reset(); });
+  startStudentEdit(rec);
 });
 // Batch 55: Student 360 opens the full profile of that one student in a popup, wherever it is asked for.
 document.addEventListener('aziz-open-360', (e) => {
   const id = e.detail && e.detail.studentId; if (!id) return;
-  import('./people-hub.mjs?v=ph1-6').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
+  import('./people-hub.mjs?v=ph1-7').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
 });
 function renderStudents() {
   studentList.replaceChildren();
