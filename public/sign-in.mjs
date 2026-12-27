@@ -447,7 +447,7 @@ const classForm = document.querySelector('#class-form');
 const sectionForm = document.querySelector('#section-form');
 const subjectForm = document.querySelector('#subject-form');
 const mappingForm = document.querySelector('#mapping-form');
-import('./academic-school.mjs?v=as-5').then((m) => m.enhanceAcademic({
+import('./academic-school.mjs?v=as-6').then((m) => m.enhanceAcademic({
   // Batch 40: untick a class, subject or class subject: the server removes it only when nothing uses it, then the lists reload.
   remove: async (kind, id) => { const r = await restoreCall('schoolSetup', { action: 'academicRemove', kind, id }); if (academic) await loadAcademic(schoolRequest); return r; },
   // Batch 41: Save classes / Save subjects sends all the ticked and unticked boxes at once.
