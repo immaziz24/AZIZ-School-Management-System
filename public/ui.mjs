@@ -257,7 +257,7 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   for (const [key, , kind] of SETUP_ITEMS) { if (kind) continue; const m = find(key); if (m) { m.classList.add('mod'); pane.append(m); moved.set(key, m); } }
   dash.append(section);
   // The button above "Search modules".
-  const cta = document.createElement('button'); cta.type = 'button'; cta.className = 'su-cta'; cta.innerHTML = '<span class="su-ico" aria-hidden="true">⚙️</span><span><b>Set up your school</b><small>Profile, classes, curriculum, admissions, fees and receipts, branding, data</small></span><span aria-hidden="true">›</span>';
+  const cta = document.createElement('button'); cta.type = 'button'; cta.className = 'su-cta'; cta.innerHTML = '<span class="su-ico" aria-hidden="true">⚙️</span><b>Set up your school</b>'; // just the gear and the name, no box (owner's request)
   const head = launcher.querySelector('.launch-head'); const brk = document.createElement('span'); brk.className = 'su-break'; brk.setAttribute('aria-hidden', 'true'); head.querySelector('h3').after(cta, brk);
   let current = '';
   const usable = (m) => m && !m.hasAttribute('data-off');
@@ -294,10 +294,10 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
 }
 if (!document.getElementById('su-style')) {
   const st = document.createElement('style'); st.id = 'su-style';
-  st.textContent = '.su-cta{order:2;flex:0 0 auto;display:inline-flex;align-items:center;gap:12px;width:auto;max-width:100%;padding:10px 16px;border:1px solid rgba(201,162,74,.55);border-radius:18px;background:linear-gradient(135deg,rgba(201,162,74,.20),rgba(201,162,74,.05));color:var(--ink);text-align:left;cursor:pointer}'
-    + '.su-cta:hover{border-color:var(--gold);transform:translateY(-1px)}.su-cta b{display:block;font:600 1.2rem "Cormorant Garamond",serif;color:var(--gold2)}.su-cta small{display:block;color:var(--mut);font-size:.85rem;margin-top:2px}.su-cta>span:last-child{margin-left:6px;font-size:1.4rem;color:var(--gold2)}.su-break{order:2;flex-basis:100%;height:0}'
-    + '.su-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:14px;font-size:1.4rem;background:linear-gradient(145deg,rgba(201,162,74,.32),rgba(201,162,74,.05));border:1px solid var(--line)}'
-    + '.launch-head input{order:3}.su-found{margin:18px 0 8px;color:var(--mut)}'
+  st.textContent = '.su-cta{order:2;flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:8px;width:auto;padding:6px 4px;border:0;background:none;box-shadow:none;color:var(--gold2);cursor:pointer}'
+    + '.su-cta:hover b,.su-cta:focus-visible b{text-decoration:underline;text-underline-offset:4px}.su-cta b{font:600 1.25rem "Cormorant Garamond",serif;color:var(--gold2)}.su-break{order:2;flex-basis:100%;height:0}'
+    + '.su-ico{font-size:1.35rem;line-height:1}'
+    + '.launch-head input{order:3;margin-left:auto}.su-found{margin:18px 0 8px;color:var(--mut)}'
     + '.su-lead{color:var(--mut);margin-top:-.3em}.su-wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}'
     + '.su-nav{position:sticky;top:150px;display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:18px;background:rgba(8,13,28,.55)}'
     + '.su-nav button{width:100%;text-align:left;padding:10px 14px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font-size:.95rem}'
