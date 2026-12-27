@@ -3807,6 +3807,13 @@ function renderFees() {
   const students = studentRecords.filter((record) => record.data().status === 'active')
     .sort((a, b) => a.data().name.localeCompare(b.data().name));
   fillSelect(feeStructureForm.elements.namedItem('classId'), classes, (item) => item.name);
+  let noClass = document.querySelector('#fee-no-classes');
+  if (!noClass) { noClass = document.createElement('p'); noClass.id = 'fee-no-classes'; noClass.className = 'msg';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Add classes now →'; b.addEventListener('click', () => openScreen('academic-setup'));
+    noClass.append('Fees are set per class, and this school has no classes yet. Add the academic year and classes first. ', b); feeStructureForm.before(noClass); }
+  noClass.hidden = classes.length > 0 && Boolean(year);
+  if (!year) noClass.firstChild.textContent = 'There is no active academic year. Add or activate one, then add the classes. ';
+  else noClass.firstChild.textContent = 'Fees are set per class, and this school has no classes yet. Add the classes first. ';
   fillSelect(paymentForm.elements.namedItem('studentId'), students, (item) => item.name + ' (' + item.admissionNo + ')');
   fillSelect(feeBalanceStudent, students, (item) => item.name + ' (' + item.admissionNo + ')');
   if (!paymentForm.elements.namedItem('date').value) paymentForm.elements.namedItem('date').value = localToday();
@@ -10207,30 +10214,39 @@ const backupStatus = document.querySelector('#backup-status');
 const backupRun = document.querySelector('#backup-run');
 let defaultersRows = [];
 
+// Batch 35: open any screen of the owner dashboard (or a part of Set up your school) by its key.
+function openScreen(key) {
+  if (key === 'account') { location.href = '/account'; return; }
+  history.pushState(null, '', '#m=' + encodeURIComponent(key)); /* a hash only: the page address stays */
+  dispatchEvent(new PopStateEvent('popstate'));
+}
 function renderChecklist() {
   const year = activeYearRecord();
   const active = studentRecords.filter((record) => record.data().status === 'active');
   const placed = year ? placementData.enrollments.filter((record) => record.data().yearId === year.id).length : 0;
   const steps = [
-    ['An academic year is active', Boolean(year)],
-    ['Classes are created', examData.classes.length > 0],
-    ['Sections are created', placementData.sections.length > 0],
-    ['Subjects are created', examData.subjects.length > 0],
-    ['Students are added', active.length > 0],
-    ['Students are placed in classes this year', Boolean(year) && placed > 0 && placed >= active.length],
-    ['Teachers are added', staffRoster.length > 0],
-    ['Every class has a class teacher', examData.classes.length > 0 && examData.classes.every((item) => classTeacherData.some((holder) => holder.id === item.id))],
-    ['Departments and their heads are set', departmentData.length > 0],
-    ['Your account has 2-step sign-in (authenticator app)', ownerMfaOn],
-    ['Fees are set for this year', Boolean(year) && feeData.structures.some((item) => item.data().yearId === year.id)],
-    ['Timetable is filled', timetableData.length > 0],
-    ['Exams are set up', examData.exams.length > 0],
+    ['An academic year is active', Boolean(year), 'academic-setup'],
+    ['Classes are created', examData.classes.length > 0, 'academic-setup'],
+    ['Sections are created', placementData.sections.length > 0, 'academic-setup'],
+    ['Subjects are created', examData.subjects.length > 0, 'academic-setup'],
+    ['Students are added', active.length > 0, 'student-roster'],
+    ['Students are placed in classes this year', Boolean(year) && placed > 0 && placed >= active.length, 'student-roster'],
+    ['Teachers are added', staffRoster.length > 0, 'people-teachers'],
+    ['Every class has a class teacher', examData.classes.length > 0 && examData.classes.every((item) => classTeacherData.some((holder) => holder.id === item.id)), 'class-teachers'],
+    ['Departments and their heads are set', departmentData.length > 0, 'departments'],
+    ['Your account has 2-step sign-in (authenticator app)', ownerMfaOn, 'account'],
+    ['Fees are set for this year', Boolean(year) && feeData.structures.some((item) => item.data().yearId === year.id), 'fees'],
+    ['Timetable is filled', timetableData.length > 0, 'timetable'],
+    ['Exams are set up', examData.exams.length > 0, 'exam-setup'],
   ];
   checklistList.replaceChildren();
   let done = 0;
-  for (const [label, ok] of steps) {
+  for (const [label, ok, where] of steps) {
     if (ok) done += 1;
-    listItem(checklistList, (ok ? 'DONE - ' : 'TO DO - ') + label);
+    // Batch 35: every step to do opens the screen where it is done.
+    let go = null;
+    if (!ok && where) { go = document.createElement('button'); go.type = 'button'; go.textContent = 'Do it now →'; go.addEventListener('click', () => openScreen(where)); }
+    listItem(checklistList, (ok ? 'DONE - ' : 'TO DO - ') + label, go);
   }
   checklistSection.hidden = false;
   checklistStatus.textContent = done + ' of ' + steps.length + ' steps done.';
@@ -12017,7 +12033,8 @@ onAuthStateChanged(auth, async (user) => {
       return;
     }
     // Show every module tile straight away; each module fills in its own data in the background.
-    for (const module of document.querySelectorAll('#owner-dashboard > .mod')) {
+    // Batch 35: also the modules already moved into "Set up your school" (Academic setup and years was left hidden there).
+    for (const module of document.querySelectorAll('#owner-dashboard > .mod, #owner-dashboard #school-setup .su-pane > .mod')) {
       if (!['bulk-cards', 'payslip'].includes(module.id) && !module.hasAttribute('data-off')) module.hidden = false;
     }
     attReviewDate.value = localToday();
