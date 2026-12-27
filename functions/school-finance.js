@@ -61,6 +61,11 @@ function normalizeHead(raw, year, extraCategories = []) {
   if (frequency === 'monthly' || frequency === 'quarterly') {
     const dueDay = Number(r.dueDay || 10); if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) return { error: name + ': the due day must be from 1 to 28.' };
     head.dueDay = dueDay;
+    // Batch 66: a monthly fee may run for fewer months than the year (for example 10 or 11 months, from the first month of the year).
+    if (frequency === 'monthly' && r.monthsCount !== undefined && r.monthsCount !== null && r.monthsCount !== '' && Number(r.monthsCount) !== 12) {
+      const n = Number(r.monthsCount); if (!Number.isInteger(n) || n < 1 || n > 12) return { error: name + ': choose 1 to 12 months.' };
+      head.monthsCount = n;
+    }
   } else {
     const dueOn = String(r.dueOn || (year ? year.startDate : ''));
     if (!DATE.test(dueOn)) return { error: name + ': choose a due date.' };
@@ -86,7 +91,8 @@ function billsFor({ yearId, year, classId, sectionId, studentId, heads, isNew, v
     if (h.frequency === 'installments') { h.installments.forEach((x, i) => add(h, 'i' + (i + 1), x.dueOn, x.amountPaise, h.name + ' (installment ' + (i + 1) + ' of ' + h.installments.length + ')')); continue; }
     if (h.frequency === 'monthly' || h.frequency === 'quarterly') {
       const months = monthsBetween(year.startDate, year.endDate); const step = h.frequency === 'monthly' ? 1 : 3;
-      for (let i = 0; i < months.length; i += step) { const c = months[i]; add(h, c, c + '-' + String(h.dueDay || 10).padStart(2, '0'), h.amountPaise, h.name + ' - ' + monthLabel(c) + (step === 3 ? ' quarter' : '')); }
+      const upto = h.frequency === 'monthly' && Number.isInteger(h.monthsCount) && h.monthsCount >= 1 ? Math.min(months.length, h.monthsCount) : months.length; // Batch 66
+      for (let i = 0; i < upto; i += step) { const c = months[i]; add(h, c, c + '-' + String(h.dueDay || 10).padStart(2, '0'), h.amountPaise, h.name + ' - ' + monthLabel(c) + (step === 3 ? ' quarter' : '')); }
       continue;
     }
     add(h, 'once', h.dueOn || year.startDate, h.amountPaise);
