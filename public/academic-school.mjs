@@ -44,7 +44,10 @@ export function countsFrom({ years, classes, sections, subjects, mappings }) {
     subjectNames: subjects.map((t) => t.replace(/\s*\([^)]*\)\s*$/, '')), configured: classNames.filter((c) => mapped.has(c)).length };
 }
 // The display order for a tapped class: Class 6 → 6; Nursery, LKG and UKG come first.
-export const orderOf = (name, count) => { const m = /^Class (\d{1,2})$/.exec(name); return m ? Number(m[1]) : SCHOOL_CLASSES.indexOf(name) >= 0 && SCHOOL_CLASSES.indexOf(name) < 3 ? 1 : Math.min(100, count + 1); };
+// Batch 43: the same order as Classes offered: Nursery 1, LKG 2, UKG 3, Class 1 = 4 … Class 12 = 15; any other class after them.
+export const orderOf = (name, count) => { const i = SCHOOL_CLASSES.findIndex((x) => x.toLowerCase() === String(name || '').trim().toLowerCase()); return i >= 0 ? i + 1 : Math.min(100, Math.max(16, count + 1)); };
+// Sort classes the way Classes offered shows them (known names first in their natural order, then the rest by their own order).
+export const byNatural = (a, b) => { const ia = orderOf(a.name, 99); const ib = orderOf(b.name, 99); const ka = ia <= 15 ? ia : 100 + (Number(a.order) || 99); const kb = ib <= 15 ? ib : 100 + (Number(b.order) || 99); return ka - kb || String(a.name).localeCompare(String(b.name)); };
 
 export function enhanceAcademic({ remove, apply, call, reload } = {}) {
   const section = document.getElementById('academic-setup'); if (!section || section.dataset.asReady) return; section.dataset.asReady = '1';
@@ -92,16 +95,19 @@ export function enhanceAcademic({ remove, apply, call, reload } = {}) {
     return { add: [...d].filter((n) => !saved.has(n.toLowerCase())), drop: names.filter((n) => ![...d].some((x) => same(x, n))) }; };
   const toggle = (kind, name) => { const c = read(); if (!draft[kind]) draft[kind] = new Set(kind === 'class' ? c.classNames : c.subjectNames);
     const d = draft[kind]; const hit = [...d].find((x) => same(x, name)); if (hit) d.delete(hit); else d.add(name); const p = pending(kind); if (!p.add.length && !p.drop.length) draft[kind] = null; say(''); draw(); };
+  // Batch 43: classes saved before had Nursery, LKG and UKG on the same order number as Class 1; Save classes puts them right.
+  const needsTidy = () => itemsOf(lists.classes).some((t) => { const m = /^(\d+)\.\s*(.+)$/.exec(t); if (!m) return false; const o = orderOf(m[2], 99); return o <= 15 && o !== Number(m[1]); });
   const bars = {}; const saveBar = (kind, label) => { const count = el('span', { class: 'as-pend' });
     const save = el('button', { type: 'button', class: 'as-save', onclick: () => commit(kind) }, 'Save ' + label); const cancel = el('button', { type: 'button', class: 'as-cancel', onclick: () => { draft[kind] = null; say(''); draw(); } }, 'Cancel');
     bars[kind] = { count, save, cancel }; return el('div', { class: 'as-bar' }, count, el('span', { class: 'as-bar-btns' }, cancel, save)); };
   async function commit(kind) {
-    const p = pending(kind); if (!p.add.length && !p.drop.length) { say('Nothing to save: no box was changed.', true); return; }
+    const p = pending(kind); if (!p.add.length && !p.drop.length && !(kind === 'class' && needsTidy())) { say('Nothing to save: no box was changed.', true); return; }
     if (!apply) { say('Saving is not available here.'); return; } if (busy) return; busy = true; const b = bars[kind]; b.save.disabled = true; say('Saving…', true);
     const c = read(); const add = p.add.map((n) => (kind === 'class' ? { name: n, order: orderOf(n, c.classes) } : { name: n, code: '' }));
     const remove = p.drop.map((n) => slugOf(n, kind === 'class' ? 20 : 30));
     try { const r = await apply(kind, add, remove); draft[kind] = null;
       const parts = []; if (r.added) parts.push(r.added + ' added'); if (r.removed) parts.push(r.removed + ' removed');
+      if (!p.add.length && !p.drop.length) { say('Saved. The classes are now in order: Nursery, LKG, UKG, Class 1 and up.', true); return; }
       if (r.kept && r.kept.length) say('Saved' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '. Not removed: ' + r.kept.join(' '), false); else say('Saved. ' + (parts.join(', ') || 'No changes') + '.', true);
     } catch (e) { say(String((e && e.message) || 'Could not save. Try again.').replace(/^.*?: /, '')); } finally { busy = false; b.save.disabled = false; draw(); }
   }
@@ -158,7 +164,8 @@ export function enhanceAcademic({ remove, apply, call, reload } = {}) {
       return el('div', { class: 'as-subj' }, b, el('small', {}, was ? (used ? 'Used in ' + used + ' class' + (used === 1 ? '' : 'es') : 'Not used yet') : 'Not added')); }));
     for (const kind of ['class', 'subject']) { const b = bars[kind]; if (!b) continue; const p = pending(kind); const n = p.add.length + p.drop.length;
       b.count.textContent = n ? n + ' change' + (n === 1 ? '' : 's') + ' not saved' + (p.add.length ? ' · ' + p.add.length + ' to add' : '') + (p.drop.length ? ' · ' + p.drop.length + ' to remove' : '') : 'No changes';
-      b.count.classList.toggle('on', !!n); b.cancel.disabled = !n; b.save.disabled = busy; }
+      if (kind === 'class' && !n && needsTidy()) b.count.textContent = 'Press Save classes once to put the classes in order (Nursery, LKG, UKG, Class 1 and up).';
+      b.count.classList.toggle('on', !!n || (kind === 'class' && needsTidy())); b.cancel.disabled = !n; b.save.disabled = busy; }
     for (const [k, ul] of Object.entries(lists)) { const e = panes[k].querySelector('.as-empty'); if (e) e.hidden = ul.children.length > 0; }
     for (const li of lists.mappings.children) { if (li.querySelector('.as-x')) continue; const t = (li.firstChild && li.firstChild.textContent || '').trim(); const [cn, ...rest] = t.split(' - '); const sn = rest.join(' - '); if (!cn || !sn) continue;
       li.append(' ', el('button', { type: 'button', class: 'as-x', 'aria-label': 'Remove ' + sn + ' from ' + cn, onclick: () => untick('mapping', slugOf(cn, 20) + '_' + slugOf(sn, 30), sn + ' from ' + cn) }, 'Remove')); }
@@ -205,6 +212,7 @@ export function mountMapping(root, { call, reload, gotoLibrary }) {
   async function load(keep) {
     root.replaceChildren(el('p', { class: 'as-hint' }, 'Loading.'));
     try { D = await call('get'); } catch (e) { root.replaceChildren(el('p', { class: 'as-note bad' }, String((e && e.message) || 'Could not load. Try again.').replace(/^.*?: /, '')), el('button', { type: 'button', onclick: () => load() }, 'Retry')); return; }
+    D.classes.sort(byNatural); // Batch 43: Nursery, LKG, UKG, Class 1 … like Classes offered
     if (!D.classes.length) { root.replaceChildren(el('p', { class: 'as-hint' }, 'Choose your classes first.'), el('button', { type: 'button', onclick: () => gotoLibrary('classes') }, 'Choose classes')); return; }
     if (!keep || !D.classes.some((c) => c.id === cls)) cls = D.classes[0].id;
     working = new Set(mapOf(cls)); dirty = false; copying = null;

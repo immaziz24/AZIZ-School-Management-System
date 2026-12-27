@@ -46,6 +46,11 @@ function nextAdmissionNo(prefix, existing, digits = 4) {
   return (prefix + String(max + 1).padStart(digits, '0')).slice(0, 20);
 }
 
+// Batch 43: the natural order of the usual school classes (as in Classes offered); other classes follow by their own order.
+const STANDARD_CLASSES = ['nursery', 'lkg', 'ukg', 'class 1', 'class 2', 'class 3', 'class 4', 'class 5', 'class 6', 'class 7', 'class 8', 'class 9', 'class 10', 'class 11', 'class 12'];
+const naturalOrder = (name) => { const i = STANDARD_CLASSES.indexOf(String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')); return i >= 0 ? i + 1 : 0; };
+const byNatural = (a, b) => { const ia = naturalOrder(a.name); const ib = naturalOrder(b.name); const ka = ia || 100 + a.order; const kb = ib || 100 + b.order; return ka - kb || a.name.localeCompare(b.name); };
+
 function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPattern, checkReceiptSettings, checkLogo, crypto }) {
   const S = (schoolId, path) => db.doc('schools/' + schoolId + '/' + path);
   const fail = (code, message, details) => new HttpsError(code, message, details);
@@ -62,7 +67,7 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
   async function subjectsAndClasses(schoolId) {
     const [subs, cls] = await Promise.all([db.collection('schools/' + schoolId + '/subjects').limit(300).get(), db.collection('schools/' + schoolId + '/classes').limit(200).get()]);
     return { subjects: subs.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id) })).sort((a, b) => a.name.localeCompare(b.name)),
-      classes: cls.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id), order: Number(d.data().order) || 99 })).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)) };
+      classes: cls.docs.map((d) => ({ id: d.id, name: String(d.data().name || d.id), order: Number(d.data().order) || 99 })).sort(byNatural) };
   }
 
   async function get(request) {
@@ -200,11 +205,15 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
     const coll = kind === 'class' ? 'classes' : 'subjects'; const max = kind === 'class' ? 20 : 30; const batch = db.batch(); const added = [];
     for (const x of add) {
       const name = clean(x && x.name, kind === 'class' ? 40 : 80); const id = idOf(name, max); if (!name || !id) continue;
-      if (kind === 'class') { const order = Number(x.order); if (!Number.isInteger(order) || order < 1 || order > 100) throw fail('invalid-argument', 'The order of ' + name + ' must be a whole number from 1 to 100.'); batch.set(S(schoolId, 'classes/' + id), { name, order }); }
+      if (kind === 'class') { const order = naturalOrder(name) || Number(x.order); if (!Number.isInteger(order) || order < 1 || order > 100) throw fail('invalid-argument', 'The order of ' + name + ' must be a whole number from 1 to 100.'); batch.set(S(schoolId, 'classes/' + id), { name, order }); }
       else batch.set(S(schoolId, 'subjects/' + id), { name, code: clean(x.code, 12) });
       added.push(name);
     }
-    if (added.length) { await batch.commit(); await audit(schoolId, request.auth.uid, coll, added.length + ' ' + coll + ' added: ' + added.join(', ').slice(0, 150)); }
+    if (kind === 'class') { // Batch 43: the usual classes get their natural display order (Nursery 1 … Class 12 = 15), so every list shows them the same way
+      const now = await db.collection('schools/' + schoolId + '/classes').limit(200).get(); const addedIds = new Set(added.map((n) => idOf(n, 20)));
+      for (const d2 of now.docs) { if (addedIds.has(d2.id)) continue; const o = naturalOrder(d2.data().name); if (o && Number(d2.data().order) !== o) batch.set(d2.ref, { name: String(d2.data().name), order: o }); } }
+    if (added.length || kind === 'class') await batch.commit();
+    if (added.length) await audit(schoolId, request.auth.uid, coll, added.length + ' ' + coll + ' added: ' + added.join(', ').slice(0, 150));
     const removed = []; const kept = [];
     for (const id of drop) {
       try { const r = await academicRemove({ ...request, data: { schoolId, kind, id } }); if (r.removed) removed.push(r.name || id); }
@@ -250,4 +259,4 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
   return { handle, receiptLook };
 }
 
-module.exports = { makeSchoolSetup, checkTemplates, checkAdmission, nextAdmissionNo, OPTIONAL_FIELDS, REQUIRABLE };
+module.exports = { naturalOrder, makeSchoolSetup, checkTemplates, checkAdmission, nextAdmissionNo, OPTIONAL_FIELDS, REQUIRABLE };

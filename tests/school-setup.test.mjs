@@ -202,9 +202,9 @@ test('Batch 41: Save classes / Save subjects adds the ticked ones and removes th
   const api = setup(db);
   const r = await api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'Class 6', order: 6 }, { name: '  LKG ', order: 1 }], remove: ['class-1', 'class-2'] }));
   assert.equal(r.added, 2); assert.equal(r.removed, 1); assert.equal(r.kept.length, 1); assert.match(r.kept[0], /Class 1 cannot be removed because students are placed in it\.$/);
-  assert.deepEqual(db.docs.get('schools/S1/classes/class-6'), { name: 'Class 6', order: 6 }); assert.deepEqual(db.docs.get('schools/S1/classes/lkg'), { name: 'LKG', order: 1 });
+  assert.deepEqual(db.docs.get('schools/S1/classes/class-6'), { name: 'Class 6', order: 9 }); assert.deepEqual(db.docs.get('schools/S1/classes/lkg'), { name: 'LKG', order: 2 });
   assert.ok(db.docs.has('schools/S1/classes/class-1') && !db.docs.has('schools/S1/classes/class-2'));
-  await assert.rejects(api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'Class 7', order: 0 }] })), /whole number from 1 to 100/);
+  await assert.rejects(api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'Class 9 Science', order: 0 }] })), /whole number from 1 to 100/);
   const s2 = await api.handle(req('u1', 'academicApply', { kind: 'subject', add: [{ name: 'Sanskrit', code: '' }], remove: ['maths', 'english'] }));
   assert.deepEqual([s2.added, s2.removed, s2.kept.length], [1, 1, 1]); assert.ok(db.docs.has('schools/S1/subjects/sanskrit') && db.docs.has('schools/S1/subjects/maths') && !db.docs.has('schools/S1/subjects/english'));
   await assert.rejects(setup(db, false).handle(req('p1', 'academicApply', { kind: 'class', add: [] })), /Only the school owner/);
@@ -222,4 +222,12 @@ test('Batch 42: Class-subject mapping like the coaching centre: replace, merge t
   await assert.rejects(api.handle(req('u1', 'mappingSet', { classIds: ['class-1'], subjectIds: ['nope'] })), /not in the subject library/);
   await assert.rejects(api.handle(req('u1', 'mappingSet', { classIds: ['class-1'], subjectIds: Array.from({ length: 26 }, (_, i) => 's' + i) })), /up to 25 subjects/);
   await assert.rejects(setup(db, false).handle(req('p1', 'mappingSet', { classIds: ['class-1'], subjectIds: [] })), /Only the school owner/);
+});
+
+test('Batch 43: Save classes gives the usual classes their natural order, and get lists them that way', async () => {
+  const db = fakeDb({ ...base(), 'schools/S1/classes/lkg': { name: 'LKG', order: 1 }, 'schools/S1/classes/nursery': { name: 'Nursery', order: 1 } });
+  const api = setup(db);
+  await api.handle(req('u1', 'academicApply', { kind: 'class', add: [{ name: 'UKG', order: 1 }], remove: [] }));
+  assert.deepEqual([db.docs.get('schools/S1/classes/nursery').order, db.docs.get('schools/S1/classes/lkg').order, db.docs.get('schools/S1/classes/ukg').order, db.docs.get('schools/S1/classes/class-1').order, db.docs.get('schools/S1/classes/class-2').order], [1, 2, 3, 4, 5]);
+  const g = await api.handle(req('u1', 'get')); assert.deepEqual(g.classes.map((c) => c.name), ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2']);
 });
