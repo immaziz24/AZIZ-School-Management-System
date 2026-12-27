@@ -446,7 +446,7 @@ async function loadPlan() {
     const holder = document.createElement('div'); holder.id = 'timetable-planner'; const old = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'Old timetable form (one slot at a time)'; old.append(sm);
     const title = sec.querySelector('h3'); [...sec.children].filter((n) => n !== title).forEach((n) => old.append(n)); if (title) title.after(holder, old); else sec.prepend(holder, old);
     import('./schedule-ui.mjs?v=sp-10').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Timetable planner', api: async (action, data) => { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); return (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolSchedule', { timeout: 60000 })({ schoolId: SCHOOL_ID, action, ...(data || {}) })).data; } })).catch(() => {}); } }
-  if (myRole && myRole !== 'staff') import('./people-hub.mjs?v=ph1-6').then((m) => m.mountPeopleHub({ app, schoolId: SCHOOL_ID })).catch(() => {}); // People group: Student, Teacher, Principal and staff, Parent profiles
+  if (myRole && myRole !== 'staff') import('./people-hub.mjs?v=ph1-7').then((m) => m.mountPeopleHub({ app, schoolId: SCHOOL_ID })).catch(() => {}); // People group: Student, Teacher, Principal and staff, Parent profiles
   try {
     const inv = await getDocs(collection(schoolRef, 'invoices'));
     const owing = (i) => (i.status === 'paid' ? 0 : Math.max(0, Math.round(Number(i.amount) || 0) - Math.round(Number(i.amountPaid) || 0)));
