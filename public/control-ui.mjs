@@ -50,20 +50,20 @@ export function mountControl({ body, inst, call }) {
   }
   root.append(el('section', { class: 'c10card', 'aria-labelledby': 'c10a' }, el('h3', { id: 'c10a' }, 'Audit log'), el('div', { class: 'c10row' }, cat, el('label', {}, sens, ' Only sensitive actions (refunds, waivers, exits, imports, permission changes)'), el('button', { type: 'button', onclick: loadAudit }, 'Show')), aBox));
 
-  // 095 permissions + 093 feature status
-  const pBox = el('div', { 'aria-live': 'polite' });
+  // 095 permissions (Batch 67: the shared Role permissions screen, like Class-subject mapping) + 093 feature status
+  const pBox = el('div', { 'aria-live': 'polite' }); const tBox = el('div'); const fBox = el('div');
   async function loadPerms() {
-    busy(pBox);
+    busy(fBox);
     try {
       const r = await call('tuitionPermsGet', {});
-      const teach = r.mode !== 'coaching' ? el('p', {}, 'In a tuition account you teach your own students yourself, so you control everything. Teacher permissions apply to coaching institutions.')
-        : !r.teachers.length ? el('p', {}, 'No teachers added yet.')
-        : el('div', {}, r.teachers.map((t) => { const boxes = Object.entries(r.keys).map(([k, label]) => { const c = el('input', { type: 'checkbox', id: 'p-' + t.id + k }); c.checked = t.permissions[k] !== false; return { k, c, label }; }); const msg = el('span', { role: 'status', class: 'c10muted' });
-          return el('div', { class: 'c10card' }, el('b', {}, t.name), el('p', { class: 'c10muted' }, 'A teacher only ever sees students in the batches assigned to them. Fees and private notes stay owner-only.'), boxes.map((b) => el('div', { class: 'c10row' }, el('label', { for: b.c.id }, b.c, ' ' + b.label))),
-            el('button', { type: 'button', onclick: async (ev) => { ev.target.disabled = true; msg.textContent = 'Saving…'; try { const permissions = {}; boxes.forEach((b) => { permissions[b.k] = b.c.checked; }); await call('tuitionPermsSave', { teacherId: t.id, permissions }); msg.textContent = 'Saved.'; } catch (e) { msg.textContent = say(e); } ev.target.disabled = false; } }, 'Save'), ' ', msg); }));
-      pBox.replaceChildren(teach, el('h4', {}, 'Optional features'), el('p', { class: 'c10muted' }, 'The Super Admin can switch these on or off for your institution.'), el('ul', {}, r.features.map((f) => el('li', {}, f.label + ': ' + (f.on ? 'On' : 'Off')))), el('h4', {}, 'Always on, never switched off'), el('p', {}, r.essentials.join(', ') + '.'));
-    } catch (e) { fail(pBox, e, loadPerms); }
+      if (r.mode !== 'coaching') tBox.replaceChildren(el('p', {}, 'In a tuition account you teach your own students yourself, so you control everything. Teacher permissions apply to coaching institutions.'));
+      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-1');
+        m.mountRolePerms(tBox, { load: () => call('tuitionPermsGet', {}), save: (payload) => call('tuitionPermsSave', payload), title: '', roleName: 'All teachers', where: 'batches',
+          intro: 'Every feature is on until you switch it off. A teacher only ever sees students in the batches assigned to them. Fees and private notes stay owner-only.' }); }
+      fBox.replaceChildren(el('h4', {}, 'Optional features'), el('p', { class: 'c10muted' }, 'The Super Admin can switch these on or off for your institution.'), el('ul', {}, r.features.map((f) => el('li', {}, f.label + ': ' + (f.on ? 'On' : 'Off')))), el('h4', {}, 'Always on, never switched off'), el('p', {}, r.essentials.join(', ') + '.'));
+    } catch (e) { fail(fBox, e, loadPerms); }
   }
+  pBox.append(tBox, fBox);
   root.append(el('section', { class: 'c10card', 'aria-labelledby': 'c10p' }, el('h3', { id: 'c10p' }, 'Teacher permissions and features'), pBox));
   loadPerms();
 }

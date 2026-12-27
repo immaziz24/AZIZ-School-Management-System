@@ -145,7 +145,10 @@ function reportClient(inst) {
 }
 function render(mode) {
   const inst = list[chosen];
-  const isTeacher = inst.role === 'teacher'; const nav = isTeacher ? NAV.teacher : NAV[inst.type];
+  const isTeacher = inst.role === 'teacher';
+  // Batch 67: a coaching teacher's menu leaves out what the owner switched off in Teacher permissions (the server refuses it too).
+  const PERM_OF = { Attendance: 'attendance', Timetable: 'timetable', Examinations: 'exams', Announcements: 'announcements', 'Student 360': 'viewProfile' };
+  const nav = isTeacher ? NAV.teacher.filter((n) => !PERM_OF[n] || !inst.teacherPerms || inst.teacherPerms[PERM_OF[n]] !== false) : NAV[inst.type];
   if (!nav.includes(current)) current = 'Dashboard';
   reportUse(inst, current);
   reportClient(inst);
@@ -213,7 +216,7 @@ function render(mode) {
   } else if (args.section === 'Analytics' && !isTeacher) {
     handled = true; import('./analytics-ui.mjs?v=an-1').then((m) => m.mountAnalytics(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Analytics could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Control' && !isTeacher) {
-    handled = true; import('./control-ui.mjs?v=ct-1').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./control-ui.mjs?v=ct-2').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Notifications' && !isTeacher) {
     handled = true; import('./notify-ui.mjs?v=nf-1').then((m) => m.mountNotify(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Notifications could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Import' && !isTeacher) {
