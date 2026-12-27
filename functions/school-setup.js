@@ -149,7 +149,49 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
     return { ok: true };
   }
 
-  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave };
+  // Batch 40: untick a class or subject in Academic Setup (the rules let the browser add these, never delete them).
+  // Refused while real records use it; otherwise the class or subject goes with its own set-up links only.
+  async function academicRemove(request) {
+    const schoolId = await requireOwner(request); const d = request.data || {}; const kind = String(d.kind || ''); const id = String(d.id || '');
+    const col = (name) => db.collection('schools/' + schoolId + '/' + name);
+    const used = async (name, field, value) => !(await col(name).where(field, '==', value).limit(1).get()).empty;
+    if (kind === 'class') {
+      if (!CLASS_ID.test(id)) throw fail('invalid-argument', 'Unknown class.');
+      const ref = S(schoolId, 'classes/' + id); const snap = await ref.get(); if (!snap.exists) return { ok: true, removed: 0 };
+      const name = String(snap.data().name || id); const why = [];
+      if (await used('enrollments', 'classId', id)) why.push('students are placed in it');
+      if (await used('feeStructures', 'classId', id)) why.push('it has fee amounts');
+      if (await used('exams', 'classId', id)) why.push('it has exams');
+      if (await used('timetable', 'classId', id)) why.push('it is in the timetable');
+      if (why.length) throw fail('failed-precondition', name + ' cannot be removed because ' + why.join(', ') + '. Nothing was changed.');
+      const [secs, maps] = await Promise.all([col('sections').where('classId', '==', id).get(), col('classSubjects').where('classId', '==', id).get()]);
+      const batch = db.batch(); batch.delete(ref); batch.delete(S(schoolId, 'classTeachers/' + id));
+      for (const x of [...secs.docs, ...maps.docs]) batch.delete(x.ref);
+      await batch.commit(); await audit(schoolId, request.auth.uid, 'classes', 'Class "' + name + '" removed with ' + secs.size + ' section(s) and ' + maps.size + ' subject link(s)');
+      return { ok: true, removed: 1, sections: secs.size, subjects: maps.size, name };
+    }
+    if (kind === 'subject') {
+      if (!SLUG.test(id)) throw fail('invalid-argument', 'Unknown subject.');
+      const ref = S(schoolId, 'subjects/' + id); const snap = await ref.get(); if (!snap.exists) return { ok: true, removed: 0 };
+      const name = String(snap.data().name || id);
+      const maps = await col('classSubjects').where('subjectId', '==', id).limit(200).get();
+      if (!maps.empty) throw fail('failed-precondition', name + ' is used in ' + maps.size + ' class' + (maps.size === 1 ? '' : 'es') + '. Remove it from those classes in Class-subject mapping first. Nothing was changed.');
+      if (await used('exams', 'subjectId', id)) throw fail('failed-precondition', name + ' has exams, so it cannot be removed. Nothing was changed.');
+      await ref.delete(); await audit(schoolId, request.auth.uid, 'subjects', 'Subject "' + name + '" removed');
+      return { ok: true, removed: 1, name };
+    }
+    if (kind === 'mapping') {
+      const m = /^([a-z0-9][a-z0-9-]{0,19})_([a-z0-9][a-z0-9-]{0,29})$/.exec(id); if (!m) throw fail('invalid-argument', 'Unknown class subject.');
+      const ref = S(schoolId, 'classSubjects/' + id); if (!(await ref.get()).exists) return { ok: true, removed: 0 };
+      const ex = await col('exams').where('classId', '==', m[1]).where('subjectId', '==', m[2]).limit(1).get();
+      if (!ex.empty) throw fail('failed-precondition', 'This class already has exams in this subject, so it cannot be removed. Nothing was changed.');
+      await ref.delete(); await audit(schoolId, request.auth.uid, 'classSubjects', 'Subject ' + m[2] + ' removed from class ' + m[1]);
+      return { ok: true, removed: 1 };
+    }
+    throw fail('invalid-argument', 'Choose a class, subject or class subject.');
+  }
+
+  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave, academicRemove };
   async function handle(request) {
     const fn = ACTIONS[String((request.data || {}).action || '')]; if (!fn) throw fail('invalid-argument', 'Unknown action.');
     return fn(request);

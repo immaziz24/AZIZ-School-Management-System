@@ -37,15 +37,15 @@ test('SU-03 the next admission number follows the highest number with the prefix
 // A small in-memory database for the server actions.
 function fakeDb(seed) {
   const docs = new Map(Object.entries(seed));
-  const snap = (path) => ({ id: path.split('/').pop(), exists: docs.has(path), data: () => docs.get(path) });
-  const ref = (path) => ({ path, id: path.split('/').pop(), get: async () => snap(path), set: async (v) => { docs.set(path, v); } });
+  const snap = (path) => ({ id: path.split('/').pop(), exists: docs.has(path), data: () => docs.get(path), ref: { path, delete: async () => { docs.delete(path); } } });
+  const ref = (path) => ({ path, id: path.split('/').pop(), get: async () => snap(path), set: async (v) => { docs.set(path, v); }, delete: async () => { docs.delete(path); } });
   const col = (path) => {
     const q = { _w: [], where(f, op, v) { this._w.push([f, op, v]); return this; }, limit() { return this; },
       async get() { const out = [...docs.keys()].filter((k) => k.startsWith(path + '/') && k.split('/').length === path.split('/').length + 1).map(snap)
-        .filter((s) => this._w.every(([f, op, v]) => { const x = s.data()[f]; return op === '>=' ? x >= v : op === '<' ? x < v : x === v; })); return { docs: out, empty: !out.length }; } };
+        .filter((s) => this._w.every(([f, op, v]) => { const x = s.data()[f]; return op === '>=' ? x >= v : op === '<' ? x < v : x === v; })); return { docs: out, empty: !out.length, size: out.length }; } };
     return { ...q, _w: [], add: async (v) => { docs.set(path + '/A' + docs.size, v); } };
   };
-  return { docs, doc: ref, collection: col, getAll: async (...refs) => refs.map((r) => snap(r.path)), batch: () => { const ops = []; return { set: (r, v) => ops.push([r.path, v]), commit: async () => { ops.forEach(([p, v]) => docs.set(p, v)); } }; } };
+  return { docs, doc: ref, collection: col, getAll: async (...refs) => refs.map((r) => snap(r.path)), batch: () => { const ops = []; return { set: (r, v) => ops.push([r.path, v]), delete: (r) => ops.push([r.path, undefined]), commit: async () => { ops.forEach(([p, v]) => (v === undefined ? docs.delete(p) : docs.set(p, v))); } }; } };
 }
 class HttpsError extends Error { constructor(code, message, details) { super(message); this.code = code; this.details = details; } }
 const Timestamp = { now: () => 'now' };
@@ -114,7 +114,7 @@ test('SU-09 "Set up your school": button above the search, moved modules, no Set
   const ui = rd('public/ui.mjs');
   assert.doesNotMatch(ui, /\['Settings and data'/);
   assert.match(ui, /head\.querySelector\('h3'\)\.after\(cta, brk\)/); assert.match(ui, /\.launch-head input\{order:3;margin-left:auto\}/);
-  for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-curriculum', 'setup-admission', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
+  for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
   assert.doesNotMatch(ui, /Profile, classes, curriculum, admissions/, 'only the gear and "Set up your school"'); assert.match(ui, /\.su-cta\{[^}]*border:0;background:none/);
   assert.match(ui, /hub && hub\.has\(wanted\)/); assert.match(ui, /data-notile/);
   assert.match(rd('.htaccess'), /school-setup\\\.mjs/);
@@ -180,4 +180,19 @@ test('SU-16 teachers: 1 school + 3 coaching places, a Resign button, and schools
 test('SU-17 after sending, a clear confirmation replaces the form; searching again shows the invitation already sent', () => {
   const a = rd('public/auid-card.mjs'); assert.match(a, /'Invitation sent successfully'/); assert.match(a, /'Invitation already sent'/); assert.match(a, /x\.status === 'pending' && x\.teacherAuid === p\.auid/); assert.match(a, /'Cancel invitation'/);
   assert.match(rd('public/coaching-ui.mjs'), /listInvites: \(\) => api\('institutionInviteList'\)/);
+});
+
+test('Batch 40: untick a class, subject or class subject only when nothing real uses it', async () => {
+  const db = fakeDb({ ...base(), 'schools/S1/sections/class-2-a': { classId: 'class-2', name: 'A' }, 'schools/S1/classSubjects/class-2_english': { classId: 'class-2', subjectId: 'english' },
+    'schools/S1/enrollments/y_s1': { classId: 'class-1', studentId: 's1' }, 'schools/S1/subjects/art': { name: 'Art' } });
+  const api = setup(db);
+  await assert.rejects(api.handle(req('u1', 'academicRemove', { kind: 'class', id: 'class-1' })), /Class 1 cannot be removed because students are placed in it/);
+  assert.ok(db.docs.has('schools/S1/classes/class-1'), 'nothing changed');
+  await assert.rejects(api.handle(req('u1', 'academicRemove', { kind: 'subject', id: 'maths' })), /Maths is used in 1 class\. Remove it from those classes/);
+  const r = await api.handle(req('u1', 'academicRemove', { kind: 'class', id: 'class-2' })); assert.deepEqual([r.removed, r.sections, r.subjects], [1, 1, 1]);
+  assert.ok(!db.docs.has('schools/S1/classes/class-2') && !db.docs.has('schools/S1/sections/class-2-a') && !db.docs.has('schools/S1/classSubjects/class-2_english'));
+  assert.equal((await api.handle(req('u1', 'academicRemove', { kind: 'subject', id: 'art' }))).removed, 1); assert.ok(!db.docs.has('schools/S1/subjects/art'));
+  assert.equal((await api.handle(req('u1', 'academicRemove', { kind: 'mapping', id: 'class-1_maths' }))).removed, 1); assert.ok(!db.docs.has('schools/S1/classSubjects/class-1_maths'));
+  await assert.rejects(setup(db, false).handle(req('p1', 'academicRemove', { kind: 'subject', id: 'english' })), /Only the school owner/);
+  await assert.rejects(api.handle(req('u1', 'academicRemove', { kind: 'class', id: '../x' })), /Unknown class/);
 });

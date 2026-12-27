@@ -31,6 +31,8 @@ const el = (tag, attrs = {}, ...kids) => {
 export const SCHOOL_CLASSES = ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'];
 // The coaching centre's full subject list (academic-ui.mjs ALL_SUBJECTS), plus Physical Education for schools.
 export const COMMON_SUBJECTS = ['English', 'Bengali', 'Hindi', 'Sanskrit', 'Mathematics', 'Science', 'Physical Science', 'Life Science', 'Environmental Studies', 'Social Science', 'History', 'Geography', 'Civics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge', 'Spoken English', 'Handwriting', 'Drawing', 'Art', 'Music', 'Dance', 'Physical Education'];
+// The same ids sign-in.mjs gives when it saves (slug of the name).
+export const slugOf = (text, max) => String(text || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '');
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 // What the lists already hold (sign-in.mjs writes them): "1. Class 8", "Class 8 - Section A", "English (ENG)", "Class 8 - English", "2026-27 (2026-04-01 to 2027-03-31) - active".
 const itemsOf = (ul) => [...ul.children].map((li) => (li.firstChild && li.firstChild.nodeType === 3 ? li.firstChild.textContent : li.textContent).trim()).filter(Boolean);
@@ -44,7 +46,7 @@ export function countsFrom({ years, classes, sections, subjects, mappings }) {
 // The display order for a tapped class: Class 6 → 6; Nursery, LKG and UKG come first.
 export const orderOf = (name, count) => { const m = /^Class (\d{1,2})$/.exec(name); return m ? Number(m[1]) : SCHOOL_CLASSES.indexOf(name) >= 0 && SCHOOL_CLASSES.indexOf(name) < 3 ? 1 : Math.min(100, count + 1); };
 
-export function enhanceAcademic() {
+export function enhanceAcademic({ remove } = {}) {
   const section = document.getElementById('academic-setup'); if (!section || section.dataset.asReady) return; section.dataset.asReady = '1';
   if (!document.getElementById('as-style')) document.head.append(el('style', { id: 'as-style' }, CSS));
   const lists = { years: '#year-list', classes: '#class-list', sections: '#section-list', subjects: '#subject-list', mappings: '#mapping-list' };
@@ -63,6 +65,8 @@ export function enhanceAcademic() {
     ['subjects', 'Subject library', 'One list of subjects for your school.', 'book', 'Subject library'],
     ['mappings', 'Class-subject mapping', 'Set the subjects taught in each class.', 'grid', 'Class-subject mapping'],
   ];
+  // Batch 40: Curriculum templates and Admission preferences open here, inside Academic Setup (their screens are moved in).
+  const ADOPT = [['templates', 'setup-curriculum', 'Curriculum templates', 'Save a subject combination and reuse it.', 'layers'], ['prefs', 'setup-admission', 'Admission preferences', 'How the new-student form behaves.', 'sliders']];
   const panes = {};
   for (const [k, , hint, , heading] of PARTS) {
     const old = forms[k].previousElementSibling && forms[k].previousElementSibling.previousElementSibling; // the old <h4>
@@ -71,33 +75,43 @@ export function enhanceAcademic() {
     panes[k].append(el('div', { class: 'as-card' }, forms[k]), el('div', { class: 'as-card as-listcard' }, el('h5', {}, 'Saved'), lists[k], el('p', { class: 'as-empty' }, 'Nothing saved yet.')));
   }
   // Quick picks, like the coaching centre's tiles: tap a class or subject to add it (the school's own form saves it).
-  const classTiles = el('div', { class: 'as-tiles', 'aria-label': 'Classes' });
+  const classTiles = el('div', { class: 'as-subjtiles', 'aria-label': 'Classes' });
+  const note = el('p', { class: 'as-note', role: 'status' }); let busy = false;
+  const say = (t, ok) => { note.textContent = t || ''; note.className = 'as-note' + (t ? (ok ? ' ok' : ' bad') : ''); };
+  const untick = async (kind, id, label) => {
+    if (!remove) { say('Removing is not available here.'); return; } if (busy) return; busy = true; say('Removing ' + label + '…', true);
+    try { const r = await remove(kind, id); say(label + ' removed' + (r && (r.sections || r.subjects) ? ' (with ' + [r.sections ? r.sections + ' section(s)' : '', r.subjects ? r.subjects + ' subject link(s)' : ''].filter(Boolean).join(' and ') + ')' : '') + '.', true); }
+    catch (e) { say(String((e && e.message) || 'Could not remove. Try again.').replace(/^.*?: /, '')); } finally { busy = false; }
+  };
   const subjectTiles = el('div', { class: 'as-subjtiles', 'aria-label': 'Subjects' });
   const submit = (form) => { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.querySelector('button[type="submit"]').click(); };
   const addClass = (name) => { const c = read(); if (c.classNames.some((x) => same(x, name))) return; forms.classes.elements.namedItem('name').value = name; forms.classes.elements.namedItem('order').value = String(orderOf(name, c.classes)); /* Class 6 → 6; Nursery, LKG and UKG come first */ submit(forms.classes); };
   const addSubject = (name) => { const c = read(); if (c.subjectNames.some((x) => same(x, name))) return; forms.subjects.elements.namedItem('name').value = name; forms.subjects.elements.namedItem('code').value = ''; submit(forms.subjects); };
-  panes.classes.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Tap the classes you teach'), el('p', { class: 'as-hint' }, 'Gold = already added. Tap a class to add it; for any other name, use the form below.'), classTiles), panes.classes.children[1]);
-  panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Subjects (' + COMMON_SUBJECTS.length + ')'), el('p', { class: 'as-hint' }, 'The same subjects as the coaching centre. Tap to add; gold = in your library. For any other subject or a subject code, use the form below.'), subjectTiles), panes.subjects.children[1]);
+  panes.classes.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Tick the classes you teach'), el('p', { class: 'as-hint' }, 'Tick to add a class, untick to remove it. A class with students, fee amounts, exams or a timetable cannot be removed. For any other name, use the form below.'), classTiles), panes.classes.children[1]);
+  panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Subjects (' + COMMON_SUBJECTS.length + ')'), el('p', { class: 'as-hint' }, 'The same subjects as the coaching centre. Tick to add a subject, untick to remove it (a subject still used by a class cannot be removed). For any other subject or a subject code, use the form below.'), subjectTiles), panes.subjects.children[1]);
   panes.years.querySelector('.as-card').prepend(el('p', { class: 'as-hint' }, 'Add the year, then press Activate next to it in the list. Only one year can be active; close it at the end of the year.'));
 
   const stats = el('div', { class: 'as-stats' }); const cards = el('div', { class: 'as-cards' });
   const overview = el('div', { class: 'as-overview' }, el('p', { class: 'as-hint as-lead' }, 'Configure once. New students then get the right classes and subjects automatically.'), stats, cards);
   const crumb = el('div', { class: 'as-crumb', hidden: true }, el('button', { type: 'button', class: 'as-back', onclick: () => show('') }, '← Academic Setup'), el('span', {}));
-  status.after(crumb, overview, ...Object.values(panes));
+  for (const [k, , title2, hint2] of ADOPT) panes[k] = el('div', { class: 'as-pane', hidden: true, 'data-part': k }, el('div', { class: 'as-head' }, el('h4', {}, title2), el('p', { class: 'as-hint' }, hint2)), el('p', { class: 'as-hint as-wait' }, 'Loading.'));
+  status.after(crumb, note, overview, ...Object.values(panes));
   if (title) title.textContent = 'Academic Setup';
 
   const open = (k) => () => show(k);
-  const hub = (key) => () => document.dispatchEvent(new CustomEvent('aziz-open-setup', { detail: key }));
-  const CARDS = [...PARTS.map(([k, t, d, ic]) => [t, d, ic, open(k)]),
-    ['Curriculum templates', 'Save a subject combination and reuse it.', 'layers', hub('setup-curriculum')],
-    ['Admission preferences', 'How the new-student form behaves.', 'sliders', hub('setup-admission')]];
+  const CARDS = [...PARTS.map(([k, t, d, ic]) => [t, d, ic, open(k)]), ...ADOPT.map(([k, , t, d, ic]) => [t, d, ic, open(k)])];
+  // Move the two screens in as soon as they exist (school-setup.mjs fills them when they are opened).
+  const adopt = () => { let all = true; for (const [k, secId] of ADOPT) { const sec = document.getElementById(secId); if (!sec) { all = false; continue; }
+    if (sec.parentNode !== panes[k]) { panes[k].querySelector('.as-wait')?.remove(); sec.querySelector(':scope > h3')?.setAttribute('hidden', ''); sec.classList.remove('mod', 'su-on'); sec.classList.add('as-adopted'); panes[k].append(sec); } } return all; };
+  if (!adopt()) { let tries = 0; const t = setInterval(() => { if (adopt() || ++tries > 60) clearInterval(t); }, 500); }
   cards.append(...CARDS.map(([t, d, ic, go]) => el('button', { type: 'button', class: 'as-navcard', onclick: go }, icon(ic), el('span', { class: 'as-nct' }, el('b', {}, t), el('small', {}, d)), icon('arrow'))));
 
   let current = '';
   function show(k) {
     current = k; overview.hidden = !!k; crumb.hidden = !k;
     for (const [pk, p] of Object.entries(panes)) p.hidden = pk !== k;
-    const part = PARTS.find((x) => x[0] === k); crumb.lastChild.textContent = part ? part[1] : '';
+    const part = PARTS.find((x) => x[0] === k) || ADOPT.find((x) => x[0] === k); crumb.lastChild.textContent = part ? (part[4] && ADOPT.includes(part) ? part[2] : part[1]) : ''; say('');
+    const adopted = ADOPT.find((x) => x[0] === k); if (adopted) { adopt(); const sec = document.getElementById(adopted[1]); if (sec) { sec.hidden = false; sec.dispatchEvent(new CustomEvent('mod-open', { bubbles: false })); } }
     if (k === 'classes' && !forms.classes.elements.namedItem('order').value) forms.classes.elements.namedItem('order').value = String(read().classes + 1);
     if (k) section.scrollIntoView({ block: 'start' });
   }
@@ -105,13 +119,16 @@ export function enhanceAcademic() {
     const c = read();
     const stat = (label, value) => el('div', { class: 'as-stat' }, el('small', {}, label), el('b', {}, String(value)));
     stats.replaceChildren(stat('Active year', c.active || 'None'), stat('Classes', c.classes), stat('Sections', c.sections), stat('Subject library', c.subjects), stat('Configured classes', c.configured + '/' + c.classes));
+    const box = (on, label, onclick) => el('button', { type: 'button', role: 'checkbox', class: 'as-tile as-check' + (on ? ' on' : ''), 'aria-checked': String(on), onclick }, el('span', { class: 'as-sq', 'aria-hidden': 'true' }, on ? '✓' : ''), label);
     classTiles.replaceChildren(...[...SCHOOL_CLASSES, ...c.classNames.filter((n) => !SCHOOL_CLASSES.some((s) => same(s, n)))].map((n) => { const on = c.classNames.some((x) => same(x, n));
-      return el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addClass(n) }, (on ? '✓ ' : '+ ') + n); }));
+      return box(on, n, () => (on ? untick('class', slugOf(c.classNames.find((x) => same(x, n)), 20), n) : addClass(n))); }));
     subjectTiles.replaceChildren(...[...COMMON_SUBJECTS, ...c.subjectNames.filter((n) => !COMMON_SUBJECTS.some((s) => same(s, n)))].map((n) => { const on = c.subjectNames.some((x) => same(x, n));
       const used = on ? c.usedIn(n) : 0; /* like the coaching centre: how many classes use it */
-      return el('div', { class: 'as-subj' }, el('button', { type: 'button', class: 'as-tile' + (on ? ' on' : ''), 'aria-pressed': String(on), disabled: on, onclick: () => addSubject(n) }, (on ? '✓ ' : '+ ') + n),
+      return el('div', { class: 'as-subj' }, box(on, n, () => (on ? untick('subject', slugOf(c.subjectNames.find((x) => same(x, n)), 30), n) : addSubject(n))),
         el('small', {}, on ? (used ? 'Used in ' + used + ' class' + (used === 1 ? '' : 'es') : 'Not used yet') : 'Tap to add')); }));
     for (const [k, ul] of Object.entries(lists)) { const e = panes[k].querySelector('.as-empty'); if (e) e.hidden = ul.children.length > 0; }
+    for (const li of lists.mappings.children) { if (li.querySelector('.as-x')) continue; const t = (li.firstChild && li.firstChild.textContent || '').trim(); const [cn, ...rest] = t.split(' - '); const sn = rest.join(' - '); if (!cn || !sn) continue;
+      li.append(' ', el('button', { type: 'button', class: 'as-x', 'aria-label': 'Remove ' + sn + ' from ' + cn, onclick: () => untick('mapping', slugOf(cn, 20) + '_' + slugOf(sn, 30), sn + ' from ' + cn) }, 'Remove')); }
   }
   const mo = new MutationObserver(draw); for (const ul of Object.values(lists)) mo.observe(ul, { childList: true, subtree: true, characterData: true }); // the lists only: draw changes the tiles
   // Opening the module again shows the overview.
@@ -132,4 +149,8 @@ const CSS = '#academic-setup .as-lead{margin:-4px 0 16px}#academic-setup .as-hin
   + '#academic-setup .as-listcard ul{margin:0;padding-left:1.1rem}#academic-setup .as-listcard li{margin:.35rem 0}#academic-setup .as-empty{color:var(--mut,#9fa8bd);margin:0}'
   + '#academic-setup .as-tiles{display:flex;flex-wrap:wrap;gap:8px}#academic-setup .as-tile{width:auto;min-height:40px;padding:8px 14px;border-radius:12px;border:1px solid rgba(201,162,74,.3);background:rgba(8,13,28,.6);color:var(--ink,#f4efe3);cursor:pointer;font:inherit}'
   + '#academic-setup .as-tile:hover:not([disabled]){border-color:var(--gold,#c9a24a)}#academic-setup .as-tile.on{background:rgba(201,162,74,.18);border-color:var(--gold,#c9a24a);color:var(--gold2,#ecd592);cursor:default;opacity:1}'
+  + '#academic-setup .as-check{display:flex;align-items:center;gap:10px;width:100%;text-align:left}#academic-setup .as-sq{display:grid;place-items:center;width:20px;height:20px;flex:0 0 20px;border-radius:5px;border:1.5px solid rgba(201,162,74,.6);font-size:.8rem;line-height:1}'
+  + '#academic-setup .as-check.on .as-sq{background:var(--gold,#c9a24a);border-color:var(--gold,#c9a24a);color:#120d02;font-weight:700}#academic-setup .as-tile.on{cursor:pointer}'
+  + '#academic-setup .as-note{margin:0 0 10px;min-height:1.2em}#academic-setup .as-note.ok{color:#8fe0a5}#academic-setup .as-note.bad{color:#ffb4b6}#academic-setup .as-x{width:auto;padding:2px 10px;font-size:.82rem;margin-left:8px}'
+  + '#academic-setup .as-adopted{display:block;border:0;padding:0;background:none;box-shadow:none}'
   + '#academic-setup .as-subjtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}#academic-setup .as-subj{display:flex;flex-direction:column;gap:4px}#academic-setup .as-subj small{color:var(--mut,#9fa8bd);font-size:.8rem;padding-left:4px}#academic-setup .as-subj .as-tile{width:100%;text-align:left}';
