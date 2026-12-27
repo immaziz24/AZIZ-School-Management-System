@@ -447,7 +447,10 @@ const classForm = document.querySelector('#class-form');
 const sectionForm = document.querySelector('#section-form');
 const subjectForm = document.querySelector('#subject-form');
 const mappingForm = document.querySelector('#mapping-form');
-import('./academic-school.mjs?v=as-2').then((m) => m.enhanceAcademic()).catch(() => { /* the plain layout still works */ }); // Batch 38: coaching-style Academic Setup for the school
+import('./academic-school.mjs?v=as-3').then((m) => m.enhanceAcademic({
+  // Batch 40: untick a class, subject or class subject: the server removes it only when nothing uses it, then the lists reload.
+  remove: async (kind, id) => { const r = await restoreCall('schoolSetup', { action: 'academicRemove', kind, id }); if (academic) await loadAcademic(schoolRequest); return r; },
+})).catch(() => { /* the plain layout still works */ }); // Batch 38: coaching-style Academic Setup for the school
 let academic;
 
 const slug = (text, max) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
