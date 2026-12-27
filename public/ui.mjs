@@ -38,7 +38,7 @@ const PORTAL_CATS = [
 // [key, menu label] for a moved module; [key, label, 'link'] opens somewhere else (the module stays where it is).
 const SETUP_ITEMS = [
   ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
-  ['setup-curriculum', 'Curriculum templates'], ['setup-admission', 'Admission preferences'], ['grading', 'Pass marks and grades'], ['setup-receipt', 'Fee settings and receipts'],
+  ['setup-curriculum', 'Curriculum templates'], ['setup-admission', 'Admission preferences'], ['grading', 'Pass marks and grades'], ['fees', 'Fees for each class', 'jump'], ['setup-receipt', 'Fee settings and receipts'],
   ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['principal-access', 'Principal access'],
   ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security', 'link'], ['plan-section', 'Plan and billing', 'link'],
 ];
@@ -276,6 +276,7 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   };
   function show(key, fromHash) {
     const item = SETUP_ITEMS.find((x) => x[0] === key); if (!item) return;
+    if (item[2] === 'jump') { history.pushState(null, '', '#m=' + encodeURIComponent(key)); /* a hash only: the page address stays */ dispatchEvent(new PopStateEvent('popstate')); return; } // Batch 35: a dashboard screen, opened from here
     if (item[2]) { if (key === 'account') location.href = '/account'; else document.dispatchEvent(new CustomEvent('aziz-open-plan')); return; }
     if (!dash.querySelector(':scope > #school-setup.mod-open')) openModule(section);
     if (!fromHash && hashKey() !== key) history.replaceState(null, '', '#m=' + encodeURIComponent(key));
