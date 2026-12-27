@@ -4109,7 +4109,7 @@ async function loadPortalFees(tools, request, studentId) {
     const finBox = document.querySelector('#portal-fin');
     if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-19').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
       onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
-    if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
+    if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-3').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
     renderPortalHome();
   } catch {
@@ -11746,7 +11746,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     if (membership.data()?.active === true && viewerRole === 'owner') {
       const feeBox = document.getElementById('fee-online-settings');
-      if (feeBox) import('./fee-online.mjs?v=fo-2').then((m) => { if (request === schoolRequest) { feeBox.replaceChildren(); m.mountSchoolGateway(feeBox, { schoolId: SCHOOL_ID }); } }).catch(() => {});
+      if (feeBox) import('./fee-online.mjs?v=fo-3').then((m) => { if (request === schoolRequest) { feeBox.replaceChildren(); m.mountSchoolGateway(feeBox, { schoolId: SCHOOL_ID }); } }).catch(() => {});
     }
     if (membership.data()?.active && ['owner','principal','teacher','accountant','office','staff'].includes(viewerRole)) {
       const homeRole = ['accountant','office','staff'].includes(viewerRole);

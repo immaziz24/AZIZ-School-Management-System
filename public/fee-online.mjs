@@ -47,6 +47,12 @@ function settings(root, api, intro) {
   async function draw() {
     body.replaceChildren(); let v;
     try { v = await api.get(); } catch (e) { say(errText(e, 'Could not load the payment settings.'), true); return; }
+    // Batch 63: on Light and Starter the box only explains the plan; keys already saved stay saved (and switched off on the server side for parents).
+    if (v.planOk === false) {
+      body.append(el('p', '\ud83d\udd12 ' + (v.planText || 'Online fee payment is on the Growth and Elite plans.'), { style: 'font-weight:600' }),
+        el('p', 'Parents see no Pay online button on this plan. Fees paid at the school counter are recorded as usual. Upgrade from Plan and billing to switch online payment on.', { style: 'font-size:13px;opacity:.85' }));
+      return;
+    }
     if (v.connected) {
       body.append(el('p', 'Connected: ' + v.keyId + ' (' + (v.mode === 'live' ? 'LIVE - real money' : 'TEST mode - no real money') + ')' + (v.connectedOn ? ', since ' + dmy(v.connectedOn) : '') + '. Online payment is ' + (v.enabled ? 'ON' : 'OFF') + '.'));
     } else body.append(el('p', 'Not connected yet. Parents cannot pay online until you connect your Razorpay account.'));
@@ -96,11 +102,29 @@ export function mountSchoolGateway(root, { schoolId }) {
 export async function mountParentPay(root, { schoolId, studentId, onPaid }) {
   root.replaceChildren();
   let info; try { info = await direct('schoolFeePayInfo')({ schoolId, studentId }); } catch { return; }
-  if (!info.online) return;
+  if (!info.online) return; // also on Light and Starter plans (planLocked): no Pay online button
   const due = info.years.filter((y) => y.balance > 0); if (!due.length) return;
   const status = el('p', '', { role: 'status' });
   root.append(el('h4', 'Pay fees online'));
   for (const y of due) {
+    // Batch 63: choose how many months to pay: 1 month, 2 months, 3 months ... or the whole balance. Oldest months come first.
+    if (Array.isArray(y.months) && y.months.length) {
+      const wrap = el('div', null, { style: 'border:1px solid #8885;border-radius:12px;padding:12px;margin:8px 0' });
+      wrap.append(el('p', y.yearId + ': balance ' + rupees(y.balance), { style: 'font-weight:600;margin:0 0 6px' }));
+      const pick = el('select', null, { title: 'How many months to pay' }); pick.setAttribute('aria-label', 'How many months to pay');
+      y.months.forEach((m, i) => { const o = el('option', (i + 1) + ' month' + (i ? 's' : '') + ': ' + (i ? y.months[0].label + ' to ' : '') + m.label + ' \u2013 ' + rupees(m.cumulativeInr) + (m.overdue && i === 0 ? ' (overdue)' : ''), { value: m.month }); pick.append(o); });
+      const left = y.months[y.months.length - 1];
+      const note = el('p', '', { style: 'font-size:13px;opacity:.85;margin:6px 0' });
+      const b = el('button', '', { type: 'button', style: 'margin-left:8px' });
+      const show = () => { const i = y.months.findIndex((m) => m.month === pick.value); const m = y.months[i];
+        b.textContent = 'Pay ' + rupees(m.cumulativeInr) + ' online';
+        note.textContent = 'Covers ' + (i + 1) + ' month' + (i ? 's' : '') + ' (' + y.months.slice(0, i + 1).map((x) => x.label + ' ' + rupees(x.dueInr)).join(', ') + ').' + (i < y.months.length - 1 ? ' Still to pay after this: ' + rupees(left.cumulativeInr - m.cumulativeInr) + '.' : ' This clears the year.'); };
+      pick.onchange = show;
+      b.onclick = () => payWith(() => direct('schoolFeePayBegin')({ schoolId, studentId, yearId: y.yearId, throughMonth: pick.value }),
+        (c) => direct('schoolFeePayConfirm')({ schoolId, studentId, ...c }), status, () => { if (onPaid) setTimeout(onPaid, 1500); });
+      const row = el('div', null, { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }); row.append(pick, b);
+      wrap.append(row, note); root.append(wrap); show(); continue;
+    }
     const line = el('p', y.yearId + ': balance ' + rupees(y.balance) + ' ');
     const amount = el('input', null, { type: 'number', min: '1', max: String(y.balance), step: '1', value: String(y.balance), style: 'width:120px', title: 'Amount to pay' });
     if (info.allowPartial) line.append(amount, ' ');
