@@ -480,7 +480,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       list.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.studentStatus || 'active', r.nextDueOn]))], { type: 'text/csv' }), name);
     const save = () => keep({ per: f.per, sort: f.sort, dir: f.dir });
     const menuOf = (r) => { const det = h('details', { class: 'sx-menu', onclick: (e) => { e.stopPropagation(); if (e.target.closest('.sx-pop button')) det.open = false; } }, h('summary', { 'aria-label': 'More actions for ' + r.name, title: 'More' }, ico('more')),
-      h('div', { class: 'sx-pop' }, h('button', { type: 'button', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-360', { detail: { studentId: r.studentId } })) }, 'Student 360'),
+      h('div', { class: 'sx-pop' }, /* Batch 57: Student 360 and Edit live in People \u2192 Student profiles, not here */
         h('button', { type: 'button', onclick: () => profile(r.studentId) }, 'Fee ledger'), canRec && r.balancePaise > 0 ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send a reminder') : null)); return det; };
     function paint() {
       const rows = rowsNow(); const pages = Math.max(1, Math.ceil(rows.length / f.per)); if (f.page >= pages) f.page = pages - 1;
@@ -499,7 +499,6 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
           h('td', {}, h('div', { class: 'sx-prog' }, h('div', { class: 'pb', role: 'progressbar', 'aria-label': 'Paid of billed for ' + r.name, 'aria-valuenow': String(pc), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: pc >= 100 ? 'good' : pc >= 50 ? 'good' : pc > 0 ? 'warn' : '', style: 'width:' + Math.min(100, pc) + '%' })), h('span', {}, pc + '%'))),
           h('td', {}, h('span', { class: 'sx-st ' + sk }, sk === 'ok' ? '\u2713 ' : '', sl)),
           h('td', {}, h('div', { class: 'sx-acts' }, canRec && live(r) ? iconBtn('pay', 'Record payment for ' + r.name, () => payPopup(r, d, (nd) => { d = nd; paint(); }), 'gold') : null,
-            st.canWrite ? iconBtn('edit', 'Edit ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: r.studentId } }))) : null,
             iconBtn('rcpt', 'Receipt for ' + r.name, async (e) => { const b = e.currentTarget; b.disabled = true; try { await openStudentReceipts(schoolId, r.studentId, r.name); } catch (er) { alert(errText(er)); } finally { b.disabled = false; } }), menuOf(r)))); }));
       if (!page.length) body.replaceChildren(h('tr', {}, h('td', { colspan: '9', class: 'mut', style: 'text-align:center;padding:1.5rem' }, 'No students match.')));
       const from = rows.length ? f.page * f.per + 1 : 0; const to = Math.min(rows.length, (f.page + 1) * f.per);
