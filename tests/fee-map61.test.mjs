@@ -19,3 +19,8 @@ test('Batch 64: per year, per quarter and per month boxes fill each other; Tuiti
   assert.match(s, /name: 'Tuition Fee', category: 'tuition', frequency: 'monthly', amountPaise: 0, dueDay: 10, starter: true/);
   assert.match(s, /Type the amount for /); assert.match(s, /_boxes: _b, starter: _s/);
 });
+test('Batch 65: the Tuition Fee is locked first, Monthly by default, never removed; two rows so the date stays in its box', () => {
+  const s = rd('public/fin-centre.mjs');
+  assert.match(s, /tui\.core = true/); assert.match(s, /disabled: !st\.canWrite \|\| hd\.core, 'aria-label': 'Fee name'/); assert.match(s, /st\.canWrite && !hd\.core \? h\('button', \{ class: 'b fsx-rm'/);
+  assert.match(s, /\['once', 'annual'\]\.includes\(tui\.frequency \|\| 'once'\)\) \{ const y = /); assert.match(s, /class: 'fsx-row2'/); assert.match(s, /core: _c, \.\.\.x/);
+});
