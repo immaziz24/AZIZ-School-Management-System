@@ -10,6 +10,7 @@ const rs = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFracti
 const dmy = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? String(s).split('-').reverse().join('-') : String(s || ''));
 const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '');
 const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
+const STYLE_360 = '.ph-st{width:100%;border-collapse:collapse}.ph-st th{text-align:left;color:#C6A45D;font-weight:600;padding:.7rem .6rem;border-bottom:1px solid #2A3550}.ph-st td{padding:.75rem .6rem;border-bottom:1px solid #2A3550;vertical-align:top}.ph-st .s{color:#9ca7c0;font-size:.88em}.ph-tablewrap{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:.2rem .6rem}.ph-acts{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:flex-end}.ph-acts button,.ph-360acts button{width:auto;margin:0;border-radius:99px;padding:.45rem 1rem}.ph-360t{margin:.4rem 0 1rem;font-size:2rem}.ph-360name{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}.ph-360name h3{margin:0;font-size:1.8rem}.ph-360name span{color:#9ca7c0}.ph-360acts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0}.ph-360acts .gold,.ph-acts .gold{background:linear-gradient(135deg,#D8B45F,#B38A3A);color:#0B101C;border-color:#D8B45F}.ph-tiles{display:flex;gap:.8rem;flex-wrap:wrap;margin:.2rem 0 1rem}.ph-tile{border:1px solid #2A3550;border-radius:12px;padding:.8rem 1rem;min-width:150px}.ph-tile small{display:block;color:#9ca7c0}.ph-tile b{font-size:1.35rem}@media print{body.ph-printall .ph-sec{display:block!important}body.ph-printall .ph-sec h4.ph-noprint{display:block!important}}';
 const STYLE_POP = '.ph-veil{position:fixed;inset:0;z-index:75;background:rgba(3,6,14,.75);display:grid;place-items:center;padding:16px}.ph-pop{width:min(1100px,100%);max-height:92vh;overflow:auto;background:#0F1626;border:1px solid rgba(216,180,95,.5);border-radius:20px;padding:1.2rem 1.4rem;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#F4F0E6}@media print{.ph-veil{position:static;background:none;padding:0}.ph-pop{max-height:none;overflow:visible;border:0;box-shadow:none}}';
 const STYLE = '.ph{margin-top:.6rem}.ph-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}'
   + '.ph-tabs button{width:auto;margin:0;padding:.55rem 1rem;border-radius:99px;display:flex;gap:.5rem;align-items:center}.ph-tabs button.on{background:var(--gold,#c9a24a);color:#0a0f1d;font-weight:600}'
@@ -39,7 +40,7 @@ export const splitStaff = (items) => ({ teachers: items.filter((x) => x.role ===
 export const PEOPLE_TILES = [['profile360', 'students', 'Student profiles'], ['people-teachers', 'teachers', 'Teacher profiles'], ['people-staff', 'staff', 'Principal and staff profiles'], ['people-parents', 'parents', 'Parent profiles']];
 
 export function mountPeopleHub({ app, schoolId }) {
-  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP));
+  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP + STYLE_360));
   let fnCall = null;
   const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
   const lists = {}; // one request per list, shared by the tiles
@@ -49,7 +50,7 @@ export function mountPeopleHub({ app, schoolId }) {
 
 // Batch 55: Student 360 of one student in a large popup (the full profile with its tabs), for Fees & Finance and the Students list.
 export function openStudentPopup({ app, schoolId, studentId }) {
-  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP));
+  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP + STYLE_360));
   let fnCall = null;
   const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
   const opener = document.activeElement;
@@ -81,22 +82,35 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     const sp = splitStaff(staff.items || []);
     const q = el('input', { type: 'search', placeholder: 'Search by name, ID, email or class', 'aria-label': 'Search people' });
     const filt = el('select', { 'aria-label': 'Filter' }); const count = el('span', { class: 'ph-count' }); const grid = el('div', { class: 'ph-grid' });
-    const opts = tab === 'students' ? [['', 'All classes'], ...st.classes.map((c) => [c.id, c.name]), ['__left', 'Left or archived']]
+    const opts = tab === 'students' ? [['', 'All classes'], ...st.classes.map((c) => [c.id, c.name]), ['__left', 'Left or archived'], ['__all', 'Everyone']]
       : tab === 'parents' ? [['', 'All parents'], ['on', 'Login on'], ['off', 'Login off']] : [['', 'Everyone'], ['on', 'Active'], ['off', 'Not active']];
     filt.append(...opts.map(([v, l]) => el('option', { value: v }, l)));
     const data = tab === 'students' ? st.items : tab === 'teachers' ? sp.teachers : tab === 'staff' ? sp.others : par.items;
     const draw = () => {
       const f = filt.value;
-      const shown = filterPeople(data, q.value, (x) => (tab === 'students' ? (f === '__left' ? x.status !== 'active' : (!f || x.classId === f) && (f === '' ? true : x.status === 'active')) : !f || (f === 'on' ? x.active : !x.active)));
+      const shown = filterPeople(data, q.value, (x) => (tab === 'students' ? (f === '__all' ? true : f === '__left' ? x.status !== 'active' : (!f || x.classId === f) && x.status === 'active') : !f || (f === 'on' ? x.active : !x.active)));
       count.textContent = shown.length + ' of ' + data.length;
+      if (tab === 'students') { grid.className = 'ph-tablewrap'; grid.replaceChildren(shown.length ? studentTable(shown) : el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : 'No students yet. Add them in Students.')); return; } // Batch 56
       grid.replaceChildren(...(shown.length ? shown.map(card) : [el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : tab === 'students' ? 'No students yet. Add them in Students.' : tab === 'parents' ? 'No parent logins yet. Give them in Family Access.' : 'No one here yet. Invite them in People and roles.')]));
     };
     q.addEventListener('input', draw); filt.addEventListener('change', draw);
     box.replaceChildren(el('div', { class: 'ph-bar' }, q, filt, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
     draw();
   }
+  // Batch 56: the Students list in the coaching style: one row per student with Student 360 and Edit (no fee buttons here).
+  function studentTable(rows) {
+    const canEdit = ['owner', 'principal', 'office'].includes(role);
+    const cls = (x) => (x.className ? x.className + (x.section ? ' ' + x.section : '') : 'No class yet');
+    return el('table', { class: 'ph-st' }, el('thead', {}, el('tr', {}, ...['Student', 'Class', ...(full ? ['Guardian'] : []), 'Admission no', 'Status', 'Actions'].map((t) => el('th', {}, t)))),
+      el('tbody', {}, ...rows.map((x) => el('tr', {},
+        el('td', {}, el('b', {}, x.name || '-'), el('div', { class: 's' }, [x.rollNo ? 'Roll ' + x.rollNo : '', x.gender].filter(Boolean).join(' \u00b7 '))),
+        el('td', {}, cls(x)), ...(full ? [el('td', {}, x.guardianName || '-', x.guardianPhone ? el('div', { class: 's' }, x.guardianPhone) : null)] : []),
+        el('td', {}, x.admissionNo || ''), el('td', {}, el('span', { class: 'ph-chip ' + (x.status === 'active' ? 'ok' : 'off') }, x.status)),
+        el('td', {}, el('div', { class: 'ph-acts' }, el('button', { type: 'button', 'aria-label': 'Student 360 of ' + x.name, onclick: () => student(x.id) }, 'Student 360'),
+          canEdit ? el('button', { type: 'button', 'aria-label': 'Edit ' + x.name, onclick: () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: x.id } })) }, 'Edit') : null))))));
+  }
   function card(x) {
-    const sub = tab === 'students' ? [x.admissionNo, x.className ? 'Class ' + x.className + (x.section ? ' ' + x.section : '') : 'No class yet', x.rollNo ? 'Roll ' + x.rollNo : '', x.status !== 'active' ? x.status : ''].filter(Boolean).join(' · ')
+    const sub = tab === 'students' ? [x.admissionNo, x.className ? (/^class\b/i.test(x.className) ? '' : 'Class ') + x.className + (x.section ? ' ' + x.section : '') : 'No class yet', x.rollNo ? 'Roll ' + x.rollNo : '', x.status !== 'active' ? x.status : ''].filter(Boolean).join(' · ')
       : tab === 'parents' ? [x.relation, x.children.map((c) => c.name).join(', ')].filter(Boolean).join(' · ') + (x.active ? '' : ' · login off')
         : [x.roleName, x.auid, x.active ? '' : 'not active'].filter(Boolean).join(' · ');
     const open = tab === 'students' ? () => student(x.id) : tab === 'parents' ? (x.children[0] ? () => student(x.children[0].id) : null) : () => person(x.uid);
@@ -111,13 +125,13 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
   const lock = (x) => el('div', { class: 'ph-lock' }, '🔒 This part comes with the ' + (x.locked === 'elite' ? 'Elite' : x.locked) + ' plan. ',
     role === 'owner' ? el('button', { type: 'button', style: 'width:auto;margin-left:.6rem', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-plan')) }, 'See plans') : null);
 
-  function shell(head, parts) {
+  function shell(head, parts, sopts = {}) {
     let cur = parts[0][0]; const body = el('div', {});
     const bar = el('div', { class: 'ph-tabs ph-ptabs', role: 'tablist' });
     const draw = () => { bar.replaceChildren(...parts.map(([k, l]) => el('button', { type: 'button', role: 'tab', class: k === cur ? 'on' : '', 'aria-selected': String(k === cur), onclick: () => { cur = k; draw(); } }, l)));
       body.replaceChildren(...parts.map(([k, l, fn]) => { const s = el('section', { class: 'ph-sec', style: k === cur ? '' : 'display:none' }, el('h4', { class: 'ph-noprint', style: 'display:none' }, l), fn()); return s; })); };
     draw();
-    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.backLabel || '← Back to the list'),
+    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.backLabel || sopts.back || '← Back to the list'),
       el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => window.print() }, 'Print or Save as PDF')), head, bar, body);
     if (opts.onBack) return; // Batch 55: in a popup the page itself does not scroll
     try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
@@ -128,30 +142,43 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
     let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.onBack ? 'Close' : '← Back to the list')); return; }
     const p = r.profile; const o = p.overview; const a = p.attendance;
-    const head = el('div', { class: 'ph-head' }, av(o.photo, o.name), el('div', {}, el('h3', {}, o.name),
-      el('div', { class: 's', style: 'color:#9ca7c0' }, [o.admissionNo, o.className ? 'Class ' + o.className + (o.section ? ' ' + o.section : '') : '', o.rollNo ? 'Roll ' + o.rollNo : '', o.year].filter(Boolean).join(' · ')),
-      el('div', { class: 'ph-chips' }, el('span', { class: 'ph-chip ' + (o.status === 'active' ? 'ok' : 'off') }, o.status), a.percent != null ? el('span', { class: 'ph-chip ' + (a.percent >= 75 ? 'ok' : 'warn') }, 'Attendance ' + a.percent + '%') : null,
-        p.academics.average != null ? el('span', { class: 'ph-chip' }, 'Exam average ' + p.academics.average + '%') : null, p.fees && p.fees.years[0] && p.fees.years[0].due > 0 ? el('span', { class: 'ph-chip warn' }, 'Due ' + rs(p.fees.years[0].due)) : null)));
+    // Batch 56: Student 360 in the coaching style: back button, name line, actions, tabs, and on Overview four tiles and a Detail / Value table.
+    const cls = o.className ? o.className + (o.section ? ' ' + o.section : '') : '';
+    const due = p.fees && p.fees.years[0] ? p.fees.years[0].due : null;
+    const tile = (k, v) => el('div', { class: 'ph-tile' }, el('small', {}, k), el('b', {}, v));
+    const rowsKV = (pairs) => el('table', { class: 'ph-st' }, el('thead', {}, el('tr', {}, el('th', {}, 'Detail'), el('th', {}, 'Value'))),
+      el('tbody', {}, ...pairs.filter(([, v]) => v !== '' && v != null).map(([k, v]) => el('tr', {}, el('td', {}, k), el('td', {}, String(v))))));
+    const canEdit = ['owner', 'principal', 'office'].includes(role);
+    const head = el('div', { class: 'ph-360head' }, el('h2', { class: 'ph-360t' }, 'Student 360'),
+      el('div', { class: 'ph-360name' }, el('h3', {}, o.name), el('span', {}, [o.admissionNo, cls, o.rollNo ? 'Roll ' + o.rollNo : '', o.year, o.status].filter(Boolean).join(' \u00b7 '))),
+      el('div', { class: 'ph-360acts ph-noprint' }, canEdit ? el('button', { type: 'button', class: 'gold', onclick: () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: id } })) }, 'Edit') : null));
+    const reports = () => el('div', {}, el('p', {}, 'Print this student\u2019s whole profile, or save it as a PDF to share with the family.'),
+      el('div', { class: 'ph-360acts' }, el('button', { type: 'button', class: 'gold', onclick: () => { document.body.classList.add('ph-printall'); window.print(); setTimeout(() => document.body.classList.remove('ph-printall'), 500); } }, 'Print the full profile'),
+        el('button', { type: 'button', onclick: () => window.print() }, 'Print this page')));
     const parts = [
-      ['overview', 'Overview', () => kv([['Name', o.name], ['Admission number', o.admissionNo], ['AZIZ ID', o.auid], ['Class', o.className], ['Section', o.section], ['Roll number', o.rollNo], ['Session', o.year], ['Status', o.status], ['Gender', o.gender], ['Date of birth', dmy(o.dob)]])],
+      ['overview', 'Overview', () => el('div', {}, el('div', { class: 'ph-tiles' }, tile('Attendance', a.percent == null ? 'No data yet' : a.percent + '%'), tile('Exam average', p.academics.average == null ? 'No exams yet' : p.academics.average + '%'),
+        ...(p.fees ? [tile('Paid so far', rs(p.fees.paidTotal)), tile('Outstanding', due == null ? rs(0) : rs(due))] : [])),
+        rowsKV([['Name', o.name], ['Admission number', o.admissionNo], ['AZIZ ID', o.auid], ['Class', o.className], ['Section', o.section], ['Roll number', o.rollNo], ['Session', o.year], ['Status', o.status], ['Gender', o.gender], ['Date of birth', dmy(o.dob)],
+          ...(p.guardian ? [['Guardian', p.guardian.name], ['Phone', p.guardian.phone], ['Address', p.guardian.address]] : [])]))],
+      ['academics', 'Academics', () => el('div', {}, stats([['Exam average', p.academics.average == null ? null : p.academics.average + '%'], ['Marks entered', p.academics.marks.length]]),
+        table(['Exam', 'Subject', 'Session', 'Score', 'Percent'], p.academics.marks.map((m) => [m.exam, m.subject, m.year, m.score + ' / ' + m.max, m.percent == null ? '' : m.percent + '%']), 'No marks yet.'),
+        el('h4', {}, 'Homework'), table(['Homework', 'Subject', 'Due', 'Handed in', 'Feedback'], p.homework.map((h) => [h.title, h.subject, dmy(h.due), h.submitted ? 'Yes ' + dmy(h.submittedOn) : 'No', h.feedback]), 'No homework for this class yet.'))],
+      ...(p.fees ? [['fees', 'Fees', () => el('div', {}, stats([['Paid in total', rs(p.fees.paidTotal)], ['Receipts', p.fees.payments.length], ['Due now', due == null ? null : rs(due)]]),
+        table(['Session', 'Billed', 'Paid', 'Due', 'Overdue'], p.fees.years.map((y) => [y.year, rs(y.billed), rs(y.paid), rs(y.due), rs(y.overdue)]), 'No fee bills yet.'),
+        el('h4', {}, 'Payments'), table(['Date', 'Receipt', 'Amount', 'Method'], p.fees.payments.map((x) => [dmy(x.date), x.receipt, rs(x.amount), x.method]), 'No payments yet.'))]] : []),
       ['attendance', 'Attendance', () => el('div', {}, stats([['Present', a.present], ['Absent', a.absent], ['Late', a.late], ['Leave', a.excused], ['Attendance', a.percent == null ? null : a.percent + '%']]),
         table(['Month', 'Present', 'Absent', 'Late', 'Leave'], a.months.map((m) => [m.month, m.present, m.absent, m.late, m.excused]), 'No attendance marked yet.'))],
-      ['academics', 'Academics', () => el('div', {}, stats([['Exam average', p.academics.average == null ? null : p.academics.average + '%'], ['Marks entered', p.academics.marks.length]]),
-        table(['Exam', 'Subject', 'Session', 'Score', 'Percent'], p.academics.marks.map((m) => [m.exam, m.subject, m.year, m.score + ' / ' + m.max, m.percent == null ? '' : m.percent + '%']), 'No marks yet.'))],
-      ['homework', 'Homework', () => table(['Homework', 'Subject', 'Due', 'Handed in', 'Feedback'], p.homework.map((h) => [h.title, h.subject, dmy(h.due), h.submitted ? 'Yes ' + dmy(h.submittedOn) : 'No', h.feedback]), 'No homework for this class yet.')],
-      ...(p.fees ? [['fees', 'Fees', () => el('div', {}, stats([['Paid in total', rs(p.fees.paidTotal)], ['Receipts', p.fees.payments.length], ['Due now', p.fees.years[0] ? rs(p.fees.years[0].due) : null]]),
-        table(['Session', 'Billed', 'Paid', 'Due', 'Overdue'], p.fees.years.map((y) => [y.year, rs(y.billed), rs(y.paid), rs(y.due), rs(y.overdue)]), 'No fee bills yet.'),
-        el('h4', {}, 'Receipts'), table(['Date', 'Receipt', 'Amount', 'Method'], p.fees.payments.map((x) => [dmy(x.date), x.receipt, rs(x.amount), x.method]), 'No payments yet.'))]] : []),
-      ...(p.guardian ? [['guardian', 'Guardian', () => el('div', {}, kv([['Guardian', p.guardian.name], ['Phone', p.guardian.phone], ['Email', p.guardian.email], ['Mother', p.guardian.mother], ['Emergency phone', p.guardian.emergency], ['Address', p.guardian.address]]),
-        el('h4', {}, 'Parent logins'), table(['Name', 'Email', 'Relation', 'Login'], p.guardian.logins.map((x) => [x.name, x.email, x.relation, x.active ? 'On' : 'Off']), 'No parent login yet.'),
-        el('h4', {}, 'Pickup people'), table(['Name', 'Relation', 'Phone'], p.guardian.pickup.map((x) => [x.name, x.relation, x.phone]), 'No pickup people added.'))]] : []),
-      ...(p.documents ? [['documents', 'Documents', () => el('div', {}, kv([['Documents received', p.documents.received], ['Previous school', p.documents.previousSchool], ['TC number', p.documents.tcNo]]),
-        el('h4', {}, 'Certificates issued'), table(['Certificate', 'Issued on'], p.documents.certificates.map((c) => [c.type, dmy(c.issuedOn)]), 'No certificates issued yet.'))]] : []),
       ['history', 'History', () => el('div', {}, table(['When', 'What'], p.history.map((x) => [dmy(x.date), x.what]), 'Nothing recorded yet.'),
         el('h4', {}, 'Behaviour'), table(['Date', 'Kind', 'Note'], p.behaviour.map((b) => [dmy(b.date), b.kind === 'positive' ? 'Positive' : 'Concern', b.note]), 'No behaviour notes.'),
         el('h4', {}, 'Achievements'), table(['Achievement', 'Level', 'Date'], p.achievements.map((x) => [x.title, x.level, dmy(x.date)]), 'No achievements yet.'))],
+      ...(p.documents ? [['documents', 'Documents', () => el('div', {}, kv([['Documents received', p.documents.received], ['Previous school', p.documents.previousSchool], ['TC number', p.documents.tcNo]]),
+        el('h4', {}, 'Certificates issued'), table(['Certificate', 'Issued on'], p.documents.certificates.map((c) => [c.type, dmy(c.issuedOn)]), 'No certificates issued yet.'))]] : []),
+      ...(p.guardian ? [['guardian', 'Guardian', () => el('div', {}, kv([['Guardian', p.guardian.name], ['Phone', p.guardian.phone], ['Email', p.guardian.email], ['Mother', p.guardian.mother], ['Emergency phone', p.guardian.emergency], ['Address', p.guardian.address]]),
+        el('h4', {}, 'Parent logins'), table(['Name', 'Email', 'Relation', 'Login'], p.guardian.logins.map((x) => [x.name, x.email, x.relation, x.active ? 'On' : 'Off']), 'No parent login yet.'),
+        el('h4', {}, 'Pickup people'), table(['Name', 'Relation', 'Phone'], p.guardian.pickup.map((x) => [x.name, x.relation, x.phone]), 'No pickup people added.'))]] : []),
+      ['reports', 'Reports', reports],
     ];
-    shell(head, parts);
+    shell(head, parts, { back: '\u2190 Back to students' });
   }
 
   function placeBox(uid, pn) {

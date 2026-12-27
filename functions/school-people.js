@@ -70,7 +70,8 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
     const enr = n.year ? await rows(C(ctx.schoolId, 'enrollments').where('yearId', '==', n.year.id)) : [];
     const place = new Map(enr.map((e) => [e.studentId, e]));
     let items = students.map((s) => { const e = place.get(s.id) || {}; return { id: s.id, name: s.name || '', admissionNo: s.admissionNo || s.id, status: s.status || 'active',
-      classId: e.classId || '', className: n.cls.get(e.classId) || '', section: n.secs.get(e.sectionId) || '', rollNo: e.rollNo || '', gender: s.gender || '' }; });
+      classId: e.classId || '', className: n.cls.get(e.classId) || '', section: n.secs.get(e.sectionId) || '', rollNo: e.rollNo || '', gender: s.gender || '',
+      ...(ctx.full ? { guardianName: s.guardianName || '', guardianPhone: s.guardianPhone || '' } : {}) }; }); // Batch 56: the guardian column of the list, for the owner, principal and office only
     if (ctx.classes) items = items.filter((s) => ctx.classes.has(s.classId));
     items.sort((a, b) => String(a.className).localeCompare(String(b.className), 'en', { numeric: true }) || String(a.section).localeCompare(String(b.section)) || (Number(a.rollNo) || 0) - (Number(b.rollNo) || 0) || a.name.localeCompare(b.name));
     return { items, classes: [...n.cls.entries()].map(([id, name]) => ({ id, name })).filter((c) => !ctx.classes || ctx.classes.has(c.id)), year: n.year ? n.year.name || n.year.id : '' };

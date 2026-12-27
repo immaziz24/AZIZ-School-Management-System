@@ -799,7 +799,7 @@ document.addEventListener('aziz-edit-student', (e) => {
 // Batch 55: Student 360 opens the full profile of that one student in a popup, wherever it is asked for.
 document.addEventListener('aziz-open-360', (e) => {
   const id = e.detail && e.detail.studentId; if (!id) return;
-  import('./people-hub.mjs?v=ph1-5').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
+  import('./people-hub.mjs?v=ph1-6').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
 });
 function renderStudents() {
   studentList.replaceChildren();
