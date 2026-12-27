@@ -77,7 +77,7 @@ const CSS = `
 .fc .sx-count{display:flex;align-items:center;gap:.6rem;margin-left:auto;padding-bottom:.3rem}
 .fc .sx-table{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;background:#141D2D}.fc .sx-table table{min-width:980px}.fc .sx-table th{color:#EACB80;font-weight:600;padding:.8rem .7rem;white-space:nowrap}.fc .sx-table td{padding:.75rem .7rem;vertical-align:middle}
 .fc .sx-table tbody tr:hover{background:rgba(216,180,95,.05)}.fc .sx-c{width:36px}.fc .sx-sort{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}.fc .sx-sort em{font-style:normal;opacity:.7}
-.fc .sx-who{display:flex;align-items:center;gap:.7rem}.fc .sx-who small{display:block;color:var(--mut)}.fc .sx-av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#C6A45D,#8A6D2F);color:#0B101C;font-weight:700;flex:0 0 auto}
+.fc .sx-who{display:flex;align-items:center;gap:.7rem}.fc .sx-who small{display:block;color:var(--mut)}.fc .sx-who small.sx-par{font-size:.78em;opacity:.85}.fc .sx-av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#C6A45D,#8A6D2F);color:#0B101C;font-weight:700;flex:0 0 auto}
 .fc .sx-chip{display:inline-block;border:1px solid rgba(96,165,250,.5);background:rgba(37,99,235,.18);border-radius:99px;padding:.2rem .7rem;white-space:nowrap}.fc .sx-g{color:#34D399}.fc .sx-r{color:#F87171}.fc .sx-od{display:block;color:#F87171;font-size:.78em}
 .fc .sx-prog{display:flex;align-items:center;gap:.6rem;min-width:150px}.fc .sx-prog .pb{flex:1;margin:0}.fc .sx-prog span{width:3em;text-align:right;color:var(--mut)}
 .fc .sx-st{display:inline-block;border-radius:99px;padding:.25rem .8rem;font-weight:600;white-space:nowrap;background:#26324A}.fc .sx-st.ok{background:#047857;color:#fff}.fc .sx-st.warn{background:#FBBF24;color:#0B101C}.fc .sx-st.bad{background:#9F1239;color:#fff}
@@ -470,14 +470,14 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const iconBtn = (k, label, fn, cls) => h('button', { class: 'ib' + (cls ? ' ' + cls : ''), type: 'button', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); fn(e); } }, ico(k));
     const live = (r) => (r.studentStatus || 'active') === 'active';
     const match = (r) => (f.who === 'all' || (r.studentStatus || 'active') === f.who) && (!f.classId || r.classId === f.classId) && (!f.status || (f.status === 'owing' ? r.balancePaise > 0 : f.status === 'overdue' ? r.overduePaise > 0 : r.status === f.status))
-      && (!f.q || (r.name + ' ' + r.admissionNo + ' ' + r.guardianName).toLowerCase().includes(f.q.toLowerCase()));
-    const SORT = { name: (a, b) => a.name.localeCompare(b.name), cls: (a, b) => (a.className + ' ' + a.sectionName).localeCompare(b.className + ' ' + b.sectionName, 'en', { numeric: true }) || a.name.localeCompare(b.name), billed: (a, b) => a.netPaise - b.netPaise, paid: (a, b) => a.paidPaise - b.paidPaise, balance: (a, b) => a.balancePaise - b.balancePaise };
+      && (!f.q || (r.name + ' ' + r.admissionNo + ' ' + r.guardianName + ' ' + (r.guardianPhone || '') + (r.rollNo ? ' roll ' + r.rollNo : '')).toLowerCase().includes(f.q.toLowerCase()));
+    const SORT = { name: (a, b) => a.name.localeCompare(b.name), cls: (a, b) => (a.className + ' ' + a.sectionName).localeCompare(b.className + ' ' + b.sectionName, 'en', { numeric: true }) || (Number(a.rollNo) || 9999) - (Number(b.rollNo) || 9999) || a.name.localeCompare(b.name), billed: (a, b) => a.netPaise - b.netPaise, paid: (a, b) => a.paidPaise - b.paidPaise, balance: (a, b) => a.balancePaise - b.balancePaise };
     const rowsNow = () => d.rows.filter(match).sort((a, b) => f.dir * SORT[f.sort](a, b));
     const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
     const ST = { full: ['Paid', 'ok'], partial: ['Partly paid', 'warn'], unpaid: ['Unpaid', 'bad'], none: ['Nothing billed', ''] };
     const tiles = h('div', { class: 'sx-tiles' }); const body = h('tbody', {}); const foot = h('div', { class: 'sx-foot' }); const count = h('b', {});
-    const csvOf = (list, name) => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Fee status', 'Student status', 'Next due'],
-      list.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.studentStatus || 'active', r.nextDueOn]))], { type: 'text/csv' }), name);
+    const csvOf = (list, name) => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Roll', 'Parent', 'Parent phone', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Fee status', 'Student status', 'Next due'],
+      list.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.rollNo || '', r.guardianName || '', r.guardianPhone || '', r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.studentStatus || 'active', r.nextDueOn]))], { type: 'text/csv' }), name);
     const save = () => keep({ per: f.per, sort: f.sort, dir: f.dir });
     const menuOf = (r) => { const det = h('details', { class: 'sx-menu', onclick: (e) => { e.stopPropagation(); if (e.target.closest('.sx-pop button')) det.open = false; } }, h('summary', { 'aria-label': 'More actions for ' + r.name, title: 'More' }, ico('more')),
       h('div', { class: 'sx-pop' }, /* Batch 57: Student 360 and Edit live in People \u2192 Student profiles, not here */
@@ -493,7 +493,8 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
         const box = h('input', { type: 'checkbox', 'aria-label': 'Choose ' + r.name, onchange: (e) => { if (e.target.checked) picked.add(r.studentId); else picked.delete(r.studentId); } }); box.checked = picked.has(r.studentId);
         return h('tr', {}, h('td', { class: 'sx-c' }, box),
           h('td', {}, h('div', { class: 'sx-who' }, h('span', { class: 'sx-av', 'aria-hidden': 'true' }, initials(r.name)), h('div', {}, h('button', { class: 'stname', type: 'button', title: 'Open the fee ledger', onclick: () => profile(r.studentId) }, h('b', {}, r.name)),
-            h('small', {}, r.admissionNo, live(r) ? '' : ' \u00b7 inactive')))),
+            h('small', {}, [r.admissionNo, r.rollNo ? 'Roll ' + r.rollNo : '', live(r) ? '' : 'inactive'].filter(Boolean).join(' \u00b7 ')),
+            r.guardianName ? h('small', { class: 'sx-par' }, 'Parent: ' + r.guardianName + (r.guardianPhone ? ' \u00b7 ' + r.guardianPhone : '')) : null))),
           h('td', {}, h('span', { class: 'sx-chip' }, r.className + (r.sectionName ? ' ' + r.sectionName : ''))), h('td', { class: 'r' }, money(r.netPaise)), h('td', { class: 'r sx-g' }, money(r.paidPaise)),
           h('td', { class: 'r ' + (r.balancePaise > 0 ? 'sx-r' : '') }, money(r.balancePaise), r.overduePaise ? h('small', { class: 'sx-od' }, money(r.overduePaise) + ' overdue') : null),
           h('td', {}, h('div', { class: 'sx-prog' }, h('div', { class: 'pb', role: 'progressbar', 'aria-label': 'Paid of billed for ' + r.name, 'aria-valuenow': String(pc), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: pc >= 100 ? 'good' : pc >= 50 ? 'good' : pc > 0 ? 'warn' : '', style: 'width:' + Math.min(100, pc) + '%' })), h('span', {}, pc + '%'))),
@@ -519,7 +520,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       h('button', { type: 'button', onclick: () => { picked.clear(); paint(); } }, 'Clear the ticks'), canRec ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send reminders (Outstanding)') : null]);
     const exp = drop('Export', [h('button', { type: 'button', onclick: () => csvOf(rowsNow(), 'students-fees-' + d.year.label + '.csv') }, 'This list (CSV)'), h('button', { type: 'button', onclick: () => csvOf(d.rows, 'students-fees-all-' + d.year.label + '.csv') }, 'Every student (CSV)')]);
     const lab = (t, el, extra) => h('label', { class: 'f' + (extra ? ' ' + extra : '') }, t, el);
-    const searchBox = h('div', { class: 'sx-search' }, ico('search'), h('input', { type: 'search', placeholder: 'Name, admission no or parent', 'aria-label': 'Search student', oninput: (e) => { f.q = e.target.value; f.page = 0; paint(); } }));
+    const searchBox = h('div', { class: 'sx-search' }, ico('search'), h('input', { type: 'search', placeholder: 'Name, admission no, roll, parent or phone', 'aria-label': 'Search student', oninput: (e) => { f.q = e.target.value; f.page = 0; paint(); } }));
     view.replaceChildren(
       h('div', { class: 'sx-head' }, h('div', {}, h('h3', {}, 'Students'), h('p', { class: 'mut' }, 'Student fees, payments and balances in one place')), h('div', { class: 'sx-btns' }, canRec ? h('button', { class: 'b p', type: 'button', onclick: () => go('collections') }, '+ Record payment') : null, bulk, exp)),
       tiles,

@@ -799,12 +799,13 @@ function makeSchoolFinance(deps) {
   async function students(ctx, d) {
     await requireOn(ctx.schoolId);
     const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId);
-    const [studs, nm] = await Promise.all([C(ctx.schoolId, 'finStudents').where('yearId', '==', year.id).get(), names(ctx.schoolId)]);
+    const [studs, nm, enr] = await Promise.all([C(ctx.schoolId, 'finStudents').where('yearId', '==', year.id).get(), names(ctx.schoolId), C(ctx.schoolId, 'enrollments').where('yearId', '==', year.id).get()]);
+    const rollOf = new Map(enr.docs.map((x) => x.data()).map((e) => [e.studentId, String(e.rollNo || '')])); // Batch 59: roll number in the Students list
     const rows = studs.docs.map((x) => x.data()).map((s) => { const st = nm.students.get(s.studentId) || {};
-      return { studentId: s.studentId, name: String(st.name || s.studentId), studentStatus: String(st.status || 'active'), admissionNo: String(st.admissionNo || ''), guardianName: String(st.guardianName || ''), classId: s.classId, className: nm.classes[s.classId] || s.classId,
+      return { studentId: s.studentId, name: String(st.name || s.studentId), studentStatus: String(st.status || 'active'), admissionNo: String(st.admissionNo || ''), guardianName: String(st.guardianName || ''), guardianPhone: String(st.guardianPhone || ''), rollNo: rollOf.get(s.studentId) || '', classId: s.classId, className: nm.classes[s.classId] || s.classId,
         sectionId: s.sectionId, sectionName: nm.sections[s.sectionId] || s.sectionId, netPaise: s.netPaise, paidPaise: s.paidPaise, balancePaise: s.balancePaise, overduePaise: s.overduePaise, advancePaise: s.advancePaise,
         concessionPaise: s.concessionPaise, status: s.status, nextDueOn: s.nextDueOn || '', oldestOverdueOn: s.oldestOverdueOn || '' }; });
-    rows.sort((a, b) => a.className.localeCompare(b.className, 'en', { numeric: true }) || a.name.localeCompare(b.name));
+    rows.sort((a, b) => a.className.localeCompare(b.className, 'en', { numeric: true }) || String(a.sectionName).localeCompare(String(b.sectionName)) || (Number(a.rollNo) || 9999) - (Number(b.rollNo) || 9999) || a.name.localeCompare(b.name));
     return { year: { id: year.id, label: year.label || year.id }, rows, classes: nm.classOrder };
   }
   async function student(ctx, d) {

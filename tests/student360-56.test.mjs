@@ -18,5 +18,5 @@ test('Student 360 page: back to students, name line, Edit, tabs in the coaching 
   for (const t of ["tile('Attendance'", "tile('Exam average'", "tile('Paid so far'", "tile('Outstanding'", "el('th', {}, 'Detail'), el('th', {}, 'Value')"]) assert.ok(p.includes(t), t);
   const page = p.slice(p.indexOf('Batch 56: Student 360'), p.indexOf("shell(head, parts, { back"));
   assert.ok(!/Record payment|recordPayment/.test(page), 'no Record payment on the 360 page');
-  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-[67]/); assert.match(rd('public/sign-in.mjs'), /people-hub\.mjs\?v=ph1-[67]/);
+  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-[6-8]/); assert.match(rd('public/sign-in.mjs'), /people-hub\.mjs\?v=ph1-[6-8]/);
 });

@@ -45,5 +45,5 @@ test('the screen has the coaching tabs in the coaching order, the old year scree
   assert.match(f, /\['daybook', 'Daily Register', needOn\('Daily Register'\)\],\s*\['otherincome', 'Other Income', \(\) => oi\]/);
   assert.ok(f.indexOf("let cwMonth = ''") < f.indexOf('if (!st.enabled) { basicView(); return; }'), 'declared before the early return');
   assert.match(rd('public/ui.mjs'), /\['fees', 'Fees & Finance', 'borrow'\]/);
-  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(9|1[0-5])/);
+  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(9|1[0-6])/);
 });

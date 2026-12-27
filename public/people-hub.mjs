@@ -81,20 +81,26 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     st = st || { items: [], classes: [] };
     const sp = splitStaff(staff.items || []);
     const q = el('input', { type: 'search', placeholder: 'Search by name, ID, email or class', 'aria-label': 'Search people' });
-    const filt = el('select', { 'aria-label': 'Filter' }); const count = el('span', { class: 'ph-count' }); const grid = el('div', { class: 'ph-grid' });
+    const filt = el('select', { 'aria-label': tab === 'students' ? 'Class' : 'Filter' });
+    // Batch 59: Student profiles also filter by section and roll number, next to Class; the search box stays as it is.
+    const secF = el('select', { 'aria-label': 'Section' }); const rollF = el('input', { type: 'search', inputmode: 'numeric', placeholder: 'Roll no', 'aria-label': 'Roll number', style: 'max-width:9rem' });
+    const count = el('span', { class: 'ph-count' }); const grid = el('div', { class: 'ph-grid' });
     const opts = tab === 'students' ? [['', 'All classes'], ...st.classes.map((c) => [c.id, c.name]), ['__left', 'Left or archived'], ['__all', 'Everyone']]
       : tab === 'parents' ? [['', 'All parents'], ['on', 'Login on'], ['off', 'Login off']] : [['', 'Everyone'], ['on', 'Active'], ['off', 'Not active']];
     filt.append(...opts.map(([v, l]) => el('option', { value: v }, l)));
     const data = tab === 'students' ? st.items : tab === 'teachers' ? sp.teachers : tab === 'staff' ? sp.others : par.items;
     const draw = () => {
-      const f = filt.value;
-      const shown = filterPeople(data, q.value, (x) => (tab === 'students' ? (f === '__all' ? true : f === '__left' ? x.status !== 'active' : (!f || x.classId === f) && x.status === 'active') : !f || (f === 'on' ? x.active : !x.active)));
+      const f = filt.value; const sv = secF.value; const rv = rollF.value.trim();
+      const shown = filterPeople(data, q.value, (x) => (tab === 'students' ? (f === '__all' ? true : f === '__left' ? x.status !== 'active' : (!f || x.classId === f) && x.status === 'active') && (!sv || x.section === sv) && (!rv || String(x.rollNo) === rv) : !f || (f === 'on' ? x.active : !x.active)));
       count.textContent = shown.length + ' of ' + data.length;
       if (tab === 'students') { grid.className = 'ph-tablewrap'; grid.replaceChildren(shown.length ? studentTable(shown) : el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : 'No students yet. Add them in Students.')); return; } // Batch 56
       grid.replaceChildren(...(shown.length ? shown.map(card) : [el('p', { class: 'ph-empty' }, data.length ? 'No one matches.' : tab === 'students' ? 'No students yet. Add them in Students.' : tab === 'parents' ? 'No parent logins yet. Give them in Family Access.' : 'No one here yet. Invite them in People and roles.')]));
     };
-    q.addEventListener('input', draw); filt.addEventListener('change', draw);
-    box.replaceChildren(el('div', { class: 'ph-bar' }, q, filt, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
+    const fillSec = () => { const was = secF.value; const f = filt.value; const names = [...new Set(data.filter((x) => !f || f.startsWith('__') || x.classId === f).map((x) => x.section).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      secF.replaceChildren(el('option', { value: '' }, 'All sections'), ...names.map((n) => el('option', { value: n }, 'Section ' + n))); secF.value = names.includes(was) ? was : ''; secF.disabled = !names.length; };
+    q.addEventListener('input', draw); filt.addEventListener('change', () => { if (tab === 'students') fillSec(); draw(); }); secF.addEventListener('change', draw); rollF.addEventListener('input', draw);
+    if (tab === 'students') fillSec();
+    box.replaceChildren(el('div', { class: 'ph-bar' }, q, filt, tab === 'students' ? secF : null, tab === 'students' ? rollF : null, count, st.year && tab === 'students' ? el('span', { class: 'ph-count' }, 'Session ' + st.year) : null), grid);
     draw();
   }
   // Batch 56: the Students list in the coaching style: one row per student with Student 360 and Edit (no fee buttons here).
