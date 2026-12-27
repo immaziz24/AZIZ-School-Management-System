@@ -38,10 +38,11 @@ const PORTAL_CATS = [
 // [key, menu label] for a moved module; [key, label, 'link'] opens somewhere else (the module stays where it is).
 const SETUP_ITEMS = [
   ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
-  ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees for each class', 'jump'], ['setup-receipt', 'Fee settings and receipts'],
+  ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees for each class', 'borrow'], ['setup-receipt', 'Fee settings and receipts'],
   ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['principal-access', 'Principal access'],
-  ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security', 'link'], ['plan-section', 'Plan and billing', 'link'],
+  ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security'], ['plan-section', 'Plan and billing', 'borrow'],
 ];
+// Batch 48: 'borrow' = a dashboard screen (Fees & Finance, Plan and billing) shown inside Set up your school with the menu, and put back when you leave.
 const SETUP_KEYS = new Set(SETUP_ITEMS.filter((x) => !x[2]).map((x) => x[0]));
 const SETUP_ALL = new Set(SETUP_ITEMS.map((x) => x[0])); /* Batch 47: every key the Set up your school menu holds */
 const REST_NAME = 'More';
@@ -138,7 +139,7 @@ function prepare(dash, label) {
     else if (hub && hub.has(key)) hub.show(key, true);
   });
   const open = (section, fromHash) => {
-    if (hub && section.closest('.su-pane')) { hub.show(keyOf(section), fromHash); return; } // a part of Set up your school: open it there
+    if (hub && (section.closest('.su-pane') || hub.has(keyOf(section)))) { hub.show(keyOf(section), fromHash); return; } // a part of Set up your school: open it there
     if (section.hasAttribute('data-plan-lock')) { wanted = ''; lockNotice(section, dash); return; } // Batch 7: not in the school's plan
     wanted = '';
     if (!fromHash && hashKey() !== keyOf(section)) history.pushState(null, '', '#m=' + encodeURIComponent(keyOf(section)));
@@ -256,6 +257,16 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   section.innerHTML = '<h3>Set up your school</h3><p class="su-lead">Everything about how your school is set up, in one place. Choose a part from the menu.</p><div class="su-wrap"><nav class="su-nav" aria-label="Set up your school"></nav><div class="su-pane"></div></div>';
   const nav = section.querySelector('.su-nav'); const pane = section.querySelector('.su-pane');
   // New parts (filled by school-setup.mjs once the school is known; hidden until then).
+  { // Batch 48: Account and security opens here too (the account page inside the pane, without its own top bar)
+    const s = document.createElement('section'); s.id = 'account'; s.className = 'mod'; const h = document.createElement('h3'); h.textContent = 'Account and security'; s.append(h);
+    s.addEventListener('mod-open', () => {
+      if (s.querySelector('iframe')) return;
+      const f = document.createElement('iframe'); f.src = '/account?in=setup'; f.title = 'Account and security'; f.className = 'su-frame';
+      f.addEventListener('load', () => { try { const w = f.contentWindow; if (w.location.pathname !== '/account') top.location.href = w.location.pathname + w.location.search + w.location.hash; /* sign-out or a link out: the whole page goes */ } catch { /* another origin */ } });
+      s.append(f);
+    });
+    pane.append(s);
+  }
   for (const [id, title] of [['setup-curriculum', 'Curriculum templates'], ['setup-admission', 'Admission preferences'], ['setup-receipt', 'Fee settings and receipts']]) {
     const s = document.createElement('section'); s.id = id; s.className = 'mod'; s.hidden = true; const h = document.createElement('h3'); h.textContent = title; const box = document.createElement('div'); box.className = 'su-box'; s.append(h, box); pane.append(s);
   }
@@ -268,34 +279,52 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   const head = launcher.querySelector('.launch-head'); const brk = document.createElement('span'); brk.className = 'su-break'; brk.setAttribute('aria-hidden', 'true'); head.querySelector('h3').after(cta, brk);
   let current = '';
   const usable = (m) => m && !m.hasAttribute('data-off');
-  const visible = () => SETUP_ITEMS.filter(([key, , kind]) => kind || (moved.get(key) && !moved.get(key).hidden && usable(moved.get(key))));
+  // Batch 48: borrowed screens. Each one is moved into the pane while it is shown, then put back exactly where it was.
+  let borrowed = null; // { key, el, mark }
+  const borrowEl = (key) => (borrowed && borrowed.key === key ? borrowed.el : document.getElementById(key));
+  const giveBack = () => { if (!borrowed) return; const { el, mark } = borrowed; borrowed = null; el.classList.remove('su-on'); if (mark.isConnected) mark.replaceWith(el); };
+  const visible = () => SETUP_ITEMS.filter(([key, , kind]) => kind === 'borrow' ? usable(borrowEl(key)) : kind || (moved.get(key) && !moved.get(key).hidden && usable(moved.get(key))));
+  const lockOf = (key) => { const m = moved.get(key) || (SETUP_ITEMS.find((x) => x[0] === key)?.[2] === 'borrow' ? borrowEl(key) : null); return m && m.getAttribute('data-plan-lock'); };
   const draw = () => {
-    nav.replaceChildren(...visible().map(([key, label, kind]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label + (kind ? ' ↗' : ''); b.dataset.key = key;
-      const lock = moved.get(key) && moved.get(key).getAttribute('data-plan-lock'); if (lock) b.textContent += ' 🔒';
+    nav.replaceChildren(...visible().map(([key, label, kind]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label + (kind && kind !== 'borrow' ? ' ↗' : ''); b.dataset.key = key;
+      const lock = lockOf(key); if (lock) b.textContent += ' 🔒';
       if (key === current) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => show(key)); return b; }));
   };
   const select = (key) => {
+    const item = SETUP_ITEMS.find((x) => x[0] === key);
+    if (item && item[2] === 'borrow') {
+      const el = borrowEl(key); if (!el) return;
+      if (el.hasAttribute('data-plan-lock')) { lockNotice(el, dash); return; }
+      if (!borrowed || borrowed.key !== key) { giveBack(); const mark = document.createComment('su-' + key); el.before(mark); borrowed = { key, el, mark }; el.classList.remove('mod-open'); pane.append(el); }
+      if (key === 'plan-section') el.hidden = false;
+      current = key; for (const x of moved.values()) x.classList.remove('su-on'); el.classList.add('su-on');
+      draw(); el.dispatchEvent(new CustomEvent('mod-open', { bubbles: true }));
+      if (matchMedia('(max-width: 760px)').matches) pane.scrollIntoView({ block: 'start' });
+      return;
+    }
     const m = moved.get(key); if (!m) return;
     if (m.hasAttribute('data-plan-lock')) { lockNotice(m, dash); return; }
+    giveBack();
     current = key; for (const x of moved.values()) x.classList.toggle('su-on', x === m);
     draw(); m.dispatchEvent(new CustomEvent('mod-open', { bubbles: true }));
     if (matchMedia('(max-width: 760px)').matches) pane.scrollIntoView({ block: 'start' });
   };
   function show(key, fromHash) {
     const item = SETUP_ITEMS.find((x) => x[0] === key); if (!item) return;
-    if (item[2] === 'jump') { history.pushState(null, '', '#m=' + encodeURIComponent(key)); /* a hash only: the page address stays */ dispatchEvent(new PopStateEvent('popstate')); return; } // Batch 35: a dashboard screen, opened from here
-    if (item[2]) { if (key === 'account') location.href = '/account'; else document.dispatchEvent(new CustomEvent('aziz-open-plan')); return; }
     if (!dash.querySelector(':scope > #school-setup.mod-open')) openModule(section);
     if (!fromHash && hashKey() !== key) history.replaceState(null, '', '#m=' + encodeURIComponent(key));
     select(key);
   }
-  section.addEventListener('mod-open', (e) => { if (e.target !== section) return; const first = visible().find((x) => !x[2]); const k = moved.has(hashKey()) ? hashKey() : current && moved.get(current) && !moved.get(current).hidden ? current : first && first[0]; if (k) select(k); else draw(); });
+  const known = (k) => moved.has(k) || (SETUP_ITEMS.find((x) => x[0] === k)?.[2] === 'borrow' && !!borrowEl(k));
+  section.addEventListener('mod-open', (e) => { if (e.target !== section) return; const first = visible().find((x) => !x[2]); const k = known(hashKey()) ? hashKey() : current && known(current) && (!moved.get(current) || !moved.get(current).hidden) ? current : first && first[0]; if (k) select(k); else draw(); });
+  new MutationObserver(() => { if (!section.classList.contains('mod-open')) giveBack(); }).observe(section, { attributes: true, attributeFilter: ['class'] }); // leaving Set up your school puts a borrowed screen back
   cta.addEventListener('click', () => openModule(section));
   document.addEventListener('aziz-open-setup', (e) => show(e.detail || 'checklist'));
+  for (const [key, , kind] of SETUP_ITEMS) if (kind === 'borrow') { const el = document.getElementById(key); if (el) new MutationObserver(draw).observe(el, { attributes: true, attributeFilter: ['data-off', 'data-plan-lock'] }); }
   new MutationObserver(() => { draw(); cta.hidden = !visible().some((x) => !x[2]); }).observe(pane, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
   draw(); cta.hidden = !visible().some((x) => !x[2]);
   return {
-    has: (key) => moved.has(key),
+    has: (key) => known(key),
     show,
     matches: (words) => visible().filter(([key, label]) => label.toLowerCase().includes(words) || (moved.get(key) && titleOf(moved.get(key)).toLowerCase().includes(words))),
   };
@@ -310,6 +339,7 @@ if (!document.getElementById('su-style')) {
     + '.su-nav{position:sticky;top:150px;display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:18px;background:rgba(8,13,28,.55)}'
     + '.su-nav button{width:100%;text-align:left;padding:10px 14px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font-size:.95rem}'
     + '.su-nav button:hover{color:var(--ink);border-color:var(--line)}.su-nav button[aria-current]{background:linear-gradient(135deg,rgba(216,180,95,.22),rgba(216,180,95,.08));color:var(--gold2);border-color:var(--gold)}'
+    + '.su-frame{display:block;width:100%;height:min(86vh,1100px);border:1px solid var(--line);border-radius:16px;background:transparent}'
     + '.su-pane>.mod{display:none;margin:0;padding:0;border:0;background:none;box-shadow:none;animation:none}.su-pane>.mod::before{display:none}.su-pane>.mod.su-on:not([hidden]){display:block}'
     + '@media(max-width:760px){.su-wrap{grid-template-columns:1fr}.su-nav{position:static;flex-direction:row;flex-wrap:wrap}.su-nav button{width:auto;flex:1 1 calc(50% - 6px)}}';
   document.head.append(st);
