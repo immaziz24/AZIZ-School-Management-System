@@ -8,5 +8,5 @@ test('Online Payment tab next to Fee Settings, owner only, switched on and off; 
   assert.match(f, /\['feesettings', 'Fee Settings', null\], \['online', 'Online Payment', 'fee-online-settings'\]/);
   assert.match(f, /const hold = h\('div', \{ hidden: true \}\); if \(onlineBox\) hold\.append\(onlineBox\);/);
   assert.match(f, /tabBar, view, msg, hold\);/); assert.match(f, /if \(onlineBox && onlineBox\.parentNode !== hold\) hold\.append\(onlineBox\);/);
-  assert.match(readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8'), /fin-centre\.mjs\?v=fc-1[1-8]/);
+  assert.match(readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8'), /fin-centre\.mjs\?v=fc-1[1-9]/);
 });

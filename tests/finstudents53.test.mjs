@@ -12,5 +12,5 @@ test('totals, filters, sortable columns, progress, status, row actions, ⋮ menu
   assert.match(rd('functions/school-finance.js'), /studentStatus: String\(st\.status \|\| 'active'\)/);
   const s = rd('public/sign-in.mjs');
   assert.match(s, /function startStudentEdit\(record\)/); assert.match(s, /document\.addEventListener\('aziz-edit-student'/); assert.match(s, /document\.addEventListener\('aziz-open-360'/);
-  assert.match(s, /fin-centre\.mjs\?v=fc-1[3-8]/);
+  assert.match(s, /fin-centre\.mjs\?v=fc-1[3-9]/);
 });

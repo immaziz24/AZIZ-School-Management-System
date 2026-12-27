@@ -7,3 +7,8 @@ test('Fee structures look like Class-subject mapping: class list on the left, fe
   assert.match(s, /You have changes that are not saved/);
   assert.doesNotMatch(s, /h\('label', \{ class: 'f' \}, 'Class', h\('select', \{ onchange: \(e\) => \{ classId = e\.target\.value/);
 });
+test('Batch 62: each fee is a tidy card with tick chips, Copy fees from, a live total and Save changes', () => {
+  const s = rd('public/fin-centre.mjs');
+  assert.match(s, /class: 'fsx-fee'/); assert.match(s, /class: 'fsx-flag'/); assert.match(s, /'Copy fees from…'/); assert.match(s, /'Save changes'/);
+  assert.match(s, /const refresh = \(\) =>/); assert.match(s, /'\+ Add a fee'/); assert.match(s, /Add at least one fee first/);
+});
