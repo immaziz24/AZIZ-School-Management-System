@@ -65,6 +65,7 @@ const CSS = `
 .fc .card{background:#141D2D;border-color:rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.2rem}.fc .mbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}.fc .mbar b{font-size:1.15rem;color:#EACB80;min-width:9.5em;text-align:center}
 .fc .mbar button{border-radius:99px;min-width:38px}.fc .fc-old h4{color:#EACB80}.fc .fc-old form p{margin:.5rem 0}.fc .sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 .8rem}
 /* Batch 49: coaching layout */
+.fc .stname{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}.fc .stname:hover b{text-decoration:underline}.fc .rows .row .stacts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;justify-content:flex-end;margin-top:.2rem}.fc .rows .row .stacts .b{padding:.45rem .9rem;border-radius:99px}
 .fc [hidden]{display:none!important}
 .fc .cwbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fc .cwbar>button{border-radius:99px;min-width:42px;min-height:42px}.fc .cwm{display:flex;align-items:center;gap:.6rem;color:var(--mut)}.fc .cwm input{min-height:42px}
 .fc .cwtools{display:flex;gap:.5rem;flex-wrap:wrap;margin-left:.4rem}.fc .pb{height:9px;border-radius:99px;background:#26324A;overflow:hidden;margin-top:.45rem}.fc .pb i{display:block;height:100%;background:${T.sky};border-radius:99px}
@@ -438,26 +439,36 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   // ---------- Students ----------
   async function students(extra) {
     loading(); let d; try { d = await call('students', { yearId: filters.yearId }); } catch (e) { failBox(e, () => students(extra)); return; }
-    const f = { q: '', classId: (extra && extra.classId) || filters.classId || '', status: (extra && extra.status) || '', page: 0 };
+    const f = { q: '', classId: (extra && extra.classId) || filters.classId || '', status: (extra && extra.status) || '', who: 'active', page: 0 }; // Batch 53: active students first, like coaching
+    const canRec = ['owner', 'accountant'].includes(st.role);
+    const act = (label, aria, fn, cls) => h('button', { class: 'b' + (cls ? ' ' + cls : ''), type: 'button', 'aria-label': aria, onclick: (e) => { e.stopPropagation(); fn(e); } }, label);
     const list = h('div', { class: 'rows' }); const count = h('span', { class: 'mut' });
-    const match = (r) => (!f.classId || r.classId === f.classId) && (!f.status || (f.status === 'owing' ? r.balancePaise > 0 : f.status === 'overdue' ? r.overduePaise > 0 : r.status === f.status))
+    const match = (r) => (f.who === 'all' || (r.studentStatus || 'active') === f.who) && (!f.classId || r.classId === f.classId) && (!f.status || (f.status === 'owing' ? r.balancePaise > 0 : f.status === 'overdue' ? r.overduePaise > 0 : r.status === f.status))
       && (!f.q || (r.name + ' ' + r.admissionNo + ' ' + r.guardianName).toLowerCase().includes(f.q.toLowerCase()));
     const PAGE = 50;
     function paint() {
       const rows = d.rows.filter(match); const page = rows.slice(f.page * PAGE, f.page * PAGE + PAGE); count.textContent = rows.length + ' student(s)';
       list.replaceChildren(h('div', { class: 'row', style: 'cursor:default;color:var(--mut);font-size:.8em' }, h('span', {}, 'Student'), h('span', { class: 'hide-s' }, 'Class'), h('span', {}, 'Billed'), h('span', { class: 'hide-s' }, 'Paid'), h('span', {}, 'Balance'), h('span', {}, '')),
-        ...page.map((r) => h('div', { class: 'row', tabIndex: 0, role: 'button', onclick: () => profile(r.studentId), onkeydown: (e) => { if (e.key === 'Enter') profile(r.studentId); } },
-          h('span', {}, h('b', {}, r.name), h('div', { class: 'mut' }, r.admissionNo)), h('span', { class: 'hide-s' }, r.className + (r.sectionName ? ' ' + r.sectionName : '')), h('span', {}, money(r.netPaise)), h('span', { class: 'hide-s' }, money(r.paidPaise)),
-          h('span', {}, money(r.balancePaise), r.overduePaise ? h('div', { class: 'mut', style: 'color:' + T.ruby }, money(r.overduePaise) + ' overdue') : null), statusPill(r.status))),
+        ...page.map((r) => h('div', { class: 'row', onclick: () => profile(r.studentId) },
+          h('span', {}, h('button', { class: 'stname', type: 'button', title: 'Open the fee ledger', onclick: (e) => { e.stopPropagation(); profile(r.studentId); } }, h('b', {}, r.name)), h('div', { class: 'mut' }, r.admissionNo)), h('span', { class: 'hide-s' }, r.className + (r.sectionName ? ' ' + r.sectionName : '')), h('span', {}, money(r.netPaise)), h('span', { class: 'hide-s' }, money(r.paidPaise)),
+          h('span', {}, money(r.balancePaise), r.overduePaise ? h('div', { class: 'mut', style: 'color:' + T.ruby }, money(r.overduePaise) + ' overdue') : null), statusPill(r.status),
+          // Batch 53: the coaching row buttons: active tag, Record payment, Student 360, Edit, Receipt.
+          h('div', { class: 'stacts', onclick: (e) => e.stopPropagation() }, h('span', { class: 'pill ' + ((r.studentStatus || 'active') === 'active' ? 'ok' : '') }, r.studentStatus || 'active'),
+            canRec && (r.studentStatus || 'active') === 'active' ? act('Record payment', 'Record payment for ' + r.name, () => go('collections', { studentId: r.studentId }), 'p') : null,
+            act('Student 360', 'Student 360 of ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-open-360', { detail: { studentId: r.studentId } }))),
+            st.canWrite ? act('Edit', 'Edit ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: r.studentId } }))) : null,
+            act('\u2b07 Receipt', 'Receipt for ' + r.name, async (e) => { const b = e.target; b.disabled = true; try { await openStudentReceipts(schoolId, r.studentId, r.name); } catch (er) { alert(errText(er)); } finally { b.disabled = false; } })))),
         rows.length > PAGE ? h('div', { class: 'chips', style: 'margin-top:8px' }, h('button', { class: 'b', type: 'button', disabled: f.page === 0, onclick: () => { f.page -= 1; paint(); } }, 'Previous'), h('span', { class: 'mut' }, 'Page ' + (f.page + 1) + ' of ' + Math.ceil(rows.length / PAGE)),
           h('button', { class: 'b', type: 'button', disabled: (f.page + 1) * PAGE >= rows.length, onclick: () => { f.page += 1; paint(); } }, 'Next')) : null,
         rows.length ? null : h('p', { class: 'mut' }, 'No students match.'));
+      for (const n of [...list.childNodes]) if (n.nodeType === 3 && n.textContent === 'null') n.remove(); // Batch 53: no stray "null" under the list
     }
     const exportCsv = () => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Status', 'Next due'],
       d.rows.filter(match).map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.nextDueOn]))], { type: 'text/csv' }), 'students-fees-' + d.year.label + '.csv');
     view.replaceChildren(h('div', { class: 'bar' }, h('label', { class: 'f' }, 'Academic year', yearSel()), h('label', { class: 'f', style: 'flex:1;min-width:160px' }, 'Search', h('input', { type: 'search', placeholder: 'Name, admission no or parent', oninput: (e) => { f.q = e.target.value; f.page = 0; paint(); } })),
       h('label', { class: 'f' }, 'Class', h('select', { onchange: (e) => { f.classId = e.target.value; f.page = 0; paint(); } }, [['', 'All classes'], ...d.classes.map((c) => [c.id, c.name])].map(([v, l]) => h('option', { value: v, selected: v === f.classId }, l)))),
-      h('label', { class: 'f' }, 'Status', h('select', { onchange: (e) => { f.status = e.target.value; f.page = 0; paint(); } }, [['', 'All'], ['owing', 'Owes something'], ['overdue', 'Overdue'], ['full', 'Fully paid'], ['partial', 'Partly paid'], ['unpaid', 'Unpaid']].map(([v, l]) => h('option', { value: v, selected: v === f.status }, l)))),
+      h('label', { class: 'f' }, 'Students', h('select', { onchange: (e) => { f.who = e.target.value; f.page = 0; paint(); } }, [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All students']].map(([v, l]) => h('option', { value: v, selected: v === f.who }, l)))),
+      h('label', { class: 'f' }, 'Fee status', h('select', { onchange: (e) => { f.status = e.target.value; f.page = 0; paint(); } }, [['', 'All'], ['owing', 'Owes something'], ['overdue', 'Overdue'], ['full', 'Fully paid'], ['partial', 'Partly paid'], ['unpaid', 'Unpaid']].map(([v, l]) => h('option', { value: v, selected: v === f.status }, l)))),
       count, h('button', { class: 'b', type: 'button', onclick: exportCsv }, 'CSV')), list);
     paint();
   }
