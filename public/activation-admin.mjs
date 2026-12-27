@@ -32,7 +32,8 @@ export async function activationCard({ h, toast, schoolId, refresh }) {
     const chosenCycle = data.chosen ? Object.keys(MONTHS).find((k) => MONTHS[k] === data.chosen.cycleMonths) : '';
     const facts = h('ul', {},
       h('li', {}, 'Email confirmed: ', h('b', {}, data.emailConfirmed ? 'Yes' : 'Not yet')),
-      h('li', {}, 'School profile: ', h('b', {}, data.profile.done + ' of ' + data.profile.total + ' sections')),
+      h('li', {}, 'School profile: ', h('b', {}, data.profile.done + ' of ' + data.profile.total + ' sections'), ' ',
+        h('button', { class: 'btn sm gold', type: 'button', onclick: () => import('./activation.mjs?v=act3-7').then((m) => m.openProfile(schoolId, null, { admin: true, onSaved: () => {} })).then(() => {}, (e) => toast(failText(e))) }, 'View and edit school profile')), // Batch 36
       h('li', {}, 'Plan chosen by the owner: ', h('b', {}, chosenPlan ? chosenPlan.name + ' (' + chosenCycle + ') ' + inr(data.chosen.amount) + ' + setup ' + inr(data.chosen.setupFee) : 'Not yet')),
       h('li', {}, 'Status: ', h('b', { style: data.readOnly ? 'color:#ff8a8d' : '' }, stageText)));
 
