@@ -883,7 +883,7 @@ function renderStudents() {
     ));
     acts.append(edit);
     if (money) acts.append(btn('⬇ Receipt', 'Receipts of ' + student.name, async (e) => { const b = e.currentTarget; const old = b.textContent; b.disabled = true; b.textContent = 'Opening…';
-      try { const m = await import('./fin-centre.mjs?v=fc-19'); await m.openStudentReceipts(SCHOOL_ID, record.id, student.name); } catch (er) { window.alert(er && er.message ? er.message : 'Could not open the receipt.'); } finally { b.disabled = false; b.textContent = old; } }));
+      try { const m = await import('./fin-centre.mjs?v=fc-20'); await m.openStudentReceipts(SCHOOL_ID, record.id, student.name); } catch (er) { window.alert(er && er.message ? er.message : 'Could not open the receipt.'); } finally { b.disabled = false; b.textContent = old; } }));
     // Less frequent actions sit under More, so the row stays short.
     const more = document.createElement('details'); more.className = 'st-more'; const sum = document.createElement('summary'); sum.textContent = 'More ▾'; sum.setAttribute('aria-label', 'More actions for ' + student.name); const box = document.createElement('div');
     box.append(toggle, history); more.append(sum, box); acts.append(more); row.append(acts);
@@ -4107,7 +4107,7 @@ async function loadPortalFees(tools, request, studentId) {
     const payBox = document.querySelector('#portal-fee-pay');
     // Financial Centre bills for the family, when the school switched them on (the old year summary is then hidden).
     const finBox = document.querySelector('#portal-fin');
-    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-19').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
+    if (finBox && request === schoolRequest) import('./fin-centre.mjs?v=fc-20').then((m) => { if (request === schoolRequest) m.mountFinParent(finBox, { schoolId: SCHOOL_ID, studentId, schoolName: schoolName.textContent.trim() || 'School',
       onData: (on, balancePaise) => { if (request !== schoolRequest) return; portalFeesSummary.hidden = on; if (on) { portalHome.due = Math.max(0, balancePaise / 100); renderPortalHome(); } } }); }).catch(() => {});
     if (payBox && request === schoolRequest) import('./fee-online.mjs?v=fo-3').then((m) => { if (request === schoolRequest) m.mountParentPay(payBox, { schoolId: SCHOOL_ID, studentId, onPaid: () => loadPortalFees(tools, request, studentId) }); }).catch(() => {});
     portalHome.due = Math.max(0, balanceTotal);
@@ -11738,7 +11738,7 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && ['owner', 'principal', 'accountant'].includes(viewerRole)) {
       const finBox = document.getElementById('fin-centre');
       const showOld = (on) => { for (const id of ['fee-old-structures', 'fee-old-balance', 'fee-old-payment']) { const el = document.getElementById(id); if (el) el.hidden = on; } const n = document.getElementById('fee-old-note'); if (n) n.hidden = !on; };
-      if (finBox) import('./fin-centre.mjs?v=fc-19').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { window.__azizFinMap = null; if (on && request === schoolRequest) m.finStatusMap(SCHOOL_ID).then((mp) => { if (request === schoolRequest) { window.__azizFinMap = mp; renderStudents(); } }).catch(() => {}); if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
+      if (finBox) import('./fin-centre.mjs?v=fc-20').then((m) => { if (request === schoolRequest) m.mountFinOwner(finBox, { schoolId: SCHOOL_ID, schoolName: schoolName.textContent.trim() || 'School', onEnabledChange: (on) => { window.__azizFinMap = null; if (on && request === schoolRequest) m.finStatusMap(SCHOOL_ID).then((mp) => { if (request === schoolRequest) { window.__azizFinMap = mp; renderStudents(); } }).catch(() => {}); if (request === schoolRequest) showOld(on); } }); }).catch(() => {});
     }
     // Batch 21: "Set up your school" (curriculum templates, admission preferences, receipt design) and the admission form preferences.
     if (membership.data()?.active === true && ['owner', 'principal', 'office', 'accountant'].includes(viewerRole)) {
