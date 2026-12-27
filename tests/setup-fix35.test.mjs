@@ -9,5 +9,5 @@ test('moved modules are shown, checklist steps open their screen, Fees for each 
   assert.match(s, /\['Classes are created', examData\.classes\.length > 0, 'academic-setup'\]/); assert.match(s, /\['Fees are set for this year', [^\n]+'fees'\]/);
   assert.match(s, /go\.textContent = 'Do it now →'/); assert.match(s, /function openScreen\(key\)/); assert.match(s, /Add classes now →/);
   assert.match(u, /\['fees', 'Fees for each class', 'jump'\]/); assert.match(u, /item\[2\] === 'jump'/);
-  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-193-b41/);
+  assert.match(rd('public/index.html'), /sign-in\.mjs\?v=batch-194-b42/);
 });

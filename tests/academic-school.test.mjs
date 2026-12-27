@@ -13,7 +13,7 @@ test('counts, next year and class order', () => {
   assert.equal(orderOf('Class 6', 3), 6); assert.equal(orderOf('LKG', 3), 1); assert.equal(orderOf('Class 9 Science', 3), 4); assert.equal(SCHOOL_CLASSES.length, 15);
 });
 test('wired into the school only; the coaching screen is untouched; served by the web server', () => {
-  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-4'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
+  assert.match(rd('public/sign-in.mjs'), /import\('\.\/academic-school\.mjs\?v=as-5'\)\.then\(\(m\) => m\.enhanceAcademic\(\{/);
   assert.doesNotMatch(rd('public/academic-ui.mjs'), /academic-school/); assert.match(rd('.htaccess'), /\|academic-school\\\.mjs\|/);
   const a = rd('public/academic-school.mjs'); assert.doesNotMatch(a, /innerHTML|insertAdjacentHTML/); 
 });
@@ -23,4 +23,13 @@ test('Batch 40: tick boxes that untick, mapping Remove buttons, templates and ad
   assert.match(a, /\['templates', 'setup-curriculum'/); assert.match(a, /\['prefs', 'setup-admission'/); assert.doesNotMatch(a, /aziz-open-setup/);
   const items = /const SETUP_ITEMS = \[([\s\S]*?)\n\];/.exec(rd('public/ui.mjs'))[1]; assert.doesNotMatch(items, /'setup-curriculum'|'setup-admission'/, 'not in the Set up your school menu any more');
   assert.match(rd('public/sign-in.mjs'), /restoreCall\('schoolSetup', \{ action: 'academicRemove', kind, id \}\)/); assert.match(rd('public/sign-in.mjs'), /restoreCall\('schoolSetup', \{ action: 'academicApply', kind, add, remove \}\)/);
+});
+
+test('Batch 42: the mapping screen has everything the coaching one has', () => {
+  const a = rd('public/academic-school.mjs'); const c = rd('public/academic-ui.mjs');
+  for (const k of ["'Search subjects'", "'Select all'", "'Clear'", "'Apply template…'", "'No templates yet'", "'Save changes'", "'Copy to classes'", "'Save as template'", "'Add it to the subject library'", "' selected'", "'Not configured'", "'Copy subjects to classes'", "'Target classes'", 'replaces ', "'A class can have up to '", 'New students in '])
+    { assert.ok(a.includes(k), 'school has ' + k); }
+  assert.ok(c.includes("'Copy to classes'") && c.includes("'Save as template'"), 'the coaching screen is unchanged');
+  assert.match(a, /call\('mappingSet', \{ classIds: \[cls\], subjectIds: \[\.\.\.working\], mode: 'replace' \}\)/); assert.match(a, /call\('templatesSave'/);
+  assert.match(rd('public/sign-in.mjs'), /call: \(action, data\) => restoreCall\('schoolSetup', \{ action, \.\.\.\(data \|\| \{\}\) \}\)/);
 });

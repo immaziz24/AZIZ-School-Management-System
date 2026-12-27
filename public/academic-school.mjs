@@ -46,9 +46,9 @@ export function countsFrom({ years, classes, sections, subjects, mappings }) {
 // The display order for a tapped class: Class 6 → 6; Nursery, LKG and UKG come first.
 export const orderOf = (name, count) => { const m = /^Class (\d{1,2})$/.exec(name); return m ? Number(m[1]) : SCHOOL_CLASSES.indexOf(name) >= 0 && SCHOOL_CLASSES.indexOf(name) < 3 ? 1 : Math.min(100, count + 1); };
 
-export function enhanceAcademic({ remove, apply } = {}) {
+export function enhanceAcademic({ remove, apply, call, reload } = {}) {
   const section = document.getElementById('academic-setup'); if (!section || section.dataset.asReady) return; section.dataset.asReady = '1';
-  if (!document.getElementById('as-style')) document.head.append(el('style', { id: 'as-style' }, CSS));
+  if (!document.getElementById('as-style')) document.head.append(el('style', { id: 'as-style' }, CSS + MAPPING_CSS));
   const lists = { years: '#year-list', classes: '#class-list', sections: '#section-list', subjects: '#subject-list', mappings: '#mapping-list' };
   for (const k of Object.keys(lists)) lists[k] = section.querySelector(lists[k]);
   const forms = { years: '#year-form', classes: '#class-form', sections: '#section-form', subjects: '#subject-form', mappings: '#mapping-form' };
@@ -107,6 +107,11 @@ export function enhanceAcademic({ remove, apply } = {}) {
   }
   panes.classes.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Tick the classes you teach'), el('p', { class: 'as-hint' }, 'Tick the classes you teach and untick the ones you do not, then press Save classes. A class with students, fee amounts, exams or a timetable cannot be removed. For any other name, use the form below.'), classTiles, saveBar('class', 'classes')), panes.classes.children[1]);
   panes.subjects.insertBefore(el('div', { class: 'as-card' }, el('h5', {}, 'Subjects (' + COMMON_SUBJECTS.length + ')'), el('p', { class: 'as-hint' }, 'The same subjects as the coaching centre. Tick and untick, then press Save subjects. A subject still used by a class cannot be removed. For any other subject or a subject code, use the form below.'), subjectTiles, saveBar('subject', 'subjects')), panes.subjects.children[1]);
+  // Batch 42: the coaching-style mapping screen replaces the old add-one-pair form (the old list stays hidden, for the counts).
+  let mapper = null;
+  if (call) { const host = el('div', { class: 'mp-host' }); for (const card of [...panes.mappings.querySelectorAll(':scope > .as-card')]) card.hidden = true; panes.mappings.append(host);
+    panes.mappings.querySelector('.as-head .as-hint').textContent = 'Pick a class on the left, tick its subjects on the right. New students in that class get them automatically.';
+    mapper = mountMapping(host, { call, reload: reload || (async () => {}), gotoLibrary: (k) => show(k) }); }
   panes.years.querySelector('.as-card').prepend(el('p', { class: 'as-hint' }, 'Add the year, then press Activate next to it in the list. Only one year can be active; close it at the end of the year.'));
 
   const stats = el('div', { class: 'as-stats' }); const cards = el('div', { class: 'as-cards' });
@@ -128,11 +133,13 @@ export function enhanceAcademic({ remove, apply } = {}) {
   function show(k) {
     const open2 = current === 'classes' ? 'class' : current === 'subjects' ? 'subject' : '';
     if (open2 && draft[open2] && k !== current) { if (typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; draft[open2] = null; }
+    if (current === 'mappings' && mapper && mapper.isDirty() && k !== current) { if (typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; mapper.discard(); }
     current = k; overview.hidden = !!k; crumb.hidden = !k;
     for (const [pk, p] of Object.entries(panes)) p.hidden = pk !== k;
     const part = PARTS.find((x) => x[0] === k) || ADOPT.find((x) => x[0] === k); crumb.lastChild.textContent = part ? (part[4] && ADOPT.includes(part) ? part[2] : part[1]) : ''; say('');
     const adopted = ADOPT.find((x) => x[0] === k); if (adopted) { adopt(); const sec = document.getElementById(adopted[1]); if (sec) { sec.hidden = false; sec.dispatchEvent(new CustomEvent('mod-open', { bubbles: false })); } }
     if (k === 'classes' && !forms.classes.elements.namedItem('order').value) forms.classes.elements.namedItem('order').value = String(read().classes + 1);
+    if (k === 'mappings' && mapper) mapper.load();
     if (k) section.scrollIntoView({ block: 'start' });
   }
   function draw() {
@@ -183,3 +190,93 @@ const CSS = '#academic-setup .as-lead{margin:-4px 0 16px}#academic-setup .as-hin
   + '#academic-setup .as-save{background:linear-gradient(120deg,#b88a2e,#f3dfa2 50%,#c9a24a);color:#120d02;border:0;font-weight:600}#academic-setup .as-chg{margin-left:auto;font-size:.75rem;color:var(--gold2,#ecd592);font-style:italic}'
   + '#academic-setup .as-adopted{display:block;border:0;padding:0;background:none;box-shadow:none}'
   + '#academic-setup .as-subjtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}#academic-setup .as-subj{display:flex;flex-direction:column;gap:4px}#academic-setup .as-subj small{color:var(--mut,#9fa8bd);font-size:.8rem;padding-left:4px}#academic-setup .as-subj .as-tile{width:100%;text-align:left}';
+
+// Batch 42: Class-subject mapping copied from the coaching centre (academic-ui.mjs acMapping): classes on the left, the subjects of the
+// chosen class as tick boxes on the right, with search, Select all, Clear, Apply template, Save changes, Copy to classes and Save as template.
+// Data comes from the school's own schoolSetup server step (get: classes, subjects, classSubjects, templates; mappingSet; templatesSave).
+export const MAX_SUBJECTS = 25;
+export function mountMapping(root, { call, reload, gotoLibrary }) {
+  let D = null; let cls = ''; let working = new Set(); let query = ''; let dirty = false; let copying = null;
+  const msg = el('p', { class: 'as-note', role: 'status' }); const say = (t, ok) => { msg.textContent = t || ''; msg.className = 'as-note' + (t ? (ok ? ' ok' : ' bad') : ''); };
+  const left = el('div', { class: 'mp-list', role: 'tablist', 'aria-label': 'Classes' }); const right = el('div', { class: 'mp-panel' });
+  const nameOf = (id) => (D.subjects.find((x) => x.id === id) || { name: id }).name; const className = (id) => (D.classes.find((x) => x.id === id) || { name: id }).name;
+  const mapOf = (c) => D.classSubjects[c] || [];
+  const guard = (fn) => { if (dirty && typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; dirty = false; fn(); };
+  async function load(keep) {
+    root.replaceChildren(el('p', { class: 'as-hint' }, 'Loading.'));
+    try { D = await call('get'); } catch (e) { root.replaceChildren(el('p', { class: 'as-note bad' }, String((e && e.message) || 'Could not load. Try again.').replace(/^.*?: /, '')), el('button', { type: 'button', onclick: () => load() }, 'Retry')); return; }
+    if (!D.classes.length) { root.replaceChildren(el('p', { class: 'as-hint' }, 'Choose your classes first.'), el('button', { type: 'button', onclick: () => gotoLibrary('classes') }, 'Choose classes')); return; }
+    if (!keep || !D.classes.some((c) => c.id === cls)) cls = D.classes[0].id;
+    working = new Set(mapOf(cls)); dirty = false; copying = null;
+    root.replaceChildren(el('div', { class: 'mp-grid' }, left, right)); paintLeft(); paintRight();
+  }
+  const status = (c) => { const n = mapOf(c).length; return n ? n + ' subject' + (n > 1 ? 's' : '') : 'Not configured'; };
+  function paintLeft() {
+    left.replaceChildren(...D.classes.map((c) => el('button', { type: 'button', role: 'tab', class: 'mp-item' + (c.id === cls ? ' on' : ''), 'aria-selected': String(c.id === cls),
+      onclick: () => { if (c.id === cls) return; guard(() => { cls = c.id; working = new Set(mapOf(cls)); query = ''; copying = null; say(''); paintLeft(); paintRight(); }); } },
+    el('i', { class: 'mp-dot ' + (mapOf(c.id).length ? 'good' : 'warn'), 'aria-hidden': 'true' }), el('span', { class: 'mp-cn' }, c.name), el('small', {}, status(c.id)))));
+  }
+  const options = () => { const ids = new Set([...D.subjects.map((x) => x.id), ...mapOf(cls), ...working]); return [...ids].sort((a, b) => nameOf(a).localeCompare(nameOf(b))); };
+  function paintRight() {
+    const cnt = el('span', { class: 'mp-pill' }); const grid = el('div', { class: 'as-subjtiles' });
+    const shown = () => options().filter((id) => !query || nameOf(id).toLowerCase().includes(query));
+    const paintTiles = () => { cnt.textContent = working.size + ' selected'; const opts = shown();
+      grid.replaceChildren(...(opts.length ? opts.map((id) => { const on = working.has(id);
+        return el('button', { type: 'button', role: 'checkbox', class: 'as-tile as-check' + (on ? ' on' : ''), 'aria-checked': String(on), onclick: () => {
+          if (working.has(id)) working.delete(id); else if (working.size >= MAX_SUBJECTS) { say('A class can have up to ' + MAX_SUBJECTS + ' subjects.'); return; } else working.add(id); dirty = true; paintTiles(); } },
+        el('span', { class: 'as-sq', 'aria-hidden': 'true' }, on ? '✓' : ''), nameOf(id)); })
+        : [el('p', { class: 'as-hint' }, D.subjects.length ? 'No subject matches your search.' : 'Your subject library is empty.')])); };
+    const search = el('input', { type: 'search', placeholder: 'Search subjects', 'aria-label': 'Search subjects', value: query, oninput: (e) => { query = e.target.value.trim().toLowerCase(); paintTiles(); } });
+    const tpl = el('select', { 'aria-label': 'Apply curriculum template', onchange: (e) => { const t = D.templates.find((x) => x.id === e.target.value); e.target.value = ''; if (!t) return;
+      if (working.size && typeof confirm === 'function' && !confirm('Replace the ticked subjects with the template "' + t.name + '"? You can still change them before saving.')) return;
+      working = new Set(t.subjects.filter((id) => D.subjects.some((x) => x.id === id)).slice(0, MAX_SUBJECTS)); dirty = true; paintTiles(); } },
+    el('option', { value: '' }, D.templates.length ? 'Apply template…' : 'No templates yet'), ...D.templates.map((t) => el('option', { value: t.id }, t.name)));
+    const save = async () => { say('Saving.', true);
+      try { const r = await call('mappingSet', { classIds: [cls], subjectIds: [...working], mode: 'replace' }); await reload(); const keepCls = cls; await load(true); cls = keepCls;
+        say('Saved. New students in ' + className(cls) + ' will get these subjects. Existing students are not changed.' + (r.kept && r.kept.length ? ' Kept because of exams: ' + r.kept.join(', ') + '.' : ''), !(r.kept && r.kept.length)); } catch (e) { say(String((e && e.message) || 'Could not save.').replace(/^.*?: /, '')); } };
+    const saveTpl = async () => { if (!working.size) { say('Tick at least one subject first.'); return; }
+      const name = String((typeof prompt === 'function' && prompt('Template name', className(cls) + ' subjects')) || '').trim().replace(/\s+/g, ' '); if (!name) return;
+      if (D.templates.length >= 30) { say('You can keep up to 30 templates.'); return; } if (D.templates.some((t) => t.name.toLowerCase() === name.toLowerCase())) { say('A template with that name already exists.'); return; }
+      say('Saving.', true); try { const r = await call('templatesSave', { templates: [...D.templates, { name: name.slice(0, 60), subjects: [...working] }] }); D.templates = r.templates; paintRight(); say('Saved as a template.', true); } catch (e) { say(String((e && e.message) || 'Could not save.').replace(/^.*?: /, '')); } };
+    const copyBox = el('div', { class: 'mp-copy', hidden: true });
+    const openCopy = () => { if (!working.size) { say('Tick at least one subject first.'); return; } copying = { chosen: new Set(), mode: 'merge' }; paintCopy(); };
+    function paintCopy() {
+      if (!copying) { copyBox.hidden = true; return; } copyBox.hidden = false;
+      const targets = D.classes.filter((c) => c.id !== cls); const subjects = [...working];
+      const result = (c) => (copying.mode === 'replace' ? subjects : [...new Set([...mapOf(c), ...subjects])]);
+      const picked = targets.filter((c) => copying.chosen.has(c.id));
+      const radio = (v, label) => el('label', { class: 'mp-radio' }, el('input', { type: 'radio', name: 'mp-mode', value: v, checked: copying.mode === v, onchange: () => { copying.mode = v; paintCopy(); } }), ' ' + label);
+      const apply = el('button', { type: 'button', class: 'as-save', disabled: !picked.length, onclick: async () => {
+        if (copying.mode === 'replace' && picked.some((c) => mapOf(c.id).length) && typeof confirm === 'function' && !confirm('Replace the existing subjects of the selected classes?')) return;
+        say('Saving.', true); try { const r = await call('mappingSet', { classIds: picked.map((c) => c.id), subjectIds: subjects, mode: copying.mode }); await reload(); const keepCls = cls; const keepWorking = new Set(working); const wasDirty = dirty;
+          await load(true); cls = keepCls; working = keepWorking; dirty = wasDirty; paintLeft(); paintRight(); say('Copied to ' + picked.map((c) => c.name).join(', ') + '.' + (r.kept && r.kept.length ? ' Kept because of exams: ' + r.kept.join(', ') + '.' : ''), true); } catch (e) { say(String((e && e.message) || 'Could not copy.').replace(/^.*?: /, '')); } } }, 'Apply');
+      copyBox.replaceChildren(el('h5', {}, 'Copy subjects to classes'), el('p', { class: 'as-hint' }, 'Subjects: ' + subjects.map(nameOf).join(', ')),
+        el('div', { class: 'mp-tools' }, el('b', {}, 'Target classes'), el('span', {}, el('button', { type: 'button', onclick: () => { targets.forEach((c) => copying.chosen.add(c.id)); paintCopy(); } }, 'Select all'), ' ',
+          el('button', { type: 'button', onclick: () => { copying.chosen.clear(); paintCopy(); } }, 'Clear'))),
+        el('div', { class: 'as-subjtiles' }, ...(targets.length ? targets.map((c) => { const on = copying.chosen.has(c.id);
+          return el('button', { type: 'button', role: 'checkbox', class: 'as-tile as-check' + (on ? ' on' : ''), 'aria-checked': String(on), onclick: () => { if (on) copying.chosen.delete(c.id); else copying.chosen.add(c.id); paintCopy(); } },
+            el('span', { class: 'as-sq', 'aria-hidden': 'true' }, on ? '✓' : ''), c.name); }) : [el('p', { class: 'as-hint' }, 'There are no other classes. Add classes first.')])),
+        el('div', { class: 'mp-radios' }, radio('merge', 'Add to their subjects'), radio('replace', 'Replace their subjects')),
+        el('div', { class: 'mp-preview' }, ...(picked.length ? picked.map((c) => { const before = mapOf(c.id).length; const after = result(c.id).length; const warn = copying.mode === 'replace' && before > 0;
+          return el('p', { class: warn ? 'warn' : '' }, el('b', {}, c.name + ': '), before + ' → ' + after + ' subjects' + (warn ? ' (replaces ' + before + ' existing)' : '')); }) : [el('p', { class: 'as-hint' }, targets.length ? 'Choose the classes to change.' : '')])),
+        el('div', { class: 'mp-bar' }, el('button', { type: 'button', onclick: () => { copying = null; paintCopy(); } }, 'Cancel'), apply));
+    }
+    right.replaceChildren(el('div', { class: 'mp-head' }, el('h3', {}, className(cls)), cnt),
+      el('div', { class: 'mp-tools' }, search, el('button', { type: 'button', onclick: () => { for (const id of shown()) { if (working.size >= MAX_SUBJECTS) break; working.add(id); } dirty = true; paintTiles(); } }, 'Select all'),
+        el('button', { type: 'button', onclick: () => { working = new Set(); dirty = true; paintTiles(); } }, 'Clear'), tpl),
+      grid, el('p', { class: 'as-hint' }, 'Missing a subject? ', el('a', { href: '#', onclick: (e) => { e.preventDefault(); guard(() => gotoLibrary('subjects')); } }, 'Add it to the subject library'), '.'), msg,
+      el('div', { class: 'mp-bar' }, el('button', { type: 'button', class: 'as-save', onclick: save }, 'Save changes'), el('button', { type: 'button', onclick: openCopy }, 'Copy to classes'), el('button', { type: 'button', onclick: saveTpl }, 'Save as template')), copyBox);
+    paintTiles(); paintCopy();
+  }
+  return { load, isDirty: () => dirty, discard: () => { dirty = false; } };
+}
+export const MAPPING_CSS = '#academic-setup .mp-grid{display:grid;grid-template-columns:minmax(170px,260px) minmax(0,1fr);gap:16px;align-items:start}#academic-setup .mp-panel,#academic-setup .mp-list{min-width:0}@media (max-width:900px){#academic-setup .mp-grid{grid-template-columns:1fr}}#academic-setup .mp-host{container-type:inline-size}@container (max-width:720px){.mp-grid{grid-template-columns:1fr !important}}'
+  + '#academic-setup .mp-list{display:flex;flex-direction:column;gap:6px;border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:8px;background:rgba(12,19,38,.55)}'
+  + '#academic-setup .mp-item{display:grid;grid-template-columns:14px 1fr;column-gap:10px;text-align:left;width:100%;padding:10px 12px;border:0;border-left:3px solid transparent;border-radius:10px;background:none;color:var(--ink,#f4efe3);cursor:pointer;font:inherit}'
+  + '#academic-setup .mp-item.on{background:rgba(201,162,74,.12);border-left-color:var(--gold,#c9a24a)}#academic-setup .mp-item small{grid-column:2;color:var(--mut,#9fa8bd);font-size:.85rem}'
+  + '#academic-setup .mp-dot{width:9px;height:9px;border-radius:50%;align-self:center;grid-row:1/3}#academic-setup .mp-dot.good{background:#3fb37f}#academic-setup .mp-dot.warn{background:#d9a03f}'
+  + '#academic-setup .mp-panel{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:18px;background:rgba(12,19,38,.55)}#academic-setup .mp-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}'
+  + '#academic-setup .mp-head h3{margin:0}#academic-setup .mp-pill{border:1px solid rgba(201,162,74,.4);border-radius:99px;padding:3px 12px;font-size:.88rem}'
+  + '#academic-setup .mp-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}#academic-setup .mp-tools input{flex:1 1 220px;width:auto}#academic-setup .mp-tools button,#academic-setup .mp-tools select{width:auto}'
+  + '#academic-setup .mp-bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}#academic-setup .mp-bar button{width:auto}#academic-setup .mp-copy{margin-top:16px;padding-top:14px;border-top:1px solid rgba(201,162,74,.2)}'
+  + '#academic-setup .mp-radios{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}#academic-setup .mp-radio{display:flex;align-items:center;gap:6px;width:auto}#academic-setup .mp-preview p{margin:.3rem 0}#academic-setup .mp-preview p.warn{color:#ffcf8a}';

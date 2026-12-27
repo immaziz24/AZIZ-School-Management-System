@@ -213,7 +213,36 @@ function makeSchoolSetup({ db, HttpsError, Timestamp, requireOwner, schoolIdPatt
     return { ok: true, added: added.length, removed: removed.length, kept };
   }
 
-  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave, academicRemove, academicApply };
+  // Batch 42: Class-subject mapping like the coaching centre. Sets the subjects of one or more classes:
+  // mode 'replace' makes each class have exactly these subjects; 'merge' adds them and keeps the rest.
+  // A subject that already has exams in a class is kept (reported back), so no exam loses its subject.
+  async function mappingSet(request) {
+    const schoolId = await requireOwner(request); const d = request.data || {}; const mode = d.mode === 'merge' ? 'merge' : 'replace';
+    const classIds = [...new Set((Array.isArray(d.classIds) ? d.classIds : []).map(String))].filter((x) => CLASS_ID.test(x));
+    const subjectIds = [...new Set((Array.isArray(d.subjectIds) ? d.subjectIds : []).map(String))].filter((x) => SLUG.test(x));
+    if (!classIds.length) throw fail('invalid-argument', 'Choose at least one class.'); if (classIds.length > 60) throw fail('invalid-argument', 'Choose up to 60 classes at a time.');
+    if (subjectIds.length > 25) throw fail('invalid-argument', 'A class can have up to 25 subjects.');
+    const base = await subjectsAndClasses(schoolId); const cls = new Map(base.classes.map((c) => [c.id, c.name])); const subs = new Map(base.subjects.map((x) => [x.id, x.name]));
+    if (classIds.some((c) => !cls.has(c))) throw fail('invalid-argument', 'One of the classes no longer exists. Reload and try again.');
+    if (subjectIds.some((x) => !subs.has(x))) throw fail('invalid-argument', 'One of the subjects is not in the subject library any more. Reload and try again.');
+    const batch = db.batch(); let added = 0; let removed = 0; const kept = [];
+    for (const c of classIds) {
+      const have = (await db.collection('schools/' + schoolId + '/classSubjects').where('classId', '==', c).get()).docs.map((x) => String(x.data().subjectId));
+      const want = mode === 'merge' ? [...new Set([...have, ...subjectIds])] : subjectIds;
+      if (want.length > 25) throw fail('invalid-argument', cls.get(c) + ' would have ' + want.length + ' subjects. A class can have up to 25.');
+      for (const x of want) if (!have.includes(x)) { batch.set(S(schoolId, 'classSubjects/' + c + '_' + x), { classId: c, subjectId: x }); added += 1; }
+      for (const x of have) if (!want.includes(x)) {
+        const ex = await db.collection('schools/' + schoolId + '/exams').where('classId', '==', c).where('subjectId', '==', x).limit(1).get();
+        if (!ex.empty) { kept.push((subs.get(x) || x) + ' in ' + cls.get(c) + ' (it has exams)'); continue; }
+        batch.delete(S(schoolId, 'classSubjects/' + c + '_' + x)); removed += 1;
+      }
+    }
+    if (added || removed) await batch.commit();
+    await audit(schoolId, request.auth.uid, 'classSubjects', 'Subjects set for ' + classIds.map((c) => cls.get(c)).join(', ').slice(0, 120) + ' (' + mode + '): ' + added + ' added, ' + removed + ' removed');
+    return { ok: true, added, removed, kept };
+  }
+
+  const ACTIONS = { get, templatesSave, templateApply, admissionSave, receiptGet, receiptSave, academicRemove, academicApply, mappingSet };
   async function handle(request) {
     const fn = ACTIONS[String((request.data || {}).action || '')]; if (!fn) throw fail('invalid-argument', 'Unknown action.');
     return fn(request);

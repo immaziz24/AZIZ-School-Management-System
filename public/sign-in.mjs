@@ -447,10 +447,13 @@ const classForm = document.querySelector('#class-form');
 const sectionForm = document.querySelector('#section-form');
 const subjectForm = document.querySelector('#subject-form');
 const mappingForm = document.querySelector('#mapping-form');
-import('./academic-school.mjs?v=as-4').then((m) => m.enhanceAcademic({
+import('./academic-school.mjs?v=as-5').then((m) => m.enhanceAcademic({
   // Batch 40: untick a class, subject or class subject: the server removes it only when nothing uses it, then the lists reload.
   remove: async (kind, id) => { const r = await restoreCall('schoolSetup', { action: 'academicRemove', kind, id }); if (academic) await loadAcademic(schoolRequest); return r; },
   // Batch 41: Save classes / Save subjects sends all the ticked and unticked boxes at once.
+  // Batch 42: the coaching-style Class-subject mapping reads and saves through the same server step.
+  call: (action, data) => restoreCall('schoolSetup', { action, ...(data || {}) }),
+  reload: async () => { if (academic) await loadAcademic(schoolRequest); },
   apply: async (kind, add, remove) => { const r = await restoreCall('schoolSetup', { action: 'academicApply', kind, add, remove }); if (academic) await loadAcademic(schoolRequest); return r; },
 })).catch(() => { /* the plain layout still works */ }); // Batch 38: coaching-style Academic Setup for the school
 let academic;

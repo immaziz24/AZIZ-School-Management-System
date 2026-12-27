@@ -209,3 +209,17 @@ test('Batch 41: Save classes / Save subjects adds the ticked ones and removes th
   assert.deepEqual([s2.added, s2.removed, s2.kept.length], [1, 1, 1]); assert.ok(db.docs.has('schools/S1/subjects/sanskrit') && db.docs.has('schools/S1/subjects/maths') && !db.docs.has('schools/S1/subjects/english'));
   await assert.rejects(setup(db, false).handle(req('p1', 'academicApply', { kind: 'class', add: [] })), /Only the school owner/);
 });
+
+test('Batch 42: Class-subject mapping like the coaching centre: replace, merge to other classes, exams keep their subject, 25 at most', async () => {
+  const db = fakeDb({ ...base(), 'schools/S1/subjects/history': { name: 'History' }, 'schools/S1/exams/e1': { classId: 'class-1', subjectId: 'maths' } });
+  const api = setup(db);
+  const r = await api.handle(req('u1', 'mappingSet', { classIds: ['class-1'], subjectIds: ['english', 'history'], mode: 'replace' }));
+  assert.deepEqual([r.added, r.removed], [2, 0]); assert.match(r.kept[0], /Maths in Class 1 \(it has exams\)/); assert.ok(db.docs.has('schools/S1/classSubjects/class-1_maths'), 'kept for the exam');
+  const m = await api.handle(req('u1', 'mappingSet', { classIds: ['class-2'], subjectIds: ['english'], mode: 'merge' })); assert.equal(m.added, 1);
+  await api.handle(req('u1', 'mappingSet', { classIds: ['class-2'], subjectIds: ['history'], mode: 'merge' })); assert.ok(db.docs.has('schools/S1/classSubjects/class-2_english') && db.docs.has('schools/S1/classSubjects/class-2_history'), 'merge keeps the rest');
+  await api.handle(req('u1', 'mappingSet', { classIds: ['class-2'], subjectIds: ['history'], mode: 'replace' })); assert.ok(!db.docs.has('schools/S1/classSubjects/class-2_english'), 'replace removes the rest');
+  await assert.rejects(api.handle(req('u1', 'mappingSet', { classIds: ['class-9'], subjectIds: [] })), /no longer exists/);
+  await assert.rejects(api.handle(req('u1', 'mappingSet', { classIds: ['class-1'], subjectIds: ['nope'] })), /not in the subject library/);
+  await assert.rejects(api.handle(req('u1', 'mappingSet', { classIds: ['class-1'], subjectIds: Array.from({ length: 26 }, (_, i) => 's' + i) })), /up to 25 subjects/);
+  await assert.rejects(setup(db, false).handle(req('p1', 'mappingSet', { classIds: ['class-1'], subjectIds: [] })), /Only the school owner/);
+});
