@@ -447,6 +447,7 @@ const classForm = document.querySelector('#class-form');
 const sectionForm = document.querySelector('#section-form');
 const subjectForm = document.querySelector('#subject-form');
 const mappingForm = document.querySelector('#mapping-form');
+import('./academic-school.mjs?v=as-1').then((m) => m.enhanceAcademic()).catch(() => { /* the plain layout still works */ }); // Batch 38: coaching-style Academic Setup for the school
 let academic;
 
 const slug = (text, max) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
