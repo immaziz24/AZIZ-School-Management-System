@@ -38,7 +38,7 @@ const PORTAL_CATS = [
 // [key, menu label] for a moved module; [key, label, 'link'] opens somewhere else (the module stays where it is).
 const SETUP_ITEMS = [
   ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
-  ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees for each class', 'borrow'], ['setup-receipt', 'Fee settings and receipts'],
+  ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees & Finance', 'borrow'] /* Batch 49: named like the coaching centre */, ['setup-receipt', 'Fee settings and receipts'],
   ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['principal-access', 'Principal access'],
   ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security'], ['plan-section', 'Plan and billing', 'borrow'],
 ];

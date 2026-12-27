@@ -64,6 +64,16 @@ const CSS = `
 .fc .kpi .n{font-size:.82rem}.fc .kpi .v{font-size:1.55rem;line-height:1.25;margin:.15rem 0}.fc .kpi .s{font-size:.78rem}.fc .kpi.good .v{color:#34D399}.fc .kpi.warn .v{color:#FBBF24}.fc .kpi.bad .v{color:#F87171}.fc .kpi.info .v{color:#60A5FA}
 .fc .card{background:#141D2D;border-color:rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.2rem}.fc .mbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}.fc .mbar b{font-size:1.15rem;color:#EACB80;min-width:9.5em;text-align:center}
 .fc .mbar button{border-radius:99px;min-width:38px}.fc .fc-old h4{color:#EACB80}.fc .fc-old form p{margin:.5rem 0}.fc .sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 .8rem}
+/* Batch 49: coaching layout */
+.fc [hidden]{display:none!important}
+.fc .cwbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fc .cwbar>button{border-radius:99px;min-width:42px;min-height:42px}.fc .cwm{display:flex;align-items:center;gap:.6rem;color:var(--mut)}.fc .cwm input{min-height:42px}
+.fc .cwtools{display:flex;gap:.5rem;flex-wrap:wrap;margin-left:.4rem}.fc .pb{height:9px;border-radius:99px;background:#26324A;overflow:hidden;margin-top:.45rem}.fc .pb i{display:block;height:100%;background:${T.sky};border-radius:99px}
+.fc .pb i.good{background:${T.emerald}}.fc .pb i.warn{background:#FBBF24}.fc .pb i.bad{background:#F87171}.fc .pb i.info{background:#60A5FA}.fc .gl{color:#EACB80}
+.fc .cwrow{margin:.6rem 0 .9rem}.fc .cwl{display:flex;justify-content:space-between;gap:1rem}.fc .cwgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1rem}
+.fc .cwcard{background:linear-gradient(160deg,#18233A,#111A2B);border:1px solid rgba(216,180,95,.22);border-radius:18px;padding:1.2rem}.fc .cwhead{display:flex;justify-content:space-between;align-items:baseline;gap:.6rem}.fc .cwhead h4{margin:0;color:#EACB80;font-size:1.3rem}
+.fc .cwstats{display:grid;grid-template-columns:1fr 1fr;gap:.8rem 1rem}.fc .cwstats small{display:block;color:var(--mut);font-size:.8rem}.fc .cwstats b{font-size:1.15rem}
+.fc .cwchips{display:flex;gap:.4rem;flex-wrap:wrap;margin:.9rem 0}.fc .cwchip{border:1px solid var(--line);border-radius:99px;padding:.25rem .7rem;font-size:.85rem;color:var(--mut)}.fc .cwchip.ok{color:#34D399;border-color:rgba(52,211,153,.5)}.fc .cwchip.bad{color:#F87171;border-color:rgba(248,113,113,.5)}
+.fc .cwgo{width:100%;border-radius:99px;min-height:46px}.fc .cwh{margin:1.6rem 0 .7rem;font-size:1.5rem}.fc .oigrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.7rem}
 @media (max-width:900px){.fc .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fc .grid2{grid-template-columns:1fr}.fc .hd{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){.fc .rows .row{grid-template-columns:1fr 1fr}.fc .rows .row .hide-s{display:none}.fc .kpi .v{font-size:1.1em}}
 `;
@@ -184,32 +194,125 @@ let payHook = null; // the open Fees & Finance screen answers "Record payment" f
 export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEnabledChange } = {}) {
   style(); const call = api(schoolId); const root = h('div', { class: 'fc' }); box.replaceChildren(root);
   let st; const msg = h('p', { class: 'msg', role: 'status' });
+  // Batch 49 (declared before the early return of the switched-off view, which uses them too)
+  let cwMonth = ''; let cwMode = 'cards';
+  const shiftM = (c, n) => { const [yy, mm] = c.split('-').map(Number); return new Date(Date.UTC(yy, mm - 1 + n, 1)).toISOString().slice(0, 7); };
+  const monthName = (c) => new Date(c + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const pbar = (v, tone, label) => h('div', { class: 'pb', role: 'progressbar', 'aria-label': label || 'Collected of billed', 'aria-valuenow': String(Math.round(v || 0)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: tone || '', style: 'width:' + Math.max(0, Math.min(100, v || 0)) + '%' }));
+  const cpct = (v) => (v == null ? '0%' : Math.round(v) + '%');
   root.append(h('p', { class: 'mut' }, 'Loading the Financial Centre.'));
   try { st = await call('status'); } catch (e) { root.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: () => mountFinOwner(box, { schoolId, schoolName, onEnabledChange }) }, 'Retry')); return; }
   if (onEnabledChange) onEnabledChange(st.enabled);
   if (!st.enabled) { basicView(); return; }
   const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '', month: '' };
   // Batch 21: the same tabs, in the same order, as Fees & Finance of a coaching centre. School-only parts sit under More.
-  const tabs = [['overview', 'Overview'], ['classes', 'Class-wise Fees'], ['collections', 'Payments'], ['daybook', 'Daily Register'], ['income', 'Profit & Loss'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['control', 'Audit History'], ['feesettings', 'Fee Settings'],
-    ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['approvals', 'Approvals'], ['discounts', 'Discounts'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway']];
-  const PRIMARY = 9;
+  // Batch 49: exactly the coaching tabs and order (Other Income added); the year-wide screens stay under More.
+  const tabs = [['overview', 'Overview'], ['classes', 'Class-wise Fees'], ['collections', 'Payments'], ['daybook', 'Daily Register'], ['otherincome', 'Other Income'], ['income', 'Profit & Loss'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['control', 'Audit History'], ['feesettings', 'Fee Settings'],
+    ['dashboard', 'Year dashboard'], ['classreport', 'Class report'], ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['approvals', 'Approvals'], ['discounts', 'Discounts'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway']];
+  const PRIMARY = 10;
   let current = 'overview'; const view = h('div', {});
   const tabBtn = ([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), 'data-tab': k, onclick: () => go(k) }, label);
   const moreRow = h('div', { class: 'tabs', role: 'tablist', hidden: true, style: 'margin-top:-4px' }, tabs.slice(PRIMARY).map(tabBtn));
-  const moreBtn = h('button', { class: 'tabmore b', type: 'button', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
+  const moreBtn = h('button', { class: 'tabmore b', type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
   const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
   root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
   payHook = (studentId) => go('collections', { studentId });
-  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview, collections, transactions, outstanding, students, classes, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
+  function go(k, extra) { current = k; tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome, collections, transactions, outstanding, students, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
 
+  // ---------- Batch 49: the coaching Overview, Class-wise Fees and Other Income ----------
+  function billMonthBar(d, reload, extra) {
+    const first = d.months[0]; const last = d.months[d.months.length - 1];
+    const inp = h('input', { type: 'month', value: d.month, min: first, max: last, 'aria-label': 'Billing month', onchange: (e) => { if (e.target.value) { cwMonth = e.target.value; reload(); } } });
+    return h('div', { class: 'cwbar' }, h('button', { class: 'b', type: 'button', 'aria-label': 'Previous month', disabled: d.month <= first, onclick: () => { cwMonth = shiftM(d.month, -1); reload(); } }, '\u2039'),
+      h('label', { class: 'cwm' }, h('span', {}, 'Billing month'), inp), h('button', { class: 'b', type: 'button', 'aria-label': 'Next month', disabled: d.month >= last, onclick: () => { cwMonth = shiftM(d.month, 1); reload(); } }, '\u203a'), extra || null);
+  }
+  async function monthData(reload) { let d; try { d = await call('monthView', { yearId: filters.yearId, month: cwMonth }); } catch (e) { failBox(e, reload); return null; } cwMonth = d.month; return d; }
+  async function coachOverview() {
+    loading(); const d = await monthData(coachOverview); if (!d) return; const k = d.kpi;
+    const tile = (n, v, tone, sub, onclick) => h('button', { class: 'kpi' + (tone ? ' ' + tone : ''), type: 'button', onclick }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v), sub ? h('div', { class: 's' }, sub) : null);
+    const kpis = h('div', { class: 'kpis' },
+      tile('Expected monthly fees', money(k.expectedPaise), '', 'Agreed fees of billed students', () => go('classes')), tile('Fees billed', money(k.billedPaise), '', 'After discounts, with exam and other fees', () => go('classes')),
+      tile('Collected against these fees', money(k.collectedPaise), 'good', '', () => go('collections')), tile('Pending this month', money(k.pendingPaise), 'warn', '', () => go('outstanding')),
+      tile('Previous outstanding', money(k.earlierPaise), 'bad', 'From earlier months', () => go('outstanding')), tile('Students with overdue fees', String(k.overdueStudents), 'bad', '', () => go('outstanding', { kind: 'overdue' })),
+      tile('Advance credit held', money(k.advancePaise), 'info', '', () => go('students')), tile('Cash received in ' + monthName(d.month), money(k.cashPaise), 'good', k.receipts + ' receipt' + (k.receipts === 1 ? '' : 's'), () => go('daybook')));
+    const eff = h('div', { class: 'card', style: 'margin-top:1rem' }, h('h5', {}, 'Collection efficiency', h('b', { class: 'gl' }, cpct(k.efficiency))), pbar(k.efficiency, 'good'),
+      h('p', { class: 'mut', style: 'margin:.7rem 0 0' }, money(k.collectedPaise) + ' collected of ' + money(k.billedPaise) + ' billed for ' + monthName(d.month) + '. Billed fees are what students owe; cash received is what was actually collected on payment dates.'));
+    const aTot = Math.max(1, ...Object.values(d.aging));
+    const AGE = [['notDue', 'Not yet due', 'info'], ['d30', '1\u201330 days overdue', 'warn'], ['d60', '31\u201360 days', 'warn'], ['d90', '61\u201390 days', 'bad'], ['d90plus', 'Over 90 days', 'bad']];
+    const row = (label, value, w, tone) => h('div', { class: 'cwrow' }, h('div', { class: 'cwl' }, h('span', {}, label), h('b', {}, value)), pbar(w, tone, label));
+    const aging = h('div', { class: 'card' }, h('h5', {}, 'Outstanding fees by age'), AGE.map(([key, l, tone]) => row(l, money(d.aging[key]), (d.aging[key] / aTot) * 100, tone)));
+    const mEnt = Object.entries(d.methods); const mTot = Math.max(1, ...mEnt.map(([, v]) => v));
+    const meth = h('div', { class: 'card' }, h('h5', {}, 'Received by method in ' + monthName(d.month)), mEnt.length ? mEnt.sort((a, b) => b[1] - a[1]).map(([m, v]) => row(METHOD[m] || m, money(v), (v / mTot) * 100, 'info')) : h('p', { class: 'mut' }, 'Nothing received in this month yet.'));
+    const cls = h('div', { class: 'card', style: 'margin-top:1rem' }, h('h5', {}, 'Class-wise collection'), d.classes.length ? d.classes.map((c) => row(c.name, money(c.collectedPaise) + ' of ' + money(c.billedPaise), c.billedPaise ? (c.collectedPaise / c.billedPaise) * 100 : 0, c.efficiency >= 80 ? 'good' : c.efficiency >= 40 ? 'warn' : 'bad')) : h('p', { class: 'mut' }, 'No class has fees for this month.'));
+    view.replaceChildren(billMonthBar(d, coachOverview), d.classes.length || k.billedPaise ? kpis : h('p', { class: 'mut' }, 'No fees fall due in ' + monthName(d.month) + ' yet. Set the fee structure for each class in Fee Settings.'), eff, h('div', { class: 'grid2' }, aging, meth), cls,
+      h('p', { class: 'mut', style: 'margin-top:1rem' }, 'Year-wide charts and the full dashboard are under More \u25be \u2192 Year dashboard.'));
+  }
+  async function coachClasses() {
+    loading(); const d = await monthData(coachClasses); if (!d) return;
+    const csv = () => saveBlob(new Blob([csvText(['Class', 'Section', 'Students', 'Monthly default fee (Rs)', 'Billed (Rs)', 'Collected (Rs)', 'Pending (Rs)', 'Earlier dues (Rs)', 'Collection %', 'Paid', 'Partial', 'Unpaid', 'Overdue'],
+      d.classes.flatMap((c) => [[c.name, '', c.students, c.defaultMonthlyPaise / 100, c.billedPaise / 100, c.collectedPaise / 100, c.pendingPaise / 100, c.earlierPaise / 100, c.efficiency ?? '', c.paid, c.partial, c.unpaid, c.overdue],
+        ...c.sections.map((x) => [c.name, x.name, x.students, '', x.billedPaise / 100, x.collectedPaise / 100, x.pendingPaise / 100, x.earlierPaise / 100, x.efficiency ?? '', x.paid, x.partial, x.unpaid, x.overdue])]))], { type: 'text/csv' }), 'class-wise-fees-' + d.month + '.csv');
+    const mode = (m, l) => h('button', { class: 'b' + (cwMode === m ? ' p' : ''), type: 'button', 'aria-pressed': String(cwMode === m), onclick: () => { cwMode = m; coachClasses(); } }, l);
+    const tools = h('span', { class: 'cwtools' }, mode('cards', 'Cards'), mode('table', 'Table'), h('button', { class: 'b', type: 'button', onclick: csv }, 'Download list (CSV)'));
+    const stat = (n, v) => h('div', {}, h('small', {}, n), h('b', {}, v));
+    const chip = (n, l, tone) => h('span', { class: 'cwchip ' + tone }, n + ' ' + l);
+    const cardOf = (c) => h('div', { class: 'cwcard' }, h('div', { class: 'cwhead' }, h('h4', {}, c.name), h('span', { class: 'mut' }, c.students + ' student' + (c.students === 1 ? '' : 's'))),
+      h('p', { class: 'mut', style: 'margin:.2rem 0 .8rem' }, c.defaultMonthlyPaise ? 'Monthly default fee: ' + money(c.defaultMonthlyPaise) : 'No monthly fee in the structure'),
+      h('div', { class: 'cwstats' }, stat('Billed', money(c.billedPaise)), stat('Collected', money(c.collectedPaise)), stat('Pending', money(c.pendingPaise)), stat('Earlier dues', money(c.earlierPaise))),
+      h('div', { class: 'cwl', style: 'margin-top:.9rem' }, h('span', {}, 'Collection'), h('b', {}, cpct(c.efficiency))), pbar(c.efficiency, 'bad'),
+      h('div', { class: 'cwchips' }, chip(c.paid, 'paid', 'ok'), chip(c.partial, 'partial', ''), chip(c.unpaid, 'unpaid', ''), chip(c.overdue, 'overdue', 'bad')),
+      h('button', { class: 'b p cwgo', type: 'button', onclick: () => go('students', { classId: c.id }) }, 'View details'));
+    const tableOf = () => h('div', { class: 'card scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Class', 'Students', 'Monthly fee', 'Billed', 'Collected', 'Pending', 'Earlier dues', 'Collection', 'Paid', 'Partial', 'Unpaid', 'Overdue', 'Open'].map((x, i) => h('th', { class: i ? 'r' : '' }, x)))),
+      h('tbody', {}, d.classes.map((c) => h('tr', {}, [c.name, c.students, c.defaultMonthlyPaise ? money(c.defaultMonthlyPaise) : '\u2014', money(c.billedPaise), money(c.collectedPaise), money(c.pendingPaise), money(c.earlierPaise), cpct(c.efficiency), c.paid, c.partial, c.unpaid, c.overdue].map((x, i) => h('td', { class: i ? 'r' : '', style: i ? '' : 'font-weight:600' }, x)),
+        h('td', {}, h('button', { class: 'b', type: 'button', onclick: () => go('students', { classId: c.id }) }, 'View details')))))));
+    const secs = d.classes.flatMap((c) => c.sections.map((x) => ({ ...x, label: c.name + (x.id === '-' ? '' : ' ' + x.name), classId: c.id })));
+    const bySec = h('div', {}, h('h3', { class: 'cwh' }, 'By section'), h('div', { class: 'card scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Section', 'Students', 'Section fee', 'Billed', 'Collected', 'Pending'].map((x, i) => h('th', { class: i ? 'r' : '' }, x)))),
+      h('tbody', {}, secs.map((x) => h('tr', { style: 'cursor:pointer', title: 'Open the students', onclick: () => go('students', { classId: x.classId }) }, [x.label, x.students, '\u2014', money(x.billedPaise), money(x.collectedPaise), money(x.pendingPaise)].map((v, i) => h('td', { class: i ? 'r' : '' }, v))))))));
+    view.replaceChildren(billMonthBar(d, coachClasses, tools), d.classes.length ? h('div', {}, cwMode === 'cards' ? h('div', { class: 'cwgrid' }, d.classes.map(cardOf)) : tableOf(), secs.length ? bySec : null)
+      : h('p', { class: 'mut' }, 'No class has students placed for this year yet.'));
+  }
+  async function otherIncome(target) {
+    const out = target instanceof Node ? target : view; const again = () => otherIncome(target);
+    out.replaceChildren(h('div', { class: 'skel' })); const today = st.today; const m = cwMonth || today.slice(0, 7); const monthEnd = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    let d; try { d = await call('incomeList', { from: m + '-01', to: monthEnd > today ? today : monthEnd }); } catch (e) { out.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry')); return; }
+    const imsg = h('p', { class: 'msg', role: 'status' }); const live = d.items.filter((x) => x.status !== 'reversed');
+    const nav = h('div', { class: 'cwbar' }, h('button', { class: 'b', type: 'button', 'aria-label': 'Previous month', onclick: () => { cwMonth = shiftM(m, -1); again(); } }, '\u2039'),
+      h('label', { class: 'cwm' }, h('span', {}, 'Month'), h('input', { type: 'month', value: m, max: today.slice(0, 7), onchange: (e) => { if (e.target.value) { cwMonth = e.target.value; again(); } } })),
+      h('button', { class: 'b', type: 'button', 'aria-label': 'Next month', disabled: m >= today.slice(0, 7), onclick: () => { cwMonth = shiftM(m, 1); again(); } }, '\u203a'),
+      h('span', { class: 'cwtools' }, h('button', { class: 'b', type: 'button', onclick: () => saveBlob(new Blob([csvText(['Date', 'Category', 'Title', 'Received from', 'Amount (Rs)', 'Method', 'Reference', 'Status'], d.items.map((x) => [x.date, x.category, x.title, x.from, x.amountPaise / 100, METHOD[x.method] || x.method, x.reference, x.status]))], { type: 'text/csv' }), 'other-income-' + m + '.csv') }, 'Download (CSV)')));
+    const tile = (n, v, tone, sub) => h('div', { class: 'kpi' + (tone ? ' ' + tone : '') }, h('div', { class: 'n' }, n), h('div', { class: 'v' }, v), sub ? h('div', { class: 's' }, sub) : null);
+    const cards = h('div', { class: 'kpis' }, tile('Other income', money(d.totalPaise), 'good', live.length + ' entr' + (live.length === 1 ? 'y' : 'ies')), tile('Biggest source', d.byCategory[0] ? d.byCategory[0].category : '\u2014', '', d.byCategory[0] ? money(d.byCategory[0].paise) : ''));
+    let form = null;
+    if (d.canWrite) {
+      const f = { amount: h('input', { inputmode: 'numeric', placeholder: 'For example 1500', 'aria-label': 'Amount' }), category: h('select', { 'aria-label': 'Category' }, d.categories.map((c) => h('option', { value: c }, c))),
+        date: h('input', { type: 'date', value: today, max: today, 'aria-label': 'Date' }), title: h('input', { maxlength: '80', placeholder: 'For example: Exam form fee for Class 10', 'aria-label': 'What it was for' }),
+        from: h('input', { maxlength: '80', placeholder: 'Optional', 'aria-label': 'Received from' }), method: h('select', { 'aria-label': 'Method' }, ['cash', 'upi', 'bank', 'cheque', 'card'].map((x) => h('option', { value: x }, METHOD[x]))),
+        reference: h('input', { maxlength: '60', placeholder: 'Optional', 'aria-label': 'Reference' }) };
+      const lab = (t, el) => h('label', { class: 'f' }, t, el);
+      form = h('div', { class: 'card', style: 'margin-top:1rem' }, h('h5', {}, 'Add other income'), h('div', { class: 'oigrid' }, lab('Amount (\u20b9)', f.amount), lab('Category', f.category), lab('Date', f.date), lab('What it was for', f.title), lab('Received from', f.from), lab('Method', f.method), lab('Reference', f.reference)),
+        h('button', { class: 'b p', type: 'button', style: 'margin-top:.8rem', onclick: async (ev) => { ev.target.disabled = true; imsg.className = 'msg'; imsg.textContent = 'Saving.';
+          try { await call('incomeSave', { amount: Number(f.amount.value), category: f.category.value, date: f.date.value, title: f.title.value, from: f.from.value, method: f.method.value, reference: f.reference.value }); cwMonth = f.date.value.slice(0, 7); await again(); }
+          catch (e) { imsg.className = 'msg bad'; imsg.textContent = errText(e); ev.target.disabled = false; } } }, 'Save income'), imsg);
+    }
+    const list = d.items.length ? h('div', { class: 'card scroll', style: 'margin-top:1rem' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Category', 'Title', 'From', 'Amount', 'Method', 'Reference', 'Status', 'Action'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.items.map((x) => h('tr', {}, [dmy(x.date), x.category, x.title, x.from || '\u2014', money(x.amountPaise), METHOD[x.method] || x.method, x.reference || '\u2014', x.status === 'reversed' ? 'Reversed' : 'Posted'].map((v) => h('td', {}, v)),
+        h('td', {}, d.canWrite && x.status !== 'reversed' ? h('button', { class: 'b', type: 'button', onclick: async () => { if (!confirm('Reverse this income entry? It stays in the list as reversed.')) return; try { await call('incomeReverse', { id: x.id }); await again(); } catch (e) { alert(errText(e)); } } }, 'Reverse') : null)))))) : h('p', { class: 'mut', style: 'margin-top:1rem' }, 'No other income in ' + monthName(m) + '.');
+    out.replaceChildren(h('p', { class: 'mut' }, 'Money that is not student fees: exam form fees, study material, uniform and books, events, donations, hall or ground rent. Student fees are recorded under Payments.'), nav, cards, form, list);
+  }
+
   // Batch 21: before the Financial Centre is switched on, Fees & Finance still uses the coaching tab layout. The existing fee screens
   // (fee amounts, record a payment, student balance, online payments) are moved into the tabs as they are; the switch-on stays the owner's choice.
   function basicView() {
-    const parts = [['overview', 'Overview', () => introCard()], ['amounts', 'Class-wise Fees', 'fee-old-structures'], ['payment', 'Payments', 'fee-old-payment'], ['balance', 'Student balance', 'fee-old-balance'],
-      ...(st.canWrite ? [['online', 'Online payments', 'fee-online-settings'], ['feesettings', 'Fee Settings', null]] : [])];
+    // Batch 49: the coaching tabs in the coaching order. Parts that need bills ask for the switch-on; Other Income works already.
+    const needOn = (what) => () => h('div', { class: 'card' }, h('h5', {}, what), h('p', {}, what + ' works on the Financial Centre\'s bills, like the coaching centre.'),
+      h('p', { class: 'mut' }, 'Switch it on once from Overview. Your fee amounts and payments are copied into bills; nothing old is changed or deleted.'), h('button', { class: 'b p', type: 'button', onclick: () => pick('overview') }, 'Go to Overview'));
+    const oi = h('div', {}); let oiLoaded = false;
+    const parts = [['overview', 'Overview', () => introCard()], ['amounts', 'Class-wise Fees', 'fee-old-structures'], ['payment', 'Payments', 'fee-old-payment'], ['daybook', 'Daily Register', needOn('Daily Register')],
+      ['otherincome', 'Other Income', () => oi], ['pl', 'Profit & Loss', needOn('Profit & Loss')], ['reminders', 'Reminders', needOn('Reminders')], ['reports', 'Reports', needOn('Reports')], ['audit', 'Audit History', needOn('Audit History')],
+      ...(st.canWrite ? [['feesettings', 'Fee Settings', null]] : []), ['balance', 'Student balance', 'fee-old-balance'], ...(st.canWrite ? [['online', 'Online payments', 'fee-online-settings']] : [])];
     const panes = new Map(); const bview = h('div', {});
     for (const [k, , src] of parts) {
       let pane;
@@ -220,7 +323,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       pane.hidden = true; panes.set(k, pane); bview.append(pane);
     }
     const bar = h('div', { class: 'tabs', role: 'tablist' }, parts.map(([k, l]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': 'false', onclick: () => pick(k) }, l)));
-    function pick(k) { bar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); for (const [key, p] of panes) p.hidden = key !== k; }
+    function pick(k) { bar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === k))); for (const [key, p] of panes) p.hidden = key !== k; if (k === 'otherincome' && !oiLoaded) { oiLoaded = true; otherIncome(oi); } }
     const note = document.getElementById('fee-old-note'); if (note) note.hidden = true;
     root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office' : 'Principal')), bar, bview, msg);
     pick(st.canWrite ? 'amounts' : 'payment');
@@ -321,7 +424,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const recent = h('div', { class: 'card' }, h('h5', {}, 'Recent transactions'), d.recent.length ? dataTable(['Receipt', 'Date', 'Student', 'Method', 'Amount'], d.recent.map((r) => [r.receiptNo, dmy(r.date), r.name, METHOD[r.method] || r.method, money(r.paise)])) : h('p', { class: 'mut' }, 'No payments yet.'));
     const quick = h('div', { class: 'chips', style: 'margin:10px 0' }, h('button', { class: 'b', type: 'button', onclick: () => go('collections') }, 'Record a payment'),
       h('button', { class: 'b', type: 'button', onclick: () => go('students') }, 'Find a student'), st.canWrite ? h('button', { class: 'b', type: 'button', onclick: () => go('structures') }, 'Fee structures') : null,
-      h('button', { class: 'b', type: 'button', onclick: () => go('classes') }, 'Class report'));
+      h('button', { class: 'b', type: 'button', onclick: () => go('classreport') }, 'Class report'));
     view.replaceChildren(mbar, bar, quick, k.students ? kpis : h('p', { class: 'mut' }, 'No students are placed in a class for this year yet.'), h('div', { class: 'grid2' }, c1, c2, c3, c4), h('div', { style: 'margin-top:12px' }, recent));
   }
 
@@ -606,7 +709,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       let d; try { d = await call('profit', { yearId: filters.yearId, from: a, to: b }); } catch (e) { out.replaceChildren(h('p', { class: 'msg bad' }, errText(e))); return; } const t = d.totals;
       const kp = (n, v, sub, bad) => h('div', { class: 'kpi' }, h('div', { class: 'n' }, n), h('div', { class: 'v', style: bad ? 'color:' + T.ruby : '' }, v), sub ? h('div', { class: 's' }, sub) : null);
       const cards = h('div', { class: 'kpis' }, kp('Fees received', money(t.feesReceivedPaise), 'cash, by payment date'), kp('Refunds and Razorpay charges', money(t.refundsPaise + t.gatewayChargesPaise), 'refunds ' + money(t.refundsPaise) + ', Razorpay ' + money(t.gatewayChargesPaise)),
-        kp('Money in (net)', money(t.cashInPaise)), kp('Fees billed for these months', money(t.recognisedPaise), 'what fell due (not cash)'),
+        kp('Other income', money(t.otherIncomePaise || 0), 'not student fees'), kp('Money in (net)', money(t.cashInPaise), 'fees and other income, after refunds'), kp('Fees billed for these months', money(t.recognisedPaise), 'what fell due (not cash)'),
         kp('Teaching salaries', money(t.teachingSalaryPaise)), kp('Non-teaching salaries', money(t.otherSalaryPaise)), kp('Other expenses', money(t.expensesPaise), t.pendingExpensesPaise ? money(t.pendingExpensesPaise) + ' waiting for approval, not counted' : ''),
         kp(t.surplusPaise >= 0 ? 'Cash surplus' : 'Cash deficit', money(Math.abs(t.surplusPaise)), 'money in minus salaries and expenses', t.surplusPaise < 0));
       const labels = d.months.map((m) => monthLabel(m.month));
