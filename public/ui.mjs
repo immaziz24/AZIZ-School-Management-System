@@ -194,6 +194,7 @@ function prepare(dash, label) {
     // Batch 45: a part of Set up your school that belongs to no other category gets no tile (it opens from the ⚙️ button); a search still finds it.
     const onlyInHub = (section) => !!(catList && section.closest('.su-pane') && groupOf(section) === REST_NAME);
     const shown = modules.filter((section) => !section.hasAttribute('data-notile') && (words ? titleOf(section).toLowerCase().includes(words) : !onlyInHub(section))).sort(az);
+    const counted = words ? shown : modules.filter((section) => !section.hasAttribute('data-notile')); /* Batch 46: All still counts the Set up your school parts (40/115) */
     if (!catList || modules.length <= 8) {
       const grid = document.createElement('div'); grid.className = 'tiles';
       for (const section of shown) grid.append(makeTile(section));
@@ -221,7 +222,7 @@ function prepare(dash, label) {
         const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'cat-tab' + (name === active ? ' on' : '');
         tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(name === active));
         const label = document.createElement('span'); label.textContent = name;
-        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = openCount(name === 'All' ? shown : made.get(name));
+        const count = document.createElement('span'); count.className = 'cat-count'; count.textContent = openCount(name === 'All' ? counted : made.get(name));
         tab.append(label, count);
         tab.addEventListener('click', () => { if (words) search.value = ''; const next = readCollapsed(); next[dash.id] = name; saveCollapsed(next); rebuild(); });
         strip.append(tab);

@@ -8,5 +8,11 @@ test('Batch 45: the module home has no "Set up your school" category; its parts 
   assert.match(u, /const onlyInHub = \(section\) => !!\(catList && section\.closest\('\.su-pane'\) && groupOf\(section\) === REST_NAME\)/);
   assert.match(u, /words \? titleOf\(section\)\.toLowerCase\(\)\.includes\(words\) : !onlyInHub\(section\)/);
   assert.match(u, /su-cta/);
-  assert.match(rd('public/index.html'), /ui\.mjs\?v=batch-100-b45/);
+  assert.match(rd('public/index.html'), /ui\.mjs\?v=batch-101-b46/);
+});
+
+test('Batch 46: the All count still includes the Set up your school parts', () => {
+  const u = rd('public/ui.mjs');
+  assert.match(u, /const counted = words \? shown : modules\.filter\(\(section\) => !section\.hasAttribute\('data-notile'\)\)/);
+  assert.match(u, /openCount\(name === 'All' \? counted : made\.get\(name\)\)/);
 });
