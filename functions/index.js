@@ -2900,7 +2900,12 @@ exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 },
     const i = inst.data();
     if (d.role === 'owner' && (!i.lastSeenAt || Date.now() - i.lastSeenAt.toMillis() > 6 * 3600000)) { try { await inst.ref.update({ lastSeenAt: Timestamp.now() }); } catch { /* tracking only */ } }
     seen.push({ uid: request.auth.uid, tenantId: d.tenantId, role: d.role, type: i.type });
+    // Batch 67: a coaching teacher's switched-on screens (Teacher permissions), so the menu hides the ones the owner switched off.
+    let teacherPerms = null;
+    if (d.role === 'teacher' && i.type === 'coaching') { try { const pd = await db.doc('institutions/' + d.tenantId + '/config/teacherPermissions').get(); const doc = pd.exists ? pd.data() : {};
+      teacherPerms = Object.fromEntries(rolePermsLib.COACH_KEYS.map((k) => [k, rolePermsLib.allowed(doc, String(d.teacherId || ''), k)])); } catch { teacherPerms = null; } }
     items.push(d.role === 'owner' ? { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, planId: i.planId, limits: i.limits, usage: i.usage, profile: i.profile || {} } : { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, teacherId: d.teacherId || '' });
+    if (teacherPerms) items[items.length - 1].teacherPerms = teacherPerms;
   }
   const nowMs = Date.now(); await Promise.all(seen.map((w) => recordActivity(w, nowMs)));
   return { institutions: items, emailVerified: request.auth.token.email_verified === true };
@@ -2980,6 +2985,9 @@ async function requireMember(request, data, roles, feature) {
   let teacherClasses = [];
   if (m.data().role === 'teacher' && m.data().teacherId) { const td = await db.doc('institutions/' + tenantId + '/teachers/' + m.data().teacherId).get(); if (td.exists && Array.isArray(td.data().classes)) teacherClasses = td.data().classes; }
   if (feature && (i.data().features || {})[feature] === false) throw new HttpsError('failed-precondition', 'This feature is switched off for your plan. Write to support@azizschoolmanagementsystem.com if you need it.');
+  // Batch 67: a coaching teacher is refused a screen the owner switched off in Teacher permissions (attendance, timetable, exams, announcements).
+  if (m.data().role === 'teacher' && feature && rolePermsLib.COACH_KEYS.includes(feature)) { const pd = await db.doc('institutions/' + tenantId + '/config/teacherPermissions').get();
+    if (!rolePermsLib.allowed(pd.exists ? pd.data() : {}, String(m.data().teacherId || ''), feature)) throw new HttpsError('permission-denied', 'The owner has switched this off for you. Ask the owner to switch it on in Teacher permissions.'); }
   if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: 'institution', tenantId, uid, action: 'write' }, HttpsError); // phase08-entitlement
   return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
 }
@@ -11191,7 +11199,11 @@ const analyticsEngine09 = analytics09.makeAnalytics({ HttpsError, text, validDat
 exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); control10.gate(ctx, 'analytics'); return analyticsEngine09.report(ctx, data); });
 
 // ---- Phase 10: Control Centre (money health check, audit log, teacher permissions, optional features) ----
+const rolePermsLib = require('./role-perms'); // Batch 67: one teacher permission engine for schools and coaching centres
 const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });
+// Batch 67: Role permissions for schools (teachers first): owner only; the record lives in settings/rolePermissions and the rules read it.
+const rolePermsApi = rolePermsLib.makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner: (request) => requireOwner(request) });
+exports.schoolRolePerms = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => rolePermsApi.handle(request));
 const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 ctrlCall10('tuitionIntegrityCheck', (c) => control10.integrityCheck(c), 120);
 ctrlCall10('tuitionAuditList', (c, d) => control10.auditList(c, d));

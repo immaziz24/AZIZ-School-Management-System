@@ -10213,8 +10213,38 @@ let principalAccess = { ...PRINCIPAL_DEFAULTS };
 function drawPrincipalAccess() {
   for (const key of Object.keys(PRINCIPAL_DEFAULTS)) principalAccessForm.elements.namedItem(key).checked = principalAccess[key] === true;
 }
+// Batch 67: Role permissions (teachers). The owner's screen opens inside Set up your school; the record is saved by the server
+// (schoolRolePerms) and the database rules read it. Teachers: a switched-off screen is hidden from the teacher dashboard.
+const rolePermsSection = document.querySelector('#role-perms');
+const TEACHER_PERM_KEYS = ['attendance-mark', 'exam-marks', 'teacher-homework', 'teacher-submissions', 'teacher-assessments', 'teacher-lessons', 'teacher-materials', 'teacher-live', 'teacher-timetable', 'teacher-cover', 'teacher-studentleave',
+  'teacher-notices', 'teacher-calendar', 'teacher-requests', 'checkin', 'dispute', 'my-attendance', 'leave-request', 'my-pay'];
+const teacherPermOn = (rec, uid, key) => { const mine = ((rec.byTeacher || {})[uid] || {}); if (typeof mine[key] === 'boolean') return mine[key]; const all = rec.teacher || {}; return typeof all[key] === 'boolean' ? all[key] : true; };
+if (!document.getElementById('perm-off-css')) { const st = document.createElement('style'); st.id = 'perm-off-css'; st.textContent = '[data-perm-off]{display:none!important}'; document.head.append(st); }
+async function applyTeacherPerms(uid, request, ref) {
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    const found = await getDocFromServer(doc(ref, 'settings', 'rolePermissions')); if (request !== schoolRequest) return;
+    const rec = found.exists() ? found.data() : {};
+    for (const key of TEACHER_PERM_KEYS) { const section = document.getElementById(key); if (!section) continue; if (teacherPermOn(rec, uid, key)) section.removeAttribute('data-perm-off'); else section.setAttribute('data-perm-off', ''); }
+  } catch { /* no record or not readable: everything stays as it is (today's access) */ }
+}
+let rolePermsMounted = false;
+rolePermsSection?.addEventListener('mod-open', async () => {
+  if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
+  const host = document.querySelector('#role-perms-box');
+  try {
+    const m = await import('./role-perms-ui.mjs?v=rp-1');
+    const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
+    const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
+    const P = await import('./plan-modules.mjs?v=pm2-2');
+    host.dataset.rpxTitle = '0';
+    m.mountRolePerms(host, { load: () => call({ action: 'get' }), save: (payload) => call({ action: 'save', ...payload }), title: '', roleName: 'All teachers', where: 'classes and subjects',
+      lockOf: (key) => { const t = document.getElementById(key)?.getAttribute('data-plan-lock'); return t ? (P.NAMES[t] || t) : ''; } });
+  } catch { rolePermsMounted = false; host.textContent = 'Role permissions could not open. Check your connection and try again.'; }
+});
 async function loadPrincipalAccess(request) {
   principalAccessSection.hidden = viewOnly || document.body.dataset.role === 'accountant';
+  if (rolePermsSection) rolePermsSection.hidden = principalAccessSection.hidden; // Batch 67: owner only
   if (principalAccessSection.hidden) return;
   try {
     const { doc, getDocFromServer } = firestoreTools;
@@ -10587,6 +10617,7 @@ function renderInsights() {
 const resetInsights = () => {
   principalAccess = { ...PRINCIPAL_DEFAULTS };
   for (const section of [checklistSection, defaultersSection, workloadSection, backupSection, principalAccessSection]) section.hidden = true;
+  if (rolePermsSection) rolePermsSection.hidden = true;
   for (const list of [checklistList, defaultersList, workloadList]) list.replaceChildren();
   ebookItems = []; vaultItems = []; vaultLoaded = false; vaultSection.hidden = true; ebooksSection.hidden = true; qrcardsSection.hidden = true; vaultList.replaceChildren(); vaultStatus.textContent = ''; vaultAlert.textContent = '';
   for (const status of [checklistStatus, defaultersStatus, workloadStatus, backupStatus]) status.textContent = '';
@@ -11782,6 +11813,7 @@ onAuthStateChanged(auth, async (user) => {
     if (membership.data()?.active === true && membership.data().role === 'teacher') {
       teacherEmail.textContent = user.email;
       teacherDashboard.hidden = false;
+      applyTeacherPerms(user.uid, request, schoolRef); // Batch 67: hide the screens the owner switched off
       status.hidden = true;
       schoolStatus.hidden = true;
       assignmentSummary.textContent = 'Loading assignment.';

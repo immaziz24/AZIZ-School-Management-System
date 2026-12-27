@@ -39,7 +39,7 @@ const PORTAL_CATS = [
 const SETUP_ITEMS = [
   ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
   ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees & Finance', 'borrow'] /* Batch 49: named like the coaching centre */, ['setup-receipt', 'Fee settings and receipts'],
-  ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['principal-access', 'Principal access'],
+  ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['role-perms', 'Role permissions'], ['principal-access', 'Principal access'],
   ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security'], ['plan-section', 'Plan and billing', 'borrow'],
 ];
 // Batch 48: 'borrow' = a dashboard screen (Fees & Finance, Plan and billing) shown inside Set up your school with the menu, and put back when you leave.
@@ -156,7 +156,7 @@ function prepare(dash, label) {
   let landingTried = false; setTimeout(() => { landingTried = true; }, 15000); // the landing page applies once, while the screen first loads
   const rebuild = () => {
     queued = false;
-    const modules = [...dash.querySelectorAll(':scope > .mod, :scope > #school-setup .su-pane > .mod')].filter((m) => !m.hidden && !m.hasAttribute('data-off') && titleOf(m));
+    const modules = [...dash.querySelectorAll(':scope > .mod, :scope > #school-setup .su-pane > .mod')].filter((m) => !m.hidden && !m.hasAttribute('data-off') && !m.hasAttribute('data-perm-off') && titleOf(m));
     const openNow = dash.querySelector(':scope > .mod-open');
     if (openNow && openNow.hidden) close();
     const words = search.value.trim().toLowerCase();
@@ -246,7 +246,7 @@ function prepare(dash, label) {
   const SEARCH_KEY = 'aziz-search-' + dash.id;
   try { search.value = sessionStorage.getItem(SEARCH_KEY) || ''; } catch { /* storage may be blocked */ }
   search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { try { sessionStorage.setItem(SEARCH_KEY, search.value); } catch { /* ignore */ } rebuild(); }, 120); });
-  new MutationObserver(schedule).observe(dash, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
+  new MutationObserver(schedule).observe(dash, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-perm-off', 'data-plan-lock'], subtree: true });
   schedule();
   dash.addEventListener('ui-open', (e) => { const target = dash.querySelector(':scope > #' + e.detail); if (target) open(target); else if (hub && hub.has(e.detail)) hub.show(e.detail); });
 }
@@ -323,7 +323,7 @@ function setupHub(dash, launcher, openModule, keyOf, titleOf) {
   cta.addEventListener('click', () => openModule(section));
   document.addEventListener('aziz-open-setup', (e) => show(e.detail || 'checklist'));
   for (const [key, , kind] of SETUP_ITEMS) if (kind === 'borrow') { const el = document.getElementById(key); if (el) new MutationObserver(draw).observe(el, { attributes: true, attributeFilter: ['data-off', 'data-plan-lock'] }); }
-  new MutationObserver(() => { draw(); cta.hidden = !visible().some((x) => !x[2]); }).observe(pane, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-plan-lock'], subtree: true });
+  new MutationObserver(() => { draw(); cta.hidden = !visible().some((x) => !x[2]); }).observe(pane, { attributes: true, attributeFilter: ['hidden', 'data-off', 'data-perm-off', 'data-plan-lock'], subtree: true });
   draw(); cta.hidden = !visible().some((x) => !x[2]);
   return {
     has: (key) => known(key),

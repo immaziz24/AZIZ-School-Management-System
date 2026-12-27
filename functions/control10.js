@@ -8,6 +8,7 @@
 const GATED = { analytics: 'Analytics', import: 'Student import', notifications: 'Bulk reminders' };
 const PERM_KEYS = { viewProfile: 'See full student profile', addNotes: 'Add notes to students' };
 const isInt = (n) => Number.isInteger(n);
+const rp = require('./role-perms'); // Batch 67: the shared teacher permission engine (schools and coaching)
 
 function integrity({ students, charges, payments }) {
   const issues = []; const add = (severity, code, message, o = {}) => { if (issues.length < 300) issues.push({ severity, code, message, ...o }); };
@@ -54,23 +55,28 @@ function makeControl({ HttpsError, Timestamp, text, newId, todayIST }) {
         .filter((r) => (!cat || cat === 'all' || r.category === cat) && (data.sensitiveOnly !== true || r.sensitive)).sort((x, y) => y.at - x.at).slice(0, 400);
       return { rows, categories: ['money', 'students', 'access', 'messages', 'other'], note: 'Newest first, up to 400 entries. Each entry shows who did it and when.' };
     },
+    // Batch 67: the coaching side of Role permissions: a setting for all teachers plus exceptions for one teacher.
+    // The two old switches (viewProfile, addNotes) keep their names, so every saved choice keeps working.
     async permsGet(ctx) {
       const perms = await permDoc(ctx); const teachers = ctx.inst && ctx.inst.type === 'coaching' ? await load(ctx, 'teachers', 200) : [];
       const f = (ctx.inst && ctx.inst.optional10) || {};
-      return { teachers: teachers.map((t) => ({ id: t.id, name: t.name || t.id, permissions: { viewProfile: true, addNotes: true, ...((perms.byTeacher || {})[t.id] || {}) } })), keys: PERM_KEYS,
-        features: Object.keys(GATED).map((k) => ({ key: k, label: GATED[k], on: f[k] !== false })), essentials: ['Fee collection', 'Pause and resume', 'Old dues', 'Student promotion', 'Sessions', 'Student history', 'Basic profiles'], mode: ctx.inst ? ctx.inst.type : '' };
+      return { kind: 'coaching', teacherFeatures: rp.COACH_TEACHER.map(([key, name, group]) => ({ key, name, group, rules: true })), teacher: Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed({ teacher: perms.teacher }, '', k)])),
+        teachers: teachers.filter((t) => t.status !== 'removed').map((t) => ({ uid: t.id, name: t.name || t.id, email: t.email || '', perms: rp.effective(perms, t.id, rp.COACH_KEYS), on: rp.countOn(perms, t.id, rp.COACH_KEYS), exceptions: Object.keys((perms.byTeacher || {})[t.id] || {}).length,
+          permissions: Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed(perms, t.id, k)])) })),
+        keys: PERM_KEYS, features: Object.keys(GATED).map((k) => ({ key: k, label: GATED[k], on: f[k] !== false })), essentials: ['Fee collection', 'Pause and resume', 'Old dues', 'Student promotion', 'Sessions', 'Student history', 'Basic profiles'], mode: ctx.inst && ctx.inst.type };
     },
     async permsSave(ctx, data) {
-      const teacherId = text(data.teacherId, 40); if (!teacherId) throw bad('Choose a teacher.'); if (!(ctx.inst && ctx.inst.type === 'coaching')) throw bad('Only coaching institutions have teachers.');
-      const t = await ctx.doc('teachers/' + teacherId).get(); if (!t.exists) throw bad('That teacher was not found.');
-      const next = {}; for (const k of Object.keys(PERM_KEYS)) next[k] = data.permissions ? data.permissions[k] !== false : true;
-      const cur = await permDoc(ctx); const byTeacher = { ...(cur.byTeacher || {}), [teacherId]: next };
-      await ctx.doc('config/teacherPermissions').set({ byTeacher, updatedAt: Timestamp.now(), updatedBy: ctx.uid }, { merge: true });
-      await ctx.doc('audit/' + newId('A')).create({ actor: ctx.uid, action: 'permission-changed', teacherId, permissions: next, at: Timestamp.now() });
-      return { ok: true, permissions: next };
+      if (!(ctx.inst && ctx.inst.type === 'coaching')) throw bad('Only coaching institutions have teachers.');
+      // The old call shape { teacherId, permissions } still works: it is a save for one teacher.
+      const req = data.scope ? data : { scope: 'person', personId: data.teacherId, perms: data.permissions || {} };
+      if (req.scope === 'person') { const id = text(req.personId, 40); if (!id) throw bad('Choose a teacher.'); const t = await ctx.doc('teachers/' + id).get(); if (!t.exists) throw bad('That teacher was not found.'); req.personId = id; }
+      const cur = await permDoc(ctx); let next; try { next = rp.nextRecord(cur, req, rp.COACH_KEYS); } catch (e) { throw bad(e.message); }
+      await ctx.doc('config/teacherPermissions').set({ teacher: next.teacher, byTeacher: next.byTeacher, updatedAt: Timestamp.now(), updatedBy: ctx.uid });
+      await ctx.doc('audit/' + newId('A')).create({ actor: ctx.uid, action: 'permission-changed', scope: req.scope, teacherId: req.personId || '', reset: req.reset === true, at: Timestamp.now() });
+      const out = await this.permsGet(ctx); out.ok = true; if (req.scope === 'person' && !req.reset) out.permissions = Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed(next, req.personId, k)])); return out;
     },
     // used by the wired callables: owner always passes; a teacher passes unless the owner switched this off
-    async teacherAllowed(ctx, key) { if (ctx.role === 'owner') return true; const p = await permDoc(ctx); const mine = (p.byTeacher || {})[ctx.teacherId] || {}; return mine[key] !== false; },
+    async teacherAllowed(ctx, key) { if (ctx.role === 'owner') return true; const p = await permDoc(ctx); return rp.allowed(p, ctx.teacherId, key); },
     gate(ctx, key) { const f = (ctx.inst && ctx.inst.optional10) || {}; if (GATED[key] && f[key] === false) throw new HttpsError('failed-precondition', GATED[key] + ' is switched off for your institution. Ask support to switch it on.'); },
   };
 }

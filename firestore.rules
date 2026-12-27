@@ -1687,6 +1687,13 @@ service cloud.firestore {
           && ((teacherClassId() == classId && teacherSubjectId() == subjectId)
             || sx('teacherSlots', me() + '_' + classId + '_' + subjectId));
       }
+      // Batch 67: Role permissions. settings/rolePermissions is written only by the server (the owner's Role permissions screen).
+      // A teacher's own exception wins, then the setting for all teachers; no record or no entry means ON, which is today's access.
+      // A switch never adds a class or a subject: the teachesClass / teachesSubject / classTeacherOf checks still decide where.
+      function teacherFeatureOn(key) {
+        let p = /databases/$(database)/documents/schools/$(schoolId)/settings/rolePermissions;
+        return !exists(p) || get(p).data.get('byTeacher', {}).get(me(), {}).get(key, get(p).data.get('teacher', {}).get(key, true)) != false;
+      }
       function teachesExam(exam) {
         return teachesSubject(exam.classId, exam.subjectId);
       }
@@ -1743,7 +1750,7 @@ service cloud.firestore {
           && nd().at == request.time
           && classExists(schoolId, nd().classId)
           && (isSchoolOwner(schoolId)
-            || teachesClass(nd().classId) || classTeacherOf(nd().classId)));
+            || ((teachesClass(nd().classId) || classTeacherOf(nd().classId)) && teacherFeatureOn('teacher-live'))));
         allow update: if canChange(schoolId) && (validLive(nd())
           && onlyChanges(['recording'])
           && (isSchoolOwner(schoolId) || od().createdBy == me()));
@@ -1756,7 +1763,7 @@ service cloud.firestore {
           function attendanceAllowed(item) {
             let year = /databases/$(database)/documents/schools/$(schoolId)/academicYears/$(item.yearId);
             let enrollment = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(item.yearId + '_' + item.studentId);
-            return classTeacherOf(item.classId)
+            return classTeacherOf(item.classId) && teacherFeatureOn('attendance-mark')
               && exists(year) && get(year).data.status in ['draft', 'active']
               && get(year).data.startDate <= item.date && item.date <= get(year).data.endDate
               && item.date <= latestAttendanceDate()
@@ -2015,7 +2022,7 @@ service cloud.firestore {
           && nd().dueDate >= nd().createdAt
           && classExists(schoolId, nd().classId)
           && (isSchoolOwner(schoolId)
-            || (teachesSubject(nd().classId, nd().subjectId))));
+            || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-homework'))));
         allow delete: if canChange(schoolId) && ((isSchoolOwner(schoolId)
           || (isActiveTeacher() && od().createdBy == me())));
       }
@@ -2044,7 +2051,7 @@ service cloud.firestore {
           && nd().createdBy == me()
           && nd().createdAt <= latestAttendanceDate()
           && classExists(schoolId, nd().classId)
-          && (isSchoolOwner(schoolId) || teachesClass(nd().classId)));
+          && (isSchoolOwner(schoolId) || (teachesClass(nd().classId) && teacherFeatureOn('teacher-materials'))));
         allow delete: if canChange(schoolId) && ((isSchoolOwner(schoolId)
           || (isActiveTeacher() && od().createdBy == me())));
       }
@@ -2490,6 +2497,11 @@ service cloud.firestore {
           || (sdoc == 'grading' && mt() in ['create', 'update'] && (validGrading(nd())))));
       }
 
+      // Batch 67: Role permissions. The owner, principal and every active teacher read it (teachers to know which screens are on);
+      // nobody writes it from a browser: only the server's schoolRolePerms step does, for the owner.
+      match /settings/rolePermissions {
+        allow get: if request.auth != null && (viewerAuth(schoolId) || isActiveTeacher());
+      }
       match /settings/autoBackup {
         allow get: if viewerAuth(schoolId);
       }
@@ -2733,7 +2745,7 @@ service cloud.firestore {
           && nd().createdAt <= latestAttendanceDate()
           && classExists(schoolId, nd().classId)
           && (isSchoolOwner(schoolId)
-            || (teachesSubject(nd().classId, nd().subjectId))));
+            || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-lessons'))));
         allow delete: if canChange(schoolId) && ((isSchoolOwner(schoolId)
           || (isActiveTeacher() && od().createdBy == me())));
       }
@@ -2871,7 +2883,7 @@ service cloud.firestore {
           && studentInClass(nd().studentId, nd().classId));
         allow update: if canChange(schoolId) && (validSubmission(nd())
           && onlyChanges(['feedback', 'feedbackAt'])
-          && (isSchoolOwner(schoolId) || teachesClass(od().classId) || classTeacherOf(od().classId)));
+          && (isSchoolOwner(schoolId) || ((teachesClass(od().classId) || classTeacherOf(od().classId)) && teacherFeatureOn('teacher-submissions'))));
       }
 
       // Continuous assessment. assessments/{id}: classId, subjectId, subject, title, date, maxMarks,
@@ -2897,7 +2909,7 @@ service cloud.firestore {
           && nd().createdBy == me()
           && classExists(schoolId, nd().classId)
           && (isSchoolOwner(schoolId)
-            || (teachesSubject(nd().classId, nd().subjectId))));
+            || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-assessments'))));
         allow delete: if canChange(schoolId) && ((isSchoolOwner(schoolId)
           || (isActiveTeacher() && od().createdBy == me())));
       }
@@ -2909,7 +2921,7 @@ service cloud.firestore {
             return assessment.classId == score.classId && assessment.subjectId == score.subjectId
               && assessment.maxMarks == score.maxMarks && assessment.title == score.assessmentTitle
               && assessment.date == score.date && score.score <= assessment.maxMarks
-              && teachesSubject(assessment.classId, assessment.subjectId)
+              && teachesSubject(assessment.classId, assessment.subjectId) && teacherFeatureOn('teacher-assessments')
               && exists(enrollmentPath) && get(enrollmentPath).data.classId == assessment.classId;
           }
         function validScore(item) {
@@ -3301,12 +3313,12 @@ service cloud.firestore {
         // A student or parent reads only their own student's mark, by ID, once the exam is published.
         allow get: if familyOwns(od().studentId)
           && sg('exams', od().examId).data.published == true;
-        allow create: if canChange(schoolId) && (isActiveTeacher()
+        allow create: if canChange(schoolId) && (isActiveTeacher() && teacherFeatureOn('exam-marks')
           && validResultMark(nd())
           && nd().enteredBy == me()
           && markId == nd().examId + '_' + nd().studentId
           && markAllowed(nd()));
-        allow update: if canChange(schoolId) && (isActiveTeacher()
+        allow update: if canChange(schoolId) && (isActiveTeacher() && teacherFeatureOn('exam-marks')
           && validResultMark(nd())
           && od().enteredBy == me()
           && nd().enteredBy == od().enteredBy

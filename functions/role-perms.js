@@ -1,0 +1,99 @@
+'use strict';
+// Batch 67 (Role permissions, part A): one permission record and one checker for teachers, shared by schools and coaching centres.
+//  Layer 1, the plan: a feature outside the plan stays locked for everyone (plan-modules.mjs on the screen, the usual server locks).
+//  Layer 2, this file: the owner switches a feature off (or back on) for all teachers, and can make an exception for one teacher.
+//  Layer 3, the scope: a school teacher still sees only their own classes and subjects, a coaching teacher only their own batches.
+//           A switch never adds a class, a subject or a batch: those come only from Teacher Assignment and the batch itself.
+// The default for every feature is ON, so a school or centre that never opens this screen keeps exactly today's access.
+// Schools: schools/{id}/settings/rolePermissions { teacher: {key: bool}, byTeacher: {uid: {key: bool}} }, written only by the server
+//          (the owner's callable). The database rules read it for the teacher's own writes (attendance, marks, homework and more).
+// Coaching: institutions/{id}/config/teacherPermissions { teacher: {key: bool}, byTeacher: {teacherId: {key: bool}} }. The two old
+//          switches (viewProfile, addNotes) keep their names, so every saved choice keeps working.
+
+// School teacher screens (the section ids of the teacher dashboard). rules: true = the database rules also refuse the teacher's writes.
+const SCHOOL_TEACHER = [
+  ['attendance-mark', 'Daily Attendance', 'Classes', true], ['exam-marks', 'Enter Marks', 'Classes', true], ['teacher-homework', 'Homework', 'Classes', true],
+  ['teacher-submissions', 'Homework Submissions', 'Classes', true], ['teacher-assessments', 'Class Tests and Continuous Assessment', 'Classes', true],
+  ['teacher-lessons', 'Lesson Plans', 'Classes', true], ['teacher-materials', 'Study Materials', 'Classes', true], ['teacher-live', 'Live Classes', 'Classes', true],
+  ['teacher-timetable', 'Timetable', 'Classes', false], ['teacher-cover', 'Cover Duties', 'Classes', false], ['teacher-studentleave', 'Student Leave (my class)', 'Classes', false],
+  ['teacher-notices', 'Notices', 'School', false], ['teacher-calendar', 'School Calendar', 'School', false], ['teacher-requests', 'Ask for Approval', 'School', false],
+  ['checkin', 'Check In and Out', 'My work', false], ['dispute', 'Missed Check-in', 'My work', false], ['my-attendance', 'My Attendance', 'My work', false],
+  ['leave-request', 'Request Leave', 'My work', false], ['my-pay', 'My Pay and Details', 'My work', false],
+];
+// Coaching teacher screens and actions. server: the callable feature name that requireMember checks for a teacher.
+const COACH_TEACHER = [
+  ['attendance', 'Attendance', 'Classes'], ['timetable', 'Timetable', 'Classes'], ['exams', 'Examinations', 'Classes'], ['announcements', 'Announcements', 'Classes'],
+  ['viewProfile', 'Student 360 (full student profile)', 'Students'], ['addNotes', 'Add notes to students', 'Students'],
+];
+const SCHOOL_KEYS = SCHOOL_TEACHER.map((x) => x[0]); const COACH_KEYS = COACH_TEACHER.map((x) => x[0]);
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+// Keeps only known keys with true / false values.
+function clean(input, keys) {
+  const out = {}; const src = input && typeof input === 'object' ? input : {};
+  for (const k of keys) if (typeof src[k] === 'boolean') out[k] = src[k];
+  return out;
+}
+// Is this feature on for this teacher? The teacher's own exception wins, then the setting for all teachers, then ON.
+function allowed(doc, personId, key) {
+  const d = doc || {}; const mine = ((d.byTeacher || {})[personId] || {});
+  if (typeof mine[key] === 'boolean') return mine[key];
+  const role = d.teacher || {}; if (typeof role[key] === 'boolean') return role[key];
+  return true;
+}
+// Everything for one person, with where each value comes from (for the screen).
+function effective(doc, personId, keys) {
+  const d = doc || {}; const mine = ((d.byTeacher || {})[personId] || {}); const role = d.teacher || {};
+  return Object.fromEntries(keys.map((k) => [k, { on: allowed(d, personId, k), from: typeof mine[k] === 'boolean' ? 'person' : typeof role[k] === 'boolean' ? 'role' : 'default' }]));
+}
+// The next stored record after one save: scope 'role' replaces the setting for all teachers; scope 'person' replaces one teacher's
+// exceptions (a value equal to the role's value is not stored, so the exception list stays short). reset: true removes the exceptions.
+function nextRecord(cur, { scope, personId, perms, reset }, keys) {
+  const d = { teacher: { ...((cur || {}).teacher || {}) }, byTeacher: { ...((cur || {}).byTeacher || {}) } };
+  const p = clean(perms, keys);
+  if (scope === 'role') { d.teacher = Object.fromEntries(Object.entries(p).filter(([, v]) => v === false)); return d; }
+  if (scope !== 'person' || !ID.test(String(personId || ''))) throw new Error('Choose a teacher.');
+  if (reset) { delete d.byTeacher[personId]; return d; }
+  const roleOn = (k) => (typeof d.teacher[k] === 'boolean' ? d.teacher[k] : true);
+  const diff = Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== roleOn(k)));
+  if (Object.keys(diff).length) d.byTeacher[personId] = diff; else delete d.byTeacher[personId];
+  return d;
+}
+const countOn = (doc, personId, keys) => keys.filter((k) => allowed(doc, personId, k)).length;
+
+function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
+  const fail = (code, m) => new HttpsError(code, m);
+  const ref = (schoolId) => db.doc('schools/' + schoolId + '/settings/rolePermissions');
+  async function teachersOf(schoolId) {
+    const q = await db.collection('schools/' + schoolId + '/members').where('role', '==', 'teacher').get();
+    const list = q.docs.filter((d) => d.data().active === true).map((d) => ({ uid: d.id, email: String(d.data().email || '') }));
+    const names = new Map();
+    try { if (list.length && getAuth) { const r = await getAuth().getUsers(list.slice(0, 100).map((t) => ({ uid: t.uid }))); for (const u of r.users) names.set(u.uid, { name: u.displayName || '', email: u.email || '' }); } } catch { /* names stay blank */ }
+    const profs = await Promise.all(list.map((t) => db.doc('teacherProfiles/' + t.uid).get().catch(() => null)));
+    return list.map((t, i) => { const u = names.get(t.uid) || {}; const p = profs[i] && profs[i].exists ? profs[i].data() : {}; return { uid: t.uid, name: String(p.fullName || u.name || ''), email: String(u.email || t.email || '') }; })
+      .sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
+  }
+  async function view(schoolId) {
+    const [snap, teachers] = await Promise.all([ref(schoolId).get(), teachersOf(schoolId)]);
+    const d = snap.exists ? snap.data() : {};
+    return { kind: 'school', teacherFeatures: SCHOOL_TEACHER.map(([key, name, group, rules]) => ({ key, name, group, rules })), teacher: Object.fromEntries(SCHOOL_KEYS.map((k) => [k, allowed({ teacher: d.teacher }, '', k)])),
+      teachers: teachers.map((t) => ({ ...t, perms: effective(d, t.uid, SCHOOL_KEYS), on: countOn(d, t.uid, SCHOOL_KEYS), exceptions: Object.keys((d.byTeacher || {})[t.uid] || {}).length })) };
+  }
+  return {
+    async handle(request) {
+      const schoolId = await requireOwner(request); const data = request.data || {};
+      if (data.action === 'get') return view(schoolId);
+      if (data.action !== 'save') throw fail('invalid-argument', 'Unknown action.');
+      if (data.scope === 'person') { const m = await db.doc('schools/' + schoolId + '/members/' + String(data.personId || '')).get().catch(() => null); if (!m || !m.exists || m.data().role !== 'teacher') throw fail('invalid-argument', 'That teacher was not found.'); }
+      const cur = await ref(schoolId).get();
+      let next; try { next = nextRecord(cur.exists ? cur.data() : {}, data, SCHOOL_KEYS); } catch (e) { throw fail('invalid-argument', e.message); }
+      await ref(schoolId).set({ teacher: next.teacher, byTeacher: next.byTeacher, updatedAt: Timestamp.now(), updatedBy: request.auth.uid });
+      const off = (o) => Object.entries(o || {}).filter(([, v]) => v === false).map(([k]) => (SCHOOL_TEACHER.find((x) => x[0] === k) || [k, k])[1]);
+      const detail = data.scope === 'role' ? 'All teachers: off ' + (off(next.teacher).join(', ') || 'nothing') : 'Teacher ' + data.personId + (data.reset ? ': exceptions removed' : ': ' + Object.keys(next.byTeacher[data.personId] || {}).length + ' exception(s)');
+      await db.collection('schools/' + schoolId + '/auditLog').add({ actor: request.auth.uid, action: 'save', target: 'rolePermissions', docId: 'rolePermissions', at: new Date().toISOString(), detail: detail.slice(0, 200) });
+      return view(schoolId);
+    },
+  };
+}
+
+module.exports = { SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, clean, allowed, effective, nextRecord, countOn, makeRolePerms };
