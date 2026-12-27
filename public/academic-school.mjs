@@ -45,7 +45,10 @@ export function countsFrom({ years, classes, sections, subjects, mappings }) {
 }
 // The display order for a tapped class: Class 6 → 6; Nursery, LKG and UKG come first.
 // Batch 43: the same order as Classes offered: Nursery 1, LKG 2, UKG 3, Class 1 = 4 … Class 12 = 15; any other class after them.
-export const orderOf = (name, count) => { const i = SCHOOL_CLASSES.findIndex((x) => x.toLowerCase() === String(name || '').trim().toLowerCase()); return i >= 0 ? i + 1 : Math.min(100, Math.max(16, count + 1)); };
+// Batch 60: KG 1 / Jr KG sit where LKG does, KG 2 / Sr KG where UKG does (same as the server).
+const CLASS_ALIAS = { 'kg 1': 'lkg', 'kg1': 'lkg', 'kg-1': 'lkg', 'jr kg': 'lkg', 'junior kg': 'lkg', 'lower kg': 'lkg', 'kg 2': 'ukg', 'kg2': 'ukg', 'kg-2': 'ukg', 'sr kg': 'ukg', 'senior kg': 'ukg', 'upper kg': 'ukg' };
+const classKey = (name) => { const k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' '); return CLASS_ALIAS[k] || k; };
+export const orderOf = (name, count) => { const i = SCHOOL_CLASSES.findIndex((x) => x.toLowerCase() === classKey(name)); return i >= 0 ? i + 1 : Math.min(100, Math.max(16, count + 1)); };
 // Sort classes the way Classes offered shows them (known names first in their natural order, then the rest by their own order).
 export const byNatural = (a, b) => { const ia = orderOf(a.name, 99); const ib = orderOf(b.name, 99); const ka = ia <= 15 ? ia : 100 + (Number(a.order) || 99); const kb = ib <= 15 ? ib : 100 + (Number(b.order) || 99); return ka - kb || String(a.name).localeCompare(String(b.name)); };
 
