@@ -65,6 +65,8 @@ const CSS = `
 .fc .card{background:#141D2D;border-color:rgba(216,180,95,.22);border-radius:16px;padding:1rem 1.2rem}.fc .mbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}.fc .mbar b{font-size:1.15rem;color:#EACB80;min-width:9.5em;text-align:center}
 .fc .mbar button{border-radius:99px;min-width:38px}.fc .fc-old h4{color:#EACB80}.fc .fc-old form p{margin:.5rem 0}.fc .sub{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 .8rem}
 /* Batch 49: coaching layout */
+.fc-veil{position:fixed;inset:0;z-index:75;background:rgba(3,6,14,.72);display:grid;place-items:center;padding:16px;margin:0}.fc .fc-pop{width:min(760px,100%);max-height:90vh;overflow:auto;background:#0F1626;border:1px solid rgba(216,180,95,.5);border-radius:20px;padding:1.2rem 1.3rem;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.fc .fc-pophead{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:.6rem}.fc .fc-pophead h4{margin:0;font-size:1.35rem;color:#EACB80}.fc .fc-pophead p{margin:.2rem 0 0}.fc .fc-pop .card{background:transparent;border:0;padding:0}
 .fc .sx-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin:.3rem 0 1rem}.fc .sx-head h3{margin:0;font-size:1.6rem}.fc .sx-head p{margin:.2rem 0 0}.fc .sx-btns{display:flex;gap:.5rem;flex-wrap:wrap}
 .fc .sx-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem;margin-bottom:1rem}.fc .sx-tile{display:flex;align-items:center;gap:1rem;border-radius:18px;padding:1.1rem 1.2rem;color:#fff;border:1px solid rgba(255,255,255,.08)}
 .fc .sx-tile b{display:block;font-size:1.55rem;line-height:1.2}.fc .sx-tile small{opacity:.92}.fc .sx-ti{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.18);flex:0 0 auto}.fc .sx-ti .ico{width:26px;height:26px;stroke:#fff}
@@ -477,7 +479,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const csvOf = (list, name) => saveBlob(new Blob([csvText(['Admission no', 'Student', 'Class', 'Section', 'Billed (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Overdue (Rs)', 'Advance (Rs)', 'Fee status', 'Student status', 'Next due'],
       list.map((r) => [r.admissionNo, r.name, r.className, r.sectionName, r.netPaise / 100, r.paidPaise / 100, r.balancePaise / 100, r.overduePaise / 100, r.advancePaise / 100, STATUS[r.status] || r.status, r.studentStatus || 'active', r.nextDueOn]))], { type: 'text/csv' }), name);
     const save = () => keep({ per: f.per, sort: f.sort, dir: f.dir });
-    const menuOf = (r) => { const det = h('details', { class: 'sx-menu', onclick: (e) => e.stopPropagation() }, h('summary', { 'aria-label': 'More actions for ' + r.name, title: 'More' }, ico('more')),
+    const menuOf = (r) => { const det = h('details', { class: 'sx-menu', onclick: (e) => { e.stopPropagation(); if (e.target.closest('.sx-pop button')) det.open = false; } }, h('summary', { 'aria-label': 'More actions for ' + r.name, title: 'More' }, ico('more')),
       h('div', { class: 'sx-pop' }, h('button', { type: 'button', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-360', { detail: { studentId: r.studentId } })) }, 'Student 360'),
         h('button', { type: 'button', onclick: () => profile(r.studentId) }, 'Fee ledger'), canRec && r.balancePaise > 0 ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send a reminder') : null)); return det; };
     function paint() {
@@ -496,7 +498,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
           h('td', { class: 'r ' + (r.balancePaise > 0 ? 'sx-r' : '') }, money(r.balancePaise), r.overduePaise ? h('small', { class: 'sx-od' }, money(r.overduePaise) + ' overdue') : null),
           h('td', {}, h('div', { class: 'sx-prog' }, h('div', { class: 'pb', role: 'progressbar', 'aria-label': 'Paid of billed for ' + r.name, 'aria-valuenow': String(pc), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { class: pc >= 100 ? 'good' : pc >= 50 ? 'good' : pc > 0 ? 'warn' : '', style: 'width:' + Math.min(100, pc) + '%' })), h('span', {}, pc + '%'))),
           h('td', {}, h('span', { class: 'sx-st ' + sk }, sk === 'ok' ? '\u2713 ' : '', sl)),
-          h('td', {}, h('div', { class: 'sx-acts' }, canRec && live(r) ? iconBtn('pay', 'Record payment for ' + r.name, () => go('collections', { studentId: r.studentId }), 'gold') : null,
+          h('td', {}, h('div', { class: 'sx-acts' }, canRec && live(r) ? iconBtn('pay', 'Record payment for ' + r.name, () => payPopup(r, d, (nd) => { d = nd; paint(); }), 'gold') : null,
             st.canWrite ? iconBtn('edit', 'Edit ' + r.name, () => document.dispatchEvent(new CustomEvent('aziz-edit-student', { detail: { studentId: r.studentId } }))) : null,
             iconBtn('rcpt', 'Receipt for ' + r.name, async (e) => { const b = e.currentTarget; b.disabled = true; try { await openStudentReceipts(schoolId, r.studentId, r.name); } catch (er) { alert(errText(er)); } finally { b.disabled = false; } }), menuOf(r)))); }));
       if (!page.length) body.replaceChildren(h('tr', {}, h('td', { colspan: '9', class: 'mut', style: 'text-align:center;padding:1.5rem' }, 'No students match.')));
@@ -513,7 +515,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const all = h('input', { type: 'checkbox', 'aria-label': 'Choose every student on this page', onchange: (e) => { for (const r of rowsNow().slice(f.page * f.per, f.page * f.per + f.per)) { if (e.target.checked) picked.add(r.studentId); else picked.delete(r.studentId); } paint(); } });
     const sortTh = (k, label, cls) => h('th', { class: cls || '', 'data-sort': k }, h('button', { class: 'sx-sort', type: 'button', onclick: () => { f.dir = f.sort === k ? -f.dir : 1; f.sort = k; save(); paint(); } }, label, h('em', { 'aria-hidden': 'true' }, '')));
     const head = h('tr', {}, h('th', { class: 'sx-c' }, all), sortTh('name', 'Student'), sortTh('cls', 'Class'), sortTh('billed', 'Billed', 'r'), sortTh('paid', 'Paid', 'r'), sortTh('balance', 'Balance', 'r'), h('th', {}, 'Payment progress'), h('th', {}, 'Status'), h('th', {}, 'Actions'));
-    const drop = (label, items) => h('details', { class: 'sx-drop' }, h('summary', { class: 'b' }, label + ' \u25be'), h('div', { class: 'sx-pop' }, items));
+    const drop = (label, items) => h('details', { class: 'sx-drop', onclick: (e) => { if (e.target.closest('.sx-pop button')) e.currentTarget.open = false; } }, h('summary', { class: 'b' }, label + ' \u25be'), h('div', { class: 'sx-pop' }, items));
     const bulk = drop('Bulk actions', [h('button', { type: 'button', onclick: () => { const list = d.rows.filter((r) => picked.has(r.studentId)); if (!list.length) { alert('Tick one or more students first.'); return; } csvOf(list, 'students-selected-' + d.year.label + '.csv'); } }, 'Download the ticked students (CSV)'),
       h('button', { type: 'button', onclick: () => { picked.clear(); paint(); } }, 'Clear the ticks'), canRec ? h('button', { type: 'button', onclick: () => go('outstanding') }, 'Send reminders (Outstanding)') : null]);
     const exp = drop('Export', [h('button', { type: 'button', onclick: () => csvOf(rowsNow(), 'students-fees-' + d.year.label + '.csv') }, 'This list (CSV)'), h('button', { type: 'button', onclick: () => csvOf(d.rows, 'students-fees-all-' + d.year.label + '.csv') }, 'Every student (CSV)')]);
@@ -987,9 +989,25 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   }
 
   // ---------- Collections: record a payment (G002 to G006, G010) ----------
+  // Batch 55: Record payment as a small popup over the Students list (the same form and checks as the Payments tab).
+  function payPopup(row, dAll, onDone) {
+    const close = () => { wrap.remove(); document.removeEventListener('keydown', esc); if (opener) opener.focus(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); }; const opener = document.activeElement;
+    const form = payFormCard(dAll, { studentId: row.studentId }, { fixed: true, onSaved: (d) => { if (onDone) onDone(d); close(); } });
+    const box = h('div', { class: 'fc-pop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Record payment for ' + row.name },
+      h('div', { class: 'fc-pophead' }, h('div', {}, h('h4', {}, 'Record payment'), h('p', { class: 'mut' }, row.name + ' \u00b7 ' + (row.admissionNo || '') + ' \u00b7 ' + row.className + (row.sectionName ? ' ' + row.sectionName : ''))),
+        h('button', { class: 'b', type: 'button', 'aria-label': 'Close', onclick: close }, '\u2715')), form);
+    const wrap = h('div', { class: 'fc fc-veil', onclick: (e) => { if (e.target === wrap) close(); } }, box);
+    document.body.append(wrap); document.addEventListener('keydown', esc); setTimeout(() => { const a = box.querySelector('input[aria-label="Amount in rupees"]'); if (a) a.focus(); }, 30);
+  }
   async function collections(extra) {
     if (!['owner', 'accountant'].includes(st.role)) { view.replaceChildren(h('p', { class: 'mut' }, 'Only the owner or the fee office records payments.')); return; }
     loading(); let d; try { d = await call('students', { yearId: filters.yearId }); } catch (e) { failBox(e, () => collections(extra)); return; }
+    payFormCard(d, extra);
+  }
+  // Batch 55: the payment form, for the Payments tab and for the Record payment popup (one student, fixed).
+  function payFormCard(dIn, extra, { fixed = false, onSaved } = {}) {
+    let d = dIn;
     const cmsg = h('p', { class: 'msg', role: 'status' }); const info = h('p', { class: 'mut' });
     const stu = h('select', { 'aria-label': 'Student', onchange: () => showStudent() }, h('option', { value: '' }, 'Choose a student'), d.rows.map((r) => h('option', { value: r.studentId, selected: extra && extra.studentId === r.studentId }, r.name + ' (' + (r.admissionNo || r.studentId) + ') - ' + r.className + ' - owes ' + money(r.balancePaise))));
     const find = h('input', { type: 'search', placeholder: 'Type to find a student', oninput: () => { const q = find.value.toLowerCase(); [...stu.options].forEach((o, i) => { if (i) o.hidden = q && !o.textContent.toLowerCase().includes(q); }); } });
@@ -1012,14 +1030,16 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
       try {
         const r = await call('recordPayment', { studentId: stu.value, yearId: filters.yearId, amount: Number(amount.value), method: method.value, date: date.value, note: note.value, confirmDuplicate: dup.checked, details: Object.fromEntries(Object.entries(det).map(([k, e]) => [k, e.value])) });
         cmsg.className = 'msg ok'; cmsg.textContent = (r.pending ? 'Cheque saved, waiting to clear. Acknowledgement ' : 'Payment saved. Receipt ') + r.receiptNo + '.'; dup.checked = false; dupBox.hidden = true; amount.value = ''; note.value = '';
-        showReceipt(async () => r.receipt, 'original'); d = await call('students', { yearId: filters.yearId }); showStudent();
+        showReceipt(async () => r.receipt, 'original'); d = await call('students', { yearId: filters.yearId }); showStudent(); if (onSaved) onSaved(d);
       } catch (e) { cmsg.className = 'msg bad'; cmsg.textContent = errText(e); if (String(e.code) === 'functions/already-exists') dupBox.hidden = false; } finally { b.disabled = false; } };
-    view.replaceChildren(h('div', { class: 'card' }, h('h5', {}, 'Record a payment'), h('form', { onsubmit: save },
-      h('div', { class: 'chips' }, h('label', { class: 'f', style: 'flex:1;min-width:200px' }, 'Find', find), h('label', { class: 'f', style: 'flex:2;min-width:260px' }, 'Student', stu)), info,
+    const card = h('div', { class: 'card' }, fixed ? null : h('h5', {}, 'Record a payment'), h('form', { onsubmit: save },
+      fixed ? null : h('div', { class: 'chips' }, h('label', { class: 'f', style: 'flex:1;min-width:200px' }, 'Find', find), h('label', { class: 'f', style: 'flex:2;min-width:260px' }, 'Student', stu)), info,
       h('div', { class: 'chips' }, h('label', { class: 'f' }, 'Amount (Rs)', amount), h('label', { class: 'f' }, 'Paid on', date), h('label', { class: 'f' }, 'Method', method), h('label', { class: 'f', style: 'flex:1' }, 'Note', note)), detBox, dupBox,
       h('div', { class: 'chips', style: 'margin-top:8px' }, h('button', { class: 'b p', type: 'submit' }, 'Save payment and make receipt'))), cmsg,
-      h('p', { class: 'mut' }, 'Every payment gets the next receipt number for this year. The same student, amount, method and date, or a reference number already used, is stopped as a possible duplicate.')));
+      h('p', { class: 'mut' }, 'Every payment gets the next receipt number for this year. The same student, amount, method and date, or a reference number already used, is stopped as a possible duplicate.'));
+    if (!fixed) view.replaceChildren(card);
     fields(); if (extra && extra.studentId) showStudent();
+    return card;
   }
 
   // ---------- Transactions (G001, G007, G008, G009) ----------

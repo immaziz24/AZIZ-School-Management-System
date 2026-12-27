@@ -10,6 +10,7 @@ const rs = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFracti
 const dmy = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? String(s).split('-').reverse().join('-') : String(s || ''));
 const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '');
 const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
+const STYLE_POP = '.ph-veil{position:fixed;inset:0;z-index:75;background:rgba(3,6,14,.75);display:grid;place-items:center;padding:16px}.ph-pop{width:min(1100px,100%);max-height:92vh;overflow:auto;background:#0F1626;border:1px solid rgba(216,180,95,.5);border-radius:20px;padding:1.2rem 1.4rem;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#F4F0E6}@media print{.ph-veil{position:static;background:none;padding:0}.ph-pop{max-height:none;overflow:visible;border:0;box-shadow:none}}';
 const STYLE = '.ph{margin-top:.6rem}.ph-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}'
   + '.ph-tabs button{width:auto;margin:0;padding:.55rem 1rem;border-radius:99px;display:flex;gap:.5rem;align-items:center}.ph-tabs button.on{background:var(--gold,#c9a24a);color:#0a0f1d;font-weight:600}'
   + '.ph-tabs .n{font-size:.78rem;padding:.05rem .5rem;border-radius:99px;background:#ffffff18}.ph-tabs button.on .n{background:#0a0f1d33}'
@@ -38,7 +39,7 @@ export const splitStaff = (items) => ({ teachers: items.filter((x) => x.role ===
 export const PEOPLE_TILES = [['profile360', 'students', 'Student profiles'], ['people-teachers', 'teachers', 'Teacher profiles'], ['people-staff', 'staff', 'Principal and staff profiles'], ['people-parents', 'parents', 'Parent profiles']];
 
 export function mountPeopleHub({ app, schoolId }) {
-  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE));
+  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP));
   let fnCall = null;
   const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
   const lists = {}; // one request per list, shared by the tiles
@@ -46,7 +47,23 @@ export function mountPeopleHub({ app, schoolId }) {
   for (const [id, kind, title] of PEOPLE_TILES) { const sec = document.getElementById(id); if (sec && !sec.dataset.phDone) { sec.dataset.phDone = '1'; tile(sec, kind, title, call, load); } }
 }
 
-function tile(sec, tab, title, call, loadList) {
+// Batch 55: Student 360 of one student in a large popup (the full profile with its tabs), for Fees & Finance and the Students list.
+export function openStudentPopup({ app, schoolId, studentId }) {
+  if (!document.getElementById('ph-style')) document.head.append(el('style', { id: 'ph-style' }, STYLE + STYLE_POP));
+  let fnCall = null;
+  const call = async (data) => { if (!fnCall) { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); fnCall = httpsCallable(getFunctions(app, 'asia-south1'), 'schoolPeople'); } return (await fnCall({ schoolId, ...data })).data; };
+  const opener = document.activeElement;
+  const close = () => { veil.remove(); document.removeEventListener('keydown', esc); try { if (opener) opener.focus(); } catch { /* gone */ } };
+  const esc = (e) => { if (e.key === 'Escape') close(); };
+  const sec = el('section', { class: 'ph-popsec' }); const panel = el('div', { class: 'ph-pop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Student 360' }, sec);
+  const veil = el('div', { class: 'ph-veil', onclick: (e) => { if (e.target === veil) close(); } }, panel);
+  document.body.append(veil); document.addEventListener('keydown', esc);
+  let api = null; tile(sec, 'students', 'Student 360', call, (kind) => call({ action: 'list', tab: kind }), { onBack: close, backLabel: '\u2715 Close', expose: (x) => { api = x; } });
+  api.student(studentId);
+  return close;
+}
+
+function tile(sec, tab, title, call, loadList, opts = {}) {
   const h3 = sec.querySelector('h3'); if (h3) h3.textContent = title;
   for (const old of sec.querySelectorAll(':scope > p, :scope > ul')) old.hidden = true; // the old one-line student profile is replaced by this screen
   const box = el('div', { class: 'ph' }); sec.append(box);
@@ -100,14 +117,16 @@ function tile(sec, tab, title, call, loadList) {
     const draw = () => { bar.replaceChildren(...parts.map(([k, l]) => el('button', { type: 'button', role: 'tab', class: k === cur ? 'on' : '', 'aria-selected': String(k === cur), onclick: () => { cur = k; draw(); } }, l)));
       body.replaceChildren(...parts.map(([k, l, fn]) => { const s = el('section', { class: 'ph-sec', style: k === cur ? '' : 'display:none' }, el('h4', { class: 'ph-noprint', style: 'display:none' }, l), fn()); return s; })); };
     draw();
-    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => list() }, '← Back to the list'),
+    box.replaceChildren(el('div', { class: 'ph-bar ph-noprint' }, el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.backLabel || '← Back to the list'),
       el('button', { type: 'button', style: 'width:auto;margin:0', onclick: () => window.print() }, 'Print or Save as PDF')), head, bar, body);
+    if (opts.onBack) return; // Batch 55: in a popup the page itself does not scroll
     try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
   }
+  if (opts.expose) opts.expose({ student });
 
   async function student(id) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
-    let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← Back to the list')); return; }
+    let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.onBack ? 'Close' : '← Back to the list')); return; }
     const p = r.profile; const o = p.overview; const a = p.attendance;
     const head = el('div', { class: 'ph-head' }, av(o.photo, o.name), el('div', {}, el('h3', {}, o.name),
       el('div', { class: 's', style: 'color:#9ca7c0' }, [o.admissionNo, o.className ? 'Class ' + o.className + (o.section ? ' ' + o.section : '') : '', o.rollNo ? 'Roll ' + o.rollNo : '', o.year].filter(Boolean).join(' · ')),
