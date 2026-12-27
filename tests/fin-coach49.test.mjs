@@ -39,11 +39,11 @@ test('the server offers the month view and Other Income; writing income is owner
 test('the screen has the coaching tabs in the coaching order, the old year screens under More, and the same tabs before the switch-on', () => {
   const f = rd('public/fin-centre.mjs');
   assert.match(f, /\[\['overview', 'Overview'\], \['classes', 'Class-wise Fees'\], \['collections', 'Payments'\], \['daybook', 'Daily Register'\], \['otherincome', 'Other Income'\], \['income', 'Profit & Loss'\], \['reminders', 'Reminders'\], \['reports', 'Reports'\], \['control', 'Audit History'\], \['feesettings', 'Fee Settings'\],/);
-  assert.match(f, /const PRIMARY = 10;/); assert.match(f, /overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome/);
+  assert.match(f, /const PRIMARY = st\.canWrite \? 11 : 10;/); assert.match(f, /overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome/);
   for (const t of ['Expected monthly fees', 'Fees billed', 'Collected against these fees', 'Pending this month', 'Previous outstanding', 'Students with overdue fees', 'Advance credit held', 'Cash received in ', 'Collection efficiency', 'Outstanding fees by age', 'Received by method in ', 'Class-wise collection', 'Monthly default fee: ', 'Earlier dues', 'View details', 'By section', 'Download list (CSV)', 'Billing month'])
     assert.ok(f.includes("'" + t), t);
   assert.match(f, /\['daybook', 'Daily Register', needOn\('Daily Register'\)\],\s*\['otherincome', 'Other Income', \(\) => oi\]/);
   assert.ok(f.indexOf("let cwMonth = ''") < f.indexOf('if (!st.enabled) { basicView(); return; }'), 'declared before the early return');
   assert.match(rd('public/ui.mjs'), /\['fees', 'Fees & Finance', 'borrow'\]/);
-  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(9|10)/);
+  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(9|1[01])/);
 });

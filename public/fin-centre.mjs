@@ -210,17 +210,21 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
   const filters = { yearId: st.activeYearId, preset: 'year', from: '', to: '', classId: '', sectionId: '', method: '', month: '' };
   // Batch 21: the same tabs, in the same order, as Fees & Finance of a coaching centre. School-only parts sit under More.
   // Batch 49: exactly the coaching tabs and order (Other Income added); the year-wide screens stay under More.
-  const tabs = [['overview', 'Overview'], ['classes', 'Class-wise Fees'], ['collections', 'Payments'], ['daybook', 'Daily Register'], ['otherincome', 'Other Income'], ['income', 'Profit & Loss'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['control', 'Audit History'], ['feesettings', 'Fee Settings'],
+  const tabs = [['overview', 'Overview'], ['classes', 'Class-wise Fees'], ['collections', 'Payments'], ['daybook', 'Daily Register'], ['otherincome', 'Other Income'], ['income', 'Profit & Loss'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['control', 'Audit History'], ['feesettings', 'Fee Settings'], ...(st.canWrite ? [['onlinepay', 'Online Payment']] : []), // Batch 52: the school's own Razorpay set-up as a tab
     ['dashboard', 'Year dashboard'], ['classreport', 'Class report'], ['transactions', 'Transactions'], ['outstanding', 'Outstanding'], ['students', 'Students'], ['approvals', 'Approvals'], ['discounts', 'Discounts'], ['analytics', 'Analytics'], ['forecasts', 'Forecasts'], ['refunds', 'Refunds'], ['gateway', 'Payment gateway']];
-  const PRIMARY = 10;
+  const PRIMARY = st.canWrite ? 11 : 10;
+  // Batch 52: the Razorpay box (filled by fee-online.mjs) lives in the Online Payment tab, not below the screen.
+  // It stays in the page (hidden) so the set-up can fill it at any time, and goes back there when another tab opens.
+  const onlineBox = document.getElementById('fee-online-settings'); const hold = h('div', { hidden: true }); if (onlineBox) hold.append(onlineBox);
+  const onlinepay = () => view.replaceChildren(onlineBox ? h('div', { class: 'card fc-old' }, onlineBox) : h('p', { class: 'mut' }, 'Online payment set-up is not available on this page.'));
   let current = 'overview'; const view = h('div', {});
   const tabBtn = ([k, label]) => h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(k === current), 'data-tab': k, onclick: () => go(k) }, label);
   const moreRow = h('div', { class: 'tabs', role: 'tablist', hidden: true, style: 'margin-top:-4px' }, tabs.slice(PRIMARY).map(tabBtn));
   const moreBtn = h('button', { class: 'tabmore b', type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-expanded': 'false', onclick: () => { moreRow.hidden = !moreRow.hidden; moreBtn.setAttribute('aria-expanded', String(!moreRow.hidden)); moreBtn.textContent = moreRow.hidden ? 'More \u25be' : 'Less \u25b4'; } }, 'More \u25be');
   const tabBar = h('div', {}, h('div', { class: 'tabs', role: 'tablist' }, tabs.slice(0, PRIMARY).map(tabBtn), moreBtn), moreRow);
-  root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg);
+  root.replaceChildren(h('div', { class: 'head', style: 'justify-content:flex-end' }, h('span', { class: 'mut' }, st.canWrite ? 'Owner' : st.role === 'accountant' ? 'Fee office (view)' : 'Principal (view)')), tabBar, view, msg, hold);
   payHook = (studentId) => go('collections', { studentId });
-  function go(k, extra) { current = k; if (tabs.some((t) => t[0] === k)) keep({ on: k }); tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome, collections, transactions, outstanding, students, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
+  function go(k, extra) { if (onlineBox && onlineBox.parentNode !== hold) hold.append(onlineBox); current = k; if (tabs.some((t) => t[0] === k)) keep({ on: k }); tabBar.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (k === 'structures' || k === 'settings' ? 'feesettings' : k)))); if (tabs.findIndex((t) => t[0] === k) >= PRIMARY && moreRow.hidden) moreBtn.click(); ({ overview: coachOverview, dashboard: overview, classreport: classes, classes: coachClasses, otherincome: otherIncome, onlinepay, collections, transactions, outstanding, students, income, approvals, discounts, reminders, analytics, forecasts, reports, refunds, gateway, control, structures, settings, daybook, feesettings })[k](extra); }
   const yearSel = () => h('select', { onchange: (e) => { filters.yearId = e.target.value; go(current); } }, st.years.map((y) => h('option', { value: y.id, selected: y.id === filters.yearId }, y.label + (y.status === 'active' ? ' (active)' : ''))));
   const loading = () => view.replaceChildren(h('div', { class: 'kpis' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel' }))));
   const failBox = (e, again) => view.replaceChildren(h('p', { class: 'msg bad' }, errText(e)), h('button', { class: 'b', type: 'button', onclick: again }, 'Retry'));
@@ -315,7 +319,7 @@ export async function mountFinOwner(box, { schoolId, schoolName = 'School', onEn
     const oi = h('div', {}); let oiLoaded = false;
     const parts = [['overview', 'Overview', () => introCard()], ['amounts', 'Class-wise Fees', 'fee-old-structures'], ['payment', 'Payments', 'fee-old-payment'], ['daybook', 'Daily Register', needOn('Daily Register')],
       ['otherincome', 'Other Income', () => oi], ['pl', 'Profit & Loss', needOn('Profit & Loss')], ['reminders', 'Reminders', needOn('Reminders')], ['reports', 'Reports', needOn('Reports')], ['audit', 'Audit History', needOn('Audit History')],
-      ...(st.canWrite ? [['feesettings', 'Fee Settings', null]] : []), ['balance', 'Student balance', 'fee-old-balance'], ...(st.canWrite ? [['online', 'Online payments', 'fee-online-settings']] : [])];
+      ...(st.canWrite ? [['feesettings', 'Fee Settings', null], ['online', 'Online Payment', 'fee-online-settings']] : []), ['balance', 'Student balance', 'fee-old-balance']]; // Batch 52: Online Payment next to Fee Settings
     const panes = new Map(); const bview = h('div', {});
     for (const [k, , src] of parts) {
       let pane;

@@ -104,7 +104,7 @@ test('SU-08 school Fees & Finance uses the coaching tabs; extras sit under More;
   const fc = rd('public/fin-centre.mjs');
   const names = ['Overview', 'Class-wise Fees', 'Payments', 'Daily Register', 'Profit & Loss', 'Reminders', 'Reports', 'Audit History', 'Fee Settings'];
   let last = -1; for (const n of names) { const i = fc.indexOf("'" + n + "']"); assert.ok(i > last, n); last = i; }
-  assert.match(fc, /const PRIMARY = 10;/); /* Batch 49: Other Income added */ assert.match(fc, /function basicView\(\)/); assert.match(fc, /if \(!st\.enabled\) \{ basicView\(\); return; \}/);
+  assert.match(fc, /const PRIMARY = st\.canWrite \? 11 : 10;/); /* Batch 49: Other Income added */ assert.match(fc, /function basicView\(\)/); assert.match(fc, /if \(!st\.enabled\) \{ basicView\(\); return; \}/);
   assert.match(fc, /\.fc \.tab\[aria-selected=true\]\{background:linear-gradient\(135deg,rgba\(216,180,95,\.22\)/);
   assert.match(fc, /Previous month/); assert.doesNotMatch(fc.slice(fc.indexOf('function basicView'), fc.indexOf('function introCard')), /call\('enable'\)/, 'the basic view never switches on');
   assert.match(rd('public/index.html'), /<h3 id="fees-title">Fees &amp; Finance<\/h3>/);
