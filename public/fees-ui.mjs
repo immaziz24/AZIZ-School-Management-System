@@ -84,7 +84,7 @@ function printCanvas(cv) {
 
 export function mountFees({ inst, call, h, body, go, section }) {
   const tenantId = inst.tenantId; const profile = inst.profile || {}; const centre = inst.name || profile.centreName || (inst.type === 'tuition' ? 'our tuition' : 'our coaching centre');
-  if (S.tenant !== tenantId) { S.tenant = tenantId; S.data = null; S.ledger = ''; S.cls = ''; S.tab = 'Overview'; }
+  if (S.tenant !== tenantId) { S.tenant = tenantId; S.data = null; S.ledger = ''; S.cls = ''; S.tab = 'Overview'; try { const t = sessionStorage.getItem('azFeesTabNow-' + tenantId); if (t) S.tab = t; } catch { /* no storage */ } } // Batch 50: a refresh keeps the tab
   // Batch 21c: "Record payment" on the Students page opens this student's payment box here.
   const hint = window.__azizPayFor; if (hint && hint.tenantId === tenantId) { window.__azizPayFor = null; S.ledger = hint.studentId; S.pay = { open: true }; }
   // Salaries and day-to-day expenses live in their own sidebar section (Expenses); everything else stays in Fees & Finance.
@@ -112,7 +112,7 @@ export function mountFees({ inst, call, h, body, go, section }) {
   const root = h('div', { class: 'fx' }); body.append(root);
   let content;
   const draw = () => {
-    put(root, h('div', { class: 'fx-tabs', role: 'tablist', style: 'display:flex;flex-wrap:wrap;overflow:visible;gap:.45rem' }, tabs.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; draw(); } }, t))), content = h('div', {}, loading()));
+    put(root, h('div', { class: 'fx-tabs', role: 'tablist', style: 'display:flex;flex-wrap:wrap;overflow:visible;gap:.45rem' }, tabs.map((t) => h('button', { type: 'button', role: 'tab', ...(S.tab === t ? { 'aria-current': 'true' } : {}), onclick: () => { S.tab = t; S.ledger = ''; try { sessionStorage.setItem('azFeesTabNow-' + S.tenant, t); } catch { /* no storage */ } draw(); } }, t))), content = h('div', {}, loading()));
     run();
   };
   const run = async () => {
