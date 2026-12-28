@@ -10,9 +10,9 @@ const PLANS = ['light', 'starter', 'elite', 'growth']; const PLAN_NAME = { light
 const SURFACE = { 'school-owner': 'School owner screens', 'school-teacher': 'School teacher', 'school-portal': 'Student and parent portal', 'coaching-teacher': 'Coaching teacher' };
 const MODEL = { plan: 'Plan-controlled', 'always-open': 'Always open', 'coaching-entitlement': 'Coaching (own entitlements)' };
 const STYLE = '.ac-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:.8rem 0}.ac-card{border:1px solid var(--line);border-radius:8px;padding:.7rem}.ac-card b{display:block;font-size:1.35rem}'
-  + '.ac-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.ac-row input,.ac-row select{min-width:150px}.ac-row input[type=search]{flex:1 1 240px}.ac-wrap{overflow-x:auto}.ac-wrap table{width:100%;border-collapse:collapse;font-size:.92rem}'
+  + '.ac-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.ac-row input,.ac-row select{width:auto;min-width:150px;flex:0 1 auto}.ac-row input[type=search]{flex:1 1 260px}.ac-row select[aria-label="Feature to move"]{flex:1 1 320px}.ac-row button{width:auto}.ac-wrap{overflow-x:auto}.ac-wrap table{width:100%;border-collapse:collapse;font-size:.92rem}'
   + '.ac-wrap th,.ac-wrap td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.ac-tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:.78rem;margin:0 3px 3px 0}'
-  + '.ac-tag.p{border-color:#e65f5f;color:#ff9d9d}.ac-tag.s{border-color:#c9a24a}.ac-ok{color:#86dba6}.ac-bad{color:#ff9d9d}.ac-mono{font-family:ui-monospace,monospace;font-size:.82rem;word-break:break-all}'
+  + '.ac-tag{color:var(--ivory,#f4eedc)}.ac-tag.p{border-color:#e65f5f;color:#ffb4ad}.ac-tag.s{border-color:#c9a24a;color:#e8c766}.ac-ok{color:#8fe0ae}.ac-bad{color:#ffb4ad}.ac-mono{font-family:ui-monospace,monospace;font-size:.82rem;word-break:break-all}'
   + '.ac-box{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}';
 
 export async function viewAccCatalogue({ h, show }) {
@@ -54,9 +54,9 @@ export async function viewAccCatalogue({ h, show }) {
   const movable = c.entries.filter((e) => e.model === 'plan').sort((a, b) => a.label.localeCompare(b.label));
   const fSel = h('select', { 'aria-label': 'Feature to move' }, h('option', { value: '' }, 'Choose a feature'), ...movable.map((e) => h('option', { value: e.id }, e.label + ' (now ' + PLAN_NAME[e.minPlan] + ')')));
   const pSel = h('select', { 'aria-label': 'New minimum plan' }, ...PLANS.map((p) => h('option', { value: p }, 'Move to ' + PLAN_NAME[p])));
-  const chosen = h('ul', {});
+  const chosen = h('ul', { style: 'margin:.4rem 0;padding-left:1.2rem;line-height:2.2' });
   const drawChosen = () => chosen.replaceChildren(...[...changes].map(([id, p]) => h('li', {}, (movable.find((e) => e.id === id) || {}).label + ': ' + PLAN_NAME[(movable.find((e) => e.id === id) || {}).minPlan] + ' → ' + PLAN_NAME[p] + ' ',
-    h('button', { type: 'button', onclick: () => { changes.delete(id); drawChosen(); } }, 'Remove'))));
+    h('button', { type: 'button', class: 'btn sm red', onclick: () => { changes.delete(id); drawChosen(); } }, 'Remove'))));
   const add = () => { if (!fSel.value) return; changes.set(fSel.value, pSel.value); drawChosen(); result.replaceChildren(); };
   const result = h('div', { role: 'status' });
   const check = async () => {
@@ -83,6 +83,6 @@ export async function viewAccCatalogue({ h, show }) {
       sel('Role', roles.map((r) => [r, r]), (v) => { role = v; }), sel('Notes', [['protected', 'Owner only'], ['mandatory', 'Always on'], ['financial', 'Financial data'], ['personal', 'Personal data'], ['health', 'Health data'], ['biometric', 'Biometric data'], ['security', 'Security']], (v) => { flag = v; })),
     shown, list,
     h('div', { class: 'ac-box' }, h('b', {}, 'Check a plan change (nothing is saved)'), h('p', { class: 'muted' }, 'Choose a feature and the plan it would move to. The server checks the fixed rules (no student or parent portal on Light, owner-only screens stay owner only, always-open screens stay open, coaching keeps its own model, a screen never opens before the screen it is part of) and shows the counts before and after. Nothing is saved or published.'),
-      h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', onclick: add }, 'Add')), chosen, h('div', { class: 'ac-row' }, h('button', { type: 'button', onclick: check }, 'Check these changes'), h('button', { type: 'button', onclick: () => { changes.clear(); drawChosen(); result.replaceChildren(); } }, 'Clear')), result));
+      h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: add }, 'Add')), chosen, h('div', { class: 'ac-row' }, h('button', { type: 'button', class: 'btn gold', onclick: check }, 'Check these changes'), h('button', { type: 'button', class: 'btn', onclick: () => { changes.clear(); drawChosen(); result.replaceChildren(); } }, 'Clear')), result));
   draw();
 }
