@@ -13,7 +13,7 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC006 | 01 | Snapshot legacy behaviour | Partial | Claude | audit of `1a25473` | same | full suite: 1778 pass / 156 fail, same as before | Decided: server follows the screen (Phase 03, ACC013). No staging, so emulator fixtures only |
 | ACC007 | 02 | Canonical identifiers | Implemented | Claude | (this batch) | functions/acc-registry.json, scripts/acc-registry-build.mjs | `node --test tests/acc02-registry.test.mjs`: 14 pass | Android route aliases when an Android project exists |
 | ACC008 | 02 | Role eligibility | Implemented | Claude | (this batch) | functions/acc-registry.js | same | none |
-| ACC009 | 02 | Action catalogue | Partial | Claude | (this batch) | same | same | 53 of 171 entries have code-checked actions; 118 have the plain set, checked in Phase 04 |
+| ACC009 | 02 | Action catalogue | Partial | Claude | (this batch) | same | same | 53 of 171 entries have code-checked actions; 118 have the plain set, now checked in Phase 05 (ACC025) |
 | ACC010 | 02 | Scope metadata | Implemented | Claude | (this batch) | same | same | none |
 | ACC011 | 02 | Owner-only flags | Implemented | Claude | (this batch) | same | same | none |
 | ACC012 | 02 | Version and compatibility | Implemented | Claude | (this batch) | same | same + full suite 1798 pass / 156 old fails | none |
@@ -23,7 +23,12 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC016 | 03 | Payment entitlement | Implemented | Claude | (this batch) | functions/fee-gateway.js | same + onlinepay52, months-pay63 | none |
 | ACC017 | 03 | Downgrade and upgrade | Implemented | Claude | (this batch) | firestore.rules, plan-gate.js | emulator downgrade/upgrade test | none |
 | ACC018 | 03 | Entitlement contract | Partial | Claude | (this batch) | functions/index.js (schoolEntitlements) | acc03-plan-gate | Website keeps its identical gateOf; Android when it exists |
-| ACC019–ACC024 | 04 | Role and individual permission engine | Not started | | | | | Waits for the owner to accept Phase 03. Partly exists from B67 (role-perms.js): verify, don't rewrite |
-| ACC025–ACC030 | 05 | Firebase security and institution isolation | Not started | | | | | |
+| ACC019 | 04 | Tenant membership model | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC020 | 04 | Preserve defaults | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC021 | 04 | Override precedence | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC022 | 04 | Permission write endpoint | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC023 | 04 | Audit and recovery | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC024 | 04 | Effective policy and revocation | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
+| ACC025–ACC030 | 05 | Firebase security and institution isolation | Not started | | | | | Waits for the owner to accept Phase 04 |
 
 Phase 01 gate: decisions 1-4 signed off on 28 Dec 2026. Still open: staging project and Android project (ACC001, ACC006).

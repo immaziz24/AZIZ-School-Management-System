@@ -55,10 +55,10 @@ test('Batch 67 coaching: owner saves for all teachers and for one teacher; old c
   await perms({ byTeacher: { 'TC-TEACH0001': { addNotes: false } } }); // saved by the old screen
   let g = await run('tuitionPermsGet', 'owner-c', { tenantId: C });
   assert.equal(g.teachers[0].permissions.addNotes, false); assert.equal(g.teachers[0].permissions.viewProfile, true); assert.ok(g.teacherFeatures.some((f) => f.key === 'exams'));
-  g = await run('tuitionPermsSave', 'owner-c', { tenantId: C, scope: 'role', perms: { exams: false, announcements: true } });
+  g = await run('tuitionPermsSave', 'owner-c', { tenantId: C, scope: 'role', perms: { exams: false, announcements: true }, revision: 0 });
   assert.deepEqual((await db.doc('institutions/' + C + '/config/teacherPermissions').get()).data().teacher, { exams: false });
   assert.equal(await code(run('coachingExamSave', 'teach-c', { tenantId: C, values: { name: 'Test', batchId: 'BT-ASSIGNED01', date: today, maxMarks: 50 } })), 'permission-denied');
-  await run('tuitionPermsSave', 'owner-c', { tenantId: C, teacherId: 'TC-TEACH0001', permissions: { viewProfile: false, addNotes: true } }); // old shape
+  await run('tuitionPermsSave', 'owner-c', { tenantId: C, teacherId: 'TC-TEACH0001', permissions: { viewProfile: false, addNotes: true }, revision: 1 }); // old shape
   const rec = (await db.doc('institutions/' + C + '/config/teacherPermissions').get()).data(); assert.equal(rec.byTeacher['TC-TEACH0001'].viewProfile, false);
   assert.equal(await code(run('tuitionPermsSave', 'teach-c', { tenantId: C, scope: 'role', perms: {} })), 'permission-denied', 'a teacher cannot change permissions');
   const mine = await run('resolveMyInstitutions', 'teach-c', {}); const it = mine.institutions.find((x) => x.tenantId === C);
@@ -69,12 +69,12 @@ test('Batch 67 school: only the owner reads and saves Role permissions; a save f
   await db.doc('schools/' + S + '/members/tch-s').set({ role: 'teacher', active: true }); await db.doc('schools/' + S + '/billing/main').set({ plan: 'growth', status: 'active' });
   assert.equal(await code(run('schoolRolePerms', 'tch-s', { schoolId: S, action: 'get' })), 'permission-denied');
   let v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'get' }); assert.equal(v.teachers.length, 1); assert.equal(v.teachers[0].on, v.teacherFeatures.length);
-  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'role', perms: { 'teacher-live': false, 'exam-marks': true } });
+  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'role', perms: { 'teacher-live': false, 'exam-marks': true }, revision: 0 });
   assert.deepEqual((await db.doc('schools/' + S + '/settings/rolePermissions').get()).data().teacher, { 'teacher-live': false });
-  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'person', personId: 'tch-s', perms: { 'teacher-live': true, 'exam-marks': true, 'my-pay': false } });
+  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'person', personId: 'tch-s', perms: { 'teacher-live': true, 'exam-marks': true, 'my-pay': false }, revision: 1 });
   assert.deepEqual((await db.doc('schools/' + S + '/settings/rolePermissions').get()).data().byTeacher['tch-s'], { 'teacher-live': true, 'my-pay': false });
   assert.equal(v.teachers[0].exceptions, 2);
   assert.equal(await code(run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'person', personId: 'nobody' })), 'invalid-argument');
-  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'person', personId: 'tch-s', reset: true }); assert.equal(v.teachers[0].exceptions, 0);
+  v = await run('schoolRolePerms', 'own-s', { schoolId: S, action: 'save', scope: 'person', personId: 'tch-s', reset: true, revision: 2 }); assert.equal(v.teachers[0].exceptions, 0);
   assert.ok((await db.collection('schools/' + S + '/auditLog').get()).size >= 3, 'every change is in the activity log');
 });

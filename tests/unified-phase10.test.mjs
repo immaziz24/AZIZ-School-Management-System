@@ -10,10 +10,10 @@ function fake() {
   const store = new Map(); let seq = 0;
   const clone = (o) => (o && typeof o === 'object' && typeof o.toMillis !== 'function' ? (Array.isArray(o) ? o.map(clone) : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, clone(v)]))) : o);
   const snap = (p) => ({ exists: store.has(p), id: p.split('/').at(-1), ref: ref(p), data: () => (store.has(p) ? store.get(p) : undefined) });
-  const ref = (p) => ({ path: p, id: p.split('/').at(-1), get: async () => snap(p), set: async (d) => { store.set(p, clone(d)); }, create: async (d) => { if (store.has(p)) { const e = new Error('exists'); e.code = 6; throw e; } store.set(p, clone(d)); }, update: async (d) => { Object.assign(store.get(p), clone(d)); } });
+  const ref = (p) => ({ path: p, id: p.split('/').at(-1), get firestore() { return db; }, get: async () => snap(p), set: async (d) => { store.set(p, clone(d)); }, create: async (d) => { if (store.has(p)) { const e = new Error('exists'); e.code = 6; throw e; } store.set(p, clone(d)); }, update: async (d) => { Object.assign(store.get(p), clone(d)); } });
   const query = (col, f = [], lim = 1e9) => ({ where: (a, op, v) => query(col, [...f, [a, op, v]], lim), limit: (n) => query(col, f, n), get: async () => ({ docs: [...store.keys()].filter((p) => p.startsWith(col + '/') && !p.slice(col.length + 1).includes('/')).filter((p) => f.every(([a, op, v]) => op === '==' ? store.get(p)[a] === v : op === '>' ? store.get(p)[a] > v : true)).slice(0, lim).map(snap) }) });
-  const db = { doc: ref, collection: query, runTransaction: async (fn) => { const ops = []; const tx = { get: async (r) => snap(r.path), create: (r, d) => ops.push(['c', r.path, d]), update: (r, d) => ops.push(['u', r.path, d]) }; await fn(tx);
-    for (const [t, p] of ops) if (t === 'c' && store.has(p)) { const e = new Error('exists'); e.code = 6; throw e; } for (const [t, p, d] of ops) { if (t === 'c') store.set(p, clone(d)); else Object.assign(store.get(p), clone(d)); } } };
+  const db = { doc: ref, collection: query, runTransaction: async (fn) => { const ops = []; const tx = { get: async (r) => snap(r.path), create: (r, d) => ops.push(['c', r.path, d]), set: (r, d) => ops.push(['s', r.path, d]), update: (r, d) => ops.push(['u', r.path, d]) }; await fn(tx);
+    for (const [t, p] of ops) if (t === 'c' && store.has(p)) { const e = new Error('exists'); e.code = 6; throw e; } for (const [t, p, d] of ops) { if (t === 'c' || t === 's') store.set(p, clone(d)); else Object.assign(store.get(p), clone(d)); } } };
   return { db, store, id: (p) => p + '-' + String(++seq).padStart(6, '0') };
 }
 const eng = (f) => makeControl({ HttpsError, Timestamp: { now: () => ({ toMillis: () => 5 }) }, text, newId: f.id, todayIST: () => '2026-12-11' });
@@ -42,9 +42,9 @@ test('097 audit: grouped, sensitive flagged, newest first, filtered', async () =
 test('095 teacher permissions: default allows, owner can switch off, change is audited', async () => {
   const f = fake(); const ctx = mk(f, 't1'); f.store.set('institutions/t1/teachers/T1', { name: 'Ravi' }); const e = eng(f); const t = { ...ctx, role: 'teacher', teacherId: 'T1' };
   assert.equal(await e.teacherAllowed(t, 'addNotes'), true); assert.equal(await e.teacherAllowed(ctx, 'addNotes'), true);
-  await e.permsSave(ctx, { teacherId: 'T1', permissions: { viewProfile: true, addNotes: false } }); assert.equal(await e.teacherAllowed(t, 'addNotes'), false); assert.equal(await e.teacherAllowed(t, 'viewProfile'), true); assert.equal(await e.teacherAllowed(ctx, 'addNotes'), true);
+  await e.permsSave(ctx, { teacherId: 'T1', permissions: { viewProfile: true, addNotes: false }, revision: 0 }); assert.equal(await e.teacherAllowed(t, 'addNotes'), false); assert.equal(await e.teacherAllowed(t, 'viewProfile'), true); assert.equal(await e.teacherAllowed(ctx, 'addNotes'), true);
   const g = await e.permsGet(ctx); assert.equal(g.teachers[0].permissions.addNotes, false); assert.ok([...f.store.keys()].some((k) => k.startsWith('institutions/t1/audit/')));
-  await assert.rejects(() => e.permsSave(ctx, { teacherId: 'NOPE', permissions: {} }), /not found/); await assert.rejects(() => e.permsSave(mk(f, 't2', 'tuition'), { teacherId: 'T1' }), /coaching/);
+  await assert.rejects(() => e.permsSave(ctx, { teacherId: 'NOPE', permissions: {}, revision: 1 }), /not found/); await assert.rejects(() => e.permsSave(mk(f, 't2', 'tuition'), { teacherId: 'T1' }), /coaching/);
 });
 test('093 feature switches: only the three optional modules can be switched off; essentials have no switch', async () => {
   const f = fake(); const e = eng(f); const on = mk(f, 't1'); const off = mk(f, 't2', 'tuition'); f.store.set('institutions/t2', { type: 'tuition', optional10: { analytics: false } });

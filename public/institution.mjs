@@ -216,7 +216,7 @@ function render(mode) {
   } else if (args.section === 'Analytics' && !isTeacher) {
     handled = true; import('./analytics-ui.mjs?v=an-1').then((m) => m.mountAnalytics(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Analytics could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Control' && !isTeacher) {
-    handled = true; import('./control-ui.mjs?v=ct-3').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./control-ui.mjs?v=ct-4').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Notifications' && !isTeacher) {
     handled = true; import('./notify-ui.mjs?v=nf-1').then((m) => m.mountNotify(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Notifications could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Import' && !isTeacher) {

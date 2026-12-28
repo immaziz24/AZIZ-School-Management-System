@@ -55,7 +55,10 @@ export function mountRolePerms(root, { load, save, lockOf = () => '', title = 'R
         onclick: () => { work[f.key] = !on; dirty = true; paint(); } },
       el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, lock ? '\ud83d\udd12' : on ? '\u2713' : ''), el('span', {}, f.name, lock ? el('small', {}, 'Locked: ' + lock + ' plan') : ex ? el('small', { class: 'rpx-ex' }, on ? 'On for this teacher only' : 'Off for this teacher only') : null)); };
     const all = (v) => { for (const k of keys()) if (!lockOf(k)) work[k] = v; dirty = true; paint(); };
-    const doSave = async (payload, done) => { say('Saving.', true); try { V = await save(payload); dirty = false; work = baseOf(); paint(); say(done, true); } catch (e) { say(errText(e)); } };
+    // Access Control Phase 04 (ACC022): every save names the version it was based on; if someone else saved in between, the server
+    // refuses and this screen reloads the current settings instead of overwriting them.
+    const doSave = async (payload, done) => { say('Saving.', true); try { V = await save({ ...payload, revision: V.revision ?? 0 }); dirty = false; work = baseOf(); paint(); say(done, true); }
+      catch (e) { if (/aborted/.test(String((e && e.code) || ''))) { const m = errText(e); dirty = false; await start(); say(m); } else say(errText(e)); } };
     const right = el('div', { class: 'rpx-panel' },
       el('div', { class: 'rpx-head' }, el('div', {}, el('h3', {}, p ? (p.name || p.email || 'Teacher') : roleName), el('small', {}, p ? (p.email ? p.email + ' \u00b7 ' : '') + 'ticks here override "' + roleName + '" for this teacher only' : 'The setting for every teacher. Each teacher still sees only their own ' + where + '.')), pill),
       el('div', { class: 'rpx-tools' }, el('button', { type: 'button', onclick: () => all(true) }, 'Select all'), el('button', { type: 'button', onclick: () => all(false) }, 'Clear')),

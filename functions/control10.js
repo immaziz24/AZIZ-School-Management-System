@@ -60,7 +60,7 @@ function makeControl({ HttpsError, Timestamp, text, newId, todayIST }) {
     async permsGet(ctx) {
       const perms = await permDoc(ctx); const teachers = ctx.inst && ctx.inst.type === 'coaching' ? await load(ctx, 'teachers', 200) : [];
       const f = (ctx.inst && ctx.inst.optional10) || {};
-      return { kind: 'coaching', teacherFeatures: rp.COACH_TEACHER.map(([key, name, group]) => ({ key, name, group, rules: true })), teacher: Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed({ teacher: perms.teacher }, '', k)])),
+      return { kind: 'coaching', revision: rp.revisionOf(perms), teacherFeatures: rp.COACH_TEACHER.map(([key, name, group]) => ({ key, name, group, rules: true })), teacher: Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed({ teacher: perms.teacher }, '', k)])),
         teachers: teachers.filter((t) => t.status !== 'removed').map((t) => ({ uid: t.id, name: t.name || t.id, email: t.email || '', perms: rp.effective(perms, t.id, rp.COACH_KEYS), on: rp.countOn(perms, t.id, rp.COACH_KEYS), exceptions: Object.keys((perms.byTeacher || {})[t.id] || {}).length,
           permissions: Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed(perms, t.id, k)])) })),
         keys: PERM_KEYS, features: Object.keys(GATED).map((k) => ({ key: k, label: GATED[k], on: f[k] !== false })), essentials: ['Fee collection', 'Pause and resume', 'Old dues', 'Student promotion', 'Sessions', 'Student history', 'Basic profiles'], mode: ctx.inst && ctx.inst.type };
@@ -68,11 +68,22 @@ function makeControl({ HttpsError, Timestamp, text, newId, todayIST }) {
     async permsSave(ctx, data) {
       if (!(ctx.inst && ctx.inst.type === 'coaching')) throw bad('Only coaching institutions have teachers.');
       // The old call shape { teacherId, permissions } still works: it is a save for one teacher.
-      const req = data.scope ? data : { scope: 'person', personId: data.teacherId, perms: data.permissions || {} };
-      if (req.scope === 'person') { const id = text(req.personId, 40); if (!id) throw bad('Choose a teacher.'); const t = await ctx.doc('teachers/' + id).get(); if (!t.exists) throw bad('That teacher was not found.'); req.personId = id; }
-      const cur = await permDoc(ctx); let next; try { next = rp.nextRecord(cur, req, rp.COACH_KEYS); } catch (e) { throw bad(e.message); }
-      await ctx.doc('config/teacherPermissions').set({ teacher: next.teacher, byTeacher: next.byTeacher, updatedAt: Timestamp.now(), updatedBy: ctx.uid });
-      await ctx.doc('audit/' + newId('A')).create({ actor: ctx.uid, action: 'permission-changed', scope: req.scope, teacherId: req.personId || '', reset: req.reset === true, at: Timestamp.now() });
+      const req = data.scope ? { ...data } : { scope: 'person', personId: data.teacherId, perms: data.permissions || {}, revision: data.revision };
+      if (!['role', 'person'].includes(req.scope)) throw bad('Choose all teachers or one teacher.');
+      try { req.perms = rp.checkPerms(req.perms, rp.COACH_KEYS); } catch (e) { throw bad(e.message); } // Access Control Phase 04 (ACC022)
+      // ACC019: an exception only for a teacher of this centre who is still working here.
+      if (req.scope === 'person') { const id = text(req.personId, 40); if (!id) throw bad('Choose a teacher.'); const t = await ctx.doc('teachers/' + id).get(); if (!t.exists || ['removed', 'inactive'].includes(t.data().status)) throw bad('That teacher was not found or is not active.'); req.personId = id; }
+      if (!Number.isInteger(req.revision)) throw new HttpsError('failed-precondition', 'Reload the page and try again.');
+      const pref = ctx.doc('config/teacherPermissions'); const aref = ctx.doc('audit/' + newId('A')); let next;
+      // ACC022, ACC023: revision check, new record and audit entry in one transaction.
+      await pref.firestore.runTransaction(async (tx) => {
+        const cur = await tx.get(pref); const before = cur.exists ? cur.data() : {}; const rev = rp.revisionOf(before);
+        if (req.revision !== rev) throw new HttpsError('aborted', rp.CONFLICT);
+        try { next = rp.nextRecord(before, req, rp.COACH_KEYS); } catch (e) { throw bad(e.message); }
+        const ch = rp.changes(before, next, req.scope === 'person' ? req.personId : '', rp.COACH_KEYS);
+        tx.set(pref, { teacher: next.teacher, byTeacher: next.byTeacher, revision: rev + 1, updatedAt: Timestamp.now(), updatedBy: ctx.uid });
+        tx.create(aref, { actor: ctx.uid, action: 'permission-changed', scope: req.scope, teacherId: req.personId || '', reset: req.reset === true, changed: ch.changed, before: ch.before, after: ch.after, revision: rev + 1, at: Timestamp.now() });
+      });
       const out = await this.permsGet(ctx); out.ok = true; if (req.scope === 'person' && !req.reset) out.permissions = Object.fromEntries(rp.COACH_KEYS.map((k) => [k, rp.allowed(next, req.personId, k)])); return out;
     },
     // used by the wired callables: owner always passes; a teacher passes unless the owner switched this off
