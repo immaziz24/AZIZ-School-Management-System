@@ -59,6 +59,8 @@ function nextRecord(cur, { scope, personId, perms, reset }, keys) {
   if (Object.keys(diff).length) d.byTeacher[personId] = diff; else delete d.byTeacher[personId];
   return d;
 }
+// A teacher with no name and no email (for example a sample teacher 'demo-anita-das') is shown as 'Anita Das', never just 'Teacher'.
+const readableId = (uid) => { const w = String(uid || '').replace(/^demo-/, '').split(/[-_]+/).filter(Boolean); return w.length > 1 && w.every((x) => /^[a-z]+$/i.test(x)) ? w.map((x) => x[0].toUpperCase() + x.slice(1)).join(' ') : 'Teacher account ' + String(uid || '').slice(0, 8); };
 const countOn = (doc, personId, keys) => keys.filter((k) => allowed(doc, personId, k)).length;
 
 function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
@@ -66,12 +68,15 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
   const ref = (schoolId) => db.doc('schools/' + schoolId + '/settings/rolePermissions');
   async function teachersOf(schoolId) {
     const q = await db.collection('schools/' + schoolId + '/members').where('role', '==', 'teacher').get();
-    const list = q.docs.filter((d) => d.data().active === true).map((d) => ({ uid: d.id, email: String(d.data().email || '') }));
+    const list = q.docs.filter((d) => d.data().active === true).map((d) => ({ uid: d.id, email: String(d.data().email || ''), inviteId: String(d.data().inviteId || '') }));
+    // Batch 67b: the same email the Teacher Assignment screen shows (from the invitation), when sign-in has none.
+    const invites = await Promise.all(list.map((t) => (t.inviteId && ID.test(t.inviteId) ? db.doc('schools/' + schoolId + '/invitations/' + t.inviteId).get().catch(() => null) : null)));
+    list.forEach((t, i) => { if (!t.email && invites[i] && invites[i].exists) t.email = String(invites[i].data().email || ''); });
     const names = new Map();
     try { if (list.length && getAuth) { const r = await getAuth().getUsers(list.slice(0, 100).map((t) => ({ uid: t.uid }))); for (const u of r.users) names.set(u.uid, { name: u.displayName || '', email: u.email || '' }); } } catch { /* names stay blank */ }
     const profs = await Promise.all(list.map((t) => db.doc('teacherProfiles/' + t.uid).get().catch(() => null)));
     return list.map((t, i) => { const u = names.get(t.uid) || {}; const p = profs[i] && profs[i].exists ? profs[i].data() : {}; return { uid: t.uid, name: String(p.fullName || u.name || ''), email: String(u.email || t.email || '') }; })
-      .sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
+.map((t) => (t.name || t.email ? t : { ...t, name: readableId(t.uid) })).sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
   }
   async function view(schoolId) {
     const [snap, teachers] = await Promise.all([ref(schoolId).get(), teachersOf(schoolId)]);
@@ -96,4 +101,4 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
   };
 }
 
-module.exports = { SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, clean, allowed, effective, nextRecord, countOn, makeRolePerms };
+module.exports = { readableId, SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, clean, allowed, effective, nextRecord, countOn, makeRolePerms };

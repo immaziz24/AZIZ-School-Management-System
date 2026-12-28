@@ -34,3 +34,7 @@ test('coaching wiring: menu follows the switches, server refuses switched-off sc
   assert.match(rd('functions/index.js'), /rolePermsLib\.COACH_KEYS\.includes\(feature\)/);
   assert.match(rd('public/control-ui.mjs'), /mountRolePerms\(tBox/);
 });
+test('Batch 68: a teacher without a name or email is shown readably, never just "Teacher"', () => {
+  assert.equal(rp.readableId('demo-anita-das'), 'Anita Das'); assert.equal(rp.readableId('I4Mmba5fzQYgHOLjxShpwnCPDSH3'), 'Teacher account I4Mmba5f');
+  assert.match(rd('functions/role-perms.js'), /\/invitations\/' \+ t\.inviteId/);
+});

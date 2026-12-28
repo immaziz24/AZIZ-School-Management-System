@@ -10233,7 +10233,7 @@ rolePermsSection?.addEventListener('mod-open', async () => {
   if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-1');
+    const m = await import('./role-perms-ui.mjs?v=rp-2');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
