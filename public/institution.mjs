@@ -24,7 +24,12 @@ const READ = /(List|Get|Dashboard|Report|Receipt|History|Home|ByBatch|ByClass|Le
 const kept = new Map(); const KEEP_MS = 45000;
 const gateway = httpsCallable(fns, 'institutionApi');
 const rawCall = async (name, data) => (await gateway({ fn: name, args: data || {} })).data;
-const call = async (name, data) => {
+// Access Control Phase 09 (ACC049): when the server says a batch is no longer this teacher's, or a screen was switched off, every kept
+// answer is dropped and the teacher's access is read again, so lists from before the change do not stay on screen.
+const LOST = /not assigned to you|not in your batch|switched this off|View only/;
+let lostAt = 0;
+const lost = (e) => { if (!LOST.test(String((e && e.message) || '')) || Date.now() - lostAt < 5000) return; lostAt = Date.now(); kept.clear(); refreshAccess().catch(() => {}); };
+const call0 = async (name, data) => {
   if (!READ.test(name)) { kept.clear(); return rawCall(name, data); }
   const key = name + '|' + JSON.stringify(data || {}); const hit = kept.get(key);
   if (hit && Date.now() - hit.at < KEEP_MS) return hit.promise;
@@ -32,6 +37,7 @@ const call = async (name, data) => {
   promise.catch(() => kept.delete(key));
   return promise;
 };
+const call = async (name, data) => { try { return await call0(name, data); } catch (e) { lost(e); throw e; } };
 const root = document.querySelector('#root');
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -143,12 +149,21 @@ function reportClient(inst) {
   if (clientSent) return; clientSent = true;
   try { httpsCallable(fns, 'recordClientInfo')({ tenantId: inst.tenantId, w: Math.round(window.innerWidth || 0) }).catch(() => {}); } catch { /* counting only */ }
 }
+// ACC049/ACC050: read this workspace's access again (same centre, never another one) and draw the screen with it.
+async function refreshAccess() {
+  const inst = list[chosen]; if (!inst || inst.role !== 'teacher') return;
+  const r = await rawCall('resolveMyInstitutions'); const fresh = (r.institutions || []).find((x) => x.tenantId === inst.tenantId && x.role === 'teacher');
+  if (!fresh) { location.reload(); return; }
+  list[chosen] = { ...inst, teacherPerms: fresh.teacherPerms, teacherLevels: fresh.teacherLevels }; render();
+}
 function render(mode) {
   const inst = list[chosen];
   const isTeacher = inst.role === 'teacher';
   // Batch 67: a coaching teacher's menu leaves out what the owner switched off in Teacher permissions (the server refuses it too).
   const PERM_OF = { Attendance: 'attendance', Timetable: 'timetable', Examinations: 'exams', Announcements: 'announcements', 'Student 360': 'viewProfile' };
   const nav = isTeacher ? NAV.teacher.filter((n) => !PERM_OF[n] || !inst.teacherPerms || inst.teacherPerms[PERM_OF[n]] !== false) : NAV[inst.type];
+  // Access Control Phase 07 (ACC038): a link or button to a screen the owner switched off shows why, instead of a silent jump.
+  const offWanted = isTeacher && !nav.includes(current) && NAV.teacher.includes(current) ? current : '';
   if (!nav.includes(current)) current = 'Dashboard';
   reportUse(inst, current);
   reportClient(inst);
@@ -170,6 +185,9 @@ function render(mode) {
     body.append(title);
     if (current === 'Dashboard') body.append(h('p', { style: 'color:var(--mut)' }, isTeacher ? 'Teacher · ' + inst.name : (inst.type === 'coaching' ? 'Coaching centre' : 'Tuition') + ' · Free plan · AZIZ branding on receipts'));
   }
+  if (offWanted) body.append(h('div', { class: 'card perm-off-note', role: 'alert', style: 'margin:0 0 1rem;padding:1rem 1.2rem;border-color:#e8c766' }, h('b', {}, '\u26d4 ' + offWanted + ' is switched off for you.'), h('p', { style: 'margin:.3rem 0 0;color:var(--mut)' }, 'Your centre owner has switched this off. Ask the owner if you need it.')));
+  // ACC038: View lets the teacher open the screen; the server refuses saving, and this note says so up front.
+  if (isTeacher && inst.teacherLevels && PERM_OF[current] && inst.teacherLevels[PERM_OF[current]] === 'view') body.append(h('p', { class: 'perm-view-note', role: 'note', style: 'margin:0 0 1rem;padding:.6rem .9rem;border:1px solid #e8c766;border-radius:10px' }, 'View only: the owner lets you look at this screen but not save changes here.'));
   const go = (to, mode) => { current = to; render(mode === 'add' ? 'Students+add' : undefined); };
   window.__azizAccount = { inst, go }; // read by the Account menu (session-guard.mjs)
   // AZIZ ID (AZIZ One): owners see it at the top of Settings, coaching teachers on their Dashboard.
@@ -216,7 +234,7 @@ function render(mode) {
   } else if (args.section === 'Analytics' && !isTeacher) {
     handled = true; import('./analytics-ui.mjs?v=an-1').then((m) => m.mountAnalytics(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Analytics could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Control' && !isTeacher) {
-    handled = true; import('./control-ui.mjs?v=ct-5').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
+    handled = true; import('./control-ui.mjs?v=ct-6').then((m) => m.mountControl(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Control Centre could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Notifications' && !isTeacher) {
     handled = true; import('./notify-ui.mjs?v=nf-1').then((m) => m.mountNotify(args)).catch((e) => body.append(h('p', { class: 'empty' }, 'Notifications could not open: ' + (e && e.message ? e.message : 'try again.'))));
   } else if (args.section === 'Import' && !isTeacher) {
