@@ -140,6 +140,43 @@ function markerOps(role, lists) {
   for (const c of candidates(role)) { for (const m of READS) ops.push(['pol_' + role + m + c, off.has(c)]); for (const m of WRITES) ops.push(['pol_' + role + m + c, noWrite.has(c)]); }
   return ops; // [docId, present]
 }
+
+// Access Control Mark 04. ACC078 / ACC083: a save may say where its values came from (copied from another role or teacher, or an
+// earlier version restored) and which entries were left out. Only short labels and known keys are kept; it never grants anything.
+const KEY_RE = /^[a-z0-9][a-z0-9 _-]{0,59}$/;
+const WHY = ['locked', 'unknown', 'not-allowed', 'always-on', 'owner-only'];
+function cleanMeta(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
+  const out = {};
+  if (typeof m.copiedFrom === 'string' && m.copiedFrom.trim()) out.copiedFrom = m.copiedFrom.replace(/[^\p{L}\p{N} .,'()&-]/gu, '').trim().slice(0, 60);
+  if (Number.isInteger(m.restoredFrom) && m.restoredFrom >= 0 && m.restoredFrom < 1e6) out.restoredFrom = m.restoredFrom;
+  if (Array.isArray(m.skipped)) out.skipped = m.skipped.filter((x) => x && typeof x.key === 'string' && KEY_RE.test(x.key) && WHY.includes(x.why)).slice(0, 150).map((x) => ({ key: x.key, why: x.why }));
+  return out;
+}
+// ACC081: the audit entries of one role's permission saves, newest first. Only entries the server wrote (kind permission-changed,
+// source server) count, so nothing a browser added can appear here. No email addresses: names only.
+const HISTORY_TARGET = { teacher: 'rolePermissions', principal: 'principalPolicy', student: 'familyPolicy', parent: 'familyPolicy', accountant: 'feeOfficePolicy', admission: 'admissionOfficePolicy' };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+async function readHistory(db, schoolId, role, f, nameOf) {
+  const target = HISTORY_TARGET[role]; if (!target) return { entries: [], total: 0, page: 0, pages: 0 };
+  f = f && typeof f === 'object' ? f : {};
+  const q = await db.collection('schools/' + schoolId + '/auditLog').where('target', '==', target).limit(1000).get();
+  let rows = q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.kind === 'permission-changed' && r.source === 'server' && (target !== 'familyPolicy' || r.role === role));
+  const person = typeof f.personId === 'string' ? f.personId : '';
+  if (person === 'role') rows = rows.filter((r) => r.scope !== 'person'); else if (person && /^[A-Za-z0-9_-]{1,128}$/.test(person)) rows = rows.filter((r) => r.personId === person);
+  if (typeof f.from === 'string' && DAY.test(f.from)) rows = rows.filter((r) => String(r.at) >= f.from);
+  if (typeof f.to === 'string' && DAY.test(f.to)) rows = rows.filter((r) => String(r.at) < f.to + 'T99');
+  rows.sort((a, b) => String(b.at).localeCompare(String(a.at)) || (b.revision || 0) - (a.revision || 0));
+  const size = f.all === true ? 500 : 10; const pages = Math.max(1, Math.ceil(rows.length / size));
+  const page = f.all === true ? 0 : Math.min(Math.max(0, Number.isInteger(f.page) ? f.page : 0), pages - 1);
+  const slice = rows.slice(page * size, page * size + size);
+  const names = await nameOf([...new Set(slice.flatMap((r) => [r.actor, r.personId]).filter((x) => typeof x === 'string' && x))]);
+  const keys = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+  return { total: rows.length, page, pages, size, entries: slice.map((r) => ({ id: r.id, at: String(r.at || ''), revision: r.revision || 0, scope: r.scope === 'person' ? 'person' : 'role', reset: r.reset === true,
+    actor: names.get(r.actor) || { name: 'Unknown', role: '' }, person: r.scope === 'person' ? { id: r.personId, name: (names.get(r.personId) || {}).name || 'Teacher' } : null,
+    changed: Array.isArray(r.changed) ? r.changed.slice(0, 150) : [], before: keys(r.before), after: keys(r.after), state: r.state && typeof r.state === 'object' ? r.state : null,
+    copiedFrom: r.copiedFrom || '', restoredFrom: Number.isInteger(r.restoredFrom) ? r.restoredFrom : null, skipped: Array.isArray(r.skipped) ? r.skipped : [] })) };
+}
 function makeRolePolicy({ db, HttpsError, Timestamp }) {
   const fail = (code, m) => new HttpsError(code, m);
   const S = (schoolId, p) => db.doc('schools/' + schoolId + '/' + p);
@@ -150,6 +187,14 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
     const [pp, pa, fp, plan] = await Promise.all([S(schoolId, 'settings/principalPolicy').get(), S(schoolId, 'settings/principalAccess').get(), S(schoolId, 'settings/familyPolicy').get(), pg.resolveSchoolPlan(db, schoolId)]);
     return { pp: pp.exists ? pp.data() : {}, pa: pa.exists ? pa.data() : null, fp: fp.exists ? fp.data() : {}, gate: plan.gate };
   }
+  // ACC076: how many active logins a role-wide change reaches (a count only, no names).
+  async function countOf(schoolId, role) {
+    try {
+      const q = role === 'student' || role === 'parent' ? db.collection('schools/' + schoolId + '/familyAccess').where('active', '==', true).where('relation', '==', role)
+        : db.collection('schools/' + schoolId + '/members').where('active', '==', true).where('role', '==', role === 'admission' ? 'office' : role);
+      const c = await q.count().get(); return c.data().count;
+    } catch { return null; }
+  }
   function view(role, st) {
     const counts = require('./acc-registry').summary().counts;
     if (role === 'principal') {
@@ -159,14 +204,14 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
         ...P_SWITCH.map((f) => tile(f.key, f.label, groupOf(f), manageable(f), lockFor(st.gate, f, false), '', manageable(f) ? {} : { onValue: 'view' })),
         ...P_HIDE.map((f) => tile(f.key, f.label, groupOf(f), false, lockFor(st.gate, f, false), 'Off hides the screen only.', { onValue: 'view', hideOnly: true, noteLong: 'Its records still show inside the other screens that use them.' })),
       ];
-      return { kind: 'school', role, revision: Number.isInteger(st.pp.revision) ? st.pp.revision : 0, roleName: 'Principal', planCounts: counts.principal, openCount: OWNER.filter((f) => f.plan && !lockFor(st.gate, f, false)).length,
+      return { kind: 'school', role, revision: Number.isInteger(st.pp.revision) ? st.pp.revision : 0, roleName: 'Principal', members: st.members ?? null, planCounts: counts.principal, openCount: OWNER.filter((f) => f.plan && !lockFor(st.gate, f, false)).length,
         teacherFeatures: feats, teacher: lv, teachers: [],
         mandatory: P_ALWAYS.map((f) => ({ key: f.key, name: f.label, group: groupOf(f), note: 'Always on (their own account)', lock: lockFor(st.gate, f, false) })),
         ownerOnly: reg.features.filter((f) => f.surface === 'school-owner' && f.ownerOnly).map((f) => f.label),
         note: 'A principal only ever looks, except where a screen says Manage. Owner-only screens are never offered.' };
     }
     const lv = familyLevels(st.fp, role); const fs = famOf(role);
-    return { kind: 'school', role, revision: Number.isInteger(st.fp.revision) ? st.fp.revision : 0, roleName: role === 'student' ? 'Students' : 'Parents', planCounts: counts[role],
+    return { kind: 'school', role, revision: Number.isInteger(st.fp.revision) ? st.fp.revision : 0, roleName: role === 'student' ? 'Students' : 'Parents', planCounts: counts[role], members: st.members ?? null,
       teacherFeatures: fs.filter((f) => !f.mandatory).map((f) => tile(f.key, f.label + (f.plan ? '' : ' (every plan)'), groupOf(f), fOk(role, f.key, 'view'), lockFor(st.gate, f, true), '', { manageLabel: 'On' })),
       teacher: lv, teachers: [],
       mandatory: fs.filter((f) => f.mandatory).map((f) => ({ key: f.key, name: f.label, group: groupOf(f), note: 'Always on (their own record)', lock: lockFor(st.gate, f, true) })),
@@ -185,18 +230,19 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
     const lv = { ...familyLevels(st.fp, role), ...perms }; return { lv, lists: familyLists(lv, role) };
   }
   const effective = (lv) => Object.fromEntries(Object.entries(lv).map(([k, v]) => [k, { on: v !== false, level: v, from: 'role' }]));
-  const officeView = (role, d) => { const lv = officeLevels(d, role); const o = OFFICE.find((x) => x.role === (role === 'accountant' ? 'accountant' : 'office'));
-    return { kind: 'school', role, revision: Number.isInteger((d || {}).revision) ? d.revision : 0, roleName: role === 'accountant' ? 'Fee office' : 'Admission office', teacher: lv, teachers: [],
+  const officeView = (role, d, members) => { const lv = officeLevels(d, role); const o = OFFICE.find((x) => x.role === (role === 'accountant' ? 'accountant' : 'office'));
+    return { kind: 'school', role, revision: Number.isInteger((d || {}).revision) ? d.revision : 0, roleName: role === 'accountant' ? 'Fee office' : 'Admission office', teacher: lv, teachers: [], members: members ?? null,
       teacherFeatures: OFFICE_SWITCHES[role].map((sw) => ({ key: sw.key, name: sw.name, group: 'What they may do', levels: !!sw.levels, ...(sw.note ? { note: sw.note } : {}) })), mandatory: [],
       ownerOnly: o.never, note: 'Every switch is on until you switch it off, which is today\'s access. The owner always keeps everything.' }; };
   async function officeHandle(schoolId, uid, role, data) {
     const ref = S(schoolId, OFFICE_DOC[role]);
-    if (data.action === 'get') { const d = await ref.get(); return officeView(role, d.exists ? d.data() : {}); }
+    if (data.action === 'get') { const [d, n] = await Promise.all([ref.get(), countOf(schoolId, role)]); return officeView(role, d.exists ? d.data() : {}, n); }
     if (!['save', 'preview'].includes(data.action)) throw fail('invalid-argument', 'Unknown action.');
     const perms = data.perms || {}; if (typeof perms !== 'object' || Array.isArray(perms)) throw fail('invalid-argument', 'Permissions must be a list of switches.');
     const bad = Object.entries(perms).filter(([k, v]) => !oOk(role, k, v)).map(([k]) => k); if (bad.length) throw fail('invalid-argument', 'Unknown or invalid permission (' + bad.slice(0, 3).join(', ') + ').');
     if (data.action === 'preview') { const d = await ref.get(); const lv = { ...officeLevels(d.exists ? d.data() : {}, role), ...perms }; return { preview: { personId: '', perms: effective(lv), on: Object.values(lv).filter((v) => v !== false).length } }; }
     if (!Number.isInteger(data.revision)) throw fail('failed-precondition', 'Reload the page and try again.');
+    const meta = cleanMeta(data.meta);
     const aref = db.collection('schools/' + schoolId + '/auditLog').doc(); let receipt;
     await db.runTransaction(async (tx) => {
       const cur = await tx.get(ref); const before = cur.exists ? cur.data() : {}; const rev = Number.isInteger(before.revision) ? before.revision : 0;
@@ -207,10 +253,10 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
       for (const [id, on] of officeMarkers(role, next)) { if (on) tx.set(S(schoolId, 'settings/' + id), { role: MARK_ROLE[role], revision: rev + 1 }); else tx.delete(S(schoolId, 'settings/' + id)); }
       const b = Object.fromEntries(changed.map((k) => [k, old[k]])); const a = Object.fromEntries(changed.map((k) => [k, next[k]]));
       tx.create(aref, { actor: uid, action: 'save', target: OFFICE_DOC[role].split('/')[1], docId: role, at: new Date().toISOString(), kind: 'permission-changed', scope: 'role', role, reset: data.reset === true,
-        changed, before: b, after: a, revision: rev + 1, serverAt: now, source: 'server', detail: (role + ': ' + (changed.join(', ') || 'no change')).slice(0, 200) });
-      receipt = { revision: rev + 1, scope: 'role', personId: '', reset: data.reset === true, changed, before: b, after: a };
+        changed, before: b, after: a, state: next, ...meta, revision: rev + 1, serverAt: now, source: 'server', detail: (role + ': ' + (changed.join(', ') || 'no change')).slice(0, 200) });
+      receipt = { revision: rev + 1, scope: 'role', personId: '', reset: data.reset === true, changed, before: b, after: a, skipped: meta.skipped || [] };
     });
-    const d = await ref.get(); return { ...officeView(role, d.data()), receipt };
+    const [d, n] = await Promise.all([ref.get(), countOf(schoolId, role)]); return { ...officeView(role, d.data(), n), receipt };
   }
   return {
     roles: ['principal', 'student', 'parent'],
@@ -218,18 +264,27 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
       const role = data.role;
       if (role === 'office') { if (data.action !== 'get') throw fail('failed-precondition', 'Use the fee office or admission office switches.'); return { kind: 'school', role, office: OFFICE }; }
       if (role === 'accountant' || role === 'admission') return officeHandle(schoolId, uid, role, data);
-      if (data.action === 'get') return view(role, await load(schoolId));
+      if (data.action === 'get') { const [st, n] = await Promise.all([load(schoolId), countOf(schoolId, role)]); return view(role, { ...st, members: n }); }
       if (!['save', 'preview'].includes(data.action)) throw fail('invalid-argument', 'Unknown action.');
       const perms = check(role, data.perms);
       if (data.action === 'preview') { const st = await load(schoolId); const m = merged(role, st, perms); return { preview: { personId: '', perms: effective(m.lv), on: Object.values(m.lv).filter((v) => v !== false).length, lists: m.lists } }; }
       if (!Number.isInteger(data.revision)) throw fail('failed-precondition', 'Reload the page and try again.');
       const pref = S(schoolId, role === 'principal' ? 'settings/principalPolicy' : 'settings/familyPolicy'); const aref = db.collection('schools/' + schoolId + '/auditLog').doc(); let receipt;
+      // ACC077 / ACC083: a screen the school's plan does not include cannot be changed here (bulk, copy or restore); it is left out
+      // and listed. The plan decides those screens on its own.
+      const gate = (await pg.resolveSchoolPlan(db, schoolId)).gate;
+      const locked = new Set(role === 'principal' ? [...P_SWITCH, ...P_HIDE].filter((f) => lockFor(gate, f, false)).map((f) => f.key) : famOf(role).filter((f) => lockFor(gate, f, true)).map((f) => f.key));
+      const meta = cleanMeta(data.meta);
       await db.runTransaction(async (tx) => {
         const [cur, pa, fp] = await Promise.all([tx.get(pref), tx.get(S(schoolId, 'settings/principalAccess')), tx.get(S(schoolId, 'settings/familyPolicy'))]);
         const st = { pp: role === 'principal' && cur.exists ? cur.data() : {}, pa: pa.exists ? pa.data() : null, fp: fp.exists ? fp.data() : {} };
         const before = role === 'principal' ? st.pp : st.fp; const rev = Number.isInteger(before.revision) ? before.revision : 0;
         if (data.revision !== rev) throw fail('aborted', 'Someone else changed these permissions a moment ago. They have been reloaded, so check them and save again.');
-        const old = merged(role, st, {}).lv; const next = data.reset ? (role === 'principal' ? principalLevels({}, null) : familyLevels({}, role)) : merged(role, st, perms).lv;
+        const old = merged(role, st, {}).lv; const mine = { ...perms }; const skippedNow = [];
+        const lvl = (v) => (v === false ? 0 : v === 'view' ? 1 : 2);
+        for (const k of Object.keys(mine)) if (locked.has(k) && lvl(mine[k]) > lvl(old[k])) { delete mine[k]; skippedNow.push({ key: k, why: 'locked' }); } // lowering a locked screen (to View or Off) is still allowed
+        const next = data.reset ? (role === 'principal' ? principalLevels({}, null) : familyLevels({}, role)) : merged(role, st, mine).lv;
+        const skipped = [...(meta.skipped || []), ...skippedNow].slice(0, 150);
         const changed = Object.keys(next).filter((k) => next[k] !== old[k]);
         const now = Timestamp.now();
         if (role === 'principal') {
@@ -247,11 +302,11 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
           for (const [id, on] of markerOps(role, l)) { if (on) tx.set(S(schoolId, 'settings/' + id), { role, revision: rev + 1 }); else tx.delete(S(schoolId, 'settings/' + id)); }
         }
         tx.create(aref, { actor: uid, action: 'save', target: role === 'principal' ? 'principalPolicy' : 'familyPolicy', docId: role, at: new Date().toISOString(), kind: 'permission-changed', scope: 'role', role,
-          reset: data.reset === true, changed, before: Object.fromEntries(changed.map((k) => [k, old[k]])), after: Object.fromEntries(changed.map((k) => [k, next[k]])), revision: rev + 1, serverAt: now, source: 'server',
+          reset: data.reset === true, changed, before: Object.fromEntries(changed.map((k) => [k, old[k]])), after: Object.fromEntries(changed.map((k) => [k, next[k]])), state: next, ...meta, skipped, revision: rev + 1, serverAt: now, source: 'server',
           detail: (role + ': ' + (changed.length ? changed.join(', ') : 'no change')).slice(0, 200) });
-        receipt = { revision: rev + 1, scope: 'role', personId: '', reset: data.reset === true, changed, before: Object.fromEntries(changed.map((k) => [k, old[k]])), after: Object.fromEntries(changed.map((k) => [k, next[k]])) };
+        receipt = { revision: rev + 1, scope: 'role', personId: '', reset: data.reset === true, changed, before: Object.fromEntries(changed.map((k) => [k, old[k]])), after: Object.fromEntries(changed.map((k) => [k, next[k]])), skipped };
       });
-      return { ...view(role, await load(schoolId)), receipt };
+      const [st2, n2] = await Promise.all([load(schoolId), countOf(schoolId, role)]); return { ...view(role, { ...st2, members: n2 }), receipt };
     },
   };
 }
@@ -268,4 +323,4 @@ async function principalScreenOn(db, schoolId, key) {
   return ((d.data() || {}).levels || {})[key] !== false;
 }
 
-module.exports = { P_HIDE, P_ALWAYS, OFFICE, OFFICE_SWITCHES, officeLevels, officeMarkers, officeAllows, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };
+module.exports = { cleanMeta, readHistory, HISTORY_TARGET, P_HIDE, P_ALWAYS, OFFICE, OFFICE_SWITCHES, officeLevels, officeMarkers, officeAllows, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };

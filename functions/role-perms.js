@@ -165,10 +165,25 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
     const pg = require('./plan-gate'); const gate = (await pg.resolveSchoolPlan(db, schoolId)).gate;
     return new Set(SCHOOL_KEYS.filter((k) => pg.featureOpen(gate, 'school.teacher.' + k.replace(/[^a-z0-9]+/g, '-')).open));
   }
+  // Names for the history (never email addresses): the teacher profile name or the sign-in name, and the member's role.
+  async function namesOf(schoolId, uids) {
+    const out = new Map(); const list = uids.filter((u) => ID.test(u)).slice(0, 40); if (!list.length) return out;
+    const auth = new Map(); try { if (getAuth) { const r = await getAuth().getUsers(list.map((uid) => ({ uid }))); for (const u of r.users) auth.set(u.uid, u.displayName || ''); } } catch { /* names stay readable ids */ }
+    const [mem, prof] = await Promise.all([Promise.all(list.map((u) => db.doc('schools/' + schoolId + '/members/' + u).get().catch(() => null))), Promise.all(list.map((u) => db.doc('teacherProfiles/' + u).get().catch(() => null)))]);
+    list.forEach((u, i) => { const m = mem[i] && mem[i].exists ? mem[i].data() : {}; const pf = prof[i] && prof[i].exists ? prof[i].data() : {};
+      out.set(u, { name: String(pf.fullName || auth.get(u) || (m.role === 'owner' ? 'School owner' : readableId(u))).slice(0, 80), role: String(m.role || '') }); });
+    return out;
+  }
   const lockedGrants = (before, perms, open) => Object.entries(perms || {}).filter(([k, v]) => v !== false && !open.has(k) && levelOf({ teacher: (before || {}).teacher }, '', k) === false).map(([k]) => k);
   return {
     async handle(request) {
       const schoolId = await requireOwner(request); const data = request.data || {};
+      // Access Control Mark 04 (ACC081-ACC082): the history of one role's permission saves, owner only like everything here.
+      if (data.action === 'history') {
+        const role = data.role === undefined ? 'teacher' : data.role; const RP = require('./role-policy');
+        if (!RP.HISTORY_TARGET[role]) throw fail('invalid-argument', 'Unknown role.');
+        return RP.readHistory(db, schoolId, role, data.filter, (uids) => namesOf(schoolId, uids));
+      }
       // Access Control Mark 03: the Principal, Student and Parent tabs of Role permissions (role-policy.js). Owner only, like teachers.
       if (data.role !== undefined && data.role !== 'teacher') {
         if (!['principal', 'student', 'parent', 'office', 'accountant', 'admission'].includes(data.role)) throw fail('invalid-argument', 'Unknown role.');
@@ -193,6 +208,7 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
         pv.on = SCHOOL_KEYS.filter((k) => pv.perms[k].on).length; return { preview: pv, revision: revisionOf(before) };
       }
       if (!Number.isInteger(data.revision)) throw fail('failed-precondition', 'Reload the page and try again.');
+      const meta = require('./role-policy').cleanMeta(data.meta);
       const auditRef = db.collection('schools/' + schoolId + '/auditLog').doc();
       // ACC022, ACC023: the revision check, the new record and its audit entry succeed or fail together.
       let receipt;
@@ -207,8 +223,8 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
         const detail = data.scope === 'role' ? 'All teachers: off ' + (off(next.teacher).join(', ') || 'nothing') : 'Teacher ' + data.personId + (data.reset ? ': exceptions removed' : ': ' + Object.keys(next.byTeacher[data.personId] || {}).length + ' exception(s)');
         tx.create(auditRef, { actor: request.auth.uid, action: 'save', target: 'rolePermissions', docId: 'rolePermissions', at: new Date().toISOString(), detail: detail.slice(0, 200),
           kind: 'permission-changed', scope: data.scope, personId: data.scope === 'person' ? data.personId : '', reset: data.reset === true,
-          changed: ch.changed, before: ch.before, after: ch.after, revision: rev + 1, serverAt: Timestamp.now(), source: 'server' });
-        receipt = { revision: rev + 1, scope: data.scope, personId: data.scope === 'person' ? data.personId : '', reset: data.reset === true, changed: ch.changed, before: ch.before, after: ch.after };
+          changed: ch.changed, before: ch.before, after: ch.after, state: data.scope === 'person' ? ((next.byTeacher || {})[data.personId] || {}) : (next.teacher || {}), ...meta, revision: rev + 1, serverAt: Timestamp.now(), source: 'server' });
+        receipt = { revision: rev + 1, scope: data.scope, personId: data.scope === 'person' ? data.personId : '', reset: data.reset === true, changed: ch.changed, before: ch.before, after: ch.after, skipped: meta.skipped || [] };
       });
       return { ...(await view(schoolId)), receipt }; // ACC044: the server's own record of what changed
     },

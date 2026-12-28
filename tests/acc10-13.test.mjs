@@ -112,7 +112,7 @@ test('Batch 81 school role tabs use a clear ON / OFF switch, say the result in w
   const ui = read('public/role-perms-ui.mjs');
   assert.match(ui, /if \(segments && !p\) \{/); assert.match(ui, /role: 'switch', class: 'rpx-sw', 'aria-checked': String\(on\)/);
   assert.match(ui, /'Hidden from the ' \+ where/); assert.match(ui, /'Not saved yet'/); assert.match(ui, /' not saved yet'/);
-  assert.match(ui, /'Show only what is off \(' \+ \(total - onCount\) \+ '\)'/); assert.match(ui, /f\.manageLabel \|\| 'Can make changes'/);
-  assert.match(ui, /class: 'rpx-bar' \+ \(segments \? ' sticky' : ''\)/);
-  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-8/);
+  assert.match(ui, /chip\('off', 'Off', editN - onEd\)/); // Batch 82: the filter chips replace the one button assert.match(ui, /f\.manageLabel \|\| 'Can make changes'/);
+  assert.match(ui, /class: 'rpx-bar sticky'/);
+  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-9/);
 });
