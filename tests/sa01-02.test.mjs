@@ -100,7 +100,7 @@ test('ACC124 one evaluator: the shared decision fixtures all give the expected a
 test('ACC125 the Feature catalogue screen is inside Plans and pricing, read only, and owner-or-staff only on the server', () => {
   const idx = read('functions/index.js'); assert.match(idx, /exports\.adminAccCatalogue = onCall\(\{ memory: '256MiB', timeoutSeconds: 30 \}, async \(request\) => \{\s*const who = await rpWho\(request\); if \(!who\.admin && who\.perms\.ops !== true && who\.perms\.audit !== true\)/);
   const fn = idx.slice(idx.indexOf('exports.adminAccCatalogue'), idx.indexOf('exports.adminAccCatalogue') + 1600); assert.doesNotMatch(fn, /\.set\(|\.update\(|\.add\(|\.delete\(|runTransaction/, 'it writes nothing');
-  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa02-2'\)/);
+  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa02-3'\)/);
   assert.match(read('public/plan-hub-admin.mjs'), /'#\/acccatalogue' \}, 'Feature catalogue'/); assert.match(read('public/admin-nav.mjs'), /'analytics', 'acccatalogue'\]/);
   assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-contract\\\.mjs\|/);
   const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /Nothing is saved or published\./); assert.doesNotMatch(ui, /adminAcc(Save|Publish)|adminPlanConfigPublish|adminFeatureDraftSave/, 'no save or publish from this screen');
@@ -115,4 +115,9 @@ test('Batch 86 every button on the Feature catalogue uses the Super Admin button
   const ui = read('public/acc-catalogue-admin.mjs');
   const buttons = ui.match(/h\('button', \{[^}]*\}/g) || []; assert.ok(buttons.length >= 4); for (const b of buttons) assert.match(b, /class: 'btn/, b);
   assert.match(ui, /\.ac-row input,\.ac-row select\{width:auto;/);
+});
+test('Batch 87 a name used on more than one screen is never a duplicate: the list is grouped by screen and says whose screen it is', () => {
+  const plan = reg.DATA.features.filter((f) => f.plan); const seen = new Set();
+  for (const f of plan) { const k = f.surface + '|' + f.label.toLowerCase(); assert.ok(!seen.has(k), 'a real duplicate on one screen: ' + f.label); seen.add(k); }
+  const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /h\('optgroup', \{ label: SURFACE\[sf\] \}/); assert.match(ui, /'school-teacher': 'teacher screen', 'school-portal': 'student and parent portal'/);
 });
