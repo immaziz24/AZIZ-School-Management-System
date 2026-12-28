@@ -1516,7 +1516,7 @@ const can = (perm) => isAdmin() || Boolean(S.staff && S.staff.perms && S.staff.p
 const ROUTE_PERM = { supportaccess: 'support', support: 'support', billing: 'finance', audit: 'audit', incidents: 'audit', infra: 'ops', backups: 'ops' };
 const routeAllowed = (name) => isAdmin() || (name === 'reports' ? can('finance') || can('support') : ROUTE_PERM[name] !== undefined && can(ROUTE_PERM[name]));
 const ROLE_PRESETS = { support: ['support'], finance: ['finance'], auditor: ['audit'], operations: ['ops', 'support'] };
-const ROLE_LABEL = { support: 'Support', finance: 'Finance', auditor: 'Auditor', operations: 'Operations' };
+const ROLE_LABEL = { support: 'Support Admin', finance: 'Finance Admin', auditor: 'Security Auditor', operations: 'Technical Admin', sales: 'Sales Manager', product: 'Product Manager', readonly: 'Read-only Admin' }; // SA-M04 presets (staff-access.js)
 const PERM_LABEL = { support: 'Support tickets', finance: 'Finance (read only)', audit: 'Audit log and incidents', ops: 'Infrastructure and backups' };
 const permsFor = (role, extras) => {
   const out = { support: false, finance: false, audit: false, ops: false };
@@ -1893,68 +1893,18 @@ async function viewIncidents() {
 function msOfField(r, key) { return r[key] && r[key].toMillis ? r[key].toMillis() : 0; }
 
 // ---------- Internal staff ----------
+// SA-M04 (ACC146-ACC153): the screen lives in staff-access-admin.mjs and goes through the server (adminStaffAccess). Only the last sign-in
+// and second-factor columns are read here, from loginHistory, as before.
 async function viewStaff() {
   setCrumbs('Internal staff');
   show(loading('Loading staff.'));
-  const [staffSnap, inviteSnap] = await Promise.all([getDocs(collection(db, 'platformStaff')), getDocs(collection(db, 'staffInvites'))]);
-  const staff = staffSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
-  const invites = inviteSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => i.status !== 'accepted');
-  await pool(staff, 6, async (m) => {
-    const logins = await getDocs(query(collection(db, 'loginHistory'), where('uid', '==', m.uid))).catch(() => null);
+  const staffSnap = isAdmin() ? await getDocs(collection(db, 'platformStaff')).catch(() => null) : null; const lastLogins = {};
+  if (staffSnap) await pool(staffSnap.docs.map((d) => d.id), 6, async (uid) => {
+    const logins = await getDocs(query(collection(db, 'loginHistory'), where('uid', '==', uid))).catch(() => null);
     const rows = logins ? logins.docs.map((d) => d.data()).sort((a, b) => msOf(b) - msOf(a)) : [];
-    m.lastLogin = rows[0] ? msOf(rows[0]) : 0; m.mfa = rows[0] && typeof rows[0].mfa === 'boolean' ? rows[0].mfa : null;
+    if (rows[0]) lastLogins[uid] = { ms: msOf(rows[0]), mfa: typeof rows[0].mfa === 'boolean' ? rows[0].mfa : null };
   });
-  const extraFields = (perms) => Object.keys(PERM_LABEL).map((k) => ({ key: 'x_' + k, label: 'Also allow: ' + PERM_LABEL[k], type: 'checkbox', value: perms ? perms[k] === true : false }));
-  const pickExtras = (v) => Object.keys(PERM_LABEL).filter((k) => v['x_' + k]);
-
-  const invite = () => guarded(async () => {
-    const v = await formDialog({ title: 'Invite a staff member', note: 'They sign in at /admin with this email address (verified, for example a Google account). Pick a role; the boxes add permissions on top of it.', ok: 'Send invitation', fields: [
-      { key: 'email', label: 'Email address', type: 'email', required: true, pattern: /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,100}$/, patternText: 'Enter a valid email address.' },
-      { key: 'role', label: 'Role', type: 'select', options: Object.entries(ROLE_LABEL).map(([k, t]) => [k, t + ' (' + permText(permsFor(k, [])) + ')']) },
-      ...extraFields(null), REASON] });
-    if (!v) return;
-    const email = v.email.toLowerCase();
-    if (staff.some((m) => m.email === email && m.status === 'active')) { toast('That person is already on the staff.'); return; }
-    const perms = permsFor(v.role, pickExtras(v));
-    const batch = writeBatch(db);
-    const auditId = audit(batch, 'staff-invite', '', v.reason, JSON.stringify({ email, role: v.role, perms: permText(perms) }));
-    batch.set(doc(db, 'staffInvites', email), { email, role: v.role, perms, status: 'invited', by: S.user.uid, at: serverTimestamp(), auditId });
-    await batch.commit(); toast('Invitation saved. Ask them to sign in at /admin.'); await viewStaff();
-  });
-  const change = (m) => guarded(async () => {
-    const v = await formDialog({ title: 'Change ' + m.email, ok: 'Save changes', fields: [
-      { key: 'role', label: 'Role', type: 'select', options: Object.entries(ROLE_LABEL), value: m.role }, ...extraFields(m.perms), REASON] });
-    if (!v) return;
-    const perms = permsFor(v.role, pickExtras(v));
-    const batch = writeBatch(db);
-    const auditId = audit(batch, 'staff-change', '', v.reason, JSON.stringify({ email: m.email, from: m.role + ': ' + permText(m.perms), to: v.role + ': ' + permText(perms) }));
-    batch.update(doc(db, 'platformStaff', m.uid), { role: v.role, perms, changedAt: serverTimestamp(), auditId });
-    await batch.commit(); toast('Saved.'); await viewStaff();
-  });
-  const setStatus = (m, status) => guarded(async () => {
-    const v = await formDialog({ title: (status === 'revoked' ? 'Revoke access for ' : 'Restore access for ') + m.email, note: status === 'revoked' ? 'They lose all access at once. Their past actions stay in the audit log.' : 'They get back the role and permissions they had.', ok: status === 'revoked' ? 'Revoke access' : 'Restore access', fields: [REASON] });
-    if (!v) return;
-    const r = await serverCall('adminStaffSetStatus', { staffUid: m.uid, status, reason: v.reason });
-    toast(status === 'revoked' ? (r.sessionsRevoked ? 'Access revoked and the person was signed out everywhere.' : 'Access revoked. Signing them out everywhere did not complete; they cannot use the admin pages either way.') : 'Access restored.'); await viewStaff();
-  });
-  const setInvite = (i, status) => guarded(async () => {
-    const batch = writeBatch(db);
-    const auditId = audit(batch, status === 'cancelled' ? 'staff-invite-cancel' : 'staff-invite', '', '', i.email);
-    batch.update(doc(db, 'staffInvites', i.id), { status, by: S.user.uid, at: serverTimestamp(), auditId });
-    await batch.commit(); toast(status === 'cancelled' ? 'Invitation cancelled.' : 'Invitation sent again.'); await viewStaff();
-  });
-  show(h('h2', {}, 'Internal staff'),
-    h('p', { class: 'muted' }, 'People who help run the platform with limited access. Finance access is read-only: staff can see invoices and payments but cannot create or change them. Support access covers tickets only. Nothing here opens a school\'s own records; that still needs a super admin access pass.'),
-    h('div', { class: 'row' }, h('button', { class: 'btn gold', onclick: invite }, 'Invite staff')),
-    h('div', { class: 'card' }, h('h3', {}, 'Staff'),
-      staff.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Person', 'Role', 'Can use', 'Last sign-in', 'Second factor', 'Status', ''].map((t) => h('th', {}, t)))),
-        h('tbody', {}, staff.map((m) => h('tr', {}, h('td', {}, m.email), h('td', {}, ROLE_LABEL[m.role] || m.role), h('td', { class: 'muted' }, permText(m.perms)), h('td', {}, ago(m.lastLogin)),
-          h('td', {}, m.mfa === null ? 'not recorded' : m.mfa ? 'enrolled' : 'not enrolled'), h('td', {}, h('span', { class: 'pill ' + (m.status === 'active' ? 'ok' : 'bad') }, m.status)),
-          h('td', { class: 'row' }, m.status === 'active' ? [h('button', { class: 'btn sm', onclick: () => change(m) }, 'Change'), h('button', { class: 'btn sm red', onclick: () => setStatus(m, 'revoked') }, 'Revoke')]
-            : h('button', { class: 'btn sm', onclick: () => setStatus(m, 'active') }, 'Restore'))))))) : h('div', { class: 'empty' }, 'No staff yet.')),
-    h('div', { class: 'card' }, h('h3', {}, 'Invitations'),
-      invites.length ? h('table', {}, h('tbody', {}, invites.map((i) => h('tr', {}, h('td', {}, i.email, h('div', { class: 'muted' }, (ROLE_LABEL[i.role] || i.role) + ' - ' + permText(i.perms))), h('td', {}, h('span', { class: 'pill ' + (i.status === 'invited' ? 'warn' : '') }, i.status)),
-        h('td', {}, i.status === 'invited' ? h('button', { class: 'btn sm red', onclick: () => setInvite(i, 'cancelled') }, 'Cancel') : h('button', { class: 'btn sm', onclick: () => setInvite(i, 'invited') }, 'Invite again')))))) : h('div', { class: 'empty' }, 'No open invitations.')));
+  const m = await import('./staff-access-admin.mjs?v=sa07-1'); await m.viewStaffAccess({ h, show, lastLogins });
 }
 
 // ---------- Audit (action log, school access, permission changes, logins, suspicious activity) ----------
@@ -2454,7 +2404,7 @@ onAuthStateChanged(auth, async (user) => {
   // Account Centre: the shared account menu replaces the old Account button (sign out and the audit note stay inside it).
   import('./prefs-apply.mjs?v=pa1-2').then((m) => m.startPrefs(app)).catch(() => {});
   import('./account-menu.mjs?v=am2-7').then((m) => { const old = $('menu'); m.mountAccountMenu({ user, anchor: old, role: 'Super Admin', signOut: () => $('out').click() }); if (old) old.hidden = true; }).catch(() => {});
-  let role = null; let staffData = null; let revoked = false; let invite = null;
+  let role = null; let staffData = null; let revoked = false; let invite = null; let inviteEnded = false; let suspended = false;
   // Speed (Batch 121): the admin record, the staff record and the locale are asked at the same time, not one after another.
   const [adminDoc, staffDoc, localeDoc] = await Promise.all([
     getDocFromServer(doc(db, 'platformAdmins', user.uid)).catch(() => null),
@@ -2462,9 +2412,9 @@ onAuthStateChanged(auth, async (user) => {
     getDocFromServer(doc(db, 'platformConfig', 'locale')).catch(() => null),
   ]);
   if (adminDoc && adminDoc.exists()) role = 'admin';
-  if (!role && staffDoc && staffDoc.exists()) { if (staffDoc.data().status === 'active') { role = 'staff'; staffData = staffDoc.data(); } else revoked = true; }
+  if (!role && staffDoc && staffDoc.exists()) { if (staffDoc.data().status === 'active') { role = 'staff'; staffData = staffDoc.data(); } else { revoked = true; suspended = staffDoc.data().status === 'suspended'; } }
   if (!role && !revoked && user.email && user.emailVerified) {
-    try { const found = await getDocFromServer(doc(db, 'staffInvites', user.email.toLowerCase())); if (found.exists() && found.data().status === 'invited') invite = found.data(); } catch { /* no invitation */ }
+    try { const found = await getDocFromServer(doc(db, 'staffInvites', user.email.toLowerCase())); if (found.exists() && found.data().status === 'invited') { const i = found.data(); const end = i.expiresAt ? i.expiresAt.toMillis() : i.at && i.at.toMillis ? i.at.toMillis() + 14 * 86400000 : 0; if (end > Date.now()) invite = i; else inviteEnded = true; } } catch { /* no invitation */ } // SA-M04: invitations end
   }
   if (!role && invite) {
     const button = h('button', { class: 'btn gold' }, 'Accept the invitation');
@@ -2478,7 +2428,7 @@ onAuthStateChanged(auth, async (user) => {
   }
   if (!role) {
     recordAttempt(user);
-    $('gate').replaceChildren(h('div', { style: 'text-align:center' }, h('h2', {}, revoked ? 'Access revoked' : 'Super admin only'), h('p', { class: 'muted' }, revoked ? 'Your staff access has been revoked.' : 'This account is not a platform administrator or staff member. If you were invited, sign in with the email address that received the invitation (it must be verified).'), h('a', { href: '/app' }, 'Go to the school app')));
+    $('gate').replaceChildren(h('div', { style: 'text-align:center' }, h('h2', {}, suspended ? 'Access paused' : revoked ? 'Access revoked' : inviteEnded ? 'Invitation ended' : 'Super admin only'), h('p', { class: 'muted' }, suspended ? 'Your staff access is paused. Ask the founder to restore it.' : revoked ? 'Your staff access has been revoked.' : inviteEnded ? 'Your invitation has ended. Ask the founder to invite you again.' : 'This account is not a platform administrator or staff member. If you were invited, sign in with the email address that received the invitation (it must be verified).'), h('a', { href: '/app' }, 'Go to the school app')));
     return;
   }
   if (auth.currentUser?.uid !== user.uid) return;

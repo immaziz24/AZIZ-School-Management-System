@@ -265,9 +265,14 @@ service cloud.firestore {
     // staffInvites/{email}: an invitation to work in the Super Admin panel with limited access. The id is the lower-case email address. The invited
     // person (signed in with that verified email) may accept it once, which creates platformStaff/{uid} in the same batch.
     match /staffInvites/{inviteEmail} {
+      // SA-M04 (ACC146): an invitation lasts until expiresAt; an older one without it lasts 14 days from when it was sent.
+      function inviteOpen(i) {
+        return i.status == 'invited' && ('expiresAt' in i ? i.expiresAt > request.time : i.at + duration.value(14, 'd') > request.time);
+      }
       function validStaffInvite(item) {
-        return keysIn(item, ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId', 'acceptedAt'], ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId'])
-          && item.role in ['support', 'finance', 'auditor', 'operations']
+        return keysIn(item, ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId', 'acceptedAt', 'expiresAt'], ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId'])
+          && (!('expiresAt' in item) || item.expiresAt is timestamp)
+          && item.role in ['support', 'finance', 'auditor', 'operations', 'sales', 'product', 'readonly']
           && validPerms(item.perms)
           && item.status in ['invited', 'cancelled', 'accepted']
           && item.auditId is string && item.auditId.matches('A-[A-Za-z0-9-]{4,40}');
@@ -280,13 +285,14 @@ service cloud.firestore {
         && nd().email == inviteEmail && nd().status == 'invited'
         && nd().by == me() && nd().at == request.time
         && !('acceptedAt' in nd())
+        && 'expiresAt' in nd() && nd().expiresAt > request.time && nd().expiresAt <= request.time + duration.value(14, 'd')
         && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
       allow update: if (isPlatformAdmin() && validStaffInvite(nd()) && nd().email == inviteEmail
           && nd().status in ['invited', 'cancelled'] && od().status != 'accepted'
           && nd().by == me() && nd().at == request.time
           && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId)))
         || (request.auth != null && request.auth.token.get('email_verified', false) == true
-          && request.auth.token.get('email', '').lower() == inviteEmail && od().status == 'invited'
+          && request.auth.token.get('email', '').lower() == inviteEmail && inviteOpen(od())
           && onlyChanges(['status', 'acceptedAt'])
           && nd().status == 'accepted' && nd().acceptedAt == request.time);
     }
@@ -297,9 +303,9 @@ service cloud.firestore {
       function validStaffMember(item) {
         return keysIn(item, ['email', 'role', 'perms', 'status', 'joinedAt', 'revokedAt', 'changedAt', 'auditId'], ['email', 'role', 'perms', 'status', 'joinedAt', 'auditId'])
           && textLen(item.email, 3, 120)
-          && item.role in ['support', 'finance', 'auditor', 'operations']
+          && item.role in ['support', 'finance', 'auditor', 'operations', 'sales', 'product', 'readonly']
           && validPerms(item.perms)
-          && item.status in ['active', 'revoked']
+          && item.status in ['active', 'suspended', 'revoked']
           && item.auditId is string && item.auditId.matches('A-[A-Za-z0-9-]{4,40}');
       }
 
@@ -312,6 +318,9 @@ service cloud.firestore {
         && !nd().keys().hasAny(['revokedAt', 'changedAt'])
         && exists(/databases/$(database)/documents/staffInvites/$(nd().email))
         && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.status == 'invited'
+        && (!('expiresAt' in get(/databases/$(database)/documents/staffInvites/$(nd().email)).data)
+          ? get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.at + duration.value(14, 'd') > request.time
+          : get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.expiresAt > request.time)
         && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.role == nd().role
         && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.perms == nd().perms
         && getAfter(/databases/$(database)/documents/staffInvites/$(nd().email)).data.status == 'accepted'

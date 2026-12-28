@@ -210,7 +210,7 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
     state: s.state, tenants: Array.isArray(s.tenants) ? [...new Set(s.tenants.map(String))] : [], stages: Array.isArray(s.stages) ? s.stages.map((st) => ({ tenants: [...new Set((st.tenants || []).map(String))], status: st.status === 'done' ? 'done' : 'waiting' })) : [],
     halted: s.halted === true, security: s.security === true, notice: clean(s.notice, 200), backAtMs: Number.isFinite(s.backAtMs) ? s.backAtMs : 0, reason: clean(s.reason, 300) }]));
   async function publishStates(request, who, build, action, noticeText, extra = {}) {
-    if (!who.admin && !(extra.opsOk && who.perms.ops === true)) throw fail('permission-denied', 'Only the founder changes feature states.');
+    if (!who.admin && !(extra.opsOk && require('./staff-access').can(who, 'states.halt'))) throw fail('permission-denied', 'Only the founder changes feature states.');
     requireRecentSignIn(request); await requireSensitive(request, who);
     const cur = await statesHead(); const latest = await statesAt(cur.latestRevision || 0); const next = cleanStates(build(JSON.parse(JSON.stringify(latest.states || {}))));
     const tenants = Object.values(next).flatMap((s) => [...s.tenants, ...s.stages.flatMap((st) => st.tenants)]); const errs = validateStates(next, await knownTenants(tenants));
@@ -240,10 +240,11 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
     statusAt, validateException, validateStates, userNotice, institutionOf,
     async handle(request) {
       const who = await whoOf(request); const d = request.data || {}; const a = String(d.action || 'exceptions');
-      const canRead = who.admin || who.perms.ops === true || who.perms.audit === true || who.perms.support === true; const canRequest = who.admin || who.perms.ops === true;
+      const SA = require('./staff-access'); const canRead = SA.can(who, 'exceptions.view') || SA.can(who, 'states.view'); const canRequest = SA.can(who, 'exceptions.request'); const canRevoke = SA.can(who, 'exceptions.revoke'); // SA-M04 operations
       if (!canRead) throw fail('permission-denied', 'Only the founder or AZIZ staff with operations, support or audit permission can open this.');
       if (JSON.stringify(d).length > 30000) throw fail('invalid-argument', 'That is too large.');
-      const you = { founder: who.admin === true, canRequest }; const nowMs = Date.now();
+      const you = { founder: who.admin === true, canRequest, canRevoke }; const nowMs = Date.now();
+      if ((a === 'search' || a === 'institution') && !SA.can(who, 'tenants.view')) throw fail('permission-denied', 'You need permission to see schools.');
       if (a === 'search') return { results: await search(d.q), you };
       if (a === 'institution') return { institution: await detail(clean(d.id, 40), nowMs), you };
       if (a === 'exceptions') { // ACC140: scoped list with filters; counts are the server's own
@@ -277,7 +278,7 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
       }
       if (a === 'approve' || a === 'reject') { await decideException(request, who, d, a === 'approve' ? 'approved' : 'rejected'); return { ok: true, item: row((await db.doc('platformAccExceptions/' + clean(d.id, 40)).get()).data(), Date.now()), you }; }
       if (a === 'revoke') { // ACC139: works at once for every later check; history and records are kept. Reducing access, so operations staff may do it too.
-        if (!canRequest) throw fail('permission-denied', 'Only the founder or operations staff can revoke an exception.');
+        if (!canRevoke) throw fail('permission-denied', 'Only the founder or staff allowed to revoke exceptions can do this.');
         const id = clean(d.id, 40); const ref = db.doc('platformAccExceptions/' + id); let x0;
         await db.runTransaction(async (tx) => {
           const s = await tx.get(ref); if (!s.exists) throw fail('not-found', 'Unknown exception.'); x0 = s.data(); const st = statusAt(x0, nowMs);

@@ -98,11 +98,11 @@ test('ACC124 one evaluator: the shared decision fixtures all give the expected a
   const src = read('functions/acc-evaluator.js'); assert.match(src, /reg\.eligible\(/); assert.match(src, /pg\.featureOpen\(/); assert.match(src, /reg\.inScope\(/, 'reuses the existing rules, no second copy');
 });
 test('ACC125 the Feature catalogue screen is inside Plans and pricing, read only, and owner-or-staff only on the server', () => {
-  const idx = read('functions/index.js'); assert.match(idx, /exports\.adminAccCatalogue = onCall\(\{ memory: '256MiB', timeoutSeconds: 30 \}, async \(request\) => \{\s*const who = await rpWho\(request\); if \(!who\.admin && who\.perms\.ops !== true && who\.perms\.audit !== true\)/);
+  const idx = read('functions/index.js'); assert.match(idx, /exports\.adminAccCatalogue = onCall\(\{ memory: '256MiB', timeoutSeconds: 30 \}, async \(request\) => \{\s*const who = await rpWho\(request\); if \(!require\('\.\/staff-access'\)\.can\(who, 'policy\.view'\)\)/);
   const fn = idx.slice(idx.indexOf('exports.adminAccCatalogue'), idx.indexOf('exports.adminAccCatalogue') + 1600); assert.doesNotMatch(fn, /\.set\(|\.update\(|\.add\(|\.delete\(|runTransaction/, 'it writes nothing');
   assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa05-1'\)/);
   assert.match(read('public/plan-hub-admin.mjs'), /'#\/acccatalogue' \}, 'Feature catalogue'/); assert.match(read('public/admin-nav.mjs'), /'analytics', 'acccatalogue'\]/);
-  assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-policy-admin\\\.mjs\|acc-lifecycle-admin\\\.mjs\|acc-contract\\\.mjs\|/);
+  assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-policy-admin\\\.mjs\|acc-lifecycle-admin\\\.mjs\|staff-access-admin\\\.mjs\|acc-contract\\\.mjs\|/);
   const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /Nothing is saved or published\./); assert.doesNotMatch(ui, /adminAcc(Save|Publish)|adminPlanConfigPublish|adminFeatureDraftSave/, 'no save or publish from this screen');
 });
 test('SA-01 audit documents exist and say what was found, without changing anything', () => {

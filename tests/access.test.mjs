@@ -124,6 +124,6 @@ test('the three functions and the screens: second factor asked, sign-out after t
   assert.equal((body.match(/requirePlatformAdmin\(request, \{ sensitive: true \}\)/g) || []).length, 3);
   assert.ok(body.indexOf('runTransaction') < body.indexOf('await revokeSessions(staffUid)'));
   const adm = readFileSync(new URL('../public/admin.mjs', import.meta.url), 'utf8').replace(/\r/g, '');
-  assert.match(adm, /serverCall\('adminStaffSetStatus'/); assert.match(adm, /serverCall\('adminOwnerSetActive'/); assert.match(adm, /serverCall\('adminOwnerTransferComplete'/);
+  assert.match(readFileSync(new URL('../public/staff-access-admin.mjs', import.meta.url), 'utf8'), /action: 'set-status', staffUid: m\.uid, status: 'suspended'/); // SA-M04: staff status now goes through adminStaffAccess (founder, recent sign-in, sign-out after the commit) assert.match(adm, /serverCall\('adminOwnerSetActive'/); assert.match(adm, /serverCall\('adminOwnerTransferComplete'/);
   assert.doesNotMatch(adm, /audit\(batch, status === 'revoked' \? 'staff-revoke'/); assert.doesNotMatch(adm, /'deactivate-owner', school\.id, v\.reason/);
 });

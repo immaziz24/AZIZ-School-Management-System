@@ -132,7 +132,7 @@ function makeAccPolicy({ db, HttpsError, Timestamp, whoOf, requireRecentSignIn, 
     templateDefaults, validateTemplates, check, schoolsImpact, inForce,
     async handle(request) {
       const who = await whoOf(request); const d = request.data || {}; const a = String(d.action || 'get');
-      const canRead = who.admin || who.perms.ops === true || who.perms.audit === true; const canDraft = who.admin || who.perms.ops === true;
+      const SA = require('./staff-access'); const canRead = SA.can(who, 'policy.view'); const canDraft = SA.can(who, 'policy.draft'); // SA-M04 operations
       if (!canRead) throw fail('permission-denied', 'Only the founder or staff with the operations or audit permission can open plan policy.');
       if (JSON.stringify(d).length > 60000) throw fail('invalid-argument', 'That is too large.');
       const you = { founder: who.admin === true, canDraft };

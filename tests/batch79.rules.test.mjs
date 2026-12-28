@@ -85,7 +85,7 @@ const A = 'schools/green-valley';
 const PERMS = (p = {}) => ({ support: false, finance: false, audit: false, ops: false, ...p });
 const auditEntry = (id, action = 'staff-invite', actor = 'padmin') => W(`platformAudit/${id}`, { actor, actorEmail: 'x@example.com', action, reason: 'Testing the staff flow now' }, ['at']);
 const inviteDoc = (email, role = 'support', perms = PERMS({ support: true }), auditId = 'A-INV1', status = 'invited') =>
-  W(`staffInvites/${email}`, { email, role, perms, status, by: 'padmin', auditId }, ['at']);
+  W(`staffInvites/${email}`, { email, role, perms, status, by: 'padmin', auditId, expiresAt: minutes(7 * 24 * 60) }, ['at']); // SA-M04: invitations now have an end date
 const staffDoc = (uid, email, role, perms, auditId = 'A-JOIN1') => W(`platformStaff/${uid}`, { email, role, perms, status: 'active', auditId }, ['joinedAt']);
 const seedStaff = async (uid, email, role, perms, status = 'active') =>
   assert.equal(await set(ADMIN, `platformStaff/${uid}`, { email, role, perms, status, joinedAt: new Date(), auditId: 'A-SEED1' }), 200, 'seed ' + uid);
@@ -353,4 +353,24 @@ test('owner writes after the rules were merged: owners delete, nobody else does'
   await denied(set('owner-g', `${A}/syllabus/SY2`, { junk: 1 }), 'owner cannot write junk');
   await denied(set('principal-g', `${A}/syllabus/SY2`, { className: 'Class 1', subjectName: 'Maths', chapter: 'Numbers', status: 'Pending' }), 'principal cannot create');
   await allowed(remove('owner-g', `${A}/syllabus/SY1`), 'owner deletes');
+});
+
+test('SA-M04 (ACC146) invitations end: none without an end date or longer than 14 days; an expired or old undated one cannot be accepted; new roles; suspended staff are out', async () => {
+  await denied(commit('padmin', [auditEntry('A-EXP1'), W('staffInvites/newbie@example.com', { email: 'newbie@example.com', role: 'support', perms: PERMS({ support: true }), status: 'invited', by: 'padmin', auditId: 'A-EXP1' }, ['at'])]), 'no end date');
+  await denied(commit('padmin', [auditEntry('A-EXP2'), W('staffInvites/newbie@example.com', { email: 'newbie@example.com', role: 'support', perms: PERMS({ support: true }), status: 'invited', by: 'padmin', auditId: 'A-EXP2', expiresAt: minutes(15 * 24 * 60) }, ['at'])]), 'more than 14 days');
+  await allowed(commit('padmin', [auditEntry('A-EXP3'), inviteDoc('newbie@example.com', 'product', PERMS(), 'A-EXP3')]), 'the new Product Manager role');
+  const accept = (role, perms) => [W('platformAudit/A-JOIN9', { actor: 'newbie', actorEmail: 'newbie@example.com', action: 'staff-joined' }, ['at']), staffDoc('newbie', 'newbie@example.com', role, perms, 'A-JOIN9'), W('staffInvites/newbie@example.com', { status: 'accepted' }, ['acceptedAt'], ['status'])];
+  // expired: seeded with an end date in the past
+  assert.equal(await set(ADMIN, 'staffInvites/newbie@example.com', { email: 'newbie@example.com', role: 'support', perms: PERMS({ support: true }), status: 'invited', by: 'padmin', auditId: 'A-EXP3', at: minutes(-60), expiresAt: minutes(-1) }), 200);
+  await denied(commit('newbie', accept('support', PERMS({ support: true }))), 'expired invitation');
+  // an old one without an end date, sent 15 days ago
+  assert.equal(await set(ADMIN, 'staffInvites/newbie@example.com', { email: 'newbie@example.com', role: 'support', perms: PERMS({ support: true }), status: 'invited', by: 'padmin', auditId: 'A-EXP3', at: minutes(-15 * 24 * 60) }), 200);
+  await denied(commit('newbie', accept('support', PERMS({ support: true }))), 'old undated invitation');
+  assert.equal(await set(ADMIN, 'staffInvites/newbie@example.com', { email: 'newbie@example.com', role: 'support', perms: PERMS({ support: true }), status: 'invited', by: 'padmin', auditId: 'A-EXP3', at: minutes(-60) }), 200);
+  await allowed(commit('newbie', accept('support', PERMS({ support: true }))), 'a recent undated one still works');
+  await seedStaff('staff-sus', 'sus@example.com', 'support', PERMS({ support: true }), 'suspended');
+  await denied(get('staff-sus', 'supportTickets/T1'), 'suspended staff read nothing');
+  await denied(set('owner-g', 'platformAdmins/owner-g', { active: true }), 'nobody makes themselves founder');
+  await denied(set('staff-support', 'platformStaff/staff-support', { email: EMAIL['staff-support'], role: 'auditor', perms: PERMS({ audit: true }), status: 'active', joinedAt: new Date(), auditId: 'A-SEED1' }), 'no self-promotion');
+  await denied(remove('padmin', 'platformAudit/A-OLD1'), 'audit cannot be deleted'); await denied(set('padmin', 'platformAudit/A-OLD1', { actor: 'x', action: 'y', at: new Date() }), 'or changed');
 });

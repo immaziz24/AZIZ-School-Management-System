@@ -140,8 +140,8 @@ function makeQuickReg({ db, auth, HttpsError, Timestamp, requirePlatformAdmin, a
 
   async function handle(request) {
     const d = request.data || {}; const action = String(d.action || '');
+    const who = await requirePlatformAdmin(request, { sensitive: action === 'create' }); // SA-M04 ACC152: who is calling is checked first
     if (!Object.prototype.hasOwnProperty.call(actions, action)) throw new HttpsError('invalid-argument', 'Unknown action.');
-    const who = await requirePlatformAdmin(request, { sensitive: action === 'create' });
     return actions[action](who, d);
   }
 

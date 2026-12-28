@@ -148,7 +148,7 @@ function makeAccountAdmin(deps) {
 
   const ACTIONS = { search, detail, suspend, reactivate, revoke, sendReset, removeTwoStep, deletePersonal, defaultsGet, defaultsSave, auditList };
   async function handle(request) {
-    const a = String((request.data || {}).action || ''); if (!Object.prototype.hasOwnProperty.call(ACTIONS, a)) throw bad('Unknown action.');
+    const a = String((request.data || {}).action || ''); if (!Object.prototype.hasOwnProperty.call(ACTIONS, a)) { await requirePlatformAdmin(request); throw bad('Unknown action.'); } // SA-M04 ACC152: who is calling is checked first
     return ACTIONS[a](request);
   }
   return { handle };

@@ -10688,9 +10688,15 @@ async function rpWho(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const uid = request.auth.uid; const email = String(request.auth.token?.email || '');
   const [a, s] = await Promise.all([db.doc('platformAdmins/' + uid).get(), db.doc('platformStaff/' + uid).get()]);
-  if (a.exists) return { uid, email, admin: true, perms: {} };
-  if (s.exists && s.data().status === 'active') return { uid, email, admin: false, perms: s.data().perms || {} };
-  throw new HttpsError('permission-denied', 'Only the platform team can do this.');
+  // SA-M04 (ACC147, ACC148): the role preset, the old boxes and active individual grants become one list of operations (staff-access.js).
+  const SA = typeof require === 'function' ? require('./staff-access') : null; // older tests run this function's text without require
+  if (a.exists) return { uid, email, admin: true, role: 'founder', perms: {}, ...(SA ? SA.effectiveOps({ admin: true }) : {}) };
+  if (s.exists && s.data().status === 'active') {
+    const g = SA ? await db.collection('platformStaffGrants').where('staffUid', '==', uid).limit(100).get().catch(() => null) : null;
+    const e = SA ? SA.effectiveOps({ admin: false, role: s.data().role, perms: s.data().perms || {}, grants: g ? g.docs.map((x) => x.data()) : [], nowMs: Date.now() }) : {};
+    return { uid, email, admin: false, role: String(s.data().role || ''), perms: s.data().perms || {}, ...e };
+  }
+  throw new HttpsError('permission-denied', 'Only the platform team can do this.'); // pending, suspended and revoked staff, and everyone else
 }
 async function rpPool(list, size, fn) { let next = 0; await Promise.all(Array.from({ length: Math.min(size, list.length) || 1 }, async () => { while (next < list.length) { const i = next++; try { await fn(list[i]); } catch (error) { logger.warn('A record could not be read for a report', error); } } })); }
 async function rpRead(tab) {
@@ -10806,9 +10812,9 @@ exports.adminSupportAccessList = onCall({ memory: '256MiB', timeoutSeconds: 60 }
 exports.adminSupportView = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const who = await rpWho(request); const id = text((request.data || {}).id, 60); if (!SAC_ID.test(id)) throw new HttpsError('invalid-argument', 'Unknown access grant.'); const nowMs = Date.now();
   const ref = db.doc('platformSupportGrants/' + id); const snap = await ref.get(); const g = snap.exists ? snap.data() : null;
-  if (!g || g.staffUid !== who.uid || who.perms.support !== true) throw new HttpsError('permission-denied', 'You do not have access to this school.'); const st = sacState(g, nowMs); if (st !== 'active') throw new HttpsError('failed-precondition', st === 'revoked' ? 'This access was ended.' : 'This access has expired. Ask the super admin for new access.');
+  const SAx = typeof require === 'function' ? require('./staff-access') : null; if (!g || g.staffUid !== who.uid || !(who.perms.support === true || (SAx && SAx.can(who, 'support.access.use')))) throw new HttpsError('permission-denied', 'You do not have access to this school.'); const st = sacState(g, nowMs); if (st !== 'active') throw new HttpsError('failed-precondition', st === 'revoked' ? 'This access was ended.' : 'This access has expired. Ask the super admin for new access.');
   const [inst, school] = await Promise.all([db.doc('institutions/' + g.schoolId).get(), db.doc('schools/' + g.schoolId).get()]); const src = {};
-  if (g.areas.includes('profile')) src.profile = inst.exists ? { name: String(inst.data().name || ''), kind: String(inst.data().type || ''), status: String(inst.data().status || 'active'), ownerEmail: String(inst.data().ownerEmail || ''), city: instRow(g.schoolId, inst.data()).city } : { name: String(school.data().name || ''), kind: 'school', status: school.data().archived === true ? 'archived' : 'live', ownerEmail: '', city: String(school.data().city || '') };
+  if (g.areas.includes('profile')) src.profile = inst.exists ? { name: String(inst.data().name || ''), kind: String(inst.data().type || ''), status: String(inst.data().status || 'active'), ownerEmail: (typeof require === 'function' ? require('./staff-access').maskEmail : (x) => x)(String(inst.data().ownerEmail || '')), city: instRow(g.schoolId, inst.data()).city } : { name: String(school.data().name || ''), kind: 'school', status: school.data().archived === true ? 'archived' : 'live', ownerEmail: '', city: String(school.data().city || '') };
   if (g.areas.includes('billing')) { if (inst.exists) src.billing = { plan: String(inst.data().planId || ''), status: String(inst.data().status || 'active') }; else { const [b, inv] = await Promise.all([db.doc('schools/' + g.schoolId + '/billing/main').get(), db.collection('schools/' + g.schoolId + '/invoices').where('status', 'in', ['due', 'overdue']).limit(50).get()]); const bb = b.exists ? b.data() : {}; src.billing = { plan: String(bb.plan || ''), status: String(bb.status || ''), renewsOn: String(bb.renewsOn || ''), unpaidInvoices: inv.size, owing: inv.docs.reduce((t, x) => t + rpOwing(x.data()), 0) }; } }
   if (g.areas.includes('usage')) { if (inst.exists) { const row = instRow(g.schoolId, inst.data()); src.usage = { students: rpN(row.usage.activeStudents), limit: rpN(row.limits.activeStudents), lastSeenMs: row.lastSeenMs }; } else { const u = await db.doc('schools/' + g.schoolId + '/usage/main').get(); const uu = u.exists ? u.data() : {}; src.usage = { students: rpN(uu.students), staff: rpN(uu.staff), storageMb: rpN(uu.storageMb) }; } }
   if (g.areas.includes('tickets')) { const t = await db.collection('supportTickets').where('schoolId', '==', g.schoolId).limit(30).get(); src.tickets = t.docs.map((x) => ({ id: x.id, subject: String(x.get('subject') || '').slice(0, 120), status: String(x.get('status') || ''), priority: String(x.get('priority') || ''), createdOn: String(x.get('createdOn') || '') })); }
@@ -11248,8 +11254,13 @@ exports.accFeatureStates = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
   const r = n ? await db.doc('platformAccStateHistory/r' + String(n).padStart(6, '0')).get() : null; const states = r && r.exists ? r.data().states || {} : {};
   return { revision: n, features: Object.fromEntries(Object.entries(states).map(([id, x]) => [id, { state: x.state, notice: require('./acc-lifecycle').userNotice(x) }])), enforcement: 'recorded-only' };
 });
+// Access Control PDF 05 SA-M04 (ACC146-ACC155): AZIZ staff roles, individual grants, emergency access, invitations with an end date,
+// suspend and revoke, and the audit search. Founder-only changes need a recent sign-in. See staff-access.js.
+const staffAccessApi = require('./staff-access').makeStaffAccess({ db, HttpsError, Timestamp, FieldValue, getAuth, requireRecentSignIn, logger,
+  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email) });
+exports.adminStaffAccess = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => staffAccessApi.handle(request, await rpWho(request)));
 exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const who = await rpWho(request); if (!who.admin && who.perms.ops !== true && who.perms.audit !== true) throw new HttpsError('permission-denied', 'Only the founder or staff with the operations or audit permission can open the feature catalogue.');
+  const who = await rpWho(request); if (!require('./staff-access').can(who, 'policy.view')) throw new HttpsError('permission-denied', 'Only the founder or staff allowed to see plan policy can open the feature catalogue.'); // SA-M04
   const C = require('./acc-catalogue'); const E = require('./acc-evaluator'); const F = require('./acc-decision-fixtures.json');
   const c = C.catalogue(); const d = request.data || {};
   const failed = F.cases.filter((x) => { const r = E.decide({ ...x.in, nowMs: F.nowMs }); return !Object.entries(x.out).every(([k, v]) => r[k] === v); }).map((x) => x.name);
