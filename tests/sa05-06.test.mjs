@@ -52,6 +52,6 @@ test('ACC136-ACC145 wiring: server-only records, recorded-only wording, founder-
   const ui = r('public/acc-lifecycle-admin.mjs'); assert.doesNotMatch(ui, /innerHTML/);
   assert.match(ui, /It is recorded and checked, but it does not change what the school can open yet\./); assert.match(ui, /placeholder: you\.founder \? 'Purpose \(optional\)' : 'Purpose \(needed\)'/);
   for (const b of ui.match(/h\('button', \{[^}]*\}/g)) assert.match(b, /class: 'btn/, b);
-  const cat = r('public/acc-catalogue-admin.mjs'); assert.match(cat, /\['exceptions', 'Exceptions'\], \['states', 'Feature states'\]\]/); assert.match(cat, /acc-lifecycle-admin\.mjs\?v=sa05-1/);
+  const cat = r('public/acc-catalogue-admin.mjs'); assert.match(cat, /\['exceptions', 'Exceptions'\], \['states', 'Feature states'\], \['release', 'Release'\]\]/); assert.match(cat, /acc-lifecycle-admin\.mjs\?v=sa05-1/);
   assert.match(r('.htaccess'), /acc-lifecycle-admin\\\.mjs/);
 });

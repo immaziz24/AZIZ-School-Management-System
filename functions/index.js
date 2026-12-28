@@ -9031,7 +9031,11 @@ exports.adminFeatureDraftSave = onCall({ memory: '256MiB', timeoutSeconds: 30 },
 // Pricing roadmap, Phase 04. publicPlans is open to everyone and returns published plans only; it is kept for a minute to limit reads.
 let publicPlansCache = null;
 exports.publicPlans = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async () => {
-  if (!publicPlansCache || Date.now() - publicPlansCache.at > 60000) publicPlansCache = { at: Date.now(), data: await planConfigApi.publicView() };
+  if (!publicPlansCache || Date.now() - publicPlansCache.at > 60000) {
+    // SA-M05 ACC156: the same published plan catalogue as before, plus a policy stamp. App screens by plan are added only once enforcement is on.
+    const [view, mode] = await Promise.all([planConfigApi.publicView(), accReleaseApi.modeNow()]);
+    publicPlansCache = { at: Date.now(), data: { ...view, policy: require('./acc-release').publicPolicyView(mode, mode === 'on' ? await accPolicyApi.inForce() : null) } };
+  }
   return publicPlansCache.data;
 });
 exports.schoolPlanChoose = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
@@ -11259,6 +11263,12 @@ exports.accFeatureStates = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
 const staffAccessApi = require('./staff-access').makeStaffAccess({ db, HttpsError, Timestamp, FieldValue, getAuth, requireRecentSignIn, logger,
   requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email) });
 exports.adminStaffAccess = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => staffAccessApi.handle(request, await rpWho(request)));
+// Access Control PDF 05 SA-M05 (ACC156-ACC165): one resolved answer for screens and apps (accEffective), the enforcement mode (off / shadow;
+// "on" only at release with the owner's approval), the migration dry-run and the release checklist. See acc-release.js.
+const accReleaseApi = require('./acc-release').makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf: (request) => rpWho(request), requireRecentSignIn,
+  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email), policyInForce: () => accPolicyApi.inForce(), lifecycle: require('./acc-lifecycle') });
+exports.accEffective = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => accReleaseApi.handleUser(request));
+exports.adminAccRelease = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => accReleaseApi.handleAdmin(request));
 exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const who = await rpWho(request); if (!require('./staff-access').can(who, 'policy.view')) throw new HttpsError('permission-denied', 'Only the founder or staff allowed to see plan policy can open the feature catalogue.'); // SA-M04
   const C = require('./acc-catalogue'); const E = require('./acc-evaluator'); const F = require('./acc-decision-fixtures.json');
