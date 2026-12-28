@@ -70,16 +70,31 @@ test('ACC066-ACC069 the office roles are shown exactly as the code allows them: 
   for (const [line] of acc.can) assert.ok(fin.includes("['" + line.replace(/ \(the owner approves it\)$/, '').replace(/'/g, "\\'") + "', ["), line);
   assert.match(fin, /\['Approve refunds, write-offs, discounts and adjustments', \['owner'\]\]/); assert.match(fin, /\['Reverse a payment', \['owner'\]\]/);
   assert.match(ix, /const allowed = ownerOnly \? \['owner'\] : \['owner', 'office', 'principal'\];/); assert.match(ix, /exports\.admitStudent = onCall/); assert.match(ix, /const \{ schoolId, uid \} = await requireDesk\(request, \{ ownerOnly: true \}\);/, 'promotion is owner only');
-  assert.match(r, /return m\.active == true && m\.role == 'office' && !schoolSuspended\(schoolId\);/);
+  assert.match(r, /return m\.active == true && m\.role == 'office' && !schoolSuspended\(schoolId\) && collMarkOk\(schoolId, 'office'\);/);
   assert.deepEqual(staff.can, []); assert.deepEqual(reg.features.filter((f) => f.surface === 'school-owner' && f.roles.staff && f.roles.staff !== 'off').map((f) => f.key), ['account'], 'staff: no owner screens');
   assert.ok(off.never.some((t) => /Fees/.test(t)) && acc.never.some((t) => /gateway keys/.test(t)));
-  assert.match(read('functions/role-policy.js'), /if \(role === 'office'\) \{ if \(data\.action !== 'get'\) throw fail\('failed-precondition', 'Office roles cannot be changed here yet\.'\);/);
+  assert.match(read('functions/role-policy.js'), /if \(role === 'accountant' \|\| role === 'admission'\) return officeHandle\(schoolId, uid, role, data\);/);
 });
 test('Mark 03 screens: Principal, Student, Parent and Office staff tabs draw from the owner-only call; dashboards and portals mark switched-off screens', () => {
   const s = read('public/sign-in.mjs'); const h = read('public/index.html');
   for (const r of ['principal', 'student', 'parent', 'office']) assert.ok(h.includes('id="rp-box-' + r + '"'), r);
   assert.match(s, /m\.mountRolePerms\(host, \{ load: \(\) => rolePermsCall\(\{ role, action: 'get' \}\)/); assert.match(s, /single: true, resetDefault: true/);
   assert.match(s, /if \(membership\.data\(\)\?\.role === 'principal'\) applyRoleScreens\(schoolRef, request, 'principal'\);/); assert.match(s, /applyRoleScreens\(schoolRef, request, portalRole\);/);
-  assert.match(read('functions/role-perms.js'), /if \(!\['principal', 'student', 'parent', 'office'\]\.includes\(data\.role\)\) throw fail\('invalid-argument', 'Unknown role\.'\);/);
+  assert.match(read('functions/role-perms.js'), /if \(!\['principal', 'student', 'parent', 'office', 'accountant', 'admission'\]\.includes\(data\.role\)\) throw fail\('invalid-argument', 'Unknown role\.'\);/);
   const rr = read('functions/role-perms.js'); assert.ok(rr.indexOf('const schoolId = await requireOwner(request);') < rr.indexOf("require('./role-policy')"), 'the owner check comes first');
+});
+test('Batch 79 (ACC066-ACC070) office switches: each one covers an action that exists today; default on; the owner is never limited', () => {
+  assert.deepEqual(P.OFFICE_SWITCHES.accountant.map((x) => x.key), ['fin-view', 'fin-record', 'fin-request']); assert.deepEqual(P.OFFICE_SWITCHES.admission.map((x) => x.key), ['adm-enquiries', 'adm-admit', 'adm-reset']);
+  assert.deepEqual(P.officeLevels({}, 'accountant'), { 'fin-view': true, 'fin-record': true, 'fin-request': true }, 'no record = today');
+  const fin = read('functions/school-finance.js');
+  for (const [fn, key] of [['recordPayment', 'fin-record'], ['chequeStatus', 'fin-record'], ['remind', 'fin-record'], ['refundRequest', 'fin-request'], ['writeoffRequest', 'fin-request'], ['discountSave', 'fin-request'], ['adjust', 'fin-request']]) {
+    const b = fin.slice(fin.indexOf('async function ' + fn + '(')); assert.match(b.slice(0, 400), new RegExp("await officeCan\\(ctx, '" + key + "'\\)"), fn);
+  }
+  for (const fn of ['reversePayment', 'writeoffDecide', 'discountDecide']) { const b = fin.slice(fin.indexOf('async function ' + fn + '(')); assert.match(b.slice(0, 300), /requireRole\(ctx, \['owner'\]/, fn + ' stays owner only'); }
+  assert.match(fin, /const officeCan = async \(ctx, key\) => \{ if \(ctx\.role !== 'accountant'\) return;/);
+  const ix = read('functions/index.js'); assert.match(ix, /if \(role === 'office' && need && !\(await require\('\.\/role-policy'\)\.officeAllows\(db, schoolId, 'office', need\)\)\)/);
+  assert.match(ix, /exports\.admitStudent = onCall[\s\S]{0,200}requireDesk\(request, \{ need: 'adm-admit' \}\)/); assert.match(ix, /exports\.resetFamilyPassword = onCall[\s\S]{0,200}requireDesk\(request, \{ need: 'adm-reset' \}\)/);
+  assert.match(read('firestore.rules'), /m\.role == 'accountant' && collMarkOk\(schoolId, 'accountant'\)/);
+  assert.deepEqual(P.officeMarkers('accountant', P.officeLevels({ levels: { 'fin-record': false } }, 'accountant')).filter(([, on]) => on).map(([id]) => id), ['pol_accountantcreatepayments', 'pol_accountantupdatepayments', 'pol_accountantdeletepayments']);
+  assert.deepEqual(P.officeMarkers('admission', P.officeLevels({ levels: { 'adm-enquiries': 'view' } }, 'admission')).filter(([, on]) => on).map(([id]) => id), ['pol_officecreateenquiries', 'pol_officeupdateenquiries', 'pol_officedeleteenquiries']);
 });

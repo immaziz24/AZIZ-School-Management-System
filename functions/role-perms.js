@@ -171,7 +171,7 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
       const schoolId = await requireOwner(request); const data = request.data || {};
       // Access Control Mark 03: the Principal, Student and Parent tabs of Role permissions (role-policy.js). Owner only, like teachers.
       if (data.role !== undefined && data.role !== 'teacher') {
-        if (!['principal', 'student', 'parent', 'office'].includes(data.role)) throw fail('invalid-argument', 'Unknown role.');
+        if (!['principal', 'student', 'parent', 'office', 'accountant', 'admission'].includes(data.role)) throw fail('invalid-argument', 'Unknown role.');
         return require('./role-policy').makeRolePolicy({ db, HttpsError, Timestamp }).handle(schoolId, request.auth.uid, data);
       }
       if (data.action === 'get') return view(schoolId);

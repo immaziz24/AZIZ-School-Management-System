@@ -1,6 +1,6 @@
 # Mark 03, Phases 10–13 — Principal, student, parent and office roles (ACC051–ACC070)
 
-Batch 78. Website only. All tests use synthetic data: the real Firestore rules and the real function code on the emulator, plus a browser check of the owner screens against the real permission code. Nothing was tried on the live site, and no real payment was made.
+Batches 78 and 79. Website only. All tests use synthetic data: the real Firestore rules and the real function code on the emulator, plus a browser check of the owner screens against the real permission code. Nothing was tried on the live site, and no real payment was made.
 
 Where: **Set up your school → Role permissions → Principal / Student / Parent / Office staff** (the Teacher tab is unchanged).
 
@@ -36,28 +36,33 @@ Where: **Set up your school → Role permissions → Principal / Student / Paren
 
 ## Phase 13 — Office staff (ACC066–ACC070)
 
-The **Office staff** tab shows what the fee office, the admission office and other staff can do today. It's read straight from where the code decides it:
-- the Financial Centre `PERMISSIONS` table;
-- `requireDesk` for the admission desk and family password resets;
-- the `isOfficeStaff` rule for enquiries;
-- staff have no owner screens at all.
+The **Office staff** tab has switches for the two office roles (Batch 79, owner's decision of 28 Dec 2026). Each switch covers something that exists today, and every one is on until the owner switches it off, which is today's access.
 
-For example, the fee office can record payments and ask for a refund, but cannot approve refunds, reverse payments or touch the gateway keys. Nothing there can be switched yet: ACC070 says the owner must confirm any change to an office role first.
+| Role | Switch | What it covers (where the code decides) |
+|---|---|---|
+| Fee office | See the Financial Centre | The whole Financial Centre (`school-finance.js member()`), plus the fee records the rules give it (payments, fee structures, concessions). Off also stops the two switches below |
+| Fee office | Record payments, clear cheques, send reminders, note payment promises | recordPayment, receipt, chequeStatus, gatewaySync, remind, whatsappLinks, promiseSave, promiseUpdate, and writing payments in the rules |
+| Fee office | Ask for a refund, write-off, discount or bill adjustment | refundRequest, writeoffRequest, discountSave, adjust (the owner still approves) |
+| Admission office | Admission enquiries: Off / View / Manage | The `isOfficeStaff` rule. View reads enquiries but does not update them |
+| Admission office | Admit a student | admissionOptions, admitStudent (`requireDesk`) |
+| Admission office | Reset a student or parent password | resetFamilyPassword (`requireDesk`) |
+
+Never for an office role, whatever the switches say: approving refunds, write-offs or discounts; reversing payments; fee structures and fee rules; payment gateway keys; payroll; promotion; plan and billing; backup; Role permissions. Other staff have only their own account page, so there is nothing to switch. The owner is never limited (tested).
 
 ## Evidence
 
 | Check | Result |
 |---|---|
-| `node --test tests/acc10-13.test.mjs` | 9 pass |
+| `node --test tests/acc10-13.test.mjs` | 10 pass |
 | Emulator `tests/acc10-13.emulator.test.mjs` (real rules) | 7 pass |
-| Emulator `tests/acc10-13-callables.emulator.test.mjs` (real functions, including the end-to-end save → rules check) | 7 pass |
-| Full emulator suite | 2532 pass / 60 fail, the same 60 as before |
-| Full suite without emulator | 1863 pass / 156 fail, the same 156 as before |
-| Compiled rules size | about 252,700 bytes (limit 256,000) |
+| Emulator `tests/acc10-13-callables.emulator.test.mjs` (real functions, including end-to-end save → rules checks for principal, parent and admission office) | 9 pass |
+| Full emulator suite | 2535 pass / 60 fail, the same 60 as before |
+| Full suite without emulator | 1864 pass / 156 fail, the same 156 as before |
+| Compiled rules size | about 252,800 bytes (limit 256,000) |
 | Browser check (real role-policy.js behind the page) | principal and parent: plan line, locks, Off/View/On, preview, receipt, markers written and cleared by Reset, axe: no issues, mobile: no sideways scroll. `evidence/m3-*.png` |
 
 Not browser-tested here: the principal's dashboard and the student/parent portal after sign-in, which need a live Firebase sign-in. They're covered by the rules and server tests above, and need the live check.
 
 ## Deploy
 
-Rules, then functions: `schoolRolePerms`, `schoolFeePayInfo`, `schoolFeePayBegin`, `schoolFeePayConfirm`, `schoolFinMine`, `schoolFileOpen`. Then push for the website. Needs owner approval.
+Rules, then functions: `schoolRolePerms`, `schoolFeePayInfo`, `schoolFeePayBegin`, `schoolFeePayConfirm`, `schoolFinMine`, `schoolFileOpen`, `schoolFinance`, `admissionOptions`, `admitStudent`, `resetFamilyPassword`. Then push for the website. Needs owner approval.

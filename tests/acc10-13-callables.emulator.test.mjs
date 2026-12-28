@@ -76,7 +76,7 @@ test('ACC064 a parent whose Fees screen is off cannot open fee payment; with Fee
   assert.match(await msg(info('par1')), /switched fees off/);
   assert.match(await msg(fn.schoolFinMine.run(req('par1', { schoolId: S, studentId: 's1' }))), /switched fees off/, 'own bills follow the switch too');
 });
-test('ACC066-ACC070 the Office staff tab lists the three office roles as they are, and cannot be changed', { skip }, async () => {
+test('ACC066-ACC070 the Office staff tab still lists the three office roles as they are (the switches have their own roles)', { skip }, async () => {
   const o = await run('own-s', { role: 'office', action: 'get' }); assert.deepEqual(o.office.map((x) => x.name), ['Fee office', 'Admission office', 'Other staff']);
   assert.equal(await code(run('own-s', { role: 'office', action: 'save', perms: {}, revision: 0 })), 'failed-precondition');
   for (const who of ['acc1', 'off1']) assert.equal(await code(run(who, { role: 'office', action: 'get' })), 'permission-denied', who + ' cannot read or change permissions');
@@ -100,4 +100,38 @@ test('ACC055/ACC060/ACC065 end to end: a save on the server is what the database
   assert.equal(await restGet('own-s', 'calendar/cal1aaaaaaaa'), 200, 'the owner is never limited');
   await run('own-s', { role: 'parent', action: 'save', scope: 'role', reset: true, perms: {}, revision: 1 });
   assert.equal(await restGet('par1', 'calendar/cal1aaaaaaaa'), 200, 'reset gives it back');
+});
+// Batch 79 (ACC066-ACC070): the fee office and admission office switches, on the real server calls and the real rules.
+test('ACC067 fee office: recording or asking for refunds can be switched off separately; the whole centre too; the owner is never limited', { skip }, async () => {
+  const fin = (uid, action) => msg(fn.schoolFinance.run(req(uid, { schoolId: S, action, studentId: 'st1', yearId: 'y1', amount: 100 })));
+  assert.doesNotMatch(await fin('acc1', 'recordPayment'), /switched this off/, 'default: recording is allowed (stops later, the centre is not set up)');
+  await run('own-s', { role: 'accountant', action: 'save', scope: 'role', perms: { 'fin-record': false }, revision: 0 });
+  assert.match(await fin('acc1', 'recordPayment'), /switched this off for the fee office/); assert.match(await fin('acc1', 'remind'), /switched this off/);
+  assert.doesNotMatch(await fin('acc1', 'refundRequest'), /switched this off/, 'asking for a refund is a separate switch');
+  assert.doesNotMatch(await fin('own-s', 'recordPayment'), /switched this off/, 'the owner');
+  await run('own-s', { role: 'accountant', action: 'save', scope: 'role', perms: { 'fin-view': false }, revision: 1 });
+  assert.match(await fin('acc1', 'status'), /switched the Financial Centre off for the fee office/); assert.match(await fin('acc1', 'refundRequest'), /switched/);
+  assert.ok((await markers()).includes('pol_accountantgetpayments'));
+  await run('own-s', { role: 'accountant', action: 'save', scope: 'role', reset: true, perms: {}, revision: 2 });
+  assert.doesNotMatch(await fin('acc1', 'status'), /switched/); assert.deepEqual((await markers()).filter((m) => m.startsWith('pol_accountant')), [], 'reset clears the markers');
+  assert.equal(await code(run('acc1', { role: 'accountant', action: 'get' })), 'permission-denied', 'the fee office cannot change its own switches');
+});
+test('ACC068 admission office: admitting can be switched off; enquiries at View are read but not updated (real rules)', { skip }, async () => {
+  const { readFileSync } = await import('node:fs');
+  await fetch(`http://${host}/emulator/v1/projects/${project}:securityRules`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') }] } }) });
+  const opts = (uid) => msg(fn.admissionOptions.run(req(uid, { schoolId: S })));
+  assert.doesNotMatch(await opts('off1'), /switched this off/);
+  await db.doc('schools/' + S + '/billing/main').set({ plan: 'growth', status: 'active' });
+  await db.doc('schools/' + S + '/enquiries/EQ-1').set({ studentName: 'Ravi Das', classApplying: 'Class 6', guardianName: 'Mita Das', phone: '9830012345', createdAt: '2026-12-01', status: 'new' });
+  const update = (st) => fetch(`http://${host}/v1/projects/${project}/databases/(default)/documents/schools/${S}/enquiries/EQ-1?updateMask.fieldPaths=status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokenFor('off1') }, body: JSON.stringify({ fields: { status: { stringValue: st } } }) }).then((r) => r.status);
+  assert.equal(await update('contacted'), 200, 'control: by default the admission office updates an enquiry');
+  await run('own-s', { role: 'admission', action: 'save', scope: 'role', perms: { 'adm-admit': false, 'adm-enquiries': 'view' }, revision: 0 });
+  assert.match(await opts('off1'), /switched this off for the admission office/); assert.doesNotMatch(await opts('own-s'), /switched this off/);
+  await db.doc('schools/' + S + '/billing/main').set({ plan: 'growth', status: 'active' });
+  await db.doc('schools/' + S + '/enquiries/EQ-1').set({ studentName: 'Ravi Das', classApplying: 'Class 6', guardianName: 'Mita Das', phone: '9830012345', createdAt: '2026-12-01', status: 'new' });
+  assert.equal(await restGet('off1', 'enquiries/EQ-1'), 200, 'View reads');
+  const upd = await fetch(`http://${host}/v1/projects/${project}/databases/(default)/documents/schools/${S}/enquiries/EQ-1?updateMask.fieldPaths=status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokenFor('off1') }, body: JSON.stringify({ fields: { status: { stringValue: 'contacted' } } }) });
+  assert.equal(upd.status, 403, 'View: no updating');
+  await run('own-s', { role: 'admission', action: 'save', scope: 'role', perms: { 'adm-enquiries': false }, revision: 1 });
+  assert.equal(await restGet('off1', 'enquiries/EQ-1'), 403, 'Off'); assert.equal(await restGet('own-s', 'enquiries/EQ-1'), 200, 'the owner');
 });

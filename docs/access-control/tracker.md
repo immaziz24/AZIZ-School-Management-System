@@ -80,10 +80,10 @@ Requirements baseline: *AZIZ ACC Website Implementation, PDF 02, V1.0*. Dependen
 | ACC064 | 12 | Payment lifecycle | Implemented | Claude | (Batch 78) | functions/role-policy.js, firestore.rules, functions/fee-gateway.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Live check after deploy |
 | ACC065 | 12 | Parent regression | Implemented | Claude | (Batch 78) | functions/role-policy.js, firestore.rules, functions/fee-gateway.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Live check after deploy |
 | ACC066 | 13 | Fee office catalogue | Implemented | Claude | (Batch 78) | functions/role-policy.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Live check after deploy |
-| ACC067 | 13 | Financial action boundary | Implemented | Claude | (Batch 78) | functions/role-policy.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | No switches until the owner decides (ACC070) |
+| ACC067 | 13 | Financial action boundary | Implemented | Claude | (Batch 79) | functions/school-finance.js, functions/role-policy.js, firestore.rules | acc10-13.test (10), emulator acc10-13-callables (9) | Live check after deploy |
 | ACC068 | 13 | Admission office catalogue | Implemented | Claude | (Batch 78) | functions/role-policy.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Live check after deploy |
 | ACC069 | 13 | Non-teaching staff defaults | Implemented | Claude | (Batch 78) | functions/role-policy.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Live check after deploy |
-| ACC070 | 13 | Office role verification | Implemented | Claude | (Batch 78) | functions/role-policy.js, public/sign-in.mjs | acc10-13.test (9), emulator acc10-13 (7) + acc10-13-callables (7) | Owner decision before any office role can be switched |
+| ACC070 | 13 | Office role verification | Implemented | Claude | (Batch 79) | functions/role-policy.js, functions/school-finance.js, functions/index.js, firestore.rules, public/sign-in.mjs | acc10-13.test (10), emulator acc10-13-callables (9) | Owner decided 28 Dec 2026: office roles get switches. Live check after deploy |
 | ACC071–ACC075 | 14 | Premium ACC screen | Not started | | | | | |
 | ACC076–ACC080 | 15 | Role defaults and exceptions | Not started | | | | | |
 | ACC081–ACC085 | 16 | History and management tools | Not started | | | | | |

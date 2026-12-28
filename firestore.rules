@@ -589,7 +589,7 @@ service cloud.firestore {
       }
       function isFeeStaff(schoolId) {
         let m = sg('members', me()).data;
-        return m.active == true && m.role == 'accountant';
+        return m.active == true && m.role == 'accountant' && collMarkOk(schoolId, 'accountant'); // Batch 79: the owner's fee office switches
       }
       // A principal who is switched on may decide leave requests, post notices and write the activity log.
       function isActivePrincipal(schoolId) {
@@ -2760,7 +2760,7 @@ service cloud.firestore {
         // Admission / office staff (Batch 91): reads and moves admission enquiries; admits students through the server function.
         function isOfficeStaff(schoolId) {
           let m = sg('members', me()).data;
-          return m.active == true && m.role == 'office' && !schoolSuspended(schoolId);
+          return m.active == true && m.role == 'office' && !schoolSuspended(schoolId) && collMarkOk(schoolId, 'office'); // Batch 79: the owner's admission office switches
         }
         function validEnquiry(item) {
           return keysIn(item, ['studentName', 'classApplying', 'guardianName', 'phone', 'email', 'message', 'createdAt', 'status', 'note',

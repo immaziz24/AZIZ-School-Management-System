@@ -570,6 +570,8 @@ function makeSchoolFinance(deps) {
     const role = m.exists && m.data().active === true ? m.data().role : '';
     if (!READ_ROLES.includes(role)) throw fail('permission-denied', 'Only the owner, principal or fee office can open the finance centre.');
     if (role === 'principal') { const pa = await S(schoolId, 'settings/principalAccess').get(); if (pa.exists && pa.data().fees === false) throw fail('permission-denied', 'The owner has not given the principal access to fees.'); }
+    // ACC066/ACC067 (Batch 79): the owner can switch the fee office's Financial Centre off (Role permissions → Office staff).
+    if (role === 'accountant' && !(await require('./role-policy').officeAllows(db, schoolId, 'accountant', 'fin-view'))) throw fail('permission-denied', 'The school owner has switched the Financial Centre off for the fee office.');
     if (write && role !== 'owner') throw fail('permission-denied', 'Only the school owner can change fees.');
     if (write) { const b = await S(schoolId, 'billing/main').get(); if (b.exists && ['suspended', 'cancelled'].includes(b.data().status)) throw fail('failed-precondition', 'This school is read-only.'); }
     return { schoolId, uid: request.auth.uid, role, email: String(request.auth.token && request.auth.token.email || '') };
@@ -945,7 +947,7 @@ function makeSchoolFinance(deps) {
   // B011 / O004: bill adjustments and extra charges. The owner's change applies at once (unless two-person approval is on);
   // the fee office or principal can only ask, and the owner (or, for the owner's own requests under two-person approval, the principal) approves.
   async function adjust(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant', 'principal']); await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await officeCan(ctx, 'fin-request'); await requireOn(ctx.schoolId);
     const studentId = String(d.studentId || ''); const reason = String(d.reason || '').trim().slice(0, 200);
     if (!ID.test(studentId)) throw fail('invalid-argument', 'Choose a student.'); if (reason.length < 3) throw fail('invalid-argument', 'Write the reason for this change.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000000) throw fail('invalid-argument', 'Enter the change in whole rupees (minus to reduce).');
@@ -1053,6 +1055,8 @@ function makeSchoolFinance(deps) {
   const gateway = deps.gateway || null; const phoneOf = deps.phoneOf || (() => '');
   const RECORD_ROLES = ['owner', 'accountant'];
   const requireRole = (ctx, roles, text) => { if (!roles.includes(ctx.role)) throw fail('permission-denied', text || 'Only the owner or the fee office can do this.'); };
+  // ACC067 (Batch 79): what the fee office may do, as the owner set it. The owner, and a principal where allowed, are not affected.
+  const officeCan = async (ctx, key) => { if (ctx.role !== 'accountant') return; if (!(await require('./role-policy').officeAllows(db, ctx.schoolId, 'accountant', key))) throw fail('permission-denied', 'The school owner has switched this off for the fee office.'); };
   const yearDigits = (y) => { const m = /^(\d{4})\s*[-\/]\s*(\d{2,4})$/.exec(String(y.label || '')); return m ? m[1].slice(2) + m[2].slice(-2) : String(y.id).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'X'; };
   // Atomic, school-wide receipt numbers per academic year: R2627-000001, R2627-000002, ... (credit notes CN2627-000001).
   async function nextNumber(tx, schoolId, year, kind) {
@@ -1116,7 +1120,7 @@ function makeSchoolFinance(deps) {
     return number;
   }
   async function recordPayment(ctx, d) {
-    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    requireRole(ctx, RECORD_ROLES); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId);
     const studentId = String(d.studentId || ''); if (!ID.test(studentId)) throw fail('invalid-argument', 'Choose a student.');
     const years = await yearsOf(ctx.schoolId); const year = years.find((y) => y.id === String(d.yearId || '')) || activeYear(years); if (!year) throw fail('failed-precondition', 'Create an academic year first.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) throw fail('invalid-argument', 'Enter the amount in whole rupees.');
@@ -1146,11 +1150,11 @@ function makeSchoolFinance(deps) {
   async function receipt(ctx, d) {
     const no = String(d.receiptNo || ''); if (!/^[A-Za-z0-9-]{3,40}$/.test(no)) throw fail('invalid-argument', 'Choose a receipt.');
     let target = no; const pay = await S(ctx.schoolId, 'payments/' + no).get(); if (pay.exists && pay.data().finReceiptNo) target = pay.data().finReceiptNo; else if (pay.exists && pay.data().status === 'pending') target = 'ACK-' + no;
-    if (!(await S(ctx.schoolId, 'finReceipts/' + target).get()).exists) { if (!pay.exists) throw fail('not-found', 'Receipt not found.'); if (pay.data().voided === true) throw fail('failed-precondition', 'This payment was reversed.'); requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId); target = await issueReceipt(ctx.schoolId, no, { by: ctx.uid }); }
+    if (!(await S(ctx.schoolId, 'finReceipts/' + target).get()).exists) { if (!pay.exists) throw fail('not-found', 'Receipt not found.'); if (pay.data().voided === true) throw fail('failed-precondition', 'This payment was reversed.'); requireRole(ctx, RECORD_ROLES); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId); target = await issueReceipt(ctx.schoolId, no, { by: ctx.uid }); }
     return receiptData(ctx.schoolId, target, { copy: d.copy === 'original' ? '' : 'duplicate' });
   }
   async function chequeStatus(ctx, d) {
-    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    requireRole(ctx, RECORD_ROLES); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId);
     const ref = S(ctx.schoolId, 'payments/' + String(d.paymentId || '')); const p = await ref.get(); if (!p.exists || p.data().method !== 'cheque') throw fail('not-found', 'Cheque payment not found.');
     if (p.data().status !== 'pending') throw fail('failed-precondition', 'This cheque is already ' + (p.data().status === 'bounced' ? 'marked bounced.' : 'cleared.'));
     const to = d.status === 'bounced' ? 'bounced' : 'cleared'; const on = DATE.test(String(d.date || '')) ? d.date : todayIST();
@@ -1176,7 +1180,7 @@ function makeSchoolFinance(deps) {
   }
   // Refunds: anyone who records fees can ask; only the owner approves. An online payment goes back through Razorpay with the school's own keys.
   async function refundRequest(ctx, d) {
-    requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId);
+    requireRole(ctx, RECORD_ROLES); await officeCan(ctx, 'fin-request'); await requireOn(ctx.schoolId);
     const ref = S(ctx.schoolId, 'payments/' + String(d.paymentId || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Payment not found.');
     const v = p.data(); if (v.voided === true || NOT_COLLECTED.includes(v.status)) throw fail('failed-precondition', 'Only a payment that counts can be refunded.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1) throw fail('invalid-argument', 'Enter the refund in whole rupees.');
@@ -1292,7 +1296,7 @@ function makeSchoolFinance(deps) {
     const status = v.status === 'posted' ? 'Paid' : v.status === 'reversed' ? 'Reversed' : v.status === 'refunded' ? 'Refunded' : String(v.status || '');
     return { valid: v.status === 'posted', status, schoolName: String((sc.data() || {}).name || 'School'), receiptNo: v.receiptNo, paidOn: v.paidOn, amountPaise: v.amountPaise, student: parts.length ? parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '') : '' };
   }
-  async function gatewaySync(ctx) { requireRole(ctx, RECORD_ROLES); await requireOn(ctx.schoolId); const r = await syncSchool(ctx.schoolId); if (r.skipped) throw fail('failed-precondition', 'Connect Razorpay on the Fees page first.'); await audit(ctx.schoolId, ctx.uid, 'fee-gateway-sync', r); return r; }
+  async function gatewaySync(ctx) { requireRole(ctx, RECORD_ROLES); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId); const r = await syncSchool(ctx.schoolId); if (r.skipped) throw fail('failed-precondition', 'Connect Razorpay on the Fees page first.'); await audit(ctx.schoolId, ctx.uid, 'fee-gateway-sync', r); return r; }
   async function syncAll() { const q = await db.collection('payGateways').get(); let n = 0; for (const x of q.docs) { if (!x.id.startsWith('S_') || x.data().enabled !== true) continue; const schoolId = x.id.slice(2); if (!(await enabledOf(schoolId))) continue; await syncSchool(schoolId); n += 1; } return { schools: n }; }
   // Health (H010): connection, mode, last sync, open and failed attempts, and (on request) a live key check.
   async function gatewayHealth(ctx, d) {
@@ -1426,7 +1430,7 @@ function makeSchoolFinance(deps) {
       followUps: followUps.map((p) => ({ id: p.id, studentId: p.studentId, name: p.name, amountPaise: p.amountPaise, promisedOn: p.promisedOn, followUpOn: p.followUpOn, note: p.note || '' })) };
   }
   async function promiseSave(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant', 'principal']); await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId);
     const studentId = String(d.studentId || ''); if (!ID.test(studentId) || !(await S(ctx.schoolId, 'students/' + studentId).get()).exists) throw fail('invalid-argument', 'Choose a student.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) throw fail('invalid-argument', 'Enter the promised amount in whole rupees.');
     const promisedOn = String(d.promisedOn || ''); if (!DATE.test(promisedOn) || promisedOn < todayIST()) throw fail('invalid-argument', 'Choose the date the parent promised to pay (today or later).');
@@ -1435,7 +1439,7 @@ function makeSchoolFinance(deps) {
     await audit(ctx.schoolId, ctx.uid, 'fee-promise', { studentId, rupees: amount, promisedOn }); return { id: ref.id };
   }
   async function promiseUpdate(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant', 'principal']); const ref = S(ctx.schoolId, 'finPromises/' + String(d.id || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Promise not found.');
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await officeCan(ctx, 'fin-record'); const ref = S(ctx.schoolId, 'finPromises/' + String(d.id || '')); const p = await ref.get(); if (!p.exists) throw fail('not-found', 'Promise not found.');
     const patch = {}; if (d.cancel === true) { patch.status = 'cancelled'; patch.cancelReason = clean(d.note, 200); } if (DATE.test(String(d.followUpOn || ''))) patch.followUpOn = d.followUpOn;
     if (d.note && !d.cancel) patch.notes = [...(p.data().notes || []), { at: todayIST(), by: ctx.email, text: clean(d.note, 200) }].slice(-20);
     await ref.update(patch); await audit(ctx.schoolId, ctx.uid, 'fee-promise-update', { id: p.id, ...patch }); return { saved: true };
@@ -1452,7 +1456,7 @@ function makeSchoolFinance(deps) {
   }
   // F010: write-offs need a reason; the fee office asks, only the owner approves. Never more than what is still owed on the bill.
   async function writeoffRequest(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant']); await officeCan(ctx, 'fin-request'); await requireOn(ctx.schoolId);
     const bill = await S(ctx.schoolId, 'finBills/' + String(d.billId || '')).get(); if (!bill.exists || bill.data().studentId !== String(d.studentId || '')) throw fail('not-found', 'Bill not found.');
     const amount = Number(d.amount); if (!Number.isInteger(amount) || amount < 1) throw fail('invalid-argument', 'Enter the amount in whole rupees.');
     const reason = clean(d.reason, 200); if (reason.length < 5) throw fail('invalid-argument', 'Write why this money will not be collected.');
@@ -1482,7 +1486,7 @@ function makeSchoolFinance(deps) {
   // ---------- J001 to J008: discounts and scholarships with approval ----------
   const DISCOUNT_TYPES = ['sibling', 'merit', 'assistance', 'staff', 'early', 'other'];
   async function discountSave(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant']); await officeCan(ctx, 'fin-request'); await requireOn(ctx.schoolId);
     const studentId = String(d.studentId || ''); if (!ID.test(studentId) || !(await S(ctx.schoolId, 'students/' + studentId).get()).exists) throw fail('invalid-argument', 'Choose a student.');
     const years = await yearsOf(ctx.schoolId); const year = years.find((y) => y.id === String(d.yearId || '')) || activeYear(years);
     const kind = d.kind === 'percent' ? 'percent' : 'fixed'; const value = Number(d.value);
@@ -1578,7 +1582,7 @@ function makeSchoolFinance(deps) {
   }
   // F007 / K008: send now to chosen students (once per student per day), or a test to yourself.
   async function remind(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant']); await requireOn(ctx.schoolId);
+    requireRole(ctx, ['owner', 'accountant']); await officeCan(ctx, 'fin-record'); await requireOn(ctx.schoolId);
     const ids = [...new Set((Array.isArray(d.studentIds) ? d.studentIds : []).map(String).filter((x) => ID.test(x)))].slice(0, 300); if (!ids.length) throw fail('invalid-argument', 'Choose at least one student.');
     const today = todayIST(); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const out = [];
     if (d.test === true) { if (!ctx.email) throw fail('failed-precondition', 'Your account has no email address for the test.'); const studs = await S(ctx.schoolId, 'finStudents/' + year.id + '_' + ids[0]).get();
@@ -1588,7 +1592,7 @@ function makeSchoolFinance(deps) {
     await audit(ctx.schoolId, ctx.uid, 'fee-reminder-send', { students: ids.length, sent: out.filter((x) => x.status === 'sent').length }); return { results: out };
   }
   async function whatsappLinks(ctx, d) {
-    requireRole(ctx, ['owner', 'accountant', 'principal']); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const sc = await db.doc('schools/' + ctx.schoolId).get(); const schoolName = String((sc.data() || {}).name || 'School');
+    requireRole(ctx, ['owner', 'accountant', 'principal']); await officeCan(ctx, 'fin-record'); const years = await yearsOf(ctx.schoolId); const year = pickYear(years, d.yearId); const sc = await db.doc('schools/' + ctx.schoolId).get(); const schoolName = String((sc.data() || {}).name || 'School');
     const ids = [...new Set((Array.isArray(d.studentIds) ? d.studentIds : []).map(String).filter((x) => ID.test(x)))].slice(0, 300); const out = [];
     for (const sid of ids) { const [st, s1] = await Promise.all([S(ctx.schoolId, 'students/' + sid).get(), S(ctx.schoolId, 'finStudents/' + year.id + '_' + sid).get()]); const v = st.data() || {}; const bal = s1.exists ? s1.data().balancePaise : 0;
       const t = reminderText({ kind: s1.exists && s1.data().overduePaise > 0 ? 'overdue' : 'manual', schoolName, studentName: String(v.name || sid), paise: bal, message: clean(d.message, 300) });

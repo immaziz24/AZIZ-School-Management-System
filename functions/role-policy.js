@@ -93,6 +93,39 @@ const OFFICE = [
     never: ['Fees and payments', 'Payroll', 'Promote students (owner only)', 'Plan and billing, backup, role permissions'] },
   { role: 'staff', name: 'Other staff', can: [], never: ['Every owner screen: a staff login has only its own account page'] },
 ];
+// ACC066-ACC070 (Batch 79, owner's decision 28 Dec 2026): switches for the two office roles. Each one covers something that exists
+// today (the Financial Centre PERMISSIONS table, the admission desk, the enquiries rule); the default is on, which is today's access.
+// colls: records the rules give the role (marked like the principal's); writeColls: records only blocked for writing.
+const OFFICE_SWITCHES = {
+  accountant: [
+    { key: 'fin-view', name: 'See the Financial Centre, reports, analytics and forecasts', colls: ['payments', 'feeStructures', 'concessions'], note: 'Off also stops everything below' },
+    { key: 'fin-record', name: 'Record payments, clear cheques, send reminders and note payment promises', writeColls: ['payments'] },
+    { key: 'fin-request', name: 'Ask for a refund, write-off, discount or bill adjustment (the owner approves it)' }],
+  admission: [
+    { key: 'adm-enquiries', name: 'Admission enquiries', colls: ['enquiries'], levels: true, note: 'View: see enquiries, not update them' },
+    { key: 'adm-admit', name: 'Admit a student from the admission desk' },
+    { key: 'adm-reset', name: 'Give a student or parent login a new password' }],
+};
+const OFFICE_DOC = { accountant: 'settings/feeOfficePolicy', admission: 'settings/admissionOfficePolicy' };
+const MARK_ROLE = { accountant: 'accountant', admission: 'office' }; // the member role the rules see
+const oOk = (role, key, v) => { const sw = (OFFICE_SWITCHES[role] || []).find((x) => x.key === key); return !!sw && (v === true || v === false || (v === 'view' && !!sw.levels)); };
+const officeLevels = (doc, role) => Object.fromEntries(OFFICE_SWITCHES[role].map((sw) => [sw.key, oOk(role, sw.key, ((doc || {}).levels || {})[sw.key]) ? doc.levels[sw.key] : true]));
+function officeMarkers(role, lv) {
+  const ops = []; const R = MARK_ROLE[role];
+  for (const sw of OFFICE_SWITCHES[role]) {
+    for (const c of sw.colls || []) { for (const m of READS) ops.push(['pol_' + R + m + c, lv[sw.key] === false]); for (const m of WRITES) ops.push(['pol_' + R + m + c, lv[sw.key] === false || lv[sw.key] === 'view']); }
+    for (const c of sw.writeColls || []) for (const m of WRITES) ops.push(['pol_' + R + m + c, lv[sw.key] === false]);
+  }
+  // A record can appear twice (payments: seeing it and recording it): it is marked if either switch says so.
+  const merged = new Map(); for (const [id, on] of ops) merged.set(id, (merged.get(id) || false) || on); return [...merged];
+}
+// Used by the server calls: false when the owner switched this office action off.
+async function officeAllows(db, schoolId, memberRole, key) {
+  const role = memberRole === 'accountant' ? 'accountant' : memberRole === 'office' ? 'admission' : ''; if (!role) return true;
+  const d = await db.doc('schools/' + schoolId + '/' + OFFICE_DOC[role]).get(); if (!d.exists) return true;
+  const lv = officeLevels(d.data(), role); if (role === 'accountant' && key !== 'fin-view' && lv['fin-view'] === false) return false;
+  return lv[key] !== false;
+}
 // The marker records the rules check (firestore.rules collMarkOk): pol_<role><method><coll>. Off marks get and list (and the writes);
 // View marks only create, update and delete. Every collection a role's screens can touch is marked or unmarked on each save.
 const READS = ['get', 'list']; const WRITES = ['create', 'update', 'delete'];
@@ -146,11 +179,39 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
     const lv = { ...familyLevels(st.fp, role), ...perms }; return { lv, lists: familyLists(lv, role) };
   }
   const effective = (lv) => Object.fromEntries(Object.entries(lv).map(([k, v]) => [k, { on: v !== false, level: v, from: 'role' }]));
+  const officeView = (role, d) => { const lv = officeLevels(d, role); const o = OFFICE.find((x) => x.role === (role === 'accountant' ? 'accountant' : 'office'));
+    return { kind: 'school', role, revision: Number.isInteger((d || {}).revision) ? d.revision : 0, roleName: role === 'accountant' ? 'Fee office' : 'Admission office', teacher: lv, teachers: [],
+      teacherFeatures: OFFICE_SWITCHES[role].map((sw) => ({ key: sw.key, name: sw.name, group: 'What they may do', levels: !!sw.levels, ...(sw.note ? { note: sw.note } : {}) })), mandatory: [],
+      ownerOnly: o.never, note: 'Every switch is on until you switch it off, which is today\'s access. The owner always keeps everything.' }; };
+  async function officeHandle(schoolId, uid, role, data) {
+    const ref = S(schoolId, OFFICE_DOC[role]);
+    if (data.action === 'get') { const d = await ref.get(); return officeView(role, d.exists ? d.data() : {}); }
+    if (!['save', 'preview'].includes(data.action)) throw fail('invalid-argument', 'Unknown action.');
+    const perms = data.perms || {}; if (typeof perms !== 'object' || Array.isArray(perms)) throw fail('invalid-argument', 'Permissions must be a list of switches.');
+    const bad = Object.entries(perms).filter(([k, v]) => !oOk(role, k, v)).map(([k]) => k); if (bad.length) throw fail('invalid-argument', 'Unknown or invalid permission (' + bad.slice(0, 3).join(', ') + ').');
+    if (data.action === 'preview') { const d = await ref.get(); const lv = { ...officeLevels(d.exists ? d.data() : {}, role), ...perms }; return { preview: { personId: '', perms: effective(lv), on: Object.values(lv).filter((v) => v !== false).length } }; }
+    if (!Number.isInteger(data.revision)) throw fail('failed-precondition', 'Reload the page and try again.');
+    const aref = db.collection('schools/' + schoolId + '/auditLog').doc(); let receipt;
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref); const before = cur.exists ? cur.data() : {}; const rev = Number.isInteger(before.revision) ? before.revision : 0;
+      if (data.revision !== rev) throw fail('aborted', 'Someone else changed these permissions a moment ago. They have been reloaded, so check them and save again.');
+      const old = officeLevels(before, role); const next = data.reset ? officeLevels({}, role) : { ...old, ...perms };
+      const changed = Object.keys(next).filter((k) => next[k] !== old[k]); const now = Timestamp.now();
+      tx.set(ref, { levels: Object.fromEntries(Object.entries(next).filter(([, v]) => v !== true)), revision: rev + 1, updatedAt: now, updatedBy: uid });
+      for (const [id, on] of officeMarkers(role, next)) { if (on) tx.set(S(schoolId, 'settings/' + id), { role: MARK_ROLE[role], revision: rev + 1 }); else tx.delete(S(schoolId, 'settings/' + id)); }
+      const b = Object.fromEntries(changed.map((k) => [k, old[k]])); const a = Object.fromEntries(changed.map((k) => [k, next[k]]));
+      tx.create(aref, { actor: uid, action: 'save', target: OFFICE_DOC[role].split('/')[1], docId: role, at: new Date().toISOString(), kind: 'permission-changed', scope: 'role', role, reset: data.reset === true,
+        changed, before: b, after: a, revision: rev + 1, serverAt: now, source: 'server', detail: (role + ': ' + (changed.join(', ') || 'no change')).slice(0, 200) });
+      receipt = { revision: rev + 1, scope: 'role', personId: '', reset: data.reset === true, changed, before: b, after: a };
+    });
+    const d = await ref.get(); return { ...officeView(role, d.data()), receipt };
+  }
   return {
     roles: ['principal', 'student', 'parent'],
     async handle(schoolId, uid, data) {
       const role = data.role;
-      if (role === 'office') { if (data.action !== 'get') throw fail('failed-precondition', 'Office roles cannot be changed here yet.'); return { kind: 'school', role, office: OFFICE }; }
+      if (role === 'office') { if (data.action !== 'get') throw fail('failed-precondition', 'Use the fee office or admission office switches.'); return { kind: 'school', role, office: OFFICE }; }
+      if (role === 'accountant' || role === 'admission') return officeHandle(schoolId, uid, role, data);
       if (data.action === 'get') return view(role, await load(schoolId));
       if (!['save', 'preview'].includes(data.action)) throw fail('invalid-argument', 'Unknown action.');
       const perms = check(role, data.perms);
@@ -201,4 +262,4 @@ async function principalScreenOn(db, schoolId, key) {
   return ((d.data() || {}).levels || {})[key] !== false;
 }
 
-module.exports = { OFFICE, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };
+module.exports = { OFFICE, OFFICE_SWITCHES, officeLevels, officeMarkers, officeAllows, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };

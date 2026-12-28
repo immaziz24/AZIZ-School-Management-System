@@ -887,7 +887,7 @@ function newPassword() {
 }
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
-async function requireDesk(request, { ownerOnly = false } = {}) {
+async function requireDesk(request, { ownerOnly = false, need = '' } = {}) {
   const schoolId = request.data?.schoolId;
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (typeof schoolId !== 'string' || !SCHOOL_ID_PATTERN.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -895,6 +895,8 @@ async function requireDesk(request, { ownerOnly = false } = {}) {
   const role = member.exists && member.data().active === true ? member.data().role : '';
   const allowed = ownerOnly ? ['owner'] : ['owner', 'office', 'principal'];
   if (!allowed.includes(role)) throw new HttpsError('permission-denied', ownerOnly ? 'Only the school owner can do this.' : 'Only the owner, the admission staff or a principal who was given admissions access can do this.');
+  // ACC068 (Batch 79): the owner can switch admitting students or resetting family passwords off for the admission office.
+  if (role === 'office' && need && !(await require('./role-policy').officeAllows(db, schoolId, 'office', need))) throw new HttpsError('permission-denied', 'The school owner has switched this off for the admission office.');
   if (role === 'principal') {
     const access = await db.doc('schools/' + schoolId + '/settings/principalAccess').get();
     if (access.exists && access.data().admissions === false) throw new HttpsError('permission-denied', 'The owner has not given the principal admissions access.');
@@ -913,7 +915,7 @@ async function deskAudit(schoolId, uid, detail, docId) {
 
 // Classes, sections, years and the active year, for the admit form and the promotion screen.
 exports.admissionOptions = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const { schoolId } = await requireDesk(request);
+  const { schoolId } = await requireDesk(request, { need: 'adm-admit' });
   const base = 'schools/' + schoolId;
   const [classes, sections, years, settings] = await Promise.all([
     db.collection(base + '/classes').get(), db.collection(base + '/sections').get(),
@@ -929,7 +931,7 @@ exports.admissionOptions = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 
 // Admit a student: record, class placement, and (if asked) the student and parent logins.
 exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => {
-  const { schoolId, uid, role } = await requireDesk(request);
+  const { schoolId, uid, role } = await requireDesk(request, { need: 'adm-admit' });
   await activationApi.assertActive(schoolId); // Batch 2: a school that has not paid cannot add students or parent logins yet.
   await rateGate(schoolId, 'desk-actions');
   const d = request.data || {};
@@ -1039,7 +1041,7 @@ exports.admitStudent = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (
 // Give a student or parent login a new password (shown once, changed at first sign-in).
 exports.resetFamilyPassword = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   requireRecentSignIn(request);
-  const { schoolId, uid, role } = await requireDesk(request);
+  const { schoolId, uid, role } = await requireDesk(request, { need: 'adm-reset' });
   await activationApi.assertWritable(schoolId); // Batch 3: read-only school
   await rateGate(schoolId, 'password-reset');
   if (role === 'principal') throw new HttpsError('permission-denied', 'Only the owner or the admission staff can reset a password.');
