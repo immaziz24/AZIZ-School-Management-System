@@ -106,3 +106,21 @@ Requirements baseline: *AZIZ ACC Website Implementation, PDF 02, V1.0*. Dependen
 | ACC090 | 17 | Web release gate | Implemented | Claude | (Batch 82) | docs/access-control/phase14-17-release.md | acc14-17.test (12) | Owner approval before deploy; Android: no app in repo |
 
 Batch 76 (owner request, 28 Dec 2026): Set up your school → Role permissions now opens with four tabs, Teacher / Principal / Student / Parent. Principal access is no longer its own menu item; it is the Principal tab, and old links to it open there. The Student and Parent tabs say their switches come in the next update (ACC056–ACC065). Tests: `tests/role-tabs76.test.mjs`; the registry marks Principal access as part of Role permissions.
+
+## PDF 05 — Super Admin integration (ACC116–ACC165)
+
+Baseline: *AZIZ ACC Super Admin Integration, PDF 05, V1.0*. Implemented is not Verified; Completed needs the owner's acceptance.
+
+| ID | Phase | Requirement | Status | Owner/AI | Commit | Changed files | Test command / result | Blocker / next action |
+|---|---|---|---|---|---|---|---|---|
+| ACC116 | SA-01 | Inspect existing code and deployment | Implemented | Claude | (Batch 85) | docs/access-control/sa01-audit.md, sa01-inventory.md, scripts/sa01-audit.mjs | sa01-02.test (ACC116/ACC120) | Owner to accept the audit |
+| ACC117 | SA-01 | Cross-reference the 300-feature roadmap | Implemented | Claude | (Batch 85) | docs/access-control/sa01-crosswalk.md, scripts/sa01-audit.mjs | sa01-02.test (ACC117) | SA statuses are earlier claims, not re-verified |
+| ACC118 | SA-01 | Reconcile real entitlement counts | Implemented | Claude | (Batch 85) | sa01-audit.md, sa01-inventory.md | sa01-02.test (ACC118): all counts equal PDF 05 | No discrepancy found |
+| ACC119 | SA-01 | Inventory commercial and institution state | Implemented | Claude | (Batch 85) | sa01-audit.md (live read-only: 4 plans, 4 schools, 6 institutions, 0 staff) | Firebase read-only reads | none |
+| ACC120 | SA-01 | Audit authorization and risk | Implemented | Claude | (Batch 85) | sa01-audit.md, sa01-inventory.md (626 functions) | sa01-02.test (ACC116/ACC120) | 5 findings for the owner; fixes proposed for SA-03/SA-07/SA-08 |
+| ACC121 | SA-02 | Canonical feature catalogue | Implemented | Claude | (Batch 85) | functions/acc-catalogue.js | sa01-02.test (ACC121) | none |
+| ACC122 | SA-02 | Versioned configuration contract | Implemented | Claude | (Batch 85) | functions/acc-catalogue.js, public/acc-contract.mjs | sa01-02.test (ACC122, website = server for every feature/role/plan) | Android: no app in repo |
+| ACC123 | SA-02 | Dependency and integrity validation | Implemented | Claude | (Batch 85) | functions/acc-catalogue.js | sa01-02.test (ACC123 x2) | Only "part of" prerequisites exist; the 24 proposed four-plan dependencies are not approved |
+| ACC124 | SA-02 | Server-side policy evaluation | Partial | Claude | (Batch 85) | functions/acc-evaluator.js, functions/acc-decision-fixtures.json | sa01-02.test (ACC124): 30 fixtures + agreement with plan-gate | Live requests still use the existing checks; callers move in SA-M02 |
+| ACC125 | SA-02 | Catalogue interface and health | Implemented | Claude | (Batch 85) | public/acc-catalogue-admin.mjs, functions/index.js adminAccCatalogue, admin.mjs, plan-hub-admin.mjs, admin-nav.mjs, admin.html, .htaccess | sa01-02.test (ACC125), emulator sa02-callables | Live check after deploy |
+| ACC126–ACC165 | SA-03 to SA-10 | Not started | Not started | | | | | Waiting for the owner to accept the SA-01 audit |

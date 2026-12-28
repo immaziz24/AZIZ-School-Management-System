@@ -2374,7 +2374,8 @@ async function route() {
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
     else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
     else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
-    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-5'); await m.viewPlanHub({ h, show, toast }); }
+    else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-6'); await m.viewPlanHub({ h, show, toast }); }
+    else if (name === 'acccatalogue') { const m = await import('./acc-catalogue-admin.mjs?v=sa02-1'); await m.viewAccCatalogue({ h, show, toast }); } // Access Control PDF 05 SA-02 (ACC125)
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'people') { const m = await import('./accounts-admin.mjs?v=pa-1'); await m.viewAccounts({ h, show, toast, parts }); }
@@ -2427,8 +2428,8 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./admin-nav.mjs?v=nav1-2').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
-  import('./plan-hub-admin.mjs?v=fp4-5').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
+  import('./admin-nav.mjs?v=nav1-3').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
+  import('./plan-hub-admin.mjs?v=fp4-6').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
 async function recordAttempt(user) {

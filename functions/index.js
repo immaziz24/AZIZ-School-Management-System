@@ -11219,6 +11219,18 @@ exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async
 
 // ---- Phase 10: Control Centre (money health check, audit log, teacher permissions, optional features) ----
 const planGate = require('./plan-gate'); // Access Control Phase 03: one server reader of the school's plan
+// Access Control PDF 05, SA-02 (ACC121-ACC125): the feature catalogue for the Super Admin, read only. The founder, or AZIZ staff with the ops
+// or audit permission. It returns the registry as the code has it, the checks of an optional draft (nothing is saved), and the result of the
+// shared decision fixtures, so the screen can show the registry is healthy. No school data, no prices, no keys.
+exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const who = await rpWho(request); if (!who.admin && who.perms.ops !== true && who.perms.audit !== true) throw new HttpsError('permission-denied', 'Only the founder or staff with the operations or audit permission can open the feature catalogue.');
+  const C = require('./acc-catalogue'); const E = require('./acc-evaluator'); const F = require('./acc-decision-fixtures.json');
+  const c = C.catalogue(); const d = request.data || {};
+  const failed = F.cases.filter((x) => { const r = E.decide({ ...x.in, nowMs: F.nowMs }); return !Object.entries(x.out).every(([k, v]) => r[k] === v); }).map((x) => x.name);
+  let check = null;
+  if (d.draft !== undefined) { if (JSON.stringify(d.draft).length > 20000) throw new HttpsError('invalid-argument', 'That draft is too large.'); const v = C.validateDraft(d.draft); check = { ...v, impact: v.ok ? C.impact(d.draft) : null }; }
+  return { ...c, baseline: C.validateDraft(C.baselineDraft()), check, contract: { name: C.CONTRACT, schema: C.CONTRACT_SCHEMA, publishedRevision: 0 }, fixtures: { total: F.cases.length, failed } };
+});
 const rolePermsLib = require('./role-perms'); // Batch 67: one teacher permission engine for schools and coaching centres
 const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });
 // Batch 67: Role permissions for schools (teachers first): owner only; the record lives in settings/rolePermissions and the rules read it.
