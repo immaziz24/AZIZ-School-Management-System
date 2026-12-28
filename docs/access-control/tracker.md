@@ -72,3 +72,5 @@ Requirements baseline: *AZIZ ACC Website Implementation, PDF 02, V1.0*. Dependen
 | ACC076–ACC080 | 15 | Role defaults and exceptions | Not started | | | | | |
 | ACC081–ACC085 | 16 | History and management tools | Not started | | | | | |
 | ACC086–ACC090 | 17 | Website integration and release gate | Not started | | | | | |
+
+Batch 76 (owner request, 28 Dec 2026): Set up your school → Role permissions now opens with four tabs, Teacher / Principal / Student / Parent. Principal access is no longer its own menu item; it is the Principal tab, and old links to it open there. The Student and Parent tabs say their switches come in the next update (ACC056–ACC065). Tests: `tests/role-tabs76.test.mjs`; the registry marks Principal access as part of Role permissions.

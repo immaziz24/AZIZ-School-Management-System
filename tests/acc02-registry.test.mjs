@@ -40,6 +40,7 @@ test('ACC007 every section in the school page maps to a feature or a listed syst
   const ids = new Set([...html.matchAll(/<section[^>]*\bid="([^"]+)"/g)].map((m) => m[1]));
   for (const f of R.DATA.features.filter((x) => x.surface !== 'coaching-teacher' && !x.key.includes(' '))) {
     if (['people-teachers', 'people-staff', 'people-parents', 'setup-receipt', 'account', 'role-perms'].includes(f.key)) continue; // drawn by scripts after sign-in
+    if (f.partOf) { assert.ok(ids.has(f.partOf) && html.includes('id="' + f.key + '"'), f.key + ' is a part of ' + f.partOf); continue; } // Batch 76: a tab inside another screen
     assert.ok(ids.has(f.key), f.key + ' has a section');
   }
   for (const r of R.DATA.systemRoutes) assert.equal(R.resolve(r), null, r + ' is a system route, not a feature');

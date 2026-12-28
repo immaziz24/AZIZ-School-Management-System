@@ -39,7 +39,7 @@ const PORTAL_CATS = [
 const SETUP_ITEMS = [
   ['checklist', 'Setup checklist'], ['h-school-profile', 'School profile'], ['prefs', 'School settings and logo'], ['academic-setup', 'Academic setup and years'],
   ['grading', 'Pass marks and grades'], /* Batch 40: Curriculum templates and Admission preferences now open inside Academic setup */ ['fees', 'Fees & Finance', 'borrow'] /* Batch 49: named like the coaching centre */, ['setup-receipt', 'Fee settings and receipts'],
-  ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['role-perms', 'Role permissions'], ['principal-access', 'Principal access'],
+  ['siteextras', 'Branding and website look'], ['promotion', 'Promotion to the next year'], ['bulk-import', 'Import from a spreadsheet'], ['role-perms', 'Role permissions'], /* Batch 76: Principal access is now the Principal tab inside Role permissions */
   ['backup', 'Data backup'], ['audit-log', 'Activity log'], ['account', 'Account and security'], ['plan-section', 'Plan and billing', 'borrow'],
 ];
 // Batch 48: 'borrow' = a dashboard screen (Fees & Finance, Plan and billing) shown inside Set up your school with the menu, and put back when you leave.
@@ -69,7 +69,9 @@ const dashes = [owner, teacher, portal, platform].filter(Boolean);
 // The open module is kept in the web address (#m=<id>), so a refresh or the Back button returns to the same screen.
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const keyOf = (section) => section.id || 'h-' + slug((section.querySelector('h1,h2,h3')?.textContent ?? '').trim());
-const hashKey = () => { const m = /(?:^|[#&])m=([^&]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : ''; };
+// Batch 76: old links to Principal access open Role permissions on its Principal tab (sign-in.mjs reads window.__rpRole).
+const KEY_ALIAS = { 'principal-access': ['role-perms', 'principal'] };
+const hashKey = () => { const m = /(?:^|[#&])m=([^&]+)/.exec(location.hash); const k = m ? decodeURIComponent(m[1]) : ''; const a = KEY_ALIAS[k]; if (a) { window.__rpRole = a[1]; return a[0]; } return k; };
 let wanted = hashKey();
 
 function prepare(dash, label) {

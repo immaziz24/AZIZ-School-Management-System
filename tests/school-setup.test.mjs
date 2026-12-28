@@ -114,7 +114,8 @@ test('SU-09 "Set up your school": button above the search, moved modules, no Set
   const ui = rd('public/ui.mjs');
   assert.doesNotMatch(ui, /\['Settings and data'/);
   assert.match(ui, /head\.querySelector\('h3'\)\.after\(cta, brk\)/); assert.match(ui, /\.launch-head input\{order:3;margin-left:auto\}/);
-  for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-receipt', 'promotion', 'bulk-import', 'principal-access', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
+  for (const k of ['h-school-profile', 'prefs', 'academic-setup', 'setup-receipt', 'promotion', 'bulk-import', 'role-perms', 'backup', 'audit-log']) assert.ok(ui.includes("['" + k + "'"), k);
+  assert.ok(!ui.includes("['principal-access'"), 'Batch 76: Principal access is the Principal tab of Role permissions, not a menu item');
   assert.doesNotMatch(ui, /Profile, classes, curriculum, admissions/, 'only the gear and "Set up your school"'); assert.match(ui, /\.su-cta\{[^}]*border:0;background:none/);
   assert.match(ui, /hub && hub\.has\(wanted\)/); assert.match(ui, /data-notile/);
   assert.match(rd('.htaccess'), /school-setup\\\.mjs/);

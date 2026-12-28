@@ -21,6 +21,8 @@ const STUDENT_HIDES = ['portal-fees', 'portal-reminders', 'portal-push', 'portal
 const PARENT_HIDES = ['portal-submit'];
 // Owner-only, never delegable (ACC011). Whole screens, plus single actions inside shared screens.
 const OWNER_ONLY = ['backup', 'plan-section', 'principal-access', 'role-perms', 'people'];
+// Batch 76: a screen that is now a tab inside another screen (Set up your school → Role permissions → Principal).
+const PART_OF = { 'principal-access': { of: 'role-perms', label: 'Principal access' } };
 const OWNER_ONLY_ACTIONS = { fees: ['manage-keys'], 'setup-receipt': ['configure'] };
 // The three Principal access switches and the screens each one covers (rules: feeStructures/payments, payroll, enquiries).
 const PRINCIPAL_SWITCH = { fees: 'fees', defaulters: 'fees', concessions: 'fees', finance: 'fees', feereminders: 'fees', payroll: 'payroll', payslip: 'payroll', enquiries: 'admissions' };
@@ -142,7 +144,7 @@ export async function build() {
     if (!ownerOnly && key !== 'account') roles.principal = PRINCIPAL_SWITCH[key] ? (PRINCIPAL_DEFAULTS[PRINCIPAL_SWITCH[key]] ? 'view' : 'off') : 'view';
     if (key === 'account') Object.assign(roles, { principal: 'on', teacher: 'on', accountant: 'on', office: 'on', staff: 'on', parent: 'on', student: 'on' });
     for (const [r] of Object.entries(DESK_ROLES[key] || {})) roles[r] = 'on';
-    add({ id: 'school.owner.' + slug(key), surface: 'school-owner', key, label: PRINT_ONLY[key] || ALWAYS_OPEN[key] || labels[key] || key.replace(/^./, (c) => c.toUpperCase()),
+    add({ id: 'school.owner.' + slug(key), surface: 'school-owner', key, label: PRINT_ONLY[key] || ALWAYS_OPEN[key] || (PART_OF[key] && PART_OF[key].label) || labels[key] || key.replace(/^./, (c) => c.toUpperCase()), ...(PART_OF[key] ? { partOf: PART_OF[key].of } : {}),
       plan, kind: PRINT_ONLY[key] ? 'print' : plan ? 'module' : 'always-open', institutions: ['school'], roles, ownerOnly,
       ...(PRINCIPAL_SWITCH[key] ? { principalSwitch: PRINCIPAL_SWITCH[key] } : {}), ...(PRINCIPAL_ACTS[key] ? { principalActions: PRINCIPAL_ACTS[key] } : {}),
       ...(DESK_ROLES[key] ? { deskActions: DESK_ROLES[key] } : {}) });

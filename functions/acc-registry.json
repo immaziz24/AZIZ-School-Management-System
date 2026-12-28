@@ -3448,7 +3448,8 @@
    "id": "school.owner.principal-access",
    "surface": "school-owner",
    "key": "principal-access",
-   "label": "Principal Access",
+   "label": "Principal access",
+   "partOf": "role-perms",
    "plan": "light",
    "kind": "module",
    "institutions": [
