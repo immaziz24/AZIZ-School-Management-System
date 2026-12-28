@@ -98,3 +98,13 @@ test('Batch 79 (ACC066-ACC070) office switches: each one covers an action that e
   assert.deepEqual(P.officeMarkers('accountant', P.officeLevels({ levels: { 'fin-record': false } }, 'accountant')).filter(([, on]) => on).map(([id]) => id), ['pol_accountantcreatepayments', 'pol_accountantupdatepayments', 'pol_accountantdeletepayments']);
   assert.deepEqual(P.officeMarkers('admission', P.officeLevels({ levels: { 'adm-enquiries': 'view' } }, 'admission')).filter(([, on]) => on).map(([id]) => id), ['pol_officecreateenquiries', 'pol_officeupdateenquiries', 'pol_officedeleteenquiries']);
 });
+test('Batch 80 every principal screen except their own account can be switched off; shared-record screens are hidden, never blocked in the database', () => {
+  assert.equal(P.P_HIDE.length, 50); assert.deepEqual(P.P_ALWAYS.map((f) => f.key), ['account']);
+  for (const f of P.P_HIDE) { assert.equal(P.pOk(f.key, false), true, f.key); assert.equal(P.pOk(f.key, true), false, f.key + ' never Manage'); }
+  const lv = P.principalLevels({ levels: { 'student-roster': false, 'school profile': false } }, null);
+  assert.deepEqual(P.principalLists(lv), { off: [], viewOnly: [] }, 'hiding a shared screen blocks no records other screens need');
+  const s = read('functions/role-policy.js'); assert.match(s, /\.\.\.\[\.\.\.P_SWITCH, \.\.\.P_HIDE\]\.filter\(\(f\) => next\[f\.key\] === false\)\.map\(\(f\) => f\.key\)\]\.sort\(\);/, 'offScreens includes hidden screens');
+  assert.match(s, /Off hides this screen\. Its records stay readable through the other screens that use them\./);
+  const ui = read('public/sign-in.mjs'); assert.match(ui, /const screenOf = \(key\) => document\.getElementById\(key\) \|\|/); assert.equal((ui.match(/segments: true/g) || []).length, 2);
+  assert.match(read('public/role-perms-ui.mjs'), /if \(f\.levels \|\| p \|\| segments\) \{/);
+});

@@ -27,7 +27,12 @@ const AREAS = [['area-fees', 'Fees and payments', 'fees'], ['area-payroll', 'Sta
 const manageable = (f) => Array.isArray(f.principalActions) && f.principalActions.some((a) => a !== 'view') && !!f.collections;
 const P_SWITCH = OWNER.filter((f) => !f.principalSwitch && f.collections);
 const P_FIXED = OWNER.filter((f) => !f.principalSwitch && !f.collections);
-const P_KEYS = [...AREAS.map((a) => a.key), ...P_SWITCH.map((f) => f.key)];
+// Batch 80 (owner, 28 Dec 2026): the screens whose records are shared with other screens can be switched off too. Off hides the
+// screen from the principal's dashboard and refuses a direct link; its records stay readable through the other screens that use
+// them, and the tile says so. Only the principal's own account page always stays.
+const P_ALWAYS = P_FIXED.filter((f) => f.key === 'account');
+const P_HIDE = P_FIXED.filter((f) => f.key !== 'account');
+const P_KEYS = [...AREAS.map((a) => a.key), ...P_SWITCH.map((f) => f.key), ...P_HIDE.map((f) => f.key)];
 const pDefault = (key) => { const a = AREAS.find((x) => x.key === key); if (a) return reg.principalDefaults[a.field] ? 'view' : false; const f = P_SWITCH.find((x) => x.key === key); return f && manageable(f) ? true : 'view'; };
 const pOk = (key, v) => { if (!P_KEYS.includes(key)) return false; if (v === false || v === 'view') return true; const f = P_SWITCH.find((x) => x.key === key); return v === true && !!f && manageable(f); };
 
@@ -56,7 +61,7 @@ function collLists(features, levelOf, canManage = () => true) {
 function principalLevels(policy, access) {
   const lv = {};
   for (const a of AREAS) { const on = access && typeof access[a.field] === 'boolean' ? access[a.field] : reg.principalDefaults[a.field]; lv[a.key] = on ? 'view' : false; }
-  for (const f of P_SWITCH) { const v = ((policy || {}).levels || {})[f.key]; lv[f.key] = pOk(f.key, v) ? v : pDefault(f.key); }
+  for (const f of [...P_SWITCH, ...P_HIDE]) { const v = ((policy || {}).levels || {})[f.key]; lv[f.key] = pOk(f.key, v) ? v : pDefault(f.key); }
   return lv;
 }
 function principalLists(levels) {
@@ -152,10 +157,11 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
       const feats = [
         ...AREAS.map((a) => tile(a.key, a.name, 'Money and admissions', false, '', 'Covers ' + a.modules.map((m) => m.label).join(', '), { onValue: 'view' })),
         ...P_SWITCH.map((f) => tile(f.key, f.label, groupOf(f), manageable(f), lockFor(st.gate, f, false), '', manageable(f) ? {} : { onValue: 'view' })),
+        ...P_HIDE.map((f) => tile(f.key, f.label, groupOf(f), false, lockFor(st.gate, f, false), 'Off hides this screen. Its records stay readable through the other screens that use them.', { onValue: 'view', hideOnly: true })),
       ];
       return { kind: 'school', role, revision: Number.isInteger(st.pp.revision) ? st.pp.revision : 0, roleName: 'Principal', planCounts: counts.principal, openCount: OWNER.filter((f) => f.plan && !lockFor(st.gate, f, false)).length,
         teacherFeatures: feats, teacher: lv, teachers: [],
-        mandatory: P_FIXED.map((f) => ({ key: f.key, name: f.label, group: groupOf(f), note: 'Always view (its records are shared with other screens)', lock: lockFor(st.gate, f, false) })),
+        mandatory: P_ALWAYS.map((f) => ({ key: f.key, name: f.label, group: groupOf(f), note: 'Always on (their own account)', lock: lockFor(st.gate, f, false) })),
         ownerOnly: reg.features.filter((f) => f.surface === 'school-owner' && f.ownerOnly).map((f) => f.label),
         note: 'A principal only ever looks, except where a screen says Manage. Owner-only screens are never offered.' };
     }
@@ -227,9 +233,9 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
         const changed = Object.keys(next).filter((k) => next[k] !== old[k]);
         const now = Timestamp.now();
         if (role === 'principal') {
-          const levels = Object.fromEntries(P_SWITCH.map((f) => [f.key, next[f.key]]).filter(([k, v]) => v !== pDefault(k)));
+          const levels = Object.fromEntries([...P_SWITCH, ...P_HIDE].map((f) => [f.key, next[f.key]]).filter(([k, v]) => v !== pDefault(k)));
           // offScreens / viewScreens: what the principal's dashboard hides or marks "View only" (the rules decide the records).
-          const offScreens = [...AREAS.filter((a) => next[a.key] === false).flatMap((a) => a.modules.map((m) => m.key)), ...P_SWITCH.filter((f) => next[f.key] === false).map((f) => f.key)].sort();
+          const offScreens = [...AREAS.filter((a) => next[a.key] === false).flatMap((a) => a.modules.map((m) => m.key)), ...[...P_SWITCH, ...P_HIDE].filter((f) => next[f.key] === false).map((f) => f.key)].sort();
           const viewScreens = P_SWITCH.filter((f) => manageable(f) && next[f.key] === 'view').map((f) => f.key).sort();
           tx.set(pref, { levels, ...principalLists(next), offScreens, viewScreens, revision: rev + 1, updatedAt: now, updatedBy: uid });
           // ACC052: the three old switches keep their record and meaning (the rules and the finance screens read it).
@@ -262,4 +268,4 @@ async function principalScreenOn(db, schoolId, key) {
   return ((d.data() || {}).levels || {})[key] !== false;
 }
 
-module.exports = { OFFICE, OFFICE_SWITCHES, officeLevels, officeMarkers, officeAllows, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };
+module.exports = { P_HIDE, P_ALWAYS, OFFICE, OFFICE_SWITCHES, officeLevels, officeMarkers, officeAllows, markerOps, candidates, makeRolePolicy, familyScreenOn, principalScreenOn, principalLevels, principalLists, familyLevels, familyLists, collLists, CORE, AREAS, P_SWITCH, P_FIXED, P_KEYS, famOf, famKeys, pOk, fOk, pDefault };

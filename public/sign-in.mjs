@@ -10236,9 +10236,12 @@ if (!document.getElementById('perm-off-css')) { const st = document.createElemen
 // (and a direct link shows "switched off"); View marks it "View only". The database rules refuse the records either way.
 // The three old principal switches keep their own record (settings/principalAccess); these are the screens each one covers.
 const PRINCIPAL_AREA_SCREENS = { fees: ['fees', 'defaulters', 'concessions', 'finance', 'feereminders'], payroll: ['payroll', 'payslip'], admissions: ['enquiries'] };
+// A screen is found by its id, or (screens made from a heading, such as "School profile") by its heading, as ui.mjs names them.
+const screenOf = (key) => document.getElementById(key) || [...document.querySelectorAll('#owner-dashboard .mod, #owner-dashboard section, #school-setup .mod')]
+  .find((m) => !m.id && (m.querySelector('h1,h2,h3')?.textContent || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === key.replace(/[^a-z0-9]+/g, '-')) || null;
 function markScreens(off, view) {
-  for (const key of off) document.getElementById(key)?.setAttribute('data-perm-off', '');
-  for (const key of view) { const section = document.getElementById(key); if (!section || section.hasAttribute('data-perm-off')) continue; section.setAttribute('data-perm-view', '');
+  for (const key of off) screenOf(key)?.setAttribute('data-perm-off', '');
+  for (const key of view) { const section = screenOf(key); if (!section || section.hasAttribute('data-perm-off')) continue; section.setAttribute('data-perm-view', '');
     if (!section.querySelector(':scope > .perm-view-note')) { const n = document.createElement('p'); n.className = 'perm-view-note'; n.setAttribute('role', 'note'); n.textContent = 'View only: the school owner lets you look at this screen but not save changes here.'; (section.querySelector('h2, h3') || section.firstElementChild)?.after(n); } }
 }
 async function applyRoleScreens(ref, request, role) {
@@ -10247,7 +10250,8 @@ async function applyRoleScreens(ref, request, role) {
     if (role === 'principal') {
       const [pp, pa] = await Promise.all([getDocFromServer(doc(ref, 'settings', 'principalPolicy')), getDocFromServer(doc(ref, 'settings', 'principalAccess'))]); if (request !== schoolRequest) return;
       const access = { ...PRINCIPAL_DEFAULTS, ...(pa.exists() ? pa.data() : {}) }; const p = pp.exists() ? pp.data() : {};
-      markScreens([...Object.entries(PRINCIPAL_AREA_SCREENS).filter(([a]) => access[a] === false).flatMap(([, k]) => k), ...(p.offScreens || [])], p.viewScreens || []);
+      const off = [...Object.entries(PRINCIPAL_AREA_SCREENS).filter(([a]) => access[a] === false).flatMap(([, k]) => k), ...(p.offScreens || [])];
+      markScreens(off, p.viewScreens || []); setTimeout(() => { if (request === schoolRequest) markScreens(off, p.viewScreens || []); }, 3000); // People screens are drawn a moment later
       return;
     }
     const fp = await getDocFromServer(doc(ref, 'settings', 'familyPolicy')); if (request !== schoolRequest || !fp.exists()) return;
@@ -10307,7 +10311,7 @@ async function mountTeacherPerms() {
   if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-6');
+    const m = await import('./role-perms-ui.mjs?v=rp-7');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
@@ -10330,21 +10334,21 @@ async function mountRoleBox(role) {
   try {
     if (role === 'office') {
       // Batch 79 (ACC066-ACC070): switches for the fee office and the admission office; other staff have only their own account page.
-      const m = await import('./role-perms-ui.mjs?v=rp-6'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
+      const m = await import('./role-perms-ui.mjs?v=rp-7'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
       fee.className = 'rp-office-box'; adm.className = 'rp-office-box'; fee.dataset.rpxTitle = '0'; adm.dataset.rpxTitle = '0'; staff.className = 'rpx-plan';
       staff.textContent = 'Other staff: a staff login has only its own account page, so there is nothing to switch.';
       host.replaceChildren(fee, adm, staff);
       for (const [box, r, intro] of [[fee, 'accountant', 'What the fee office login may do in the Financial Centre. Approving refunds, reversing payments and the payment keys always stay with you.'],
         [adm, 'admission', 'What the admission office login may do. Fees, payroll and promotion are never part of it.']]) {
         m.mountRolePerms(box, { load: () => rolePermsCall({ role: r, action: 'get' }), save: (p) => rolePermsCall({ ...p, role: r, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role: r, action: 'preview' }),
-          title: '', single: true, resetDefault: true, roleName: r === 'accountant' ? 'Fee office' : 'Admission office', where: r === 'accountant' ? 'fee office' : 'admission office', intro });
+          title: '', single: true, resetDefault: true, segments: true, roleName: r === 'accountant' ? 'Fee office' : 'Admission office', where: r === 'accountant' ? 'fee office' : 'admission office', intro });
       }
       return;
     }
-    const m = await import('./role-perms-ui.mjs?v=rp-6'); host.dataset.rpxTitle = '0';
+    const m = await import('./role-perms-ui.mjs?v=rp-7'); host.dataset.rpxTitle = '0';
     const who = role === 'principal' ? 'principal' : role === 'student' ? 'student' : 'parent';
     m.mountRolePerms(host, { load: () => rolePermsCall({ role, action: 'get' }), save: (p) => rolePermsCall({ ...p, role, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role, action: 'preview' }),
-      title: '', single: true, resetDefault: true, roleName: role === 'principal' ? 'Principal' : role === 'student' ? 'Students' : 'Parents', where: who,
+      title: '', single: true, resetDefault: true, segments: true, roleName: role === 'principal' ? 'Principal' : role === 'student' ? 'Students' : 'Parents', where: who,
       intro: role === 'principal' ? 'Choose what the principal login may open. Off hides the screen and the database refuses it. Payroll is off until you switch it on, as before.'
         : role === 'student' ? 'Choose what students may open in their portal. Each student only ever sees their own records.' : 'Choose what parents may open in their portal. Each parent only ever sees their own linked children.' });
   } catch { roleMounted[role] = false; host.textContent = 'This could not open. Check your connection and try again.'; }
