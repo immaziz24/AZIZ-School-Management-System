@@ -3,12 +3,12 @@
 // Every number is counted from the server's list; nothing is typed in here. Server text is shown as plain text only.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { policyTabs } from './acc-policy-admin.mjs?v=sa03-1';
+import { policyTabs } from './acc-policy-admin.mjs?v=sa03-2';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const PLANS = ['light', 'starter', 'elite', 'growth']; const PLAN_NAME = { light: 'Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' };
-const SURFACE = { 'school-owner': 'School owner screens', 'school-teacher': 'School teacher', 'school-portal': 'Student and parent portal', 'coaching-teacher': 'Coaching teacher' };
+const SURFACE = { 'school-owner': 'School owner\'s panel', 'school-teacher': 'School teacher\'s panel', 'school-portal': 'Student and parent portal', 'coaching-teacher': 'Coaching teacher' };
 const MODEL = { plan: 'Plan-controlled', 'always-open': 'Always open', 'coaching-entitlement': 'Coaching (own entitlements)' };
 const STYLE = '.ac-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:.8rem 0}.ac-card{border:1px solid var(--line);border-radius:8px;padding:.7rem}.ac-card b{display:block;font-size:1.35rem}'
   + '.ac-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.ac-row input,.ac-row select{width:auto;min-width:150px;flex:0 1 auto}.ac-row input[type=search]{flex:1 1 260px}.ac-row select[aria-label="Feature to move"]{flex:1 1 320px}.ac-row button{width:auto}.ac-wrap{overflow-x:auto}.ac-wrap table{width:100%;border-collapse:collapse;font-size:.92rem}'
@@ -55,7 +55,7 @@ export async function viewAccCatalogue({ h, show }) {
   const movable = c.entries.filter((e) => e.model === 'plan').sort((a, b) => a.label.localeCompare(b.label));
   // The same name can be on different screens (Homework for the teacher and Homework in the student and parent portal are two features),
   // so the list is grouped by screen and each option says whose screen it is.
-  const WHO = { 'school-owner': 'owner screen', 'school-teacher': 'teacher screen', 'school-portal': 'student and parent portal' };
+  const WHO = { 'school-owner': 'in the school owner\'s panel', 'school-teacher': 'in the school teacher\'s panel', 'school-portal': 'in the student and parent portal' };
   const nameOf = (e) => e.label + ' (' + (WHO[e.surface] || e.surface) + ')';
   const fSel = h('select', { 'aria-label': 'Feature to move' }, h('option', { value: '' }, 'Choose a feature'),
     ...Object.keys(WHO).map((sf) => h('optgroup', { label: SURFACE[sf] }, ...movable.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + ' (now ' + PLAN_NAME[e.minPlan] + ')')))));
