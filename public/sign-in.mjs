@@ -10284,7 +10284,7 @@ if (rolePermsSection) {
   if (!document.getElementById('rp-roles-css')) { const st = document.createElement('style'); st.id = 'rp-roles-css';
     st.textContent = '.rp-roles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:6px 0 18px}.rp-roles [role=tab]{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;margin:0;padding:12px 16px;border-radius:14px;border:1px solid rgba(201,162,74,.35);background:rgba(12,19,38,.55);color:inherit;cursor:pointer;font:inherit}'
       + '.rp-roles [role=tab] b{font-size:1.05rem;font-weight:600}.rp-roles [role=tab] small{opacity:.8;font-size:.82rem}.rp-roles [role=tab][aria-selected=true]{background:rgba(201,162,74,.16);border-color:#C9A24A;box-shadow:inset 0 -3px 0 #C9A24A}'
-      + '.rp-office{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.rp-office article{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:16px 18px;background:rgba(12,19,38,.55)}.rp-office h4{margin:0 0 .4rem;font-family:Georgia,"Cormorant Garamond",serif;font-size:1.4rem;font-weight:500}.rp-office ul{margin:.3rem 0 .6rem;padding-left:1.1rem}.rp-office .no li{opacity:.85}'
+      + '.rp-office-box{margin:0 0 18px}.rp-office{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.rp-office article{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:16px 18px;background:rgba(12,19,38,.55)}.rp-office h4{margin:0 0 .4rem;font-family:Georgia,"Cormorant Garamond",serif;font-size:1.4rem;font-weight:500}.rp-office ul{margin:.3rem 0 .6rem;padding-left:1.1rem}.rp-office .no li{opacity:.85}'
       + '#principal-access-form p{margin:0 0 8px}#principal-access-form label{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid rgba(201,162,74,.3);border-radius:12px;cursor:pointer;font-weight:500}#principal-access-form input[type=checkbox]{width:20px;height:20px;margin:0;flex:none;accent-color:#C9A24A}#principal-access-form button{margin-top:6px;width:auto}'
       + '@media (max-width:700px){.rp-roles{grid-template-columns:repeat(2,minmax(0,1fr))}}';
     document.head.append(st); }
@@ -10329,11 +10329,16 @@ async function mountRoleBox(role) {
   const host = document.getElementById('rp-box-' + role); if (!host) return;
   try {
     if (role === 'office') {
-      host.textContent = 'Loading.'; const r = await rolePermsCall({ role, action: 'get' });
-      const E = (t, a, ...k) => { const e = document.createElement(t); if (a) for (const [x, v] of Object.entries(a)) e.setAttribute(x, v); e.append(...k.flat()); return e; };
-      host.replaceChildren(E('p', {}, 'What each office login can do today. These follow the code exactly; changing them needs your decision first, so there are no switches here yet.'),
-        E('div', { class: 'rp-office' }, ...r.office.map((o) => E('article', {}, E('h4', {}, o.name), E('b', {}, 'Can'), o.can.length ? E('ul', {}, ...o.can.map(([t]) => E('li', {}, t))) : E('p', {}, 'Nothing beyond their own account page.'),
-          E('b', {}, 'Never'), E('ul', { class: 'no' }, ...o.never.map((t) => E('li', {}, t)))))));
+      // Batch 79 (ACC066-ACC070): switches for the fee office and the admission office; other staff have only their own account page.
+      const m = await import('./role-perms-ui.mjs?v=rp-6'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
+      fee.className = 'rp-office-box'; adm.className = 'rp-office-box'; fee.dataset.rpxTitle = '0'; adm.dataset.rpxTitle = '0'; staff.className = 'rpx-plan';
+      staff.textContent = 'Other staff: a staff login has only its own account page, so there is nothing to switch.';
+      host.replaceChildren(fee, adm, staff);
+      for (const [box, r, intro] of [[fee, 'accountant', 'What the fee office login may do in the Financial Centre. Approving refunds, reversing payments and the payment keys always stay with you.'],
+        [adm, 'admission', 'What the admission office login may do. Fees, payroll and promotion are never part of it.']]) {
+        m.mountRolePerms(box, { load: () => rolePermsCall({ role: r, action: 'get' }), save: (p) => rolePermsCall({ ...p, role: r, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role: r, action: 'preview' }),
+          title: '', single: true, resetDefault: true, roleName: r === 'accountant' ? 'Fee office' : 'Admission office', where: r === 'accountant' ? 'fee office' : 'admission office', intro });
+      }
       return;
     }
     const m = await import('./role-perms-ui.mjs?v=rp-6'); host.dataset.rpxTitle = '0';
