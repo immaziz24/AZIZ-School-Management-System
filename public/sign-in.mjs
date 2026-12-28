@@ -1513,6 +1513,7 @@ async function loadPortal(tools, request) {
     }
     portalRole = link.data().relation === 'student' ? 'student' : 'parent';
     applyPortalRole(portalRole);
+    applyRoleScreens(schoolRef, request, portalRole); // Access Control Mark 03 (ACC058/ACC062)
     portalEmail.textContent = (portalRole === 'student' ? 'Student login: ' : 'Parent login: ') + user.email;
     const children = [link.data().studentId, ...(link.data().extraStudentIds ?? [])];
     const studentId = children.includes(portalChoice) ? portalChoice : children[0];
@@ -10231,6 +10232,29 @@ const permOk = (v) => v === true || v === false || v === 'view';
 const teacherLevel = (rec, uid, key) => { const mine = ((rec.byTeacher || {})[uid] || {}); if (permOk(mine[key])) return mine[key]; const all = rec.teacher || {}; return permOk(all[key]) ? all[key] : true; };
 const teacherPermOn = (rec, uid, key) => teacherLevel(rec, uid, key) !== false;
 if (!document.getElementById('perm-off-css')) { const st = document.createElement('style'); st.id = 'perm-off-css'; st.textContent = '[data-perm-off]{display:none!important}.perm-view-note{margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid rgba(201,162,39,.45);background:rgba(201,162,39,.12);color:#F4F0E6;font-size:.92rem}section:not([data-perm-view])>.perm-view-note{display:none}'; document.head.append(st); }
+// Access Control Mark 03: the principal's dashboard and the student or parent portal follow Role permissions. Off hides the screen
+// (and a direct link shows "switched off"); View marks it "View only". The database rules refuse the records either way.
+// The three old principal switches keep their own record (settings/principalAccess); these are the screens each one covers.
+const PRINCIPAL_AREA_SCREENS = { fees: ['fees', 'defaulters', 'concessions', 'finance', 'feereminders'], payroll: ['payroll', 'payslip'], admissions: ['enquiries'] };
+function markScreens(off, view) {
+  for (const key of off) document.getElementById(key)?.setAttribute('data-perm-off', '');
+  for (const key of view) { const section = document.getElementById(key); if (!section || section.hasAttribute('data-perm-off')) continue; section.setAttribute('data-perm-view', '');
+    if (!section.querySelector(':scope > .perm-view-note')) { const n = document.createElement('p'); n.className = 'perm-view-note'; n.setAttribute('role', 'note'); n.textContent = 'View only: the school owner lets you look at this screen but not save changes here.'; (section.querySelector('h2, h3') || section.firstElementChild)?.after(n); } }
+}
+async function applyRoleScreens(ref, request, role) {
+  try {
+    const { doc, getDocFromServer } = firestoreTools;
+    if (role === 'principal') {
+      const [pp, pa] = await Promise.all([getDocFromServer(doc(ref, 'settings', 'principalPolicy')), getDocFromServer(doc(ref, 'settings', 'principalAccess'))]); if (request !== schoolRequest) return;
+      const access = { ...PRINCIPAL_DEFAULTS, ...(pa.exists() ? pa.data() : {}) }; const p = pp.exists() ? pp.data() : {};
+      markScreens([...Object.entries(PRINCIPAL_AREA_SCREENS).filter(([a]) => access[a] === false).flatMap(([, k]) => k), ...(p.offScreens || [])], p.viewScreens || []);
+      return;
+    }
+    const fp = await getDocFromServer(doc(ref, 'settings', 'familyPolicy')); if (request !== schoolRequest || !fp.exists()) return;
+    const mine = (fp.data() || {})[role === 'student' ? 'student' : 'parent'] || {};
+    markScreens(Object.keys(mine).filter((k) => mine[k] === false), Object.keys(mine).filter((k) => mine[k] === 'view'));
+  } catch { /* not readable: everything stays as it is; the database rules still decide */ }
+}
 async function applyTeacherPerms(uid, request, ref) {
   try {
     const { doc, getDocFromServer } = firestoreTools;
@@ -10248,7 +10272,7 @@ async function applyTeacherPerms(uid, request, ref) {
 }
 // Batch 76: Role permissions holds every role (Teacher, Principal, Student, Parent) as tabs, like the owner's drawing:
 // Set up your school → Role permissions → Teacher / Principal / Student / Parent. Principal access is no longer a menu item of its own.
-const RP_ROLES = ['teacher', 'principal', 'student', 'parent'];
+const RP_ROLES = ['teacher', 'principal', 'student', 'parent', 'office'];
 function chooseRoleTab(role) {
   if (!rolePermsSection || !RP_ROLES.includes(role)) return;
   for (const tab of rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')) {
@@ -10258,19 +10282,19 @@ function chooseRoleTab(role) {
 }
 if (rolePermsSection) {
   if (!document.getElementById('rp-roles-css')) { const st = document.createElement('style'); st.id = 'rp-roles-css';
-    st.textContent = '.rp-roles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 18px}.rp-roles [role=tab]{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;margin:0;padding:12px 16px;border-radius:14px;border:1px solid rgba(201,162,74,.35);background:rgba(12,19,38,.55);color:inherit;cursor:pointer;font:inherit}'
+    st.textContent = '.rp-roles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:6px 0 18px}.rp-roles [role=tab]{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;margin:0;padding:12px 16px;border-radius:14px;border:1px solid rgba(201,162,74,.35);background:rgba(12,19,38,.55);color:inherit;cursor:pointer;font:inherit}'
       + '.rp-roles [role=tab] b{font-size:1.05rem;font-weight:600}.rp-roles [role=tab] small{opacity:.8;font-size:.82rem}.rp-roles [role=tab][aria-selected=true]{background:rgba(201,162,74,.16);border-color:#C9A24A;box-shadow:inset 0 -3px 0 #C9A24A}'
-      + '#principal-access,#rp-pane-student,#rp-pane-parent{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:18px 20px;background:rgba(12,19,38,.55);max-width:820px}#principal-access h4,#rp-pane-student h4,#rp-pane-parent h4{margin:0 0 .5rem;font-family:Georgia,"Cormorant Garamond",serif;font-size:1.6rem;font-weight:500}'
+      + '.rp-office{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.rp-office article{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:16px 18px;background:rgba(12,19,38,.55)}.rp-office h4{margin:0 0 .4rem;font-family:Georgia,"Cormorant Garamond",serif;font-size:1.4rem;font-weight:500}.rp-office ul{margin:.3rem 0 .6rem;padding-left:1.1rem}.rp-office .no li{opacity:.85}'
       + '#principal-access-form p{margin:0 0 8px}#principal-access-form label{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid rgba(201,162,74,.3);border-radius:12px;cursor:pointer;font-weight:500}#principal-access-form input[type=checkbox]{width:20px;height:20px;margin:0;flex:none;accent-color:#C9A24A}#principal-access-form button{margin-top:6px;width:auto}'
       + '@media (max-width:700px){.rp-roles{grid-template-columns:repeat(2,minmax(0,1fr))}}';
     document.head.append(st); }
   const tabs = [...rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')];
   tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => { chooseRoleTab(tab.dataset.role); if (tab.dataset.role === 'teacher') mountTeacherPerms(); });
+    tab.addEventListener('click', () => { chooseRoleTab(tab.dataset.role); mountRoleBox(tab.dataset.role); });
     tab.addEventListener('keydown', (e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const n = tabs[(i + d + tabs.length) % tabs.length]; chooseRoleTab(n.dataset.role); n.focus(); });
   });
   // An old link or bookmark to Principal access (#m=principal-access) opens Role permissions on the Principal tab.
-  rolePermsSection.addEventListener('mod-open', () => { if (window.__rpRole) { chooseRoleTab(window.__rpRole); window.__rpRole = ''; } });
+  rolePermsSection.addEventListener('mod-open', () => { if (window.__rpRole) { chooseRoleTab(window.__rpRole); mountRoleBox(window.__rpRole); window.__rpRole = ''; } });
   chooseRoleTab('teacher');
 }
 let rolePermsMounted = false; let rolePermsReady = false;
@@ -10283,7 +10307,7 @@ async function mountTeacherPerms() {
   if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-5');
+    const m = await import('./role-perms-ui.mjs?v=rp-6');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
@@ -10295,12 +10319,37 @@ async function mountTeacherPerms() {
       lockOf: (key) => { const t = document.getElementById(key)?.getAttribute('data-plan-lock'); return t ? (P.NAMES[t] || t) : ''; } });
   } catch { rolePermsMounted = false; host.textContent = 'Role permissions could not open. Check your connection and try again.'; }
 }
+// Access Control Mark 03: the Principal, Student, Parent and Office staff tabs. Each is drawn the first time its tab opens (same
+// once-only and ready rules as the teacher screen), through the owner-only schoolRolePerms call.
+const roleMounted = {};
+const rolePermsCall = async (data) => { const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js'); return (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data; };
+async function mountRoleBox(role) {
+  if (role === 'teacher') { mountTeacherPerms(); return; }
+  if (roleMounted[role] || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; roleMounted[role] = true;
+  const host = document.getElementById('rp-box-' + role); if (!host) return;
+  try {
+    if (role === 'office') {
+      host.textContent = 'Loading.'; const r = await rolePermsCall({ role, action: 'get' });
+      const E = (t, a, ...k) => { const e = document.createElement(t); if (a) for (const [x, v] of Object.entries(a)) e.setAttribute(x, v); e.append(...k.flat()); return e; };
+      host.replaceChildren(E('p', {}, 'What each office login can do today. These follow the code exactly; changing them needs your decision first, so there are no switches here yet.'),
+        E('div', { class: 'rp-office' }, ...r.office.map((o) => E('article', {}, E('h4', {}, o.name), E('b', {}, 'Can'), o.can.length ? E('ul', {}, ...o.can.map(([t]) => E('li', {}, t))) : E('p', {}, 'Nothing beyond their own account page.'),
+          E('b', {}, 'Never'), E('ul', { class: 'no' }, ...o.never.map((t) => E('li', {}, t)))))));
+      return;
+    }
+    const m = await import('./role-perms-ui.mjs?v=rp-6'); host.dataset.rpxTitle = '0';
+    const who = role === 'principal' ? 'principal' : role === 'student' ? 'student' : 'parent';
+    m.mountRolePerms(host, { load: () => rolePermsCall({ role, action: 'get' }), save: (p) => rolePermsCall({ ...p, role, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role, action: 'preview' }),
+      title: '', single: true, resetDefault: true, roleName: role === 'principal' ? 'Principal' : role === 'student' ? 'Students' : 'Parents', where: who,
+      intro: role === 'principal' ? 'Choose what the principal login may open. Off hides the screen and the database refuses it. Payroll is off until you switch it on, as before.'
+        : role === 'student' ? 'Choose what students may open in their portal. Each student only ever sees their own records.' : 'Choose what parents may open in their portal. Each parent only ever sees their own linked children.' });
+  } catch { roleMounted[role] = false; host.textContent = 'This could not open. Check your connection and try again.'; }
+}
 async function loadPrincipalAccess(request) {
   // Batch 76: the principal settings are now the Principal tab of Role permissions; the tabs show or hide that part.
   const ownerOnly = viewOnly || document.body.dataset.role === 'accountant';
   if (rolePermsSection) rolePermsSection.hidden = ownerOnly; // Batch 67: owner only
   if (ownerOnly) return;
-  rolePermsReady = true; if (rolePermsShown()) mountTeacherPerms(); // Batch 77: draw it now if the screen is already open (a refresh)
+  rolePermsReady = true; if (rolePermsShown()) { const t = rolePermsSection.querySelector('.rp-roles [aria-selected="true"]'); mountRoleBox(t ? t.dataset.role : 'teacher'); } // Batch 77: draw it now if the screen is already open (a refresh)
   try {
     const { doc, getDocFromServer } = firestoreTools;
     const found = await getDocFromServer(doc(academic.schoolRef, 'settings', 'principalAccess'));
@@ -10673,7 +10722,7 @@ const resetInsights = () => {
   principalAccess = { ...PRINCIPAL_DEFAULTS };
   for (const section of [checklistSection, defaultersSection, workloadSection, backupSection]) section.hidden = true;
   if (rolePermsSection) rolePermsSection.hidden = true;
-  rolePermsReady = false; // Batch 77
+  rolePermsReady = false; for (const k of Object.keys(roleMounted)) roleMounted[k] = false; // Batch 77
   for (const list of [checklistList, defaultersList, workloadList]) list.replaceChildren();
   ebookItems = []; vaultItems = []; vaultLoaded = false; vaultSection.hidden = true; ebooksSection.hidden = true; qrcardsSection.hidden = true; vaultList.replaceChildren(); vaultStatus.textContent = ''; vaultAlert.textContent = '';
   for (const status of [checklistStatus, defaultersStatus, workloadStatus, backupStatus]) status.textContent = '';
@@ -11996,6 +12045,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     schoolUid = user.uid;
     viewOnly = membership.data()?.role === 'principal' || superView;
+    if (membership.data()?.role === 'principal') applyRoleScreens(schoolRef, request, 'principal'); // Access Control Mark 03 (ACC054)
     const feeOffice = membership.data()?.active === true && membership.data()?.role === 'accountant';
     if (feeOffice) document.body.dataset.role = 'accountant';
     viewOnlyNote.hidden = !viewOnly;
