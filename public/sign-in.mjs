@@ -10239,31 +10239,48 @@ const PRINCIPAL_AREA_SCREENS = { fees: ['fees', 'defaulters', 'concessions', 'fi
 // A screen is found by its id, or (screens made from a heading, such as "School profile") by its heading, as ui.mjs names them.
 const screenOf = (key) => document.getElementById(key) || [...document.querySelectorAll('#owner-dashboard .mod, #owner-dashboard section, #school-setup .mod')]
   .find((m) => !m.id && (m.querySelector('h1,h2,h3')?.textContent || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === key.replace(/[^a-z0-9]+/g, '-')) || null;
+// Access Control Mark 04 (ACC087): the screens follow the owner's switches while the app is open. Each change of the policy record
+// clears what was marked before and marks again; a screen that is open when it is switched off closes. The database rules refuse its
+// records either way, so a tab left open cannot save anything the owner has switched off.
+let policyStop = []; let policyMarked = new Set();
+const stopPolicy = () => { for (const f of policyStop) { try { f(); } catch { /* already stopped */ } } policyStop = []; };
+function clearPolicyMarks() { for (const s of policyMarked) { s.removeAttribute('data-perm-off'); s.removeAttribute('data-perm-view'); s.querySelector(':scope > .perm-view-note')?.remove(); } policyMarked = new Set(); }
+function closeIfSwitchedOff() {
+  const open = document.querySelector('.mod-open[data-perm-off]'); if (!open) return;
+  history.pushState(null, '', location.pathname + location.search); dispatchEvent(new PopStateEvent('popstate'));
+  let n = document.getElementById('perm-gone'); if (!n) { n = document.createElement('p'); n.id = 'perm-gone'; n.setAttribute('role', 'status'); n.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;padding:12px 18px;border-radius:12px;background:#2a1a1d;border:1px solid #e65f5f;color:#fff;max-width:92vw'; document.body.append(n); }
+  n.textContent = 'The school owner has just switched that screen off for you.'; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000);
+}
 function markScreens(off, view) {
-  for (const key of off) screenOf(key)?.setAttribute('data-perm-off', '');
-  for (const key of view) { const section = screenOf(key); if (!section || section.hasAttribute('data-perm-off')) continue; section.setAttribute('data-perm-view', '');
+  for (const key of off) { const s = screenOf(key); if (s) { s.setAttribute('data-perm-off', ''); policyMarked.add(s); } }
+  for (const key of view) { const section = screenOf(key); if (section) policyMarked.add(section); if (!section || section.hasAttribute('data-perm-off')) continue; section.setAttribute('data-perm-view', '');
     if (!section.querySelector(':scope > .perm-view-note')) { const n = document.createElement('p'); n.className = 'perm-view-note'; n.setAttribute('role', 'note'); n.textContent = 'View only: the school owner lets you look at this screen but not save changes here.'; (section.querySelector('h2, h3') || section.firstElementChild)?.after(n); } }
 }
 async function applyRoleScreens(ref, request, role) {
   try {
-    const { doc, getDocFromServer } = firestoreTools;
+    const { doc, onSnapshot } = firestoreTools; stopPolicy(); clearPolicyMarks();
+    const live = (path, fn) => policyStop.push(onSnapshot(doc(ref, 'settings', path), (snap) => { if (request !== schoolRequest) { stopPolicy(); return; } fn(snap.exists() ? snap.data() : null); }, () => { /* not readable: the database rules still decide */ }));
     if (role === 'principal') {
-      const [pp, pa] = await Promise.all([getDocFromServer(doc(ref, 'settings', 'principalPolicy')), getDocFromServer(doc(ref, 'settings', 'principalAccess'))]); if (request !== schoolRequest) return;
-      const access = { ...PRINCIPAL_DEFAULTS, ...(pa.exists() ? pa.data() : {}) }; const p = pp.exists() ? pp.data() : {};
-      const off = [...Object.entries(PRINCIPAL_AREA_SCREENS).filter(([a]) => access[a] === false).flatMap(([, k]) => k), ...(p.offScreens || [])];
-      markScreens(off, p.viewScreens || []); setTimeout(() => { if (request === schoolRequest) markScreens(off, p.viewScreens || []); }, 3000); // People screens are drawn a moment later
+      let p = {}; let pa = null; let late = false;
+      const draw = () => { const access = { ...PRINCIPAL_DEFAULTS, ...(pa || {}) };
+        const off = [...Object.entries(PRINCIPAL_AREA_SCREENS).filter(([a]) => access[a] === false).flatMap(([, k]) => k), ...(p.offScreens || [])];
+        clearPolicyMarks(); markScreens(off, p.viewScreens || []); closeIfSwitchedOff();
+        if (!late) { late = true; setTimeout(() => { if (request === schoolRequest) { clearPolicyMarks(); markScreens(off, p.viewScreens || []); } }, 3000); } }; // People screens are drawn a moment later
+      live('principalPolicy', (d) => { p = d || {}; draw(); }); live('principalAccess', (d) => { pa = d; draw(); });
       return;
     }
-    const fp = await getDocFromServer(doc(ref, 'settings', 'familyPolicy')); if (request !== schoolRequest || !fp.exists()) return;
-    const mine = (fp.data() || {})[role === 'student' ? 'student' : 'parent'] || {};
-    markScreens(Object.keys(mine).filter((k) => mine[k] === false), Object.keys(mine).filter((k) => mine[k] === 'view'));
+    live('familyPolicy', (d) => { const mine = ((d || {})[role === 'student' ? 'student' : 'parent']) || {};
+      clearPolicyMarks(); markScreens(Object.keys(mine).filter((k) => mine[k] === false), Object.keys(mine).filter((k) => mine[k] === 'view')); closeIfSwitchedOff(); });
   } catch { /* not readable: everything stays as it is; the database rules still decide */ }
 }
 async function applyTeacherPerms(uid, request, ref) {
   try {
-    const { doc, getDocFromServer } = firestoreTools;
-    const found = await getDocFromServer(doc(ref, 'settings', 'rolePermissions')); if (request !== schoolRequest) return;
-    const rec = found.exists() ? found.data() : {};
+    const { doc, onSnapshot } = firestoreTools; stopPolicy();
+    policyStop.push(onSnapshot(doc(ref, 'settings', 'rolePermissions'), (found) => { if (request !== schoolRequest) { stopPolicy(); return; } drawTeacherPerms(uid, found.exists() ? found.data() : {}); closeIfSwitchedOff(); }, () => { /* no record or not readable: today's access */ }));
+  } catch { /* no record or not readable: everything stays as it is (today's access) */ }
+}
+function drawTeacherPerms(uid, rec) {
+  try {
     for (const key of TEACHER_PERM_KEYS) {
       const section = document.getElementById(key); if (!section) continue; const level = teacherLevel(rec, uid, key);
       if (level === false) section.setAttribute('data-perm-off', ''); else section.removeAttribute('data-perm-off');
@@ -10311,12 +10328,13 @@ async function mountTeacherPerms() {
   if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-8');
+    const m = await import('./role-perms-ui.mjs?v=rp-9');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
     host.dataset.rpxTitle = '0';
     m.mountRolePerms(host, { load: () => call({ action: 'get' }), save: (payload) => call({ action: 'save', ...payload }), title: '', roleName: 'All teachers', where: 'classes and subjects',
+      history: (filter) => call({ action: 'history', role: 'teacher', filter }), // Access Control Mark 04 (ACC081)
       preview: (payload) => call({ ...payload, action: 'preview' }), // Access Control Phase 08 (ACC043): read-only, saves nothing
       // ACC047: assignments are changed only in Teacher Assignment; this opens it with the teacher chosen.
       scopeLink: { label: 'Change in Teacher Assignment', open: (t) => { openScreen('h-teacher-assignment'); setTimeout(() => { const s = document.querySelector('#rb-teacher'); if (s && [...s.options].some((o) => o.value === t.uid)) { s.value = t.uid; s.dispatchEvent(new Event('change')); } s?.scrollIntoView({ block: 'center' }); }, 250); } },
@@ -10334,20 +10352,25 @@ async function mountRoleBox(role) {
   try {
     if (role === 'office') {
       // Batch 79 (ACC066-ACC070): switches for the fee office and the admission office; other staff have only their own account page.
-      const m = await import('./role-perms-ui.mjs?v=rp-8'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
+      const m = await import('./role-perms-ui.mjs?v=rp-9'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
       fee.className = 'rp-office-box'; adm.className = 'rp-office-box'; fee.dataset.rpxTitle = '0'; adm.dataset.rpxTitle = '0'; staff.className = 'rpx-plan';
       staff.textContent = 'Other staff: a staff login has only its own account page, so there is nothing to switch.';
       host.replaceChildren(fee, adm, staff);
       for (const [box, r, intro] of [[fee, 'accountant', 'What the fee office login may do in the Financial Centre. Approving refunds, reversing payments and the payment keys always stay with you.'],
         [adm, 'admission', 'What the admission office login may do. Fees, payroll and promotion are never part of it.']]) {
         m.mountRolePerms(box, { load: () => rolePermsCall({ role: r, action: 'get' }), save: (p) => rolePermsCall({ ...p, role: r, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role: r, action: 'preview' }),
+          history: (filter) => rolePermsCall({ role: r, action: 'history', filter }),
           title: '', single: true, resetDefault: true, segments: true, roleName: r === 'accountant' ? 'Fee office' : 'Admission office', where: r === 'accountant' ? 'fee office' : 'admission office', intro });
       }
       return;
     }
-    const m = await import('./role-perms-ui.mjs?v=rp-8'); host.dataset.rpxTitle = '0';
+    const m = await import('./role-perms-ui.mjs?v=rp-9'); host.dataset.rpxTitle = '0';
     const who = role === 'principal' ? 'principal' : role === 'student' ? 'student' : 'parent';
+    const other = role === 'student' ? 'parent' : role === 'parent' ? 'student' : '';
     m.mountRolePerms(host, { load: () => rolePermsCall({ role, action: 'get' }), save: (p) => rolePermsCall({ ...p, role, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role, action: 'preview' }),
+      history: (filter) => rolePermsCall({ role, action: 'history', filter }),
+      // ACC078: students and parents use the same portal screens, so either can copy the other's switches (saved ones only).
+      copyFrom: other ? { list: [{ id: 'copy-' + other, label: other === 'parent' ? 'Parents' : 'Students', load: async () => (await rolePermsCall({ role: other, action: 'get' })).teacher }] } : null,
       title: '', single: true, resetDefault: true, segments: true, roleName: role === 'principal' ? 'Principal' : role === 'student' ? 'Students' : 'Parents', where: who,
       intro: role === 'principal' ? 'Choose what the principal login may open. Off hides the screen and the database refuses it. Payroll is off until you switch it on, as before.'
         : role === 'student' ? 'Choose what students may open in their portal. Each student only ever sees their own records.' : 'Choose what parents may open in their portal. Each parent only ever sees their own linked children.' });
@@ -11482,7 +11505,7 @@ for (const eventName of ['click', 'keydown', 'pointerdown', 'touchstart', 'scrol
 }
 
 onAuthStateChanged(auth, async (user) => {
-  const request = ++schoolRequest;
+  const request = ++schoolRequest; stopPolicy(); // ACC087: the previous school's live policy listeners stop
   document.querySelectorAll('[data-custom-flow]').forEach(el => { el.stopReminders?.(); el.remove(); });
   { const flowHome = document.getElementById('custom-workflows-home'); if (flowHome) flowHome.hidden = true; }
   for (const id of ['fee-online-settings', 'portal-fee-pay', 'fin-centre', 'portal-fin']) document.getElementById(id)?.replaceChildren();
