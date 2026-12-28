@@ -10266,16 +10266,21 @@ if (rolePermsSection) {
     document.head.append(st); }
   const tabs = [...rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')];
   tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => chooseRoleTab(tab.dataset.role));
+    tab.addEventListener('click', () => { chooseRoleTab(tab.dataset.role); if (tab.dataset.role === 'teacher') mountTeacherPerms(); });
     tab.addEventListener('keydown', (e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const n = tabs[(i + d + tabs.length) % tabs.length]; chooseRoleTab(n.dataset.role); n.focus(); });
   });
   // An old link or bookmark to Principal access (#m=principal-access) opens Role permissions on the Principal tab.
   rolePermsSection.addEventListener('mod-open', () => { if (window.__rpRole) { chooseRoleTab(window.__rpRole); window.__rpRole = ''; } });
   chooseRoleTab('teacher');
 }
-let rolePermsMounted = false;
-rolePermsSection?.addEventListener('mod-open', async () => {
-  if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
+let rolePermsMounted = false; let rolePermsReady = false;
+// Batch 77: a refresh on #m=role-perms reopens the screen before this file is listening, so the 'mod-open' signal could be missed
+// and the teacher list never drawn. Now it is drawn by whichever comes last: the screen opening, or the owner's school finishing
+// loading (loadPrincipalAccess), or a click on the Teacher tab. rolePermsMounted makes sure it is drawn once.
+const rolePermsShown = () => !!rolePermsSection && !rolePermsSection.hidden && rolePermsSection.getClientRects().length > 0;
+rolePermsSection?.addEventListener('mod-open', () => mountTeacherPerms());
+async function mountTeacherPerms() {
+  if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
     const m = await import('./role-perms-ui.mjs?v=rp-5');
@@ -10289,12 +10294,13 @@ rolePermsSection?.addEventListener('mod-open', async () => {
       scopeLink: { label: 'Change in Teacher Assignment', open: (t) => { openScreen('h-teacher-assignment'); setTimeout(() => { const s = document.querySelector('#rb-teacher'); if (s && [...s.options].some((o) => o.value === t.uid)) { s.value = t.uid; s.dispatchEvent(new Event('change')); } s?.scrollIntoView({ block: 'center' }); }, 250); } },
       lockOf: (key) => { const t = document.getElementById(key)?.getAttribute('data-plan-lock'); return t ? (P.NAMES[t] || t) : ''; } });
   } catch { rolePermsMounted = false; host.textContent = 'Role permissions could not open. Check your connection and try again.'; }
-});
+}
 async function loadPrincipalAccess(request) {
   // Batch 76: the principal settings are now the Principal tab of Role permissions; the tabs show or hide that part.
   const ownerOnly = viewOnly || document.body.dataset.role === 'accountant';
   if (rolePermsSection) rolePermsSection.hidden = ownerOnly; // Batch 67: owner only
   if (ownerOnly) return;
+  rolePermsReady = true; if (rolePermsShown()) mountTeacherPerms(); // Batch 77: draw it now if the screen is already open (a refresh)
   try {
     const { doc, getDocFromServer } = firestoreTools;
     const found = await getDocFromServer(doc(academic.schoolRef, 'settings', 'principalAccess'));
@@ -10667,6 +10673,7 @@ const resetInsights = () => {
   principalAccess = { ...PRINCIPAL_DEFAULTS };
   for (const section of [checklistSection, defaultersSection, workloadSection, backupSection]) section.hidden = true;
   if (rolePermsSection) rolePermsSection.hidden = true;
+  rolePermsReady = false; // Batch 77
   for (const list of [checklistList, defaultersList, workloadList]) list.replaceChildren();
   ebookItems = []; vaultItems = []; vaultLoaded = false; vaultSection.hidden = true; ebooksSection.hidden = true; qrcardsSection.hidden = true; vaultList.replaceChildren(); vaultStatus.textContent = ''; vaultAlert.textContent = '';
   for (const status of [checklistStatus, defaultersStatus, workloadStatus, backupStatus]) status.textContent = '';
