@@ -27,7 +27,7 @@ test('ACC073 search by name or ID and filters for all, on, off and locked; searc
 test('ACC074 / ACC077 bulk changes only the screens shown, never locked or always-on ones, and says what it did', () => {
   assert.match(ui, /const ed = list\.filter\(\(f\) => !lockOf\(f\.key\)\);/); assert.match(ui, /'Turn these ' \+ shownEd \+ ' on'/); assert.match(ui, /Left out: ' \+ left \+ ' locked by the plan\./);
   assert.match(ui, /They can add, change and remove records on this screen\./, 'a warning next to Manage');
-  assert.match(ui, /const onOf = \(f\) => \(f\.levels \? \(segments \? 'view' : true\) : onVal\(f\)\);/, 'turning on a principal, family or office screen gives View, never Manage');
+  assert.match(ui, /const onOf = \(f\) => \(f\.levels \? \(segments && lookOnlyOn \? 'view' : true\) : onVal\(f\)\);/, 'turning on a principal, family or office screen gives View, never Manage');
 });
 test('ACC075 / ACC080 review before save, Cancel, one save at a time, and a warning before leaving with unsaved changes', () => {
   assert.match(ui, /const reviewBox = unsaved && review \?/); assert.match(ui, /'Cancel changes'/); assert.match(ui, /const cancel = \(\) => \{ work = \{ \.\.\.base \};/);
@@ -76,7 +76,14 @@ test('ACC088-ACC090 dry-run, release notes and tracker; nothing is marked Comple
   assert.doesNotMatch(tr.split('\n').filter((l) => /ACC0(7[1-9]|8\d|90)/.test(l)).join('\n'), /\| Completed/, 'never Completed before the owner checks it live');
 });
 test('Batch 83 copy says plainly when nothing changes, messages show next to the tools, search finds groups, history refreshes after a save', () => {
-  assert.match(ui, /already have the same switches as ' \+ \(V\.roleName \|\| roleName\) \+ ', so nothing changed\./);
+  assert.match(ui, /say\(src\.label \+ verb \+ ' the same switches as ' \+ tgt \+ ', so nothing changed\.'/);
   assert.match(ui, /toolsBox\(\), topMsg, histBox\(\),/); assert.match(ui, /\(f\.name \+ ' ' \+ f\.key \+ ' ' \+ \(f\.group \|\| ''\)\)/);
   assert.match(ui, /say\(done, true\); if \(hist\) openHistory\(hist\.f\); \}/);
+});
+test('Batch 84 the Copy from choice stays shown, the Teacher tab (school and coaching) uses the same switches, and a refresh stays on the open tab', () => {
+  assert.match(ui, /el\('option', \{ value: x\.id, selected: copySel === x\.id \}, x\.label\)/); assert.match(ui, /const cancel = \(\) => \{ work = \{ \.\.\.base \}; meta = null; copySel = '';/);
+  assert.match(si, /segments: true, noun: 'teacher', lookOnlyOn: false,/); assert.match(read('public/control-ui.mjs'), /segments: true, noun: 'teacher', lookOnlyOn: false,/);
+  assert.match(ui, /'Same as ' \+ roleName\) : null,/, 'one teacher can follow All teachers again');
+  assert.match(si, /sessionStorage\.setItem\('aziz-rp-tab', role\)/); assert.match(si, /lastTab = sessionStorage\.getItem\('aziz-rp-tab'\) \|\| 'teacher'/);
+  assert.match(si, /if \(t && t\.dataset\.role !== 'teacher'\) mountRoleBox\(t\.dataset\.role\);/);
 });

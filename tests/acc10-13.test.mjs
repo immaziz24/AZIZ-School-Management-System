@@ -105,14 +105,14 @@ test('Batch 80 every principal screen except their own account can be switched o
   assert.deepEqual(P.principalLists(lv), { off: [], viewOnly: [] }, 'hiding a shared screen blocks no records other screens need');
   const s = read('functions/role-policy.js'); assert.match(s, /\.\.\.\[\.\.\.P_SWITCH, \.\.\.P_HIDE\]\.filter\(\(f\) => next\[f\.key\] === false\)\.map\(\(f\) => f\.key\)\]\.sort\(\);/, 'offScreens includes hidden screens');
   assert.match(s, /Off hides the screen only\./);
-  const ui = read('public/sign-in.mjs'); assert.match(ui, /const screenOf = \(key\) => document\.getElementById\(key\) \|\|/); assert.equal((ui.match(/segments: true/g) || []).length, 2);
+  const ui = read('public/sign-in.mjs'); assert.match(ui, /const screenOf = \(key\) => document\.getElementById\(key\) \|\|/); assert.equal((ui.match(/segments: true/g) || []).length, 3, 'principal/family, office and (Batch 84) teacher');
   assert.match(read('public/role-perms-ui.mjs'), /if \(f\.levels \|\| p \|\| segments\) \{/);
 });
 test('Batch 81 school role tabs use a clear ON / OFF switch, say the result in words, and show what is not saved yet', () => {
   const ui = read('public/role-perms-ui.mjs');
-  assert.match(ui, /if \(segments && !p\) \{/); assert.match(ui, /role: 'switch', class: 'rpx-sw', 'aria-checked': String\(on\)/);
-  assert.match(ui, /'Hidden from the ' \+ where/); assert.match(ui, /'Not saved yet'/); assert.match(ui, /' not saved yet'/);
+  assert.match(ui, /if \(segments\) \{ \/\/ Batch 80\/84/); assert.match(ui, /role: 'switch', class: 'rpx-sw', 'aria-checked': String\(on\)/);
+  assert.match(ui, /'Hidden from the ' \+ noun/); assert.match(ui, /'Not saved yet'/); assert.match(ui, /' not saved yet'/);
   assert.match(ui, /chip\('off', 'Off', editN - onEd\)/); // Batch 82: the filter chips replace the one button assert.match(ui, /f\.manageLabel \|\| 'Can make changes'/);
   assert.match(ui, /class: 'rpx-bar sticky'/);
-  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-10/);
+  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-11/);
 });
