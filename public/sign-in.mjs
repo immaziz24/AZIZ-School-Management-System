@@ -5722,15 +5722,23 @@ const ebooksSection = document.querySelector('#ebooks');
 const ebooksStatus = document.querySelector('#ebooks-status');
 const ebooksForm = document.querySelector('#ebooks-form');
 const ebooksList = document.querySelector('#ebooks-list');
+// Access Control Phase 05 (ACC027): files open through the server, which checks access every time. No permanent download link is made.
+async function schoolFileUrl(kind, id) {
+  const r = await restoreCall('schoolFileOpen', { kind, id });
+  const bin = atob(r.data); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: r.contentType }));
+  setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+  return url;
+}
 async function ebookUrl(id) {
-  const { getStorage, ref, getDownloadURL } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-storage.js');
-  return getDownloadURL(ref(getStorage(app), 'schools/' + SCHOOL_ID + '/ebooks/' + id));
+  return schoolFileUrl('ebook', id);
 }
 async function openEbook(id, statusEl) {
   statusEl.textContent = 'Opening.';
   try {
     const url = await ebookUrl(id);
-    statusEl.textContent = window.open(url, '_blank', 'noopener') ? '' : 'Your browser blocked the new window. Allow pop-ups for this site and try again.';
+    const win = window.open(url, '_blank'); if (win) win.opener = null;
+    statusEl.textContent = win ? '' : 'Your browser blocked the new window. Allow pop-ups for this site and try again.';
   } catch { statusEl.textContent = 'Could not open the book.'; }
 }
 const ebookLine = (item) => item.title + (item.author ? ' - ' + item.author : '') + (item.subject ? ' (' + item.subject + ')' : '') + ' - ' + Math.round(item.sizeKb / 102.4) / 10 + ' MB';
@@ -6709,7 +6717,7 @@ async function vaultOpenFile(record) {
   vaultStatus.textContent = 'Opening.';
   try {
     const url = await academic.vaultUrl(record.id);
-    const win = window.open(url, '_blank', 'noopener');
+    const win = window.open(url, '_blank'); if (win) win.opener = null;
     vaultStatus.textContent = win ? '' : 'Your browser blocked the new window. Allow pop-ups for this site and try again.';
   } catch {
     vaultStatus.textContent = 'Could not open the file.';
@@ -12061,10 +12069,7 @@ onAuthStateChanged(auth, async (user) => {
         const { getStorage, ref, deleteObject } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-storage.js');
         await deleteObject(ref(getStorage(app), 'schools/' + SCHOOL_ID + '/ebooks/' + id));
       },
-      vaultUrl: async (id) => {
-        const { getStorage, ref, getDownloadURL } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-storage.js');
-        return getDownloadURL(ref(getStorage(app), 'schools/' + SCHOOL_ID + '/staffDocs/' + id));
-      },
+      vaultUrl: (id) => schoolFileUrl('staffDoc', id), // Access Control Phase 05: through the server, no permanent link
       decideLeave: async (id, data, status) => {
         await setDoc(doc(schoolRef, 'leaveRequests', id), { ...data, status, decidedBy: user.uid });
         await log('decide-leave', 'leaveRequests', id, status);

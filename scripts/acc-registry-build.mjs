@@ -70,6 +70,32 @@ const VERIFIED = {
   'coach-t:Attendance': { view: 'batch', mark: 'batch' }, 'coach-t:Timetable': { view: 'batch' }, 'coach-t:Examinations': { view: 'batch', create: 'batch', edit: 'batch' },
   'coach-t:Announcements': { view: 'batch' }, 'coach-t:Student 360': { view: 'batch', note: 'batch' }, 'coach-t:Dashboard': { view: 'batch' }, 'coach-t:Batches': { view: 'batch' },
 };
+// Phase 05 (ACC009, ACC025): owner screens whose records the owner writes through the generic owner rule in firestore.rules.
+// Their actions are read from that rule (create -> create, update -> edit, or approve for review screens, delete -> delete), so the
+// list follows the rules exactly. Screens already in VERIFIED keep their hand-checked actions.
+const RULE_COLLS = {
+  calendar: ['calendar'], timetable: ['timetable'], substitutions: ['substitutions'], visitors: ['visitors'], behaviour: ['behaviour'], achievements: ['achievements'],
+  health: ['healthRecords'], alumni: ['alumni'], hostelrooms: ['hostelRooms'], hostelstays: ['hostelStays'], hostelattendance: ['hostelAttendance'],
+  hostelvisitors: ['hostelVisitors'], hostelincidents: ['hostelIncidents'], canteenmenu: ['canteenMenu'], canteenplans: ['canteenPlans'], certificates: ['certificates'],
+  syllabus: ['syllabus'], onlinetests: ['onlineTests', 'onlineTestKeys'], questionbank: ['questionBank'], library: ['books', 'loans'], bookreservations: ['bookReservations'],
+  ebooks: ['eBooks'], riskboard: ['riskReviews'], concessions: ['concessions'], scholarships: ['scholarships'], scholarshipapps: ['scholarshipApps'], expenses: ['expenses'],
+  budgets: ['budgets'], purchaseorders: ['purchaseOrders'], sales: ['sales'], workflowrules: ['workflowRules'], feereminders: ['feeReminders'], departments: ['departments'],
+  staffdocs: ['staffDocuments'], checkins: ['staffCheckins'], disputes: ['attendanceDisputes'], appraisals: ['appraisals'], trainings: ['trainings'], storage: ['storageRecords'],
+  routes: ['routes'], riders: ['transportRiders'], vehicles: ['vehicles'], activities: ['activities'], members: ['activityMembers'], tickets: ['tickets'], inventory: ['inventory'],
+  assets: ['assets'], vendors: ['vendors'], lostfound: ['lostFound'], ptm: ['ptmSlots'], consents: ['consentForms'], complaints: ['complaints'], minutes: ['minutes'],
+  diary: ['diary'], staffdir: ['staffDirectory'],
+};
+const REVIEW_SCREENS = new Set(['checkins', 'disputes']); // an update there is a decision (approve or reject)
+export function ownerRuleOps(rules) {
+  const a = rules.indexOf("allow create, update, delete: if canChange(schoolId) && (ownerAuth(schoolId) && (");
+  const g = rules.slice(a, rules.indexOf('&& collPlanOk(coll));', a)); const ops = {};
+  const add = (c, o) => { ops[c] = new Set([...(ops[c] || []), ...o]); };
+  const names = (t) => [...t.matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  for (const m of g.matchAll(/\(mt\(\) == 'delete' && coll in \[([^\]]*)\]/g)) for (const c of names(m[1])) add(c, ['delete']);
+  for (const m of g.matchAll(/\(mt\(\) in \[([^\]]*)\] && coll in \[([^\]]*)\]/g)) for (const c of names(m[2])) add(c, names(m[1]));
+  for (const m of g.matchAll(/\(coll == '(\w+)' && mt\(\) (?:==|in) (\[[^\]]*\]|'\w+')/g)) add(m[1], names(m[2]));
+  return ops;
+}
 const COACH_SWITCH = { Attendance: { all: 'attendance' }, Timetable: { all: 'timetable' }, Examinations: { all: 'exams' }, Announcements: { all: 'announcements' }, 'Student 360': { view: 'viewProfile', note: 'addNotes' } };
 // Old names that must keep working (ACC012). An alias points at one feature and never adds rights of its own.
 const ALIASES = { 'school.owner.fees': ['fin-centre', 'fees-finance'], 'school.teacher.teacher-live': ['live-classes'], 'coaching.teacher.student-360': ['viewProfile'] };
@@ -87,12 +113,23 @@ export async function build() {
     const h = m[4].match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/); const aria = (m[1] + m[3]).match(/aria-label="([^"]+)"/);
     labels[m[2]] = (h ? h[1] : aria ? aria[1] : '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   }
+  const ruleOps = ownerRuleOps(read('firestore.rules'));
+  const fromRules = (key) => {
+    if (!RULE_COLLS[key]) return null;
+    const ops = new Set(RULE_COLLS[key].flatMap((c) => [...(ruleOps[c] || [])])); if (!ops.size) return null;
+    const out = { view: 'institution' };
+    if (ops.has('create')) out.create = 'institution';
+    if (ops.has('update')) out[REVIEW_SCREENS.has(key) ? 'approve' : 'edit'] = 'institution';
+    if (ops.has('delete')) out.delete = 'institution';
+    return out;
+  };
   const features = [];
   const add = (f) => {
-    const acts = VERIFIED[f._v || f.key];
+    const ruled = f.surface === 'school-owner' && !VERIFIED[f.key] ? fromRules(f.key) : null;
+    const acts = VERIFIED[f._v || f.key] || ruled;
     const actions = acts || kindActions(f.surface);
     f.actions = Object.fromEntries(Object.entries(actions).map(([a, scope]) => [a, { scope, ...(OWNER_ONLY_ACTIONS[f.key]?.includes(a) || f.ownerOnly ? { ownerOnly: true } : {}) }]));
-    f.actionsVerified = !!acts; delete f._v;
+    f.actionsVerified = !!acts; if (ruled) f.actionsFrom = 'firestore.rules'; delete f._v;
     if (ALIASES[f.id]) f.aliases = ALIASES[f.id];
     features.push(f);
   };

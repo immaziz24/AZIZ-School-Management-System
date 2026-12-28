@@ -50,6 +50,14 @@ async function requireSchoolPlan(db, HttpsError, schoolId, name) {
   return { ...r, gate: p.gate };
 }
 
+// For a plan feature that sits inside a screen every plan has (for example AI drafting on the Website screen): check the tier itself.
+async function requireSchoolTier(db, HttpsError, schoolId, tier) {
+  const p = await resolveSchoolPlan(db, schoolId);
+  if (!p.known) throw new HttpsError('invalid-argument', 'Unknown school.');
+  if (!RANK.includes(tier) || !opens(p.gate, tier)) throw new HttpsError('permission-denied', LOCK_TEXT);
+  return { open: true, gate: p.gate };
+}
+
 // ACC015: no parent or student logins on AZIZ Light (a custom plan based on Light counts as Light).
 async function familyAllowed(db, schoolId) { const p = await resolveSchoolPlan(db, schoolId); return p.known && p.gate !== 'light'; }
 async function requireFamilyPortal(db, HttpsError, schoolId) {
@@ -69,4 +77,4 @@ function contract(gate, { policyRevision = '' } = {}) {
   return { schema: s.schema, registryVersion: s.version, policyRevision, plan: gate || 'open', features };
 }
 
-module.exports = { RANK, gateOf, opens, resolveSchoolPlan, featureOpen, requireSchoolPlan, familyAllowed, requireFamilyPortal, contract, LOCK_TEXT };
+module.exports = { RANK, gateOf, opens, resolveSchoolPlan, featureOpen, requireSchoolPlan, requireSchoolTier, familyAllowed, requireFamilyPortal, contract, LOCK_TEXT };

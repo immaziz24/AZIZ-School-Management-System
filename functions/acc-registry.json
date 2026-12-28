@@ -366,7 +366,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.timetable",
@@ -397,7 +398,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.substitutions",
@@ -421,14 +423,12 @@
     "create": {
      "scope": "institution"
     },
-    "edit": {
-     "scope": "institution"
-    },
     "delete": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.attendance-report",
@@ -485,12 +485,10 @@
     },
     "edit": {
      "scope": "institution"
-    },
-    "delete": {
-     "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.pickupgate",
@@ -833,14 +831,12 @@
     "create": {
      "scope": "institution"
     },
-    "edit": {
-     "scope": "institution"
-    },
     "delete": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.behaviour",
@@ -864,14 +860,12 @@
     "create": {
      "scope": "institution"
     },
-    "edit": {
-     "scope": "institution"
-    },
     "delete": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.achievements",
@@ -902,7 +896,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.health",
@@ -933,7 +928,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.alumni",
@@ -964,7 +960,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hostelrooms",
@@ -995,7 +992,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hostelstays",
@@ -1026,7 +1024,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hostelattendance",
@@ -1057,7 +1056,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hostelvisitors",
@@ -1083,12 +1083,10 @@
     },
     "edit": {
      "scope": "institution"
-    },
-    "delete": {
-     "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hostelincidents",
@@ -1114,12 +1112,10 @@
     },
     "edit": {
      "scope": "institution"
-    },
-    "delete": {
-     "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.canteenmenu",
@@ -1150,7 +1146,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.canteenplans",
@@ -1181,7 +1178,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.canteenwallet",
@@ -1454,7 +1452,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.grading",
@@ -1547,7 +1546,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.onlinetests",
@@ -1578,7 +1578,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.questionbank",
@@ -1609,7 +1610,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.library",
@@ -1640,7 +1642,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.bookreservations",
@@ -1671,7 +1674,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.ebooks",
@@ -1702,7 +1706,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.riskboard",
@@ -1728,12 +1733,10 @@
     },
     "edit": {
      "scope": "institution"
-    },
-    "delete": {
-     "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.fees",
@@ -1852,7 +1855,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.finance",
@@ -1915,14 +1919,12 @@
     "create": {
      "scope": "institution"
     },
-    "edit": {
-     "scope": "institution"
-    },
     "delete": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.reports",
@@ -1984,7 +1986,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.scholarshipapps",
@@ -2015,7 +2018,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.expenses",
@@ -2046,7 +2050,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.budgets",
@@ -2077,7 +2082,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.purchaseorders",
@@ -2108,7 +2114,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.ledger",
@@ -2170,7 +2177,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.workflowrules",
@@ -2201,7 +2209,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.staffdir",
@@ -2232,7 +2241,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.departments",
@@ -2263,7 +2273,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.staff-profiles",
@@ -2418,7 +2429,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.checkins",
@@ -2439,17 +2451,12 @@
     "view": {
      "scope": "institution"
     },
-    "create": {
-     "scope": "institution"
-    },
-    "edit": {
-     "scope": "institution"
-    },
-    "delete": {
+    "approve": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.qr-screen",
@@ -2501,17 +2508,12 @@
     "view": {
      "scope": "institution"
     },
-    "create": {
-     "scope": "institution"
-    },
-    "edit": {
-     "scope": "institution"
-    },
-    "delete": {
+    "approve": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.hours",
@@ -2713,7 +2715,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.trainings",
@@ -2744,7 +2747,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.biometric-import",
@@ -2806,7 +2810,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.bus-tracking",
@@ -2868,7 +2873,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.riders",
@@ -2899,7 +2905,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.vehicles",
@@ -2930,7 +2937,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.activities",
@@ -2961,7 +2969,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.members",
@@ -2985,14 +2994,12 @@
     "create": {
      "scope": "institution"
     },
-    "edit": {
-     "scope": "institution"
-    },
     "delete": {
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.tickets",
@@ -3023,7 +3030,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.inventory",
@@ -3054,7 +3062,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.assets",
@@ -3085,7 +3094,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.vendors",
@@ -3116,7 +3126,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.lostfound",
@@ -3147,7 +3158,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.website",
@@ -3240,7 +3252,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.eventregs",
@@ -3302,7 +3315,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.complaints",
@@ -3333,7 +3347,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.minutes",
@@ -3364,7 +3379,8 @@
      "scope": "institution"
     }
    },
-   "actionsVerified": false
+   "actionsVerified": true,
+   "actionsFrom": "firestore.rules"
   },
   {
    "id": "school.owner.school-profile",

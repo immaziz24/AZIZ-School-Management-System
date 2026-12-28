@@ -9547,6 +9547,7 @@ const domainAuto = require('./domainauto');
 // 098. The owner types a few notes; a model writes a draft for one website box. The draft is returned to the owner, who edits and saves it. Nothing is published here.
 exports.draftSchoolText = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const schoolId = await requireOwner(request, 'ai-draft');
+  await planGate.requireSchoolTier(db, HttpsError, schoolId, 'growth'); // Access Control Phase 05: plan feature 98 (AI drafting) is Growth
   const d = request.data || {}; const kind = String(d.kind || '');
   if (!Object.prototype.hasOwnProperty.call(aiDraft.KINDS, kind)) throw new HttpsError('invalid-argument', 'Choose which box to write.');
   const points = aiDraft.cleanPoints(d.points);
@@ -9588,6 +9589,7 @@ async function benchmarkStore(schoolId) {
 }
 exports.getBenchmark = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   const schoolId = await requireOwner(request, 'benchmark');
+  await planGate.requireSchoolPlan(db, HttpsError, schoolId, 'school.owner.riskboard'); // Access Control Phase 05: the comparison lives on the Growth risk board
   const setting = await db.doc('schools/' + schoolId + '/settings/benchmark').get();
   if (!setting.exists || setting.data().optIn !== true) {
     await db.doc('benchmarkMetrics/' + schoolId).delete().catch(() => {});
@@ -11213,6 +11215,9 @@ exports.schoolRolePerms = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (requ
 // Access Control Phase 03 (ACC018): the plan contract for one school, read by the website (and later the Android app).
 // Any active member or family login of that school; returns only open or locked per feature, the registry version and a policy
 // revision. Nothing here can unlock anything: every check still happens on the server and in the rules.
+// Access Control Phase 05 (ACC027): e-books and staff documents open through the server, checked on every opening (no permanent links).
+const schoolFilesApi = require('./school-files').makeSchoolFiles({ db, bucket: () => getStorage().bucket(), HttpsError, Timestamp, rateGate });
+exports.schoolFileOpen = onCall({ memory: '1GiB', timeoutSeconds: 60 }, (request) => schoolFilesApi.open(request));
 exports.schoolEntitlements = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const schoolId = String((request.data || {}).schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');

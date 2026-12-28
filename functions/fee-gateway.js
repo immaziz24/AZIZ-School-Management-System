@@ -188,7 +188,7 @@ function makeFeeGateway(deps) {
     const [f, bill] = await Promise.all([db.doc('schools/' + schoolId + '/familyAccess/' + request.auth.uid).get(), db.doc('schools/' + schoolId + '/billing/main').get()]);
     const fa = f.exists ? f.data() : null;
     if (!fa || fa.active !== true || (fa.studentId !== studentId && !(fa.extraStudentIds || []).includes(studentId))) throw fail('permission-denied', 'This student is not linked to your account.');
-    if (bill.exists && bill.data().plan === 'light') throw fail('permission-denied', 'The parent portal is not part of this school\'s plan.');
+    if (bill.exists && !(await require('./plan-gate').familyAllowed(db, schoolId))) throw fail('permission-denied', 'The parent portal is not part of this school\'s plan.'); // Access Control Phase 05: Light, or a custom plan based on Light
     return { schoolId, studentId };
   }
   // An institution payment link: valid, not expired, still switched on.

@@ -13,7 +13,7 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC006 | 01 | Snapshot legacy behaviour | Partial | Claude | audit of `1a25473` | same | full suite: 1778 pass / 156 fail, same as before | Decided: server follows the screen (Phase 03, ACC013). No staging, so emulator fixtures only |
 | ACC007 | 02 | Canonical identifiers | Implemented | Claude | (this batch) | functions/acc-registry.json, scripts/acc-registry-build.mjs | `node --test tests/acc02-registry.test.mjs`: 14 pass | Android route aliases when an Android project exists |
 | ACC008 | 02 | Role eligibility | Implemented | Claude | (this batch) | functions/acc-registry.js | same | none |
-| ACC009 | 02 | Action catalogue | Partial | Claude | (this batch) | same | same | 53 of 171 entries have code-checked actions; 118 have the plain set, now checked in Phase 05 (ACC025) |
+| ACC009 | 02 | Action catalogue | Partial | Claude | (this batch) | scripts/acc-registry-build.mjs | acc02-registry | 108 of 171 checked (53 by hand, 55 from firestore.rules); 63 report and view screens still have the plain set |
 | ACC010 | 02 | Scope metadata | Implemented | Claude | (this batch) | same | same | none |
 | ACC011 | 02 | Owner-only flags | Implemented | Claude | (this batch) | same | same | none |
 | ACC012 | 02 | Version and compatibility | Implemented | Claude | (this batch) | same | same + full suite 1798 pass / 156 old fails | none |
@@ -29,6 +29,11 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC022 | 04 | Permission write endpoint | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
 | ACC023 | 04 | Audit and recovery | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
 | ACC024 | 04 | Effective policy and revocation | Implemented | Claude | (this batch) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | `node --test tests/acc04-perms.test.mjs`: 11 pass; emulator 17 pass | Live check after deploy |
-| ACC025–ACC030 | 05 | Firebase security and institution isolation | Not started | | | | | Waits for the owner to accept Phase 04 |
+| ACC025 | 05 | Firestore access enforcement | Implemented | Claude | (this batch) | tests/acc05-security.emulator.test.mjs | emulator: 8 pass; full emulator suite 2463 pass / 60 old fails | No hole found |
+| ACC026 | 05 | Functions and privileged operations | Implemented | Claude | (this batch) | functions/index.js, tests/acc05-callables.test.mjs | `node --test tests/acc05-callables.test.mjs`: 3 pass | No unguarded endpoint found |
+| ACC027 | 05 | Storage and downloads | Implemented | Claude | (this batch) | functions/school-files.js, storage.rules, public/sign-in.mjs | `node --test tests/acc05-files.test.mjs`: 5 pass | Live check: open ABCD's one staff document once (removes its old link) |
+| ACC028 | 05 | Sensitive actions and validation | Implemented | Claude | (this batch) | tests/acc05-security.emulator.test.mjs | emulator: 8 pass | none |
+| ACC029 | 05 | Security test suite | Implemented | Claude | (this batch) | tests/acc0* | see phase05-security.md | none |
+| ACC030 | 05 | Safe rollout gate | Ready for sign-off | Claude | (this batch) | docs/access-control/phase05-security.md | n/a | Owner sign-off after the live check |
 
 Phase 01 gate: decisions 1-4 signed off on 28 Dec 2026. Still open: staging project and Android project (ACC001, ACC006).

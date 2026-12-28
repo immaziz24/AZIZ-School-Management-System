@@ -8,5 +8,5 @@ test('a refused school link looks up the schools of this login, even with ?schoo
   assert.ok(at > 0);
   const before = s.slice(at - 400, at); assert.ok(!/if \(!new URLSearchParams\(location\.search\)\.get\('school'\)\)/.test(before), 'no longer only without ?school=');
   assert.match(s, /'This login belongs to ' \+ list\[0\]\.name \+ '\. Opening it\.'/);
-  assert.match(readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), /sign-in\.mjs\?v=batch-199-b72/);
+  assert.match(readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), /sign-in\.mjs\?v=batch-199-b73/);
 });
