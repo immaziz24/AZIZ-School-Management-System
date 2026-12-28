@@ -44,11 +44,11 @@ export function policyTabs({ h, c, call, failText }) {
   const movable = c.entries.filter((e) => e.model === 'plan').sort((a, b) => a.label.localeCompare(b.label));
   const schoolFeats = c.entries.filter((e) => e.institutions.includes('school')).sort((a, b) => a.label.localeCompare(b.label));
   const grouped = (list, label) => h('select', { 'aria-label': label }, h('option', { value: '' }, 'Choose a feature'),
-    ...Object.keys(WHO).map((sf) => h('optgroup', { label: 'Features ' + WHO[sf] }, ...list.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + (e.minPlan ? ' (now on ' + PLAN_NAME[e.minPlan] + ')' : ''))))));
+    ...Object.keys(WHO).map((sf) => h('optgroup', { label: 'Features ' + WHO[sf] }, ...list.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + (e.minPlan ? ' (today: ' + PLAN_NAME[e.minPlan] + ' and above)' : ''))))));
   function drawDraft() {
     const pane = panes.draft;
     if (!P) { pane.replaceChildren(msgs.draft, h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again')); return; }
-    const fSel = grouped(movable, 'Feature to move'); const pSel = h('select', { 'aria-label': 'New minimum plan' }, ...PLANS.map((p) => h('option', { value: p }, 'Move to ' + PLAN_NAME[p])));
+    const fSel = grouped(movable, 'Feature to move'); const pSel = h('select', { 'aria-label': 'New minimum plan' }, h('option', { value: '' }, 'Choose the new plan'), ...PLANS.map((p) => h('option', { value: p }, 'From ' + PLAN_NAME[p] + ' and above')));
     const rFeat = grouped(schoolFeats.filter((e) => !e.protected), 'Feature for a role offer'); const rRole = h('select', { 'aria-label': 'Role' }, h('option', { value: '' }, 'Choose a feature first')); const rVal = h('select', { 'aria-label': 'Offer' }, ...Object.entries(OFFER).map(([v, l]) => h('option', { value: v }, l)));
     rFeat.addEventListener('change', () => { const e = byId.get(rFeat.value); rRole.replaceChildren(h('option', { value: '' }, e ? 'Choose a role' : 'Choose a feature first'), ...(e ? Object.keys(e.roles).filter((r) => r !== 'owner') : []).map((r) => h('option', { value: r }, ROLE_NAME[r] || r))); });
     const rows = Object.entries(draft.features).map(([id, ch]) => { const e = byId.get(id) || { roles: {} };
@@ -73,7 +73,7 @@ export function policyTabs({ h, c, call, failText }) {
       h('div', { class: 'ac-box' }, h('b', {}, 'What publishing does'), h('p', {}, 'Publishing records an approved, numbered version of which plan includes which feature and which roles may be offered it. ',
         h('b', {}, 'It does not change what any school can open yet.'), ' That is switched on in a later release, after your approval. You can always go back to an earlier version.'),
         h('p', { class: 'muted' }, 'Published: version ' + P.latestRevision + ' · in force now: version ' + P.inForce.revision + (P.inForce.effectiveAtMs ? ' (since ' + when(P.inForce.effectiveAtMs) + ')' : ' (the registry as audited)') + ' · draft ' + (P.draft.unpublished || changed() ? 'has changes not published' : 'is the same as the published version') + '.')),
-      h('h4', {}, 'Move a feature to another plan'), h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: () => { if (!fSel.value) return; draft.features[fSel.value] = { ...(draft.features[fSel.value] || {}), minPlan: pSel.value }; drawDraft(); } }, 'Add to draft')),
+      h('h4', {}, 'Move a feature to another plan'), h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: () => { if (!fSel.value || !pSel.value) { say('Choose a feature and the new plan first.', false); return; } draft.features[fSel.value] = { ...(draft.features[fSel.value] || {}), minPlan: pSel.value }; drawDraft(); } }, 'Add to draft')),
       h('h4', {}, 'Change what a role is offered (on every school)'), h('div', { class: 'ac-row' }, rFeat, rRole, rVal, h('button', { type: 'button', class: 'btn', onclick: () => { const e = byId.get(rFeat.value); if (!e || !rRole.value) return;
         const cur = draft.features[e.id] || {}; draft.features[e.id] = { ...cur, roles: { ...(cur.roles || e.roles), [rRole.value]: rVal.value } }; drawDraft(); } }, 'Add to draft')),
       h('p', { class: 'muted' }, '"Not offered" removes a role from a feature on every school; it can never add a role the code does not support. Each school owner still chooses per role and per person in Role permissions.'),

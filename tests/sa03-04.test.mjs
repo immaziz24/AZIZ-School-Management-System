@@ -64,7 +64,7 @@ test('SA-M02 storage is server only: no browser rule opens the draft, the publis
 test('SA-M02 screen: four tabs, publish founder-only, recorded-only wording, wiring', () => {
   const r = (p) => readFileSync(p, 'utf8');
   const ui = r('public/acc-policy-admin.mjs'); const cat = r('public/acc-catalogue-admin.mjs');
-  assert.match(cat, /import \{ policyTabs \} from '\.\/acc-policy-admin\.mjs\?v=sa03-2'/);
+  assert.match(cat, /import \{ policyTabs \} from '\.\/acc-policy-admin\.mjs\?v=sa03-3'/);
   assert.match(cat, /\['draft', 'Draft and publish'\], \['roles', 'Role eligibility'\], \['history', 'History'\]/);
   assert.match(cat, /sessionStorage\.getItem\('aziz-acc-tab'\)/, 'open tab remembered on refresh');
   assert.match(ui, /It does not change what any school can open yet\./);

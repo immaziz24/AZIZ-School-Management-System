@@ -3,7 +3,7 @@
 // Every number is counted from the server's list; nothing is typed in here. Server text is shown as plain text only.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { policyTabs } from './acc-policy-admin.mjs?v=sa03-2';
+import { policyTabs } from './acc-policy-admin.mjs?v=sa03-3';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
@@ -58,12 +58,12 @@ export async function viewAccCatalogue({ h, show }) {
   const WHO = { 'school-owner': 'in the school owner\'s panel', 'school-teacher': 'in the school teacher\'s panel', 'school-portal': 'in the student and parent portal' };
   const nameOf = (e) => e.label + ' (' + (WHO[e.surface] || e.surface) + ')';
   const fSel = h('select', { 'aria-label': 'Feature to move' }, h('option', { value: '' }, 'Choose a feature'),
-    ...Object.keys(WHO).map((sf) => h('optgroup', { label: SURFACE[sf] }, ...movable.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + ' (now ' + PLAN_NAME[e.minPlan] + ')')))));
-  const pSel = h('select', { 'aria-label': 'New minimum plan' }, ...PLANS.map((p) => h('option', { value: p }, 'Move to ' + PLAN_NAME[p])));
+    ...Object.keys(WHO).map((sf) => h('optgroup', { label: SURFACE[sf] }, ...movable.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + ' (today: ' + PLAN_NAME[e.minPlan] + ' and above)')))));
+  const pSel = h('select', { 'aria-label': 'New minimum plan' }, h('option', { value: '' }, 'Choose the new plan'), ...PLANS.map((p) => h('option', { value: p }, 'From ' + PLAN_NAME[p] + ' and above')));
   const chosen = h('ul', { style: 'margin:.4rem 0;padding-left:1.2rem;line-height:2.2' });
   const drawChosen = () => chosen.replaceChildren(...[...changes].map(([id, p]) => h('li', {}, nameOf(movable.find((e) => e.id === id) || { label: id }) + ': ' + PLAN_NAME[(movable.find((e) => e.id === id) || {}).minPlan] + ' → ' + PLAN_NAME[p] + ' ',
     h('button', { type: 'button', class: 'btn sm red', onclick: () => { changes.delete(id); drawChosen(); } }, 'Remove'))));
-  const add = () => { if (!fSel.value) return; changes.set(fSel.value, pSel.value); drawChosen(); result.replaceChildren(); };
+  const add = () => { if (!fSel.value || !pSel.value) return; changes.set(fSel.value, pSel.value); drawChosen(); result.replaceChildren(); };
   const result = h('div', { role: 'status' });
   const check = async () => {
     if (!changes.size) { result.replaceChildren(h('p', { class: 'muted' }, 'Choose at least one feature and its new plan, then press Add.')); return; }
