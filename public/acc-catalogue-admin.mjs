@@ -5,6 +5,7 @@ import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { policyTabs } from './acc-policy-admin.mjs?v=sa03-3';
 import { lifecycleTabs } from './acc-lifecycle-admin.mjs?v=sa05-1';
+import { releaseTabs } from './acc-release-admin.mjs?v=sa09-1';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
@@ -93,8 +94,8 @@ export async function viewAccCatalogue({ h, show }) {
       h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: add }, 'Add')), chosen, h('div', { class: 'ac-row' }, h('button', { type: 'button', class: 'btn gold', onclick: check }, 'Check these changes'), h('button', { type: 'button', class: 'btn', onclick: () => { changes.clear(); drawChosen(); result.replaceChildren(); } }, 'Clear')), result));
   draw();
   // SA-M02: the same screen gets three more tabs: Draft and publish, Role eligibility, History.
-  const cat = h('div', {}, ...out.childNodes); const panes = { catalogue: cat, ...policyTabs({ h, c, call, failText }), ...lifecycleTabs({ h, c, call, failText }) };
-  const TABS = [['catalogue', 'Catalogue'], ['draft', 'Draft and publish'], ['roles', 'Role eligibility'], ['history', 'History'], ['exceptions', 'Exceptions'], ['states', 'Feature states']];
+  const cat = h('div', {}, ...out.childNodes); const panes = { catalogue: cat, ...policyTabs({ h, c, call, failText }), ...lifecycleTabs({ h, c, call, failText }), ...releaseTabs({ h, call, failText }) };
+  const TABS = [['catalogue', 'Catalogue'], ['draft', 'Draft and publish'], ['roles', 'Role eligibility'], ['history', 'History'], ['exceptions', 'Exceptions'], ['states', 'Feature states'], ['release', 'Release']];
   let tab = 'catalogue'; try { tab = sessionStorage.getItem('aziz-acc-tab') || 'catalogue'; } catch { /* storage may be blocked */ } if (!panes[tab]) tab = 'catalogue';
   const bar = h('div', { class: 'ac-tabs', role: 'tablist', 'aria-label': 'Feature catalogue sections' });
   const pick = (k) => { tab = k; try { sessionStorage.setItem('aziz-acc-tab', k); } catch { /* ok */ }

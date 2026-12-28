@@ -8885,6 +8885,8 @@ async function applyPlatformPublicSettings() {
 }
 async function readFlags() {
   void showMaintenanceBanner();
+  // SA-M05 (ACC157): ask for the resolved Access Control answer in the background. While enforcement is off it changes nothing on screen.
+  void import('./acc-client.mjs?v=sa09-1').then((m) => m.accPing(academic.schoolRef && academic.schoolRef.id)).catch(() => {});
   void applyPlatformPublicSettings();
   let flags = {};
   const { doc, getDocFromServer } = firestoreTools;

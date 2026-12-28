@@ -148,6 +148,8 @@ let clientSent = false;
 function reportClient(inst) {
   if (clientSent) return; clientSent = true;
   try { httpsCallable(fns, 'recordClientInfo')({ tenantId: inst.tenantId, w: Math.round(window.innerWidth || 0) }).catch(() => {}); } catch { /* counting only */ }
+  // SA-M05 (ACC157): the same background Access Control check as the school app (coaching is a mini school). Off: nothing changes on screen.
+  void import('./acc-client.mjs?v=sa09-1').then((m) => m.accPing(inst.tenantId)).catch(() => {});
 }
 // ACC049/ACC050: read this workspace's access again (same centre, never another one) and draw the screen with it.
 async function refreshAccess() {
