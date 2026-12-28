@@ -1,0 +1,5019 @@
+{
+ "schema": 1,
+ "version": "1.0.0",
+ "source": "scripts/acc-registry-build.mjs",
+ "actions": [
+  "view",
+  "create",
+  "edit",
+  "delete",
+  "approve",
+  "export",
+  "publish",
+  "submit",
+  "pay",
+  "mark",
+  "correct",
+  "print",
+  "note",
+  "configure",
+  "restore",
+  "manage-keys"
+ ],
+ "scopes": [
+  "institution",
+  "class",
+  "subject",
+  "batch",
+  "assigned-staff",
+  "self",
+  "linked-child"
+ ],
+ "roles": {
+  "school": [
+   "owner",
+   "principal",
+   "teacher",
+   "accountant",
+   "office",
+   "staff",
+   "parent",
+   "student"
+  ],
+  "coaching": [
+   "owner",
+   "teacher"
+  ]
+ },
+ "plans": [
+  "light",
+  "starter",
+  "elite",
+  "growth"
+ ],
+ "principalDefaults": {
+  "fees": true,
+  "payroll": false,
+  "admissions": true
+ },
+ "systemRoutes": [
+  "school-setup",
+  "invite-accept",
+  "sign-in",
+  "platform-section"
+ ],
+ "features": [
+  {
+   "id": "school.owner.attention",
+   "surface": "school-owner",
+   "key": "attention",
+   "label": "Needs Attention",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.summary",
+   "surface": "school-owner",
+   "key": "summary",
+   "label": "School Summary",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.notices",
+   "surface": "school-owner",
+   "key": "notices",
+   "label": "Notice Board",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalActions": [
+    "view",
+    "create"
+   ],
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.inbox",
+   "surface": "school-owner",
+   "key": "inbox",
+   "label": "Messages from Parents",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.checklist",
+   "surface": "school-owner",
+   "key": "checklist",
+   "label": "Setup Checklist",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.attendance-review",
+   "surface": "school-owner",
+   "key": "attendance-review",
+   "label": "Attendance Review",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "correct": {
+     "scope": "institution"
+    },
+    "export": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.approvals",
+   "surface": "school-owner",
+   "key": "approvals",
+   "label": "Approval Requests",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "approve": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.pushlog",
+   "surface": "school-owner",
+   "key": "pushlog",
+   "label": "Phone Notification Delivery",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.student-leave",
+   "surface": "school-owner",
+   "key": "student-leave",
+   "label": "Student Leave",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.calendar",
+   "surface": "school-owner",
+   "key": "calendar",
+   "label": "School Calendar",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.timetable",
+   "surface": "school-owner",
+   "key": "timetable",
+   "label": "Timetable",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.substitutions",
+   "surface": "school-owner",
+   "key": "substitutions",
+   "label": "Substitute Cover",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.attendance-report",
+   "surface": "school-owner",
+   "key": "attendance-report",
+   "label": "Class Attendance Report",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.visitors",
+   "surface": "school-owner",
+   "key": "visitors",
+   "label": "Visitor Log",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.pickupgate",
+   "surface": "school-owner",
+   "key": "pickupgate",
+   "label": "Pickup Gate Check",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.student-roster",
+   "surface": "school-owner",
+   "key": "student-roster",
+   "label": "Students",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.roster",
+   "surface": "school-owner",
+   "key": "roster",
+   "label": "Class Roster",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.profile360",
+   "surface": "school-owner",
+   "key": "profile360",
+   "label": "Student profiles",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.family-access",
+   "surface": "school-owner",
+   "key": "family-access",
+   "label": "Student and Parent Access",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.promotion",
+   "surface": "school-owner",
+   "key": "promotion",
+   "label": "Promote Students to the Next Year",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.qrcards",
+   "surface": "school-owner",
+   "key": "qrcards",
+   "label": "Student QR Cards",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.enquiries",
+   "surface": "school-owner",
+   "key": "enquiries",
+   "label": "Admission Enquiries",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view",
+    "office": "on"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "admissions",
+   "deskActions": {
+    "office": [
+     "view",
+     "create",
+     "edit"
+    ]
+   },
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.bulk-import",
+   "surface": "school-owner",
+   "key": "bulk-import",
+   "label": "Import from a Spreadsheet",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.cards",
+   "surface": "school-owner",
+   "key": "cards",
+   "label": "ID Cards and Admit Cards",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.certificates",
+   "surface": "school-owner",
+   "key": "certificates",
+   "label": "Certificates Issued",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.behaviour",
+   "surface": "school-owner",
+   "key": "behaviour",
+   "label": "Behaviour Notes",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.achievements",
+   "surface": "school-owner",
+   "key": "achievements",
+   "label": "Student Achievements",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.health",
+   "surface": "school-owner",
+   "key": "health",
+   "label": "Student Health Records",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.alumni",
+   "surface": "school-owner",
+   "key": "alumni",
+   "label": "Alumni",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hostelrooms",
+   "surface": "school-owner",
+   "key": "hostelrooms",
+   "label": "Hostel Rooms",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hostelstays",
+   "surface": "school-owner",
+   "key": "hostelstays",
+   "label": "Hostel Allocation",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hostelattendance",
+   "surface": "school-owner",
+   "key": "hostelattendance",
+   "label": "Hostel Roll Call and Meals",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hostelvisitors",
+   "surface": "school-owner",
+   "key": "hostelvisitors",
+   "label": "Hostel Visitors",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hostelincidents",
+   "surface": "school-owner",
+   "key": "hostelincidents",
+   "label": "Hostel Incidents",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.canteenmenu",
+   "surface": "school-owner",
+   "key": "canteenmenu",
+   "label": "Canteen Menu",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.canteenplans",
+   "surface": "school-owner",
+   "key": "canteenplans",
+   "label": "Canteen Meal Plans",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.canteenwallet",
+   "surface": "school-owner",
+   "key": "canteenwallet",
+   "label": "Canteen Prepaid Balance",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.pickuppeople",
+   "surface": "school-owner",
+   "key": "pickuppeople",
+   "label": "Student Pickup People",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.academic-setup",
+   "surface": "school-owner",
+   "key": "academic-setup",
+   "label": "Academic Setup",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.class-teachers",
+   "surface": "school-owner",
+   "key": "class-teachers",
+   "label": "Class Teachers",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.exam-setup",
+   "surface": "school-owner",
+   "key": "exam-setup",
+   "label": "Exams",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.marks-review",
+   "surface": "school-owner",
+   "key": "marks-review",
+   "label": "Marks Review",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "publish": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.report-card",
+   "surface": "school-owner",
+   "key": "report-card",
+   "label": "Report Card",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "print": {
+     "scope": "institution"
+    },
+    "publish": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.homework-owner",
+   "surface": "school-owner",
+   "key": "homework-owner",
+   "label": "Homework (all classes)",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.diary",
+   "surface": "school-owner",
+   "key": "diary",
+   "label": "Daily Diary",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.grading",
+   "surface": "school-owner",
+   "key": "grading",
+   "label": "Pass Marks and Grades",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.lessons-owner",
+   "surface": "school-owner",
+   "key": "lessons-owner",
+   "label": "Lesson Plans (all teachers)",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.syllabus",
+   "surface": "school-owner",
+   "key": "syllabus",
+   "label": "Syllabus Tracker",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.onlinetests",
+   "surface": "school-owner",
+   "key": "onlinetests",
+   "label": "Online Tests",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.questionbank",
+   "surface": "school-owner",
+   "key": "questionbank",
+   "label": "Question Bank",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.library",
+   "surface": "school-owner",
+   "key": "library",
+   "label": "Library",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.bookreservations",
+   "surface": "school-owner",
+   "key": "bookreservations",
+   "label": "Book Reservations",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.ebooks",
+   "surface": "school-owner",
+   "key": "ebooks",
+   "label": "E-Library",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.riskboard",
+   "surface": "school-owner",
+   "key": "riskboard",
+   "label": "Risk and Benchmarks",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.fees",
+   "surface": "school-owner",
+   "key": "fees",
+   "label": "Fees & Finance",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view",
+    "accountant": "on"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "fees",
+   "deskActions": {
+    "accountant": [
+     "view",
+     "pay",
+     "print",
+     "export"
+    ]
+   },
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "pay": {
+     "scope": "institution"
+    },
+    "print": {
+     "scope": "institution"
+    },
+    "export": {
+     "scope": "institution"
+    },
+    "manage-keys": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true,
+   "aliases": [
+    "fin-centre",
+    "fees-finance"
+   ]
+  },
+  {
+   "id": "school.owner.defaulters",
+   "surface": "school-owner",
+   "key": "defaulters",
+   "label": "Fee Dues Report",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "fees",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.concessions",
+   "surface": "school-owner",
+   "key": "concessions",
+   "label": "Fee Concessions",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "fees",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.finance",
+   "surface": "school-owner",
+   "key": "finance",
+   "label": "Finance Summary",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view",
+    "accountant": "on"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "fees",
+   "deskActions": {
+    "accountant": [
+     "view"
+    ]
+   },
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.feereminders",
+   "surface": "school-owner",
+   "key": "feereminders",
+   "label": "Fee Reminders",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "fees",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.reports",
+   "surface": "school-owner",
+   "key": "reports",
+   "label": "Reports",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.scholarships",
+   "surface": "school-owner",
+   "key": "scholarships",
+   "label": "Scholarship Schemes",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.scholarshipapps",
+   "surface": "school-owner",
+   "key": "scholarshipapps",
+   "label": "Scholarship Applications",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.expenses",
+   "surface": "school-owner",
+   "key": "expenses",
+   "label": "Expenses",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.budgets",
+   "surface": "school-owner",
+   "key": "budgets",
+   "label": "Budgets and Bank Matching",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.purchaseorders",
+   "surface": "school-owner",
+   "key": "purchaseorders",
+   "label": "Purchase Orders",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.ledger",
+   "surface": "school-owner",
+   "key": "ledger",
+   "label": "Accounts Ledger",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.sales",
+   "surface": "school-owner",
+   "key": "sales",
+   "label": "Sales Ledger",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.workflowrules",
+   "surface": "school-owner",
+   "key": "workflowrules",
+   "label": "Approval Rules",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.staffdir",
+   "surface": "school-owner",
+   "key": "staffdir",
+   "label": "Staff Contact Directory",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.departments",
+   "surface": "school-owner",
+   "key": "departments",
+   "label": "Departments and Heads of Department",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.staff-profiles",
+   "surface": "school-owner",
+   "key": "staff-profiles",
+   "label": "Staff Contact Details",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.teacher-assignment",
+   "surface": "school-owner",
+   "key": "teacher assignment",
+   "label": "Teacher assignment",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.staff-directory",
+   "surface": "school-owner",
+   "key": "staff directory",
+   "label": "Staff directory",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.staff-attendance",
+   "surface": "school-owner",
+   "key": "staff-attendance",
+   "label": "Staff Attendance",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.staffdocs",
+   "surface": "school-owner",
+   "key": "staffdocs",
+   "label": "Staff Document Vault",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.checkins",
+   "surface": "school-owner",
+   "key": "checkins",
+   "label": "Teacher Check-ins",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.qr-screen",
+   "surface": "school-owner",
+   "key": "qr-screen",
+   "label": "School QR Screen",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.disputes",
+   "surface": "school-owner",
+   "key": "disputes",
+   "label": "Missed Check-in Requests",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.hours",
+   "surface": "school-owner",
+   "key": "hours",
+   "label": "Shifts, Hours and Payroll Check",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.leave-review",
+   "surface": "school-owner",
+   "key": "leave-review",
+   "label": "Leave Requests",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalActions": [
+    "view",
+    "approve"
+   ],
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "approve": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.payroll",
+   "surface": "school-owner",
+   "key": "payroll",
+   "label": "Staff Payroll",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "off"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "payroll",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "pay": {
+     "scope": "institution"
+    },
+    "print": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.bulk-cards",
+   "surface": "school-owner",
+   "key": "bulk-cards",
+   "label": "Report cards (print sheet)",
+   "plan": "elite",
+   "kind": "print",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "print": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.payslip",
+   "surface": "school-owner",
+   "key": "payslip",
+   "label": "Payslip (print sheet)",
+   "plan": "elite",
+   "kind": "print",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "off"
+   },
+   "ownerOnly": false,
+   "principalSwitch": "payroll",
+   "actions": {
+    "print": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.workload",
+   "surface": "school-owner",
+   "key": "workload",
+   "label": "Teacher Workload",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.appraisals",
+   "surface": "school-owner",
+   "key": "appraisals",
+   "label": "Staff Appraisals",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.trainings",
+   "surface": "school-owner",
+   "key": "trainings",
+   "label": "Staff Training",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.biometric-import",
+   "surface": "school-owner",
+   "key": "biometric-import",
+   "label": "Fingerprint Machine Import",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.storage",
+   "surface": "school-owner",
+   "key": "storage",
+   "label": "Storage Records",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.bus-tracking",
+   "surface": "school-owner",
+   "key": "bus-tracking",
+   "label": "Bus Tracking",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.routes",
+   "surface": "school-owner",
+   "key": "routes",
+   "label": "Transport Routes",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.riders",
+   "surface": "school-owner",
+   "key": "riders",
+   "label": "Transport Riders",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.vehicles",
+   "surface": "school-owner",
+   "key": "vehicles",
+   "label": "Vehicles and Compliance",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.activities",
+   "surface": "school-owner",
+   "key": "activities",
+   "label": "Activities and Clubs",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.members",
+   "surface": "school-owner",
+   "key": "members",
+   "label": "Activity Members",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.tickets",
+   "surface": "school-owner",
+   "key": "tickets",
+   "label": "Maintenance Tickets",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.inventory",
+   "surface": "school-owner",
+   "key": "inventory",
+   "label": "Inventory",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.assets",
+   "surface": "school-owner",
+   "key": "assets",
+   "label": "Assets Register",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.vendors",
+   "surface": "school-owner",
+   "key": "vendors",
+   "label": "Vendors",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.lostfound",
+   "surface": "school-owner",
+   "key": "lostfound",
+   "label": "Lost and Found",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.website",
+   "surface": "school-owner",
+   "key": "website",
+   "label": "Public Website Content",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.siteextras",
+   "surface": "school-owner",
+   "key": "siteextras",
+   "label": "Website Look and Admission Form",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.ptm",
+   "surface": "school-owner",
+   "key": "ptm",
+   "label": "Parent-Teacher Meetings",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.eventregs",
+   "surface": "school-owner",
+   "key": "eventregs",
+   "label": "Event Registrations",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.consents",
+   "surface": "school-owner",
+   "key": "consents",
+   "label": "Parent Consent Forms",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.complaints",
+   "surface": "school-owner",
+   "key": "complaints",
+   "label": "Complaints",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.minutes",
+   "surface": "school-owner",
+   "key": "minutes",
+   "label": "Meeting Minutes",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.school-profile",
+   "surface": "school-owner",
+   "key": "school profile",
+   "label": "School profile",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.prefs",
+   "surface": "school-owner",
+   "key": "prefs",
+   "label": "School Settings",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.principal-access",
+   "surface": "school-owner",
+   "key": "principal-access",
+   "label": "Principal Access",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on"
+   },
+   "ownerOnly": true,
+   "actions": {
+    "view": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "configure": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.backup",
+   "surface": "school-owner",
+   "key": "backup",
+   "label": "Data Backup",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on"
+   },
+   "ownerOnly": true,
+   "actions": {
+    "view": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "export": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "restore": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.audit-log",
+   "surface": "school-owner",
+   "key": "audit-log",
+   "label": "Activity Log",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "principalActions": [
+    "view",
+    "create"
+   ],
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.plan-section",
+   "surface": "school-owner",
+   "key": "plan-section",
+   "label": "Plan, billing and support",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on"
+   },
+   "ownerOnly": true,
+   "actions": {
+    "view": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "configure": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "pay": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.people",
+   "surface": "school-owner",
+   "key": "people",
+   "label": "People and roles",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on"
+   },
+   "ownerOnly": true,
+   "actions": {
+    "view": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "create": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "edit": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "delete": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.people-teachers",
+   "surface": "school-owner",
+   "key": "people-teachers",
+   "label": "Teacher profiles",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.people-staff",
+   "surface": "school-owner",
+   "key": "people-staff",
+   "label": "Principal and staff profiles",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.people-parents",
+   "surface": "school-owner",
+   "key": "people-parents",
+   "label": "Parent profiles",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "create": {
+     "scope": "institution"
+    },
+    "edit": {
+     "scope": "institution"
+    },
+    "delete": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.owner.setup-receipt",
+   "surface": "school-owner",
+   "key": "setup-receipt",
+   "label": "Fee settings and receipts",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "view"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "institution"
+    },
+    "configure": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.role-perms",
+   "surface": "school-owner",
+   "key": "role-perms",
+   "label": "Role permissions",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on"
+   },
+   "ownerOnly": true,
+   "actions": {
+    "view": {
+     "scope": "institution",
+     "ownerOnly": true
+    },
+    "configure": {
+     "scope": "institution",
+     "ownerOnly": true
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.owner.account",
+   "surface": "school-owner",
+   "key": "account",
+   "label": "Account and security",
+   "plan": null,
+   "kind": "always-open",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "owner": "on",
+    "principal": "on",
+    "teacher": "on",
+    "accountant": "on",
+    "office": "on",
+    "staff": "on",
+    "parent": "on",
+    "student": "on"
+   },
+   "ownerOnly": false,
+   "actions": {
+    "view": {
+     "scope": "self"
+    },
+    "edit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.my-assignment",
+   "surface": "school-teacher",
+   "key": "my assignment",
+   "label": "My assignment",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "mandatory": true,
+   "actions": {
+    "view": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.attendance-mark",
+   "surface": "school-teacher",
+   "key": "attendance-mark",
+   "label": "Daily Attendance",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "attendance-mark",
+   "actions": {
+    "view": {
+     "scope": "class"
+    },
+    "mark": {
+     "scope": "class"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.exam-marks",
+   "surface": "school-teacher",
+   "key": "exam-marks",
+   "label": "Enter Marks",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "exam-marks",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "edit": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.my-attendance",
+   "surface": "school-teacher",
+   "key": "my-attendance",
+   "label": "My Attendance",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "my-attendance",
+   "actions": {
+    "view": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-notices",
+   "surface": "school-teacher",
+   "key": "teacher-notices",
+   "label": "Notices",
+   "plan": "light",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-notices",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-live",
+   "surface": "school-teacher",
+   "key": "teacher-live",
+   "label": "Live Classes",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-live",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "create": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true,
+   "aliases": [
+    "live-classes"
+   ]
+  },
+  {
+   "id": "school.teacher.teacher-homework",
+   "surface": "school-teacher",
+   "key": "teacher-homework",
+   "label": "Homework",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-homework",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "create": {
+     "scope": "subject"
+    },
+    "edit": {
+     "scope": "subject"
+    },
+    "delete": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-materials",
+   "surface": "school-teacher",
+   "key": "teacher-materials",
+   "label": "Study Materials",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-materials",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "create": {
+     "scope": "subject"
+    },
+    "delete": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-assessments",
+   "surface": "school-teacher",
+   "key": "teacher-assessments",
+   "label": "Class Tests and Continuous Assessment",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-assessments",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "create": {
+     "scope": "subject"
+    },
+    "edit": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-submissions",
+   "surface": "school-teacher",
+   "key": "teacher-submissions",
+   "label": "Homework Submissions",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-submissions",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "edit": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-lessons",
+   "surface": "school-teacher",
+   "key": "teacher-lessons",
+   "label": "Lesson Plans",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-lessons",
+   "actions": {
+    "view": {
+     "scope": "subject"
+    },
+    "create": {
+     "scope": "subject"
+    },
+    "edit": {
+     "scope": "subject"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-studentleave",
+   "surface": "school-teacher",
+   "key": "teacher-studentleave",
+   "label": "Student Leave (my class)",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-studentleave",
+   "actions": {
+    "view": {
+     "scope": "class"
+    },
+    "approve": {
+     "scope": "class"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.checkin",
+   "surface": "school-teacher",
+   "key": "checkin",
+   "label": "Check In and Out",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "checkin",
+   "actions": {
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.dispute",
+   "surface": "school-teacher",
+   "key": "dispute",
+   "label": "Missed Check-in",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "dispute",
+   "actions": {
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.leave-request",
+   "surface": "school-teacher",
+   "key": "leave-request",
+   "label": "Request Leave",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "leave-request",
+   "actions": {
+    "view": {
+     "scope": "self"
+    },
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-requests",
+   "surface": "school-teacher",
+   "key": "teacher-requests",
+   "label": "Ask for Approval",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-requests",
+   "actions": {
+    "view": {
+     "scope": "self"
+    },
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.my-pay",
+   "surface": "school-teacher",
+   "key": "my-pay",
+   "label": "My Pay and Details",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "my-pay",
+   "actions": {
+    "view": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-timetable",
+   "surface": "school-teacher",
+   "key": "teacher-timetable",
+   "label": "Timetable",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-timetable",
+   "actions": {
+    "view": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-cover",
+   "surface": "school-teacher",
+   "key": "teacher-cover",
+   "label": "Cover Duties",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-cover",
+   "actions": {
+    "view": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.teacher.teacher-calendar",
+   "surface": "school-teacher",
+   "key": "teacher-calendar",
+   "label": "School Calendar",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKey": "teacher-calendar",
+   "actions": {
+    "view": {
+     "scope": "institution"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.results",
+   "surface": "school-portal",
+   "key": "portal-results",
+   "label": "My Results",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.attendance",
+   "surface": "school-portal",
+   "key": "portal-attendance",
+   "label": "Attendance",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.homework",
+   "surface": "school-portal",
+   "key": "portal-homework",
+   "label": "Homework",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.materials",
+   "surface": "school-portal",
+   "key": "portal-materials",
+   "label": "Study Materials",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.fees",
+   "surface": "school-portal",
+   "key": "portal-fees",
+   "label": "Fees",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "pay": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.reminders",
+   "surface": "school-portal",
+   "key": "portal-reminders",
+   "label": "Fee Reminders",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.notices",
+   "surface": "school-portal",
+   "key": "portal-notices",
+   "label": "Notices",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.profile",
+   "surface": "school-portal",
+   "key": "portal-profile",
+   "label": "My Profile",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.idcard",
+   "surface": "school-portal",
+   "key": "portal-idcard",
+   "label": "Digital ID Card",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.life",
+   "surface": "school-portal",
+   "key": "portal-life",
+   "label": "Transport and Activities",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.submit",
+   "surface": "school-portal",
+   "key": "portal-submit",
+   "label": "Submit Homework",
+   "plan": "starter",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "self"
+    },
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.assessments",
+   "surface": "school-portal",
+   "key": "portal-assessments",
+   "label": "Class Test Scores",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.tests",
+   "surface": "school-portal",
+   "key": "portal-tests",
+   "label": "Online Tests",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "self"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.timetable",
+   "surface": "school-portal",
+   "key": "portal-timetable",
+   "label": "Timetable",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.push",
+   "surface": "school-portal",
+   "key": "portal-push",
+   "label": "Phone Notifications",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.calendar",
+   "surface": "school-portal",
+   "key": "portal-calendar",
+   "label": "School Calendar",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.ptm",
+   "surface": "school-portal",
+   "key": "portal-ptm",
+   "label": "Parent-Teacher Meetings",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.events",
+   "surface": "school-portal",
+   "key": "portal-events",
+   "label": "Register for Events",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.consents",
+   "surface": "school-portal",
+   "key": "portal-consents",
+   "label": "Consent Forms",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.messages",
+   "surface": "school-portal",
+   "key": "portal-messages",
+   "label": "Message the School",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.leave",
+   "surface": "school-portal",
+   "key": "portal-leave",
+   "label": "Leave Request",
+   "plan": "elite",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    },
+    "submit": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "school.portal.ebooks",
+   "surface": "school-portal",
+   "key": "portal-ebooks",
+   "label": "E-Library",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.pickup",
+   "surface": "school-portal",
+   "key": "portal-pickup",
+   "label": "Who Can Pick Up My Child",
+   "plan": "growth",
+   "kind": "module",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.live",
+   "surface": "school-portal",
+   "key": "portal-live",
+   "label": "Live Classes",
+   "plan": null,
+   "kind": "unmetered",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "school.portal.bus",
+   "surface": "school-portal",
+   "key": "portal-bus",
+   "label": "Where is the bus?",
+   "plan": null,
+   "kind": "unmetered",
+   "institutions": [
+    "school"
+   ],
+   "roles": {
+    "student": "on",
+    "parent": "on"
+   },
+   "ownerOnly": false,
+   "familyPortal": true,
+   "actions": {
+    "view": {
+     "scope": "linked-child"
+    }
+   },
+   "actionsVerified": false
+  },
+  {
+   "id": "coaching.teacher.dashboard",
+   "surface": "coaching-teacher",
+   "key": "Dashboard",
+   "label": "Dashboard",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "mandatory": true,
+   "actions": {
+    "view": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.batches",
+   "surface": "coaching-teacher",
+   "key": "Batches",
+   "label": "Batches",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "mandatory": true,
+   "actions": {
+    "view": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.attendance",
+   "surface": "coaching-teacher",
+   "key": "Attendance",
+   "label": "Attendance",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKeys": {
+    "all": "attendance"
+   },
+   "actions": {
+    "view": {
+     "scope": "batch"
+    },
+    "mark": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.timetable",
+   "surface": "coaching-teacher",
+   "key": "Timetable",
+   "label": "Timetable",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKeys": {
+    "all": "timetable"
+   },
+   "actions": {
+    "view": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.examinations",
+   "surface": "coaching-teacher",
+   "key": "Examinations",
+   "label": "Examinations",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKeys": {
+    "all": "exams"
+   },
+   "actions": {
+    "view": {
+     "scope": "batch"
+    },
+    "create": {
+     "scope": "batch"
+    },
+    "edit": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.announcements",
+   "surface": "coaching-teacher",
+   "key": "Announcements",
+   "label": "Announcements",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKeys": {
+    "all": "announcements"
+   },
+   "actions": {
+    "view": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true
+  },
+  {
+   "id": "coaching.teacher.student-360",
+   "surface": "coaching-teacher",
+   "key": "Student 360",
+   "label": "Student 360",
+   "plan": null,
+   "kind": "menu",
+   "institutions": [
+    "coaching"
+   ],
+   "roles": {
+    "teacher": "on"
+   },
+   "ownerOnly": false,
+   "switchKeys": {
+    "view": "viewProfile",
+    "note": "addNotes"
+   },
+   "actions": {
+    "view": {
+     "scope": "batch"
+    },
+    "note": {
+     "scope": "batch"
+    }
+   },
+   "actionsVerified": true,
+   "aliases": [
+    "viewProfile"
+   ]
+  }
+ ]
+}
