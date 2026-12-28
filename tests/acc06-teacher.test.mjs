@@ -53,8 +53,8 @@ test('ACC034 every teacher screen that saves is checked by the database rules, a
 });
 test('ACC035 the screen shows the plan counts and the always-on screen; the owner page is versioned', () => {
   const u = read('public/role-perms-ui.mjs');
-  assert.match(u, /Teacher screens by plan: Light /); assert.match(u, /Always on \(the teacher\\'s home\)/); assert.match(u, /\[false, 'Off'\], \['view', 'View'\], \[true, 'Manage'\]/);
-  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-5/); assert.match(read('public/control-ui.mjs'), /role-perms-ui\.mjs\?v=rp-5/);
+  assert.match(u, /: 'Teacher'\) \+ ' screens by plan: Light '/); assert.match(u, /Always on \(the teacher\\'s home\)/); assert.match(u, /\[false, 'Off'\], \['view', 'View'\], \[true, 'Manage'\]/);
+  assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-6/); assert.match(read('public/control-ui.mjs'), /role-perms-ui\.mjs\?v=rp-6/);
 });
 test('ACC034 a teacher removing their own item also needs Manage on that screen', () => {
   const r = read('firestore.rules');

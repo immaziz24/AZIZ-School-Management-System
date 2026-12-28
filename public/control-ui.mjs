@@ -57,7 +57,7 @@ export function mountControl({ body, inst, call, go }) {
     try {
       const r = await call('tuitionPermsGet', {});
       if (r.mode !== 'coaching') tBox.replaceChildren(el('p', {}, 'In a tuition account you teach your own students yourself, so you control everything. Teacher permissions apply to coaching institutions.'));
-      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-5');
+      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-6');
         m.mountRolePerms(tBox, { load: () => call('tuitionPermsGet', {}), save: (payload) => call('tuitionPermsSave', payload), title: '', roleName: 'All teachers', where: 'batches',
           preview: (payload) => call('tuitionPermsGet', payload), // Access Control Phase 08 (ACC043): { preview: true } reads only
           scopeLink: typeof go === 'function' ? { label: 'Change in Teachers \u2192 Assign to batches', open: () => go('Teachers') } : null, // ACC047

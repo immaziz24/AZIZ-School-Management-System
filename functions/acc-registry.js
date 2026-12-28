@@ -101,10 +101,11 @@ function summary() {
   if (!OK) return { schema: SCHEMA, version: null, ok: false, features: [] };
   const plans = DATA.plans; const rank = (p) => plans.indexOf(p);
   const count = (surface, role) => Object.fromEntries(plans.map((p) => [p, DATA.features.filter((f) => f.surface === surface && f.plan && rank(f.plan) <= rank(p)
-    && (!role || role in f.roles) && !(surface === 'school-portal' && p === 'light')).length]));
+    && (!role || f.roles[role] != null) && !(surface === 'school-portal' && p === 'light')).length]));
   return {
     schema: SCHEMA, version: DATA.version, ok: true,
-    counts: { owner: count('school-owner'), teacher: count('school-teacher'), student: count('school-portal', 'student'), parent: count('school-portal', 'parent') },
+    counts: { owner: count('school-owner'), teacher: count('school-teacher'), student: count('school-portal', 'student'), parent: count('school-portal', 'parent'),
+      principal: count('school-owner', 'principal') }, // ACC051: screens a principal may be given, by plan (owner-only ones never count)
     features: DATA.features.map((f) => ({ id: f.id, label: f.label, surface: f.surface, plan: f.plan, kind: f.kind })),
   };
 }

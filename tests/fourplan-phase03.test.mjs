@@ -48,13 +48,14 @@ test('suspended, unknown plan, unknown feature and unknown role are denied', () 
 test('rules: every familyAccess read in firestore.rules is behind the plan check', () => {
   const t = read('firestore.rules');
   assert.match(t, /function familyPlan\(\)[\s\S]{0,200}(!= 'light'|schoolPlanRank\(schoolId\) != 0)/); // Access Control Phase 03: shared plan reader
-  assert.match(t, /function familyActive\(\) \{\s*return sg\('familyAccess', me\(\)\)\.data\.active == true && familyPlan\(\);/);
+  // Mark 03: familyActive reads the link once and also applies the owner's student or parent switches (collMarkOk).
+  assert.match(t, /function familyActive\(\) \{\s*let f = sg\('familyAccess', me\(\)\)\.data;\s*return f\.active == true && familyPlan\(\) && collMarkOk\(schoolId, f\.get\('relation', 'parent'\)\);/);
   assert.match(t, /function familyOwns[\s\S]{0,200}familyPlan\(\)/);
   const lines = t.split(/\r?\n/);
   const bad = [];
   lines.forEach((l, i) => { if (/familyAccess/.test(l) && !/^\s*\/\//.test(l)) {
     const ctx = lines.slice(Math.max(0, i - 6), i + 1).join('\n');
-    if (!/familyActive|familyPlan|function familyOwns|function familyInClass|match \/familyAccess|link = |familyAccess\/\$\(me\(\)\)\)\.data\.studentId/.test(ctx)) bad.push(i + 1);
+    if (!/familyActive|familyPlan|function familyOwns|function familyInClass|match \/familyAccess|match \/settings\/familyPolicy|link = |familyAccess\/\$\(me\(\)\)\)\.data\.studentId/.test(ctx)) bad.push(i + 1); // Mark 03: a family reads its own switches
   } });
   assert.deepEqual(bad, []);
 });

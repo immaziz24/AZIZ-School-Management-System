@@ -68,6 +68,7 @@
    "surface": "school-owner",
    "key": "attention",
    "label": "Needs Attention",
+   "group": "Daily work",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -99,6 +100,7 @@
    "surface": "school-owner",
    "key": "summary",
    "label": "School Summary",
+   "group": "Daily work",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -130,6 +132,10 @@
    "surface": "school-owner",
    "key": "notices",
    "label": "Notice Board",
+   "collections": [
+    "notices"
+   ],
+   "group": "Daily work",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -165,6 +171,7 @@
    "surface": "school-owner",
    "key": "inbox",
    "label": "Messages from Parents",
+   "group": "Daily work",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -196,6 +203,7 @@
    "surface": "school-owner",
    "key": "checklist",
    "label": "Setup Checklist",
+   "group": "Daily work",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -227,6 +235,7 @@
    "surface": "school-owner",
    "key": "attendance-review",
    "label": "Attendance Review",
+   "group": "Daily work",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -255,6 +264,7 @@
    "surface": "school-owner",
    "key": "approvals",
    "label": "Approval Requests",
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -280,6 +290,7 @@
    "surface": "school-owner",
    "key": "pushlog",
    "label": "Phone Notification Delivery",
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -311,6 +322,7 @@
    "surface": "school-owner",
    "key": "student-leave",
    "label": "Student Leave",
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -342,6 +354,10 @@
    "surface": "school-owner",
    "key": "calendar",
    "label": "School Calendar",
+   "collections": [
+    "calendar"
+   ],
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -374,6 +390,10 @@
    "surface": "school-owner",
    "key": "timetable",
    "label": "Timetable",
+   "collections": [
+    "timetable"
+   ],
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -406,6 +426,10 @@
    "surface": "school-owner",
    "key": "substitutions",
    "label": "Substitute Cover",
+   "collections": [
+    "substitutions"
+   ],
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -435,6 +459,7 @@
    "surface": "school-owner",
    "key": "attendance-report",
    "label": "Class Attendance Report",
+   "group": "Daily work",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -466,6 +491,10 @@
    "surface": "school-owner",
    "key": "visitors",
    "label": "Visitor Log",
+   "collections": [
+    "visitors"
+   ],
+   "group": "Daily work",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -495,6 +524,7 @@
    "surface": "school-owner",
    "key": "pickupgate",
    "label": "Pickup Gate Check",
+   "group": "Daily work",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -526,6 +556,7 @@
    "surface": "school-owner",
    "key": "student-roster",
    "label": "Students",
+   "group": "Students and admissions",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -557,6 +588,7 @@
    "surface": "school-owner",
    "key": "roster",
    "label": "Class Roster",
+   "group": "Students and admissions",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -588,6 +620,7 @@
    "surface": "school-owner",
    "key": "profile360",
    "label": "Student profiles",
+   "group": "People",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -619,6 +652,7 @@
    "surface": "school-owner",
    "key": "family-access",
    "label": "Student and Parent Access",
+   "group": "Students and admissions",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -650,6 +684,7 @@
    "surface": "school-owner",
    "key": "promotion",
    "label": "Promote Students to the Next Year",
+   "group": "Students and admissions",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -681,6 +716,7 @@
    "surface": "school-owner",
    "key": "qrcards",
    "label": "Student QR Cards",
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -712,6 +748,7 @@
    "surface": "school-owner",
    "key": "enquiries",
    "label": "Admission Enquiries",
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -752,6 +789,7 @@
    "surface": "school-owner",
    "key": "bulk-import",
    "label": "Import from a Spreadsheet",
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -783,6 +821,7 @@
    "surface": "school-owner",
    "key": "cards",
    "label": "ID Cards and Admit Cards",
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -814,6 +853,10 @@
    "surface": "school-owner",
    "key": "certificates",
    "label": "Certificates Issued",
+   "collections": [
+    "certificates"
+   ],
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -843,6 +886,10 @@
    "surface": "school-owner",
    "key": "behaviour",
    "label": "Behaviour Notes",
+   "collections": [
+    "behaviour"
+   ],
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -872,6 +919,10 @@
    "surface": "school-owner",
    "key": "achievements",
    "label": "Student Achievements",
+   "collections": [
+    "achievements"
+   ],
+   "group": "Students and admissions",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -904,6 +955,10 @@
    "surface": "school-owner",
    "key": "health",
    "label": "Student Health Records",
+   "collections": [
+    "healthRecords"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -936,6 +991,10 @@
    "surface": "school-owner",
    "key": "alumni",
    "label": "Alumni",
+   "collections": [
+    "alumni"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -968,6 +1027,10 @@
    "surface": "school-owner",
    "key": "hostelrooms",
    "label": "Hostel Rooms",
+   "collections": [
+    "hostelRooms"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1000,6 +1063,10 @@
    "surface": "school-owner",
    "key": "hostelstays",
    "label": "Hostel Allocation",
+   "collections": [
+    "hostelStays"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1032,6 +1099,10 @@
    "surface": "school-owner",
    "key": "hostelattendance",
    "label": "Hostel Roll Call and Meals",
+   "collections": [
+    "hostelAttendance"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1064,6 +1135,10 @@
    "surface": "school-owner",
    "key": "hostelvisitors",
    "label": "Hostel Visitors",
+   "collections": [
+    "hostelVisitors"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1093,6 +1168,10 @@
    "surface": "school-owner",
    "key": "hostelincidents",
    "label": "Hostel Incidents",
+   "collections": [
+    "hostelIncidents"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1122,6 +1201,10 @@
    "surface": "school-owner",
    "key": "canteenmenu",
    "label": "Canteen Menu",
+   "collections": [
+    "canteenMenu"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1154,6 +1237,10 @@
    "surface": "school-owner",
    "key": "canteenplans",
    "label": "Canteen Meal Plans",
+   "collections": [
+    "canteenPlans"
+   ],
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1186,6 +1273,7 @@
    "surface": "school-owner",
    "key": "canteenwallet",
    "label": "Canteen Prepaid Balance",
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1217,6 +1305,7 @@
    "surface": "school-owner",
    "key": "pickuppeople",
    "label": "Student Pickup People",
+   "group": "Students and admissions",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1248,6 +1337,7 @@
    "surface": "school-owner",
    "key": "academic-setup",
    "label": "Academic Setup",
+   "group": "Classes and exams",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1279,6 +1369,7 @@
    "surface": "school-owner",
    "key": "class-teachers",
    "label": "Class Teachers",
+   "group": "Classes and exams",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1310,6 +1401,7 @@
    "surface": "school-owner",
    "key": "exam-setup",
    "label": "Exams",
+   "group": "Classes and exams",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1341,6 +1433,7 @@
    "surface": "school-owner",
    "key": "marks-review",
    "label": "Marks Review",
+   "group": "Classes and exams",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1369,6 +1462,7 @@
    "surface": "school-owner",
    "key": "report-card",
    "label": "Report Card",
+   "group": "Classes and exams",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1397,6 +1491,7 @@
    "surface": "school-owner",
    "key": "homework-owner",
    "label": "Homework (all classes)",
+   "group": "Classes and exams",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -1428,6 +1523,10 @@
    "surface": "school-owner",
    "key": "diary",
    "label": "Daily Diary",
+   "collections": [
+    "diary"
+   ],
+   "group": "Classes and exams",
    "plan": "starter",
    "kind": "module",
    "institutions": [
@@ -1460,6 +1559,7 @@
    "surface": "school-owner",
    "key": "grading",
    "label": "Pass Marks and Grades",
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1491,6 +1591,7 @@
    "surface": "school-owner",
    "key": "lessons-owner",
    "label": "Lesson Plans (all teachers)",
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1522,6 +1623,10 @@
    "surface": "school-owner",
    "key": "syllabus",
    "label": "Syllabus Tracker",
+   "collections": [
+    "syllabus"
+   ],
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1554,6 +1659,11 @@
    "surface": "school-owner",
    "key": "onlinetests",
    "label": "Online Tests",
+   "collections": [
+    "onlineTests",
+    "onlineTestKeys"
+   ],
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1586,6 +1696,10 @@
    "surface": "school-owner",
    "key": "questionbank",
    "label": "Question Bank",
+   "collections": [
+    "questionBank"
+   ],
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1618,6 +1732,11 @@
    "surface": "school-owner",
    "key": "library",
    "label": "Library",
+   "collections": [
+    "books",
+    "loans"
+   ],
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1650,6 +1769,10 @@
    "surface": "school-owner",
    "key": "bookreservations",
    "label": "Book Reservations",
+   "collections": [
+    "bookReservations"
+   ],
+   "group": "Classes and exams",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1682,6 +1805,10 @@
    "surface": "school-owner",
    "key": "ebooks",
    "label": "E-Library",
+   "collections": [
+    "eBooks"
+   ],
+   "group": "Classes and exams",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1714,6 +1841,10 @@
    "surface": "school-owner",
    "key": "riskboard",
    "label": "Risk and Benchmarks",
+   "collections": [
+    "riskReviews"
+   ],
+   "group": "Classes and exams",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1743,6 +1874,7 @@
    "surface": "school-owner",
    "key": "fees",
    "label": "Fees & Finance",
+   "group": "Fees and accounts",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1798,6 +1930,7 @@
    "surface": "school-owner",
    "key": "defaulters",
    "label": "Fee Dues Report",
+   "group": "Fees and accounts",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1830,6 +1963,10 @@
    "surface": "school-owner",
    "key": "concessions",
    "label": "Fee Concessions",
+   "collections": [
+    "concessions"
+   ],
+   "group": "Fees and accounts",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1863,6 +2000,7 @@
    "surface": "school-owner",
    "key": "finance",
    "label": "Finance Summary",
+   "group": "Fees and accounts",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -1901,6 +2039,10 @@
    "surface": "school-owner",
    "key": "feereminders",
    "label": "Fee Reminders",
+   "collections": [
+    "feeReminders"
+   ],
+   "group": "Fees and accounts",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1931,6 +2073,7 @@
    "surface": "school-owner",
    "key": "reports",
    "label": "Reports",
+   "group": "Fees and accounts",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -1962,6 +2105,10 @@
    "surface": "school-owner",
    "key": "scholarships",
    "label": "Scholarship Schemes",
+   "collections": [
+    "scholarships"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -1994,6 +2141,10 @@
    "surface": "school-owner",
    "key": "scholarshipapps",
    "label": "Scholarship Applications",
+   "collections": [
+    "scholarshipApps"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2026,6 +2177,10 @@
    "surface": "school-owner",
    "key": "expenses",
    "label": "Expenses",
+   "collections": [
+    "expenses"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2058,6 +2213,10 @@
    "surface": "school-owner",
    "key": "budgets",
    "label": "Budgets and Bank Matching",
+   "collections": [
+    "budgets"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2090,6 +2249,10 @@
    "surface": "school-owner",
    "key": "purchaseorders",
    "label": "Purchase Orders",
+   "collections": [
+    "purchaseOrders"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2122,6 +2285,7 @@
    "surface": "school-owner",
    "key": "ledger",
    "label": "Accounts Ledger",
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2153,6 +2317,10 @@
    "surface": "school-owner",
    "key": "sales",
    "label": "Sales Ledger",
+   "collections": [
+    "sales"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2185,6 +2353,10 @@
    "surface": "school-owner",
    "key": "workflowrules",
    "label": "Approval Rules",
+   "collections": [
+    "workflowRules"
+   ],
+   "group": "Fees and accounts",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2217,6 +2389,10 @@
    "surface": "school-owner",
    "key": "staffdir",
    "label": "Staff Contact Directory",
+   "collections": [
+    "staffDirectory"
+   ],
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2249,6 +2425,9 @@
    "surface": "school-owner",
    "key": "departments",
    "label": "Departments and Heads of Department",
+   "collections": [
+    "departments"
+   ],
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2281,6 +2460,7 @@
    "surface": "school-owner",
    "key": "staff-profiles",
    "label": "Staff Contact Details",
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2312,6 +2492,7 @@
    "surface": "school-owner",
    "key": "teacher assignment",
    "label": "Teacher assignment",
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2343,6 +2524,7 @@
    "surface": "school-owner",
    "key": "staff directory",
    "label": "Staff directory",
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2374,6 +2556,7 @@
    "surface": "school-owner",
    "key": "staff-attendance",
    "label": "Staff Attendance",
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2405,6 +2588,10 @@
    "surface": "school-owner",
    "key": "staffdocs",
    "label": "Staff Document Vault",
+   "collections": [
+    "staffDocuments"
+   ],
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2437,6 +2624,10 @@
    "surface": "school-owner",
    "key": "checkins",
    "label": "Teacher Check-ins",
+   "collections": [
+    "staffCheckins"
+   ],
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2463,6 +2654,7 @@
    "surface": "school-owner",
    "key": "qr-screen",
    "label": "School QR Screen",
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2494,6 +2686,10 @@
    "surface": "school-owner",
    "key": "disputes",
    "label": "Missed Check-in Requests",
+   "collections": [
+    "attendanceDisputes"
+   ],
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2520,6 +2716,7 @@
    "surface": "school-owner",
    "key": "hours",
    "label": "Shifts, Hours and Payroll Check",
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2551,6 +2748,10 @@
    "surface": "school-owner",
    "key": "leave-review",
    "label": "Leave Requests",
+   "collections": [
+    "leaveRequests"
+   ],
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2580,6 +2781,7 @@
    "surface": "school-owner",
    "key": "payroll",
    "label": "Staff Payroll",
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2615,6 +2817,7 @@
    "surface": "school-owner",
    "key": "bulk-cards",
    "label": "Report cards (print sheet)",
+   "group": "Staff",
    "plan": "elite",
    "kind": "print",
    "institutions": [
@@ -2637,6 +2840,7 @@
    "surface": "school-owner",
    "key": "payslip",
    "label": "Payslip (print sheet)",
+   "group": "Staff",
    "plan": "elite",
    "kind": "print",
    "institutions": [
@@ -2660,6 +2864,7 @@
    "surface": "school-owner",
    "key": "workload",
    "label": "Teacher Workload",
+   "group": "Staff",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2691,6 +2896,10 @@
    "surface": "school-owner",
    "key": "appraisals",
    "label": "Staff Appraisals",
+   "collections": [
+    "appraisals"
+   ],
+   "group": "Staff",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2723,6 +2932,10 @@
    "surface": "school-owner",
    "key": "trainings",
    "label": "Staff Training",
+   "collections": [
+    "trainings"
+   ],
+   "group": "Staff",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -2786,6 +2999,10 @@
    "surface": "school-owner",
    "key": "storage",
    "label": "Storage Records",
+   "collections": [
+    "storageRecords"
+   ],
+   "group": "Transport and campus",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -2849,6 +3066,10 @@
    "surface": "school-owner",
    "key": "routes",
    "label": "Transport Routes",
+   "collections": [
+    "routes"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2881,6 +3102,10 @@
    "surface": "school-owner",
    "key": "riders",
    "label": "Transport Riders",
+   "collections": [
+    "transportRiders"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2913,6 +3138,10 @@
    "surface": "school-owner",
    "key": "vehicles",
    "label": "Vehicles and Compliance",
+   "collections": [
+    "vehicles"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2945,6 +3174,10 @@
    "surface": "school-owner",
    "key": "activities",
    "label": "Activities and Clubs",
+   "collections": [
+    "activities"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -2977,6 +3210,10 @@
    "surface": "school-owner",
    "key": "members",
    "label": "Activity Members",
+   "collections": [
+    "activityMembers"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3006,6 +3243,10 @@
    "surface": "school-owner",
    "key": "tickets",
    "label": "Maintenance Tickets",
+   "collections": [
+    "tickets"
+   ],
+   "group": "Transport and campus",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3038,6 +3279,10 @@
    "surface": "school-owner",
    "key": "inventory",
    "label": "Inventory",
+   "collections": [
+    "inventory"
+   ],
+   "group": "Transport and campus",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -3070,6 +3315,10 @@
    "surface": "school-owner",
    "key": "assets",
    "label": "Assets Register",
+   "collections": [
+    "assets"
+   ],
+   "group": "Transport and campus",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -3102,6 +3351,10 @@
    "surface": "school-owner",
    "key": "vendors",
    "label": "Vendors",
+   "collections": [
+    "vendors"
+   ],
+   "group": "Transport and campus",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -3134,6 +3387,10 @@
    "surface": "school-owner",
    "key": "lostfound",
    "label": "Lost and Found",
+   "collections": [
+    "lostFound"
+   ],
+   "group": "Transport and campus",
    "plan": "growth",
    "kind": "module",
    "institutions": [
@@ -3166,6 +3423,7 @@
    "surface": "school-owner",
    "key": "website",
    "label": "Public Website Content",
+   "group": "Parents and website",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -3197,6 +3455,7 @@
    "surface": "school-owner",
    "key": "siteextras",
    "label": "Website Look and Admission Form",
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3228,6 +3487,10 @@
    "surface": "school-owner",
    "key": "ptm",
    "label": "Parent-Teacher Meetings",
+   "collections": [
+    "ptmSlots"
+   ],
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3260,6 +3523,7 @@
    "surface": "school-owner",
    "key": "eventregs",
    "label": "Event Registrations",
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3291,6 +3555,10 @@
    "surface": "school-owner",
    "key": "consents",
    "label": "Parent Consent Forms",
+   "collections": [
+    "consentForms"
+   ],
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3323,6 +3591,10 @@
    "surface": "school-owner",
    "key": "complaints",
    "label": "Complaints",
+   "collections": [
+    "complaints"
+   ],
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3355,6 +3627,10 @@
    "surface": "school-owner",
    "key": "minutes",
    "label": "Meeting Minutes",
+   "collections": [
+    "minutes"
+   ],
+   "group": "Parents and website",
    "plan": "elite",
    "kind": "module",
    "institutions": [
@@ -3535,6 +3811,7 @@
    "surface": "school-owner",
    "key": "plan-section",
    "label": "Plan, billing and support",
+   "group": "Plan and support",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -3565,6 +3842,7 @@
    "surface": "school-owner",
    "key": "people",
    "label": "People and roles",
+   "group": "Staff",
    "plan": "light",
    "kind": "module",
    "institutions": [
@@ -3599,6 +3877,7 @@
    "surface": "school-owner",
    "key": "people-teachers",
    "label": "Teacher profiles",
+   "group": "People",
    "plan": null,
    "kind": "always-open",
    "institutions": [
@@ -3630,6 +3909,7 @@
    "surface": "school-owner",
    "key": "people-staff",
    "label": "Principal and staff profiles",
+   "group": "People",
    "plan": null,
    "kind": "always-open",
    "institutions": [
@@ -3661,6 +3941,7 @@
    "surface": "school-owner",
    "key": "people-parents",
    "label": "Parent profiles",
+   "group": "People",
    "plan": null,
    "kind": "always-open",
    "institutions": [
@@ -4268,6 +4549,10 @@
    "label": "My Results",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "marks"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4291,6 +4576,10 @@
    "label": "Attendance",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "attendance"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4314,6 +4603,10 @@
    "label": "Homework",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "homework"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4337,6 +4630,10 @@
    "label": "Study Materials",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "materials"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4360,6 +4657,12 @@
    "label": "Fees",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "payments",
+    "feeStructures",
+    "concessions"
+   ],
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4385,6 +4688,10 @@
    "label": "Fee Reminders",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "feeReminders"
+   ],
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4407,6 +4714,11 @@
    "label": "Notices",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "notices",
+    "noticeAcks"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4430,6 +4742,8 @@
    "label": "My Profile",
    "plan": "starter",
    "kind": "module",
+   "mandatory": true,
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4453,6 +4767,8 @@
    "label": "Digital ID Card",
    "plan": "starter",
    "kind": "module",
+   "mandatory": true,
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4476,6 +4792,13 @@
    "label": "Transport and Activities",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "activities",
+    "activityMembers",
+    "routes",
+    "transportRiders"
+   ],
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4499,6 +4822,10 @@
    "label": "Submit Homework",
    "plan": "starter",
    "kind": "module",
+   "collections": [
+    "submissions"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4524,6 +4851,10 @@
    "label": "Class Test Scores",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "assessmentScores"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4547,6 +4878,12 @@
    "label": "Online Tests",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "onlineTests",
+    "onlineAttempts",
+    "onlineProgress"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4573,6 +4910,10 @@
    "label": "Timetable",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "timetable"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4596,6 +4937,10 @@
    "label": "Phone Notifications",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "pushTokens"
+   ],
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4618,6 +4963,10 @@
    "label": "School Calendar",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "calendar"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4641,6 +4990,10 @@
    "label": "Parent-Teacher Meetings",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "ptmSlots"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4666,6 +5019,11 @@
    "label": "Register for Events",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "activities",
+    "eventRegistrations"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4692,6 +5050,11 @@
    "label": "Consent Forms",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "consentForms",
+    "consentResponses"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4717,6 +5080,10 @@
    "label": "Message the School",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "messages"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4742,6 +5109,10 @@
    "label": "Leave Request",
    "plan": "elite",
    "kind": "module",
+   "collections": [
+    "studentLeaves"
+   ],
+   "group": "School and messages",
    "institutions": [
     "school"
    ],
@@ -4768,6 +5139,10 @@
    "label": "E-Library",
    "plan": "growth",
    "kind": "module",
+   "collections": [
+    "eBooks"
+   ],
+   "group": "Study",
    "institutions": [
     "school"
    ],
@@ -4791,6 +5166,10 @@
    "label": "Who Can Pick Up My Child",
    "plan": "growth",
    "kind": "module",
+   "collections": [
+    "pickupPeople"
+   ],
+   "group": "Fees and safety",
    "institutions": [
     "school"
    ],
@@ -4813,6 +5192,9 @@
    "label": "Live Classes",
    "plan": null,
    "kind": "unmetered",
+   "collections": [
+    "liveClasses"
+   ],
    "institutions": [
     "school"
    ],
@@ -4836,6 +5218,11 @@
    "label": "Where is the bus?",
    "plan": null,
    "kind": "unmetered",
+   "collections": [
+    "routes",
+    "busLocations",
+    "transportRiders"
+   ],
    "institutions": [
     "school"
    ],

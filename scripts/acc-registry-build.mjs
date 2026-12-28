@@ -87,6 +87,18 @@ const RULE_COLLS = {
   assets: ['assets'], vendors: ['vendors'], lostfound: ['lostFound'], ptm: ['ptmSlots'], consents: ['consentForms'], complaints: ['complaints'], minutes: ['minutes'],
   diary: ['diary'], staffdir: ['staffDirectory'],
 };
+// Access Control Mark 03: the records each principal-switchable or family screen reads and writes. The server switches a
+// collection off only when every screen that uses it is off; core records are never switched off.
+const PRINCIPAL_COLLS = { ...RULE_COLLS, notices: ['notices'], 'leave-review': ['leaveRequests'] };
+const FAMILY_COLLS = {
+  'portal-results': ['marks'], 'portal-attendance': ['attendance'], 'portal-homework': ['homework'], 'portal-materials': ['materials'],
+  'portal-fees': ['payments', 'feeStructures', 'concessions'], 'portal-reminders': ['feeReminders'], 'portal-notices': ['notices', 'noticeAcks'],
+  'portal-life': ['activities', 'activityMembers', 'routes', 'transportRiders'], 'portal-submit': ['submissions'], 'portal-assessments': ['assessmentScores'],
+  'portal-tests': ['onlineTests', 'onlineAttempts', 'onlineProgress'], 'portal-timetable': ['timetable'], 'portal-push': ['pushTokens'], 'portal-calendar': ['calendar'],
+  'portal-ptm': ['ptmSlots'], 'portal-events': ['activities', 'eventRegistrations'], 'portal-consents': ['consentForms', 'consentResponses'], 'portal-messages': ['messages'],
+  'portal-leave': ['studentLeaves'], 'portal-ebooks': ['eBooks'], 'portal-pickup': ['pickupPeople'], 'portal-live': ['liveClasses'], 'portal-bus': ['routes', 'busLocations', 'transportRiders'],
+};
+const FAMILY_MANDATORY = ['portal-profile', 'portal-idcard']; // the student's own record and ID: always on
 const REVIEW_SCREENS = new Set(['checkins', 'disputes']); // an update there is a decision (approve or reject)
 export function ownerRuleOps(rules) {
   const a = rules.indexOf("allow create, update, delete: if canChange(schoolId) && (ownerAuth(schoolId) && (");
@@ -125,6 +137,10 @@ export async function build() {
     if (ops.has('delete')) out.delete = 'institution';
     return out;
   };
+  // Mark 03: each screen's group on its dashboard (ui.mjs OWNER_CATS / PORTAL_CATS), for the Role permissions tiles.
+  const uiSrc = read('public/ui.mjs'); const groupOf = {};
+  for (const name of ['OWNER_CATS', 'PORTAL_CATS']) { const blk = uiSrc.slice(uiSrc.indexOf('const ' + name + ' = ['), uiSrc.indexOf('];', uiSrc.indexOf('const ' + name + ' = [')));
+    for (const m of blk.matchAll(/\['([^']+)', \[([^\]]*)\]\]/g)) for (const k of [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])) groupOf[(name === 'PORTAL_CATS' ? 'p:' : 'o:') + k] = m[1]; }
   const features = [];
   const add = (f) => {
     const ruled = f.surface === 'school-owner' && !VERIFIED[f.key] ? fromRules(f.key) : null;
@@ -144,7 +160,7 @@ export async function build() {
     if (!ownerOnly && key !== 'account') roles.principal = PRINCIPAL_SWITCH[key] ? (PRINCIPAL_DEFAULTS[PRINCIPAL_SWITCH[key]] ? 'view' : 'off') : 'view';
     if (key === 'account') Object.assign(roles, { principal: 'on', teacher: 'on', accountant: 'on', office: 'on', staff: 'on', parent: 'on', student: 'on' });
     for (const [r] of Object.entries(DESK_ROLES[key] || {})) roles[r] = 'on';
-    add({ id: 'school.owner.' + slug(key), surface: 'school-owner', key, label: PRINT_ONLY[key] || ALWAYS_OPEN[key] || (PART_OF[key] && PART_OF[key].label) || labels[key] || key.replace(/^./, (c) => c.toUpperCase()), ...(PART_OF[key] ? { partOf: PART_OF[key].of } : {}),
+    add({ id: 'school.owner.' + slug(key), surface: 'school-owner', key, label: PRINT_ONLY[key] || ALWAYS_OPEN[key] || (PART_OF[key] && PART_OF[key].label) || labels[key] || key.replace(/^./, (c) => c.toUpperCase()), ...(PART_OF[key] ? { partOf: PART_OF[key].of } : {}), ...(PRINCIPAL_COLLS[key] && !ownerOnly ? { collections: PRINCIPAL_COLLS[key] } : {}), ...(groupOf['o:' + key] ? { group: groupOf['o:' + key] } : {}),
       plan, kind: PRINT_ONLY[key] ? 'print' : plan ? 'module' : 'always-open', institutions: ['school'], roles, ownerOnly,
       ...(PRINCIPAL_SWITCH[key] ? { principalSwitch: PRINCIPAL_SWITCH[key] } : {}), ...(PRINCIPAL_ACTS[key] ? { principalActions: PRINCIPAL_ACTS[key] } : {}),
       ...(DESK_ROLES[key] ? { deskActions: DESK_ROLES[key] } : {}) });
@@ -158,7 +174,7 @@ export async function build() {
   for (const key of [...Object.keys(pm.PORTAL_MODULES), ...Object.keys(UNMETERED)]) {
     const plan = pm.PORTAL_MODULES[key] || null;
     const roles = {}; if (!STUDENT_HIDES.includes(key)) roles.student = 'on'; if (!PARENT_HIDES.includes(key)) roles.parent = 'on';
-    add({ id: 'school.portal.' + slug(key.replace(/^portal-/, '')), surface: 'school-portal', key, label: UNMETERED[key] || labels[key] || key, plan, kind: plan ? 'module' : 'unmetered',
+    add({ id: 'school.portal.' + slug(key.replace(/^portal-/, '')), surface: 'school-portal', key, label: UNMETERED[key] || labels[key] || key, plan, kind: plan ? 'module' : 'unmetered', ...(FAMILY_COLLS[key] ? { collections: FAMILY_COLLS[key] } : {}), ...(FAMILY_MANDATORY.includes(key) ? { mandatory: true } : {}), ...(groupOf['p:' + key] ? { group: groupOf['p:' + key] } : {}),
       institutions: ['school'], roles, ownerOnly: false, familyPortal: true });
   }
   // Coaching teacher menus (coaching has its own entitlements, so no school plan applies).

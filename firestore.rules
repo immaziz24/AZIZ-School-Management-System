@@ -71,9 +71,20 @@ service cloud.firestore {
     // The people who work in the school's owner and principal screens. Used by the few rules that let them WRITE.
     function isStaffViewer(schoolId) {
       let m = get(/databases/$(database)/documents/schools/$(schoolId)/members/$(me())).data;
-      return m.active == true && m.role in ['owner', 'principal'];
+      return m.active == true && (m.role == 'owner' || (m.role == 'principal' && principalCollOn(schoolId)));
     }
-
+    // Access Control PDF 02 Mark 03 (ACC053/ACC058/ACC062). The owner's Role permissions screen (server only) writes one small marker
+    // record per blocked collection, role and kind of request: settings/pol_<role><method><collection>, for example pol_parentgetcalendar
+    // (Off: get and list) or pol_parentcreatenoticeAcks (Off or View: create, update and delete). request.path[5] is the collection
+    // being read or written, so one existence check here covers every rule that names the principal or a family login. It is kept
+    // this small on purpose: some family writes are close to Firestore's per-request limits.
+    // A collection is marked only when every screen that uses it is off (or view only), and core records are never marked.
+    function collMarkOk(schoolId, who) {
+      // Not a record inside this school (the school record itself, or a top-level collection): no switch applies.
+      return request.path[3] != 'schools' || request.path == /databases/$(database)/documents/schools/$(schoolId)
+        || !exists(/databases/$(database)/documents/schools/$(schoolId)/settings/$('pol_' + who + request.method + request.path[5]));
+    }
+    function principalCollOn(schoolId) { return collMarkOk(schoolId, 'principal'); }
     function hasAccess(schoolId) {
       let base = me() + '_' + schoolId + '_';
       return isPlatformAdmin()
@@ -586,7 +597,7 @@ service cloud.firestore {
       }
       function isSchoolPrincipal(schoolId) {
         let m = sg('members', me()).data;
-        return m.active == true && m.role == 'principal';
+        return m.active == true && m.role == 'principal' && principalCollOn(schoolId);
       }
       // Principal switches. settings/principalAccess holds three on/off areas the owner controls for the
       // principal login: payroll (default off), fees and admissions (default on, as before).
@@ -1869,11 +1880,12 @@ service cloud.firestore {
         return schoolPlanRank(schoolId) != 0;
       }
       function familyActive() {
-        return sg('familyAccess', me()).data.active == true && familyPlan();
+        let f = sg('familyAccess', me()).data;
+        return f.active == true && familyPlan() && collMarkOk(schoolId, f.get('relation', 'parent'));
       }
       function familyOwns(studentId) {
         let f = sg('familyAccess', me()).data;
-        return f.active == true && familyPlan() && (f.studentId == studentId || studentId in f.get('extraStudentIds', []));
+        return f.active == true && familyPlan() && (f.studentId == studentId || studentId in f.get('extraStudentIds', [])) && collMarkOk(schoolId, f.get('relation', 'parent')); // Mark 03: the student's or parent's switches
       }
 
       // Notices. notices/{noticeId}: title, body, audience (all, teachers, families or class), classId
@@ -2944,6 +2956,13 @@ service cloud.firestore {
       match /settings/principalAccess {
         allow get: if viewerAuth(schoolId);
       }
+      // Mark 03: written only by the server (the owner's Role permissions screen). The principal and family logins read their own.
+      match /settings/principalPolicy {
+        allow get: if viewerAuth(schoolId);
+      }
+      match /settings/familyPolicy {
+        allow get: if viewerAuth(schoolId) || (request.auth != null && sx('familyAccess', me()));
+      }
 
       // School location (feature 130). settings/location: the school's map position, the distance a teacher must be within
       // to check in (30 metres or more), the worst GPS accuracy accepted, and the school's time zone as minutes ahead of UTC.
@@ -3134,7 +3153,8 @@ service cloud.firestore {
         }
 
         allow get, list: if (isStaffViewer(schoolId) || (familyActive() && od().by == me()));
-        allow create: if canChange(schoolId) && (familyActive() && validNoticeAck(nd())
+        // Mark 03: familyOwns() below already checks everything familyActive() does (active login, plan, switches), so it is not repeated.
+        allow create: if canChange(schoolId) && (validNoticeAck(nd())
           && nd().by == me()
           && ackId == nd().noticeId + '_' + nd().studentId
           && familyOwns(nd().studentId)

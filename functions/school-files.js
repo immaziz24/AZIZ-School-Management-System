@@ -33,6 +33,8 @@ function makeSchoolFiles({ db, bucket, HttpsError, Timestamp, rateGate }) {
     const member = m.exists ? m.data() : null; const family = f.exists ? f.data() : null;
     const familyPlanOk = family && !member ? await require('./plan-gate').familyAllowed(db, schoolId) : false;
     if (!mayOpen(d.kind, member, family, familyPlanOk)) throw fail('permission-denied', 'You cannot open this file.');
+    // Access Control Mark 03 (ACC058): eBooks switched off for students or parents in Role permissions.
+    if (family && !member && d.kind === 'ebook' && !(await require('./role-policy').familyScreenOn(db, schoolId, family.relation, 'portal-ebooks'))) throw fail('permission-denied', 'The school has switched eBooks off in your portal.');
     if (rateGate) await rateGate(schoolId, 'file-open');
     const file = bucket().file(base.replace(/\/$/, '') + '/' + k.dir + '/' + id);
     const [meta] = await file.getMetadata().catch(() => [null]);

@@ -181,7 +181,7 @@ function makeFeeGateway(deps) {
       concessions: concessions.docs.map((d) => d.data()), transportFee });
   }
   // A parent or student account linked to this student, on a plan with family access.
-  async function familyOf(request) {
+  async function familyOf(request, screenCheck = true) {
     if (!request.auth) throw fail('unauthenticated', 'Sign in first.');
     const d = request.data || {}; const schoolId = String(d.schoolId || ''); const studentId = String(d.studentId || '');
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(schoolId) || !/^[a-z0-9-]{1,20}$/.test(studentId)) throw fail('invalid-argument', 'Unknown student.');
@@ -189,6 +189,8 @@ function makeFeeGateway(deps) {
     const fa = f.exists ? f.data() : null;
     if (!fa || fa.active !== true || (fa.studentId !== studentId && !(fa.extraStudentIds || []).includes(studentId))) throw fail('permission-denied', 'This student is not linked to your account.');
     if (bill.exists && !(await require('./plan-gate').familyAllowed(db, schoolId))) throw fail('permission-denied', 'The parent portal is not part of this school\'s plan.'); // Access Control Phase 05: Light, or a custom plan based on Light
+    // Access Control Mark 03 (ACC062/ACC064): the owner can switch Fees off for parents (Role permissions → Parent); paying follows it.
+    if (screenCheck && !(await require('./role-policy').familyScreenOn(db, schoolId, fa.relation, 'portal-fees'))) throw fail('permission-denied', 'The school has switched fees off in your portal.');
     return { schoolId, studentId };
   }
   // An institution payment link: valid, not expired, still switched on.
@@ -282,7 +284,7 @@ function makeFeeGateway(deps) {
         contact: phoneOf(stu.exists ? stu.data().guardianPhone : '') };
     },
     async schoolConfirm(request) {
-      const f = await familyOf(request); const cred = await credOf(tenantKey('school', f.schoolId), false); const d = request.data || {};
+      const f = await familyOf(request, false); /* Mark 03: a payment already made is always confirmed and recorded, even if Fees was switched off meanwhile */ const cred = await credOf(tenantKey('school', f.schoolId), false); const d = request.data || {};
       return confirmWith(d.orderId, d.paymentId, d.signature, cred, (o) => o.kind === 'school' && o.schoolId === f.schoolId && o.studentId === f.studentId);
     },
 

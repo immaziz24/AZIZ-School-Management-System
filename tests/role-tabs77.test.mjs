@@ -22,7 +22,8 @@ test('menu: the school loads first, then the screen opens: drawn once', async ()
   w.api.open(); w.api.tab(); await tick(); assert.equal(w.env.drawn, 1, 'never twice');
 });
 test('the wiring is in place: school load, screen open and the Teacher tab all draw it; sign-out resets it', () => {
-  assert.match(src, /rolePermsReady = true; if \(rolePermsShown\(\)\) mountTeacherPerms\(\);/);
+  assert.match(src, /rolePermsReady = true; if \(rolePermsShown\(\)\) \{ const t = rolePermsSection\.querySelector\('\.rp-roles \[aria-selected="true"\]'\); mountRoleBox\(t \? t\.dataset\.role : 'teacher'\); \}/);
   assert.match(src, /rolePermsSection\?\.addEventListener\('mod-open', \(\) => mountTeacherPerms\(\)\);/);
-  assert.match(src, /if \(tab\.dataset\.role === 'teacher'\) mountTeacherPerms\(\);/); assert.match(src, /rolePermsReady = false; \/\/ Batch 77/);
+  assert.match(src, /tab\.addEventListener\('click', \(\) => \{ chooseRoleTab\(tab\.dataset\.role\); mountRoleBox\(tab\.dataset\.role\); \}\);/); assert.match(src, /if \(role === 'teacher'\) \{ mountTeacherPerms\(\); return; \}/);
+  assert.match(src, /rolePermsReady = false; for \(const k of Object\.keys\(roleMounted\)\) roleMounted\[k\] = false; \/\/ Batch 77/);
 });

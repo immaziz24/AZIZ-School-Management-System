@@ -25,13 +25,16 @@ const CSS = '.rpx .rpx-lv{cursor:default;justify-content:space-between;flex-wrap
   + '.rpx .rpx-tile small{display:block;opacity:.85;font-size:.8rem}.rpx .rpx-tile .rpx-ex{color:#f0cf7f;opacity:1}.rpx .rpx-bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.rpx .rpx-msg{margin:.6rem 0 0}.rpx .rpx-msg.ok{color:#3fb37f}.rpx .rpx-msg.bad{color:#ff8a8a}'
   + '.rpx .rpx-find{width:100%;margin:0 0 6px;padding:8px 10px;border-radius:10px;border:1px solid rgba(201,162,74,.35);background:rgba(12,19,38,.6);color:inherit;font:inherit}.rpx .rpx-scope{margin:6px 0 10px;padding:8px 12px;border-left:3px solid rgba(201,162,74,.6);background:rgba(201,162,74,.06);border-radius:8px;font-size:.88rem}.rpx .rpx-scope p{margin:.15rem 0}.rpx .rpx-now{display:block;opacity:.8;font-size:.78rem}.rpx .rpx-pv{margin-top:12px;border:1px dashed rgba(201,162,74,.5);border-radius:12px;padding:10px 14px}.rpx .rpx-pv ul{margin:.3rem 0 0;padding-left:1.1rem;columns:2 220px}.rpx .rpx-pv li{margin:.1rem 0}.rpx .rpx-receipt{margin:.4rem 0 0;font-size:.88rem;opacity:.95}.rpx .rpx-linkbtn{background:none;border:0;color:#f0cf7f;text-decoration:underline;cursor:pointer;padding:0;font:inherit;width:auto;margin:0}';
 
-export function mountRolePerms(root, { load, save, preview = null, lockOf = () => '', title = 'Role permissions', intro = '', roleName = 'All teachers', where = 'class or subject', scopeLink = null }) {
+export function mountRolePerms(root, { load, save, preview = null, lockOf: lockOf0 = () => '', title = 'Role permissions', intro = '', roleName = 'All teachers', where = 'class or subject', scopeLink = null, single = false, resetDefault = false }) {
   if (!document.getElementById('rpx-css')) document.head.append(el('style', { id: 'rpx-css' }, CSS));
   let V = null; let who = 'role'; let work = {}; let dirty = false; let find = ''; let receipt = null; let pv = null; let lostDraft = null;
   const box = el('div', { class: 'rpx' }); root.replaceChildren(box);
   const msg = el('p', { class: 'rpx-msg', role: 'status' }); const say = (t, ok) => { msg.textContent = t || ''; msg.className = 'rpx-msg' + (t ? (ok ? ' ok' : ' bad') : ''); };
   const errText = (e) => String((e && e.message) || 'That did not save. Try again.').replace(/^.*?: /, '');
   const keys = () => V.teacherFeatures.map((f) => f.key);
+  const lockOf = (k) => { const f = V && V.teacherFeatures.find((x) => x.key === k); return (f && f.lock) || lockOf0(k); };
+  // Mark 03: a screen that only opens to look (a principal's View) is 'on' at 'view' instead of true.
+  const onVal = (f) => (f && f.onValue !== undefined ? f.onValue : true);
   const nameOf = (k) => (V.teacherFeatures.find((f) => f.key === k) || { name: k }).name;
   const person = () => V.teachers.find((t) => t.uid === who);
   // Access Control PDF 02 Phase 06 (ACC032): a value is true (Manage), 'view' (open, save nothing) or false (Off).
@@ -39,7 +42,7 @@ export function mountRolePerms(root, { load, save, preview = null, lockOf = () =
   const INHERIT = 'inherit';
   const baseOf = () => (who === 'role' ? { ...V.teacher } : Object.fromEntries(keys().map((k) => { const e = person().perms[k]; return [k, e.from === 'person' ? (e.level ?? e.on) : INHERIT]; })));
   const LEVELS = [[false, 'Off'], ['view', 'View'], [true, 'Manage']];
-  const levelName = (v, f) => (v === INHERIT ? 'Same as all teachers' : f && !f.levels ? (v === false ? 'Off' : 'On') : (LEVELS.find(([x]) => x === v) || [, 'Manage'])[1]);
+  const levelName = (v, f) => (v === true && f && f.manageLabel ? f.manageLabel : v === INHERIT ? 'Same as all teachers' : f && !f.levels ? (v === false ? 'Off' : v === 'view' ? 'View' : 'On') : (LEVELS.find(([x]) => x === v) || [, 'Manage'])[1]);
   const roleVal = (k) => (V.teacher[k] === undefined ? true : V.teacher[k]);
   const resolved = (k) => (who !== 'role' && work[k] === INHERIT ? roleVal(k) : work[k] === undefined ? true : work[k]);
   const guard = (fn) => { if (dirty && typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; dirty = false; fn(); };
@@ -80,18 +83,18 @@ export function mountRolePerms(root, { load, save, preview = null, lockOf = () =
       const why = p ? (v === INHERIT ? 'from ' + roleName : 'set for this teacher only') : '';
       const note = lock ? el('small', {}, 'Locked: ' + lock + ' plan') : p ? el('small', { class: v === INHERIT ? 'rpx-now' : 'rpx-ex' }, 'Gets: ' + levelName(r, f) + ' \u00b7 ' + why + ' \u00b7 ' + roleName + ': ' + levelName(roleVal(f.key), f)) : null;
       if (lock) return el('button', { type: 'button', role: 'checkbox', class: 'rpx-tile', 'aria-checked': 'false', disabled: true, title: 'Opens on the ' + lock + ' plan' }, el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, '\ud83d\udd12'), el('span', {}, f.name, note));
-      const opts = [...(p ? [[INHERIT, 'Same']] : []), ...(f.levels ? LEVELS : [[false, 'Off'], [true, 'On']])];
+      const opts = [...(p ? [[INHERIT, 'Same']] : []), ...(f.levels ? LEVELS : [[false, 'Off'], [onVal(f), onVal(f) === 'view' ? 'View' : 'On']])];
       if (f.levels || p) {
         return el('div', { class: 'rpx-tile rpx-lv' + (on ? ' on' : ''), role: 'group', 'aria-label': f.name },
-          el('span', {}, f.name, note), el('span', { class: 'rpx-seg' }, ...opts.map(([val, label]) => el('button', { type: 'button', 'aria-pressed': String(v === val), class: v === val ? 'sel' : '', title: val === INHERIT ? 'Same as ' + roleName : null,
-            onclick: () => { work[f.key] = val; dirty = true; pv = null; paint(); } }, label))));
+          el('span', {}, f.name, f.note && !lock ? el('small', {}, f.note) : null, note), el('span', { class: 'rpx-seg' }, ...opts.map(([val, label0]) => { const label = val === true && f.manageLabel ? f.manageLabel : label0; return el('button', { type: 'button', 'aria-pressed': String(v === val), class: v === val ? 'sel' : '', title: val === INHERIT ? 'Same as ' + roleName : null,
+            onclick: () => { work[f.key] = val; dirty = true; pv = null; paint(); } }, label); })));
       }
       return el('button', { type: 'button', role: 'checkbox', class: 'rpx-tile' + (on ? ' on' : ''), 'aria-checked': String(on),
-        onclick: () => { work[f.key] = !on; dirty = true; pv = null; paint(); } },
-      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, on ? '\u2713' : ''), el('span', {}, f.name, note)); };
+        onclick: () => { work[f.key] = on ? false : onVal(f); dirty = true; pv = null; paint(); } },
+      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, on ? '\u2713' : ''), el('span', {}, f.name, f.note ? el('small', {}, f.note) : null, note)); };
     const fixed = (f) => el('button', { type: 'button', role: 'checkbox', class: 'rpx-tile on', 'aria-checked': 'true', disabled: true, title: 'Always on' },
-      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, '\u2713'), el('span', {}, f.name, el('small', {}, 'Always on (the teacher\'s home)')));
-    const all = (v) => { for (const k of keys()) if (!lockOf(k)) work[k] = v; dirty = true; pv = null; paint(); };
+      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, f.lock ? '\ud83d\udd12' : '\u2713'), el('span', {}, f.name, el('small', {}, f.lock ? 'Locked: ' + f.lock + ' plan' : f.note || 'Always on (the teacher\'s home)')));
+    const all = (v) => { for (const f of V.teacherFeatures) if (!lockOf(f.key)) work[f.key] = v === true && !f.levels ? onVal(f) : v; dirty = true; pv = null; paint(); };
     // ACC044: the server's receipt (version and what changed) is shown after a save.
     const showReceipt = (r) => { if (!r) return null; const ch = r.changed || [];
       return el('p', { class: 'rpx-receipt', role: 'status' }, 'Saved as version ' + r.revision + '. ' + (ch.length ? 'Changed: ' + ch.map((k) => { const f = V.teacherFeatures.find((x) => x.key === k); return nameOf(k) + ' ' + levelName(r.before[k], f) + ' \u2192 ' + levelName(r.after[k], f); }).join(', ') + '.' : 'Nothing changed.')); };
@@ -101,23 +104,27 @@ export function mountRolePerms(root, { load, save, preview = null, lockOf = () =
       try { V = await save({ ...data, revision: V.revision ?? 0 }); dirty = false; receipt = V.receipt || null; pv = null; lostDraft = null; if (who !== 'role' && !person()) who = 'role'; work = baseOf(); paint(); say(done, true); }
       catch (e) { if (/aborted/.test(String((e && e.code) || ''))) { const m = errText(e); dirty = false; receipt = null; await start(); if (who === was) lostDraft = draft; paint(); say(m); } else say(errText(e)); } };
     const doPreview = async () => { say('Checking.', true); try { const r = await preview({ ...payload(), preview: true }); pv = r.preview; say(''); paint(); } catch (e) { say(errText(e)); } };
-    const pvBox = pv ? el('div', { class: 'rpx-pv', 'aria-label': 'Preview' }, el('b', {}, 'Preview: what ' + (p ? (p.name || p.email) : 'every teacher') + ' would get (nothing is saved, and no one is signed in as them)'),
+    const pvBox = pv ? el('div', { class: 'rpx-pv', 'aria-label': 'Preview' }, el('b', {}, 'Preview: what ' + (p ? (p.name || p.email) : single ? 'the ' + (where === 'principal' ? 'principal' : where + 's') : 'every teacher') + ' would get (nothing is saved, and no one is signed in as them)'),
       el('ul', {}, ...keys().map((k) => { const e = pv.perms[k] || {}; const f = V.teacherFeatures.find((x) => x.key === k); return el('li', {}, nameOf(k) + ': ' + (e.locked || lockOf(k) ? 'Locked by the plan' : levelName(e.level, f))); })),
-      el('small', {}, pv.on + ' of ' + total + ' screens open. The plan and the assigned ' + where + ' still decide what the teacher can reach.')) : null;
+      el('small', {}, pv.on + ' of ' + total + ' screens open. ' + (single ? 'The school\'s plan still decides what can open.' : 'The plan and the assigned ' + where + ' still decide what the teacher can reach.'))) : null;
     const lostBox = lostDraft ? el('div', { class: 'rpx-pv' }, el('b', {}, 'Your unsaved choices were:'), el('ul', {}, ...Object.entries(lostDraft).filter(([k, v]) => v !== work[k]).map(([k, v]) => el('li', {}, nameOf(k) + ': ' + levelName(v, V.teacherFeatures.find((x) => x.key === k))))), el('small', {}, 'Choose them again and save if you still want them.')) : null;
     const right = el('div', { class: 'rpx-panel' },
-      el('div', { class: 'rpx-head' }, el('div', {}, el('h3', {}, p ? (p.name || p.email || 'Teacher') : roleName), el('small', {}, p ? (p.email ? p.email + ' \u00b7 ' : '') + '"Same" follows ' + roleName + '; Off, View, On or Manage here is for this teacher only' : 'The setting for every teacher. Each teacher still sees only their own ' + where + '.')), pill),
+      el('div', { class: 'rpx-head' }, el('div', {}, el('h3', {}, p ? (p.name || p.email || 'Teacher') : (V.roleName || roleName)), el('small', {}, p ? (p.email ? p.email + ' \u00b7 ' : '') + '"Same" follows ' + roleName + '; Off, View, On or Manage here is for this teacher only' : (single ? 'The setting for every ' + where + '.' : 'The setting for every teacher. Each teacher still sees only their own ' + where + '.'))), pill),
       p ? scopeBox(p) : null,
       el('div', { class: 'rpx-tools' }, el('button', { type: 'button', onclick: () => all(true) }, 'Select all'), el('button', { type: 'button', onclick: () => all(false) }, 'Clear'), p ? el('button', { type: 'button', onclick: () => all(INHERIT) }, 'All same as ' + roleName) : null),
-      V.planCounts ? el('p', { class: 'rpx-plan' }, 'Teacher screens by plan: Light ' + V.planCounts.light + ' \u00b7 Starter ' + V.planCounts.starter + ' \u00b7 Elite ' + V.planCounts.elite + ' \u00b7 Growth ' + V.planCounts.growth
-        + '. Open on this school\'s plan: ' + (keys().filter((k) => !lockOf(k)).length + (V.mandatory || []).length) + '. View means the teacher can open the screen but not save anything.') : (V.teacherFeatures.some((f) => f.levels) ? el('p', { class: 'rpx-plan' }, 'View means the teacher can open the screen but not save anything.') : null),
+      V.planCounts ? el('p', { class: 'rpx-plan' }, (V.roleName && V.roleName !== 'All teachers' ? V.roleName.replace(/s$/, '') : 'Teacher') + ' screens by plan: Light ' + V.planCounts.light + ' \u00b7 Starter ' + V.planCounts.starter + ' \u00b7 Elite ' + V.planCounts.elite + ' \u00b7 Growth ' + V.planCounts.growth
+        + '. Open on this school\'s plan: ' + (V.openCount ?? (keys().filter((k) => !lockOf(k)).length + (V.mandatory || []).filter((m) => !m.lock).length)) + '. View means ' + (single ? 'they' : 'the teacher') + ' can open the screen but not save anything.') : (V.teacherFeatures.some((f) => f.levels) ? el('p', { class: 'rpx-plan' }, 'View means the teacher can open the screen but not save anything.') : null),
       ...groups.map((g) => [el('h4', {}, g), el('div', { class: 'rpx-tiles' }, ...(V.mandatory || []).filter((f) => f.group === g).map(fixed), ...V.teacherFeatures.filter((f) => f.group === g).map(tile))]).flat(),
       msg, showReceipt(receipt), lostBox, pvBox,
-      el('div', { class: 'rpx-bar' }, el('button', { type: 'button', class: 'as-save rpx-save', onclick: () => doSave(payload(), p ? 'Saved for ' + (p.name || p.email) + '. They see it the next time they open the app.' : 'Saved for all teachers. They see it the next time they open the app.') }, 'Save changes'),
+      el('div', { class: 'rpx-bar' }, el('button', { type: 'button', class: 'as-save rpx-save', onclick: () => doSave(payload(), p ? 'Saved for ' + (p.name || p.email) + '. They see it the next time they open the app.' : single ? 'Saved. ' + (V.roleName || roleName) + ' see it the next time they open the app.' : 'Saved for all teachers. They see it the next time they open the app.') }, 'Save changes'),
         preview ? el('button', { type: 'button', class: 'rpx-preview', onclick: doPreview }, 'Preview') : null,
         p ? el('button', { type: 'button', onclick: () => doSave({ scope: 'person', personId: p.uid, reset: true }, 'Exceptions removed. ' + (p.name || p.email) + ' now follows "' + roleName + '".') }, 'Remove exceptions') :
+          resetDefault ? el('button', { type: 'button', onclick: () => doSave({ scope: 'role', reset: true, perms: {} }, 'Back to the default (today\'s access).') }, 'Reset to default') :
           el('button', { type: 'button', onclick: () => { for (const k of keys()) work[k] = true; dirty = true; doSave({ scope: 'role', perms: { ...work } }, 'Back to the default: every feature on for all teachers.'); } }, 'Reset to default (all on)')));
-    box.replaceChildren(el('div', { class: 'rpx-grid' }, left, right)); if (intro) box.prepend(el('p', { class: 'rpx-intro' }, intro));
+    if (V.familyOff) right.prepend(el('p', { class: 'rpx-msg bad', role: 'note' }, 'Students and parents cannot sign in on this school\'s plan (Light). These switches apply from the Starter plan.'));
+    if (V.ownerOnly && V.ownerOnly.length) right.append(el('p', { class: 'rpx-plan' }, 'Owner only, never for this role: ' + V.ownerOnly.join(', ') + '.'));
+    if (V.note) right.insertBefore(el('p', { class: 'rpx-plan' }, V.note), right.children[1] || null);
+    box.replaceChildren(single ? el('div', {}, right) : el('div', { class: 'rpx-grid' }, left, right)); if (intro) box.prepend(el('p', { class: 'rpx-intro' }, intro));
     if (title && root.dataset.rpxTitle !== '0') box.prepend(el('h3', { class: 'rpx-title' }, title));
   }
   start();

@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
-test('Role permissions has four role tabs in the drawn order, and the principal form lives inside it', () => {
+test('Role permissions has the role tabs in the drawn order (Mark 03 adds Office staff last), and the principal part lives inside it', () => {
   const h = read('public/index.html'); const rp = h.slice(h.indexOf('<section id="role-perms"'), h.indexOf('</section>', h.indexOf('<section id="role-perms"')));
-  assert.deepEqual([...rp.matchAll(/data-role="(\w+)"/g)].map((m) => m[1]), ['teacher', 'principal', 'student', 'parent']);
-  for (const id of ['rp-pane-teacher', 'principal-access', 'rp-pane-student', 'rp-pane-parent', 'role-perms-box', 'principal-access-form']) assert.ok(rp.includes('id="' + id + '"'), id);
+  assert.deepEqual([...rp.matchAll(/data-role="(\w+)"/g)].map((m) => m[1]), ['teacher', 'principal', 'student', 'parent', 'office']);
+  for (const id of ['rp-pane-teacher', 'principal-access', 'rp-pane-student', 'rp-pane-parent', 'rp-pane-office', 'role-perms-box', 'rp-box-principal', 'rp-box-student', 'rp-box-parent', 'rp-box-office', 'principal-access-form']) assert.ok(rp.includes('id="' + id + '"'), id);
   assert.equal((h.match(/<section id="principal-access"/g) || []).length, 0, 'no separate Principal access screen');
   assert.match(rp, /aria-controls="principal-access"/);
 });
