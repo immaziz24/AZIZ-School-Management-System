@@ -36,8 +36,10 @@ function decide(input) {
     const open = pf && 'minPlan' in pf ? (!pf.minPlan ? { open: true, reason: 'not-plan-controlled' } : pg.opens(gate, pf.minPlan) && (gate === '' || pg.RANK.includes(gate)) ? { open: true, reason: 'in-plan' } : { open: false, reason: 'not-in-plan', minPlan: pf.minPlan }) : pg.featureOpen(gate, f.id);
     if (f.surface === 'school-portal' && q.plan === 'light') return deny('plan', 'light-has-no-family-portal'); // fixed: no exception opens this
     if (!open.open) {
-      const ex = q.exception; const ok = ex && ex.feature === f.id && ex.institutionId === q.institutionId && ex.status === 'approved' && (!ex.roles || ex.roles.includes(q.role))
-        && Number.isFinite(now) && Number(ex.startMs) <= now && now < Number(ex.endMs);
+      // SA-05: one exception (q.exception) or the institution's list (q.exceptions); a revoked, rejected or waiting one never counts (ACC139).
+      const list = Array.isArray(q.exceptions) ? q.exceptions : q.exception ? [q.exception] : [];
+      const ok = list.some((ex) => ex && ex.feature === f.id && ex.institutionId === q.institutionId && ex.status === 'approved' && (!ex.roles || !ex.roles.length || ex.roles.includes(q.role))
+        && Number.isFinite(now) && Number(ex.startMs) <= now && now < Number(ex.endMs));
       if (!ok) return deny('plan', open.reason, open.minPlan ? { minPlan: open.minPlan } : {});
     }
     const tier = (ACTION_TIERS[f.id] || {})[q.action]; if (tier && !pg.opens(String(q.plan == null ? '' : q.plan), tier)) return deny('plan', 'action-not-in-plan', { minPlan: tier });

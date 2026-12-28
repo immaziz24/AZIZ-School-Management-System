@@ -11236,6 +11236,18 @@ exports.accPolicyContract = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asy
   const C = require('./acc-catalogue'); const r = await accPolicyApi.inForce();
   return C.contract({ revision: r.revision, effectiveAt: r.effectiveAtMs ? new Date(r.effectiveAtMs).toISOString() : null, from: { features: r.features || {} } });
 });
+// Access Control PDF 05 SA-M03 (ACC136-ACC145): exceptions for one school or coaching centre, institution detail, feature states, beta groups,
+// gradual rollout and emergency blocks. Recorded and used by the evaluator and the Super Admin screens; live access does not change yet.
+const accLifecycleApi = require('./acc-lifecycle').makeAccLifecycle({ db, HttpsError, Timestamp, whoOf: (request) => rpWho(request), requireRecentSignIn,
+  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email), policyInForce: () => accPolicyApi.inForce() });
+exports.adminAccLifecycle = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => accLifecycleApi.handle(request));
+// ACC145: what a signed-in user is told about a feature that is not fully on (plain words only; never the groups or the reasons).
+exports.accFeatureStates = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in.');
+  const h = await db.doc('platformConfig/accStates').get(); const n = h.exists ? h.data().latestRevision || 0 : 0;
+  const r = n ? await db.doc('platformAccStateHistory/r' + String(n).padStart(6, '0')).get() : null; const states = r && r.exists ? r.data().states || {} : {};
+  return { revision: n, features: Object.fromEntries(Object.entries(states).map(([id, x]) => [id, { state: x.state, notice: require('./acc-lifecycle').userNotice(x) }])), enforcement: 'recorded-only' };
+});
 exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const who = await rpWho(request); if (!who.admin && who.perms.ops !== true && who.perms.audit !== true) throw new HttpsError('permission-denied', 'Only the founder or staff with the operations or audit permission can open the feature catalogue.');
   const C = require('./acc-catalogue'); const E = require('./acc-evaluator'); const F = require('./acc-decision-fixtures.json');
