@@ -4,6 +4,7 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { policyTabs } from './acc-policy-admin.mjs?v=sa03-3';
+import { lifecycleTabs } from './acc-lifecycle-admin.mjs?v=sa05-1';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
@@ -14,7 +15,7 @@ const STYLE = '.ac-cards{display:grid;grid-template-columns:repeat(auto-fit,minm
   + '.ac-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.ac-row input,.ac-row select{width:auto;min-width:150px;flex:0 1 auto}.ac-row input[type=search]{flex:1 1 260px}.ac-row select[aria-label="Feature to move"]{flex:1 1 320px}.ac-row button{width:auto}.ac-wrap{overflow-x:auto}.ac-wrap table{width:100%;border-collapse:collapse;font-size:.92rem}'
   + '.ac-wrap th,.ac-wrap td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.ac-tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:.78rem;margin:0 3px 3px 0}'
   + '.ac-tag{color:var(--ivory,#f4eedc)}.ac-tag.p{border-color:#e65f5f;color:#ffb4ad}.ac-tag.s{border-color:#c9a24a;color:#e8c766}.ac-ok{color:#8fe0ae}.ac-bad{color:#ffb4ad}.ac-mono{font-family:ui-monospace,monospace;font-size:.82rem;word-break:break-all}'
-  + '.ac-box{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}.ac-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}.ac-tabs .btn{width:auto}details summary{cursor:pointer;margin:.5rem 0}';
+  + '.ac-box{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}.ac-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}.ac-tabs .btn{width:auto}.ac-row input[type=text],.ac-row input[type=search]{flex:1 1 22rem;min-width:16rem}details summary{cursor:pointer;margin:.5rem 0}';
 
 export async function viewAccCatalogue({ h, show }) {
   const out = h('div', {}, h('p', { class: 'muted' }, 'Loading the feature catalogue.'));
@@ -92,8 +93,8 @@ export async function viewAccCatalogue({ h, show }) {
       h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: add }, 'Add')), chosen, h('div', { class: 'ac-row' }, h('button', { type: 'button', class: 'btn gold', onclick: check }, 'Check these changes'), h('button', { type: 'button', class: 'btn', onclick: () => { changes.clear(); drawChosen(); result.replaceChildren(); } }, 'Clear')), result));
   draw();
   // SA-M02: the same screen gets three more tabs: Draft and publish, Role eligibility, History.
-  const cat = h('div', {}, ...out.childNodes); const panes = { catalogue: cat, ...policyTabs({ h, c, call, failText }) };
-  const TABS = [['catalogue', 'Catalogue'], ['draft', 'Draft and publish'], ['roles', 'Role eligibility'], ['history', 'History']];
+  const cat = h('div', {}, ...out.childNodes); const panes = { catalogue: cat, ...policyTabs({ h, c, call, failText }), ...lifecycleTabs({ h, c, call, failText }) };
+  const TABS = [['catalogue', 'Catalogue'], ['draft', 'Draft and publish'], ['roles', 'Role eligibility'], ['history', 'History'], ['exceptions', 'Exceptions'], ['states', 'Feature states']];
   let tab = 'catalogue'; try { tab = sessionStorage.getItem('aziz-acc-tab') || 'catalogue'; } catch { /* storage may be blocked */ } if (!panes[tab]) tab = 'catalogue';
   const bar = h('div', { class: 'ac-tabs', role: 'tablist', 'aria-label': 'Feature catalogue sections' });
   const pick = (k) => { tab = k; try { sessionStorage.setItem('aziz-acc-tab', k); } catch { /* ok */ }
