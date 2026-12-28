@@ -49,9 +49,21 @@ Requirements baseline: *AZIZ ACC Website Implementation, PDF 02, V1.0*. Dependen
 | ACC033 | 06 | Teacher navigation and guards | Implemented | Claude | (Batch 74) | public/sign-in.mjs, public/ui.mjs, firestore.rules | same + browser check (evidence/acc06-direct-link.png) | Live check after deploy |
 | ACC034 | 06 | Existing teacher workflows | Implemented | Claude | (Batch 74) | firestore.rules | emulator 5 pass; full emulator suite 2476 pass / 60 old fails | Live check after deploy |
 | ACC035 | 06 | Teacher permission evidence | Implemented | Claude | (Batch 74) | docs/access-control/phase06-teacher.md, evidence/ | Light/Starter/Elite/Growth emulator test; full suite 1837 pass / 156 old fails | Owner review of the evidence |
-| ACC036–ACC040 | 07 | Coaching teacher permissions | Not started | | | | | Next batch |
-| ACC041–ACC045 | 08 | Individual teacher permissions | Not started | | | | | |
-| ACC046–ACC050 | 09 | Class, subject and batch scope | Not started | | | | | |
+| ACC036 | 07 | Coaching owner entry | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, functions/index.js, public/institution.mjs | acc07-09.test.mjs + emulator acc07-09-callables (14 pass) | Live check after deploy |
+| ACC037 | 07 | Migrate existing switches | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, functions/index.js, public/institution.mjs | acc07-09.test.mjs + emulator acc07-09-callables (14 pass) | Live check after deploy |
+| ACC038 | 07 | Coaching navigation | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, functions/index.js, public/institution.mjs | acc07-09.test.mjs + emulator acc07-09-callables (14 pass) | Live check: coaching teacher pages not browser-tested here (need live sign-in) |
+| ACC039 | 07 | Batch scope integration | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, functions/index.js, public/institution.mjs | acc07-09.test.mjs + emulator acc07-09-callables (14 pass) | Live check after deploy |
+| ACC040 | 07 | Coaching baseline tests | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, functions/index.js, public/institution.mjs | acc07-09.test.mjs + emulator acc07-09-callables (14 pass) | Live check after deploy |
+| ACC041 | 08 | Teacher selector | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | same + browser check (evidence/acc08-*.png) | Live check after deploy |
+| ACC042 | 08 | Override editor | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | same + browser check (evidence/acc08-*.png) | Live check after deploy |
+| ACC043 | 08 | Compare and preview | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | same + browser check (evidence/acc08-*.png) | Live check after deploy |
+| ACC044 | 08 | Save and conflicts | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | same + browser check (evidence/acc08-*.png) | Live check after deploy |
+| ACC045 | 08 | Reset individual policy | Implemented | Claude | (Batch 75) | functions/role-perms.js, functions/control10.js, public/role-perms-ui.mjs | same + browser check (evidence/acc08-*.png) | Live check after deploy |
+| ACC046 | 09 | School assignment binding | Implemented | Claude | (Batch 75) | functions/index.js, functions/role-perms.js, public/role-perms-ui.mjs, public/institution.mjs | same + emulator acc09-scope (2 pass) | Live check after deploy |
+| ACC047 | 09 | School scope UI | Implemented | Claude | (Batch 75) | functions/index.js, functions/role-perms.js, public/role-perms-ui.mjs, public/institution.mjs | same + emulator acc09-scope (2 pass) | Live check after deploy |
+| ACC048 | 09 | Coaching assignment binding | Implemented | Claude | (Batch 75) | functions/index.js, functions/role-perms.js, public/role-perms-ui.mjs, public/institution.mjs | same + emulator acc09-scope (2 pass) | Live check after deploy |
+| ACC049 | 09 | Assignment revocation | Implemented | Claude | (Batch 75) | functions/index.js, functions/role-perms.js, public/role-perms-ui.mjs, public/institution.mjs | same + emulator acc09-scope (2 pass) | Live check after deploy |
+| ACC050 | 09 | Multi-workspace verification | Implemented | Claude | (Batch 75) | functions/index.js, functions/role-perms.js, public/role-perms-ui.mjs, public/institution.mjs | same + emulator acc09-scope (2 pass) | Live check after deploy |
 | ACC051–ACC055 | 10 | Principal access | Not started | | | | | |
 | ACC056–ACC060 | 11 | Student access | Not started | | | | | |
 | ACC061–ACC065 | 12 | Parent access | Not started | | | | | |

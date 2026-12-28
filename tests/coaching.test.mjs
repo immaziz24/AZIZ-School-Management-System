@@ -72,7 +72,9 @@ test('coaching functions: owner-only ones check the coaching owner; shared ones 
 });
 
 test('a teacher reaches only assigned batches, and never sees fees', () => {
-  assert.ok(src.includes("const canReachBatch = (ctx, batch) => ctx.role === 'owner' || (ctx.role === 'teacher' && ((Array.isArray(batch.teacherIds) && batch.teacherIds.includes(ctx.teacherId))"));
+  // Access Control Phase 09 (ACC048): still only the batch's own teacher list or a named class; an empty id or class name never matches.
+  assert.ok(src.includes("const canReachBatch = (ctx, batch) => ctx.role === 'owner' || (ctx.role === 'teacher' && !!batch && ((!!ctx.teacherId && Array.isArray(batch.teacherIds) && batch.teacherIds.includes(ctx.teacherId))"));
+  assert.ok(src.includes("(typeof batch.className === 'string' && batch.className.trim() !== '' && Array.isArray(ctx.teacherClasses) && ctx.teacherClasses.includes(batch.className))"));
   for (const n of ['coachingExamSave', 'coachingMarksGet', 'coachingMarksSave']) assert.match(bodyOf(n) + src.slice(src.indexOf('async function examForMarks'), src.indexOf("exports.coachingMarksGet")), /canReachBatch/, n);
   assert.match(bodyOf('tuitionBatchList'), /delete x\.feePaise/); assert.match(bodyOf('coachingSessionList'), /ctx\.role === 'teacher'/);
   assert.doesNotMatch(bodyOf('coachingTeacherHome'), /feeCharges|payments|feePaise/);

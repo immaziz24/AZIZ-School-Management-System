@@ -18,7 +18,7 @@ const when = (ms) => { if (!ms) return ''; const d = new Date(ms + 19800000); re
 const CATNAME = { money: 'Money', students: 'Students', access: 'Access and permissions', messages: 'Messages', other: 'Other' };
 const wrap = (t) => el('div', { class: 'c10scroll' }, t);
 
-export function mountControl({ body, inst, call }) {
+export function mountControl({ body, inst, call, go }) {
   const root = el('div', { class: 'c10' }); root.append(el('style', {}, CSS)); body.replaceChildren(root);
   root.append(el('h2', {}, 'Control Centre'), el('p', { class: 'c10muted' }, 'Check your records, see who did what, and decide what your teachers can do.'));
   const busy = (box, msg) => box.replaceChildren(el('p', { role: 'status', class: 'c10muted' }, msg || 'Loading…'));
@@ -57,8 +57,10 @@ export function mountControl({ body, inst, call }) {
     try {
       const r = await call('tuitionPermsGet', {});
       if (r.mode !== 'coaching') tBox.replaceChildren(el('p', {}, 'In a tuition account you teach your own students yourself, so you control everything. Teacher permissions apply to coaching institutions.'));
-      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-4');
+      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-5');
         m.mountRolePerms(tBox, { load: () => call('tuitionPermsGet', {}), save: (payload) => call('tuitionPermsSave', payload), title: '', roleName: 'All teachers', where: 'batches',
+          preview: (payload) => call('tuitionPermsGet', payload), // Access Control Phase 08 (ACC043): { preview: true } reads only
+          scopeLink: typeof go === 'function' ? { label: 'Change in Teachers \u2192 Assign to batches', open: () => go('Teachers') } : null, // ACC047
           intro: 'Every feature is on until you switch it off. A teacher only ever sees students in the batches assigned to them. Fees and private notes stay owner-only.' }); }
       fBox.replaceChildren(el('h4', {}, 'Optional features'), el('p', { class: 'c10muted' }, 'The Super Admin can switch these on or off for your institution.'), el('ul', {}, r.features.map((f) => el('li', {}, f.label + ': ' + (f.on ? 'On' : 'Off')))), el('h4', {}, 'Always on, never switched off'), el('p', {}, r.essentials.join(', ') + '.'));
     } catch (e) { fail(fBox, e, loadPerms); }

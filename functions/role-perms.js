@@ -25,13 +25,18 @@ const SCHOOL_TEACHER = [
 ];
 const MANDATORY = [['my assignment', 'My Assignment', 'Teaching']]; // always on: it is the teacher's own home
 // Coaching teacher screens and actions. server: the callable feature name that requireMember checks for a teacher.
+// Access Control PDF 02 Phase 07 (ACC036): the seven coaching teacher menu items, as audited in the registry. Dashboard and Batches are
+// always on. Attendance and Examinations have something to save, so they take Off / View / Manage like a school screen. Timetable and
+// Announcements only show things (on or off). Student 360 keeps its two old switches as its two actions (ACC037): seeing the full
+// profile (viewProfile) and adding notes (addNotes). Same 5 values as SCHOOL_TEACHER: [key, name, group, server-enforced, levels].
 const COACH_TEACHER = [
-  ['attendance', 'Attendance', 'Classes'], ['timetable', 'Timetable', 'Classes'], ['exams', 'Examinations', 'Classes'], ['announcements', 'Announcements', 'Classes'],
-  ['viewProfile', 'Student 360 (full student profile)', 'Students'], ['addNotes', 'Add notes to students', 'Students'],
+  ['attendance', 'Attendance', 'Classes', true, true], ['timetable', 'Timetable', 'Classes', true, false], ['exams', 'Examinations', 'Classes', true, true], ['announcements', 'Announcements', 'Classes', true, false],
+  ['viewProfile', 'See the full student profile', 'Student 360', true, false], ['addNotes', 'Add notes to students', 'Student 360', true, false],
 ];
+const COACH_MANDATORY = [['Dashboard', 'Dashboard', 'Classes'], ['Batches', 'Batches', 'Classes']]; // always on (registry: mandatory)
 const SCHOOL_KEYS = SCHOOL_TEACHER.map((x) => x[0]); const COACH_KEYS = COACH_TEACHER.map((x) => x[0]);
 const KNOWN = new Set([...SCHOOL_KEYS, ...COACH_KEYS]);
-const VIEWABLE = new Set(SCHOOL_TEACHER.filter((x) => x[4]).map((x) => x[0]));
+const VIEWABLE = new Set([...SCHOOL_TEACHER, ...COACH_TEACHER].filter((x) => x[4]).map((x) => x[0]));
 // A stored value: true (Manage, also the default), 'view' (open, save nothing; only where there is something to save) or false (Off).
 const okValue = (k, v) => v === true || v === false || (v === 'view' && VIEWABLE.has(k));
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -64,12 +69,15 @@ function effective(doc, personId, keys) {
 }
 // The next stored record after one save: scope 'role' replaces the setting for all teachers; scope 'person' replaces one teacher's
 // exceptions (a value equal to the role's value is not stored, so the exception list stays short). reset: true removes the exceptions.
-function nextRecord(cur, { scope, personId, perms, reset }, keys) {
+function nextRecord(cur, { scope, personId, perms, reset, explicit }, keys) {
   const d = { teacher: { ...((cur || {}).teacher || {}) }, byTeacher: { ...((cur || {}).byTeacher || {}) } };
   const p = clean(perms, keys);
   if (scope === 'role') { d.teacher = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== true)); return d; } // only Off and View are stored
   if (scope !== 'person' || !ID.test(String(personId || ''))) throw new Error('Choose a teacher.');
   if (reset) { delete d.byTeacher[personId]; return d; }
+  // Access Control Phase 08 (ACC042): explicit: true stores exactly the choices given for this teacher (an explicit allow or deny, even
+  // one equal to the all-teachers value); a feature left out follows "All teachers" (inherit). Older screens send the full list instead.
+  if (explicit === true) { if (Object.keys(p).length) d.byTeacher[personId] = p; else delete d.byTeacher[personId]; return d; }
   const roleOn = (k) => (okValue(k, d.teacher[k]) ? d.teacher[k] : true);
   const diff = Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== roleOn(k)));
   if (Object.keys(diff).length) d.byTeacher[personId] = diff; else delete d.byTeacher[personId];
@@ -96,6 +104,19 @@ function changes(before, after, personId, keys) {
 const revisionOf = (doc) => (doc && Number.isInteger(doc.revision) ? doc.revision : 0);
 const CONFLICT = 'Someone else changed these permissions a moment ago. They have been reloaded, so check them and save again.';
 
+// ACC043: what one teacher would get from a draft save, computed by the same evaluator the server uses (nothing is saved).
+function preview(doc, draft, keys) {
+  const pid = draft.scope === 'person' ? draft.personId : '\u0000';
+  const next = nextRecord(doc, { ...draft, perms: checkPerms(draft.perms, keys) }, keys);
+  return { personId: draft.scope === 'person' ? pid : '', perms: effective(next, pid, keys), on: countOn(next, pid, keys) };
+}
+// ACC037: a stored record in today's shape. Pre-Batch-67 coaching records already have it (byTeacher.{id}.{viewProfile, addNotes});
+// this only drops values that were never valid, so running it again changes nothing. Live records are read as they are: no migration.
+function normalize(doc, keys) {
+  const d = doc || {}; const byTeacher = {};
+  for (const [id, v] of Object.entries(d.byTeacher || {})) { if (!ID.test(id)) continue; const c = clean(v, keys); if (Object.keys(c).length) byTeacher[id] = c; }
+  return { teacher: clean(d.teacher, keys), byTeacher };
+}
 // A teacher with no name and no email (for example a sample teacher 'demo-anita-das') is shown as 'Anita Das', never just 'Teacher'.
 const readableId = (uid) => { const w = String(uid || '').replace(/^demo-/, '').split(/[-_]+/).filter(Boolean); return w.length > 1 && w.every((x) => /^[a-z]+$/i.test(x)) ? w.map((x) => x[0].toUpperCase() + x.slice(1)).join(' ') : 'Teacher account ' + String(uid || '').slice(0, 8); };
 const countOn = (doc, personId, keys) => keys.filter((k) => allowed(doc, personId, k)).length;
@@ -115,13 +136,28 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
     return list.map((t, i) => { const u = names.get(t.uid) || {}; const p = profs[i] && profs[i].exists ? profs[i].data() : {}; return { uid: t.uid, name: String(p.fullName || u.name || ''), email: String(u.email || t.email || '') }; })
 .map((t) => (t.name || t.email ? t : { ...t, name: readableId(t.uid) })).sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
   }
+  // Access Control Phase 09 (ACC047): what each teacher is assigned to, shown next to the switches. Read from Teacher Assignment
+  // (teacherSlots, the older teacherAssignments record) and the class teacher list. Showing it never changes it.
+  async function scopes(schoolId) {
+    const C = (n) => db.collection('schools/' + schoolId + '/' + n);
+    const [slots, olds, cts, cls] = await Promise.all([C('teacherSlots').limit(3000).get(), C('teacherAssignments').limit(1000).get(), C('classTeachers').limit(500).get(), C('classes').limit(500).get()].map((q) => q.catch(() => ({ docs: [] }))));
+    const cname = new Map(cls.docs.map((d) => [d.id, String(d.data().name || d.id)])); const out = new Map();
+    const of = (uid) => out.get(uid) || (out.set(uid, { teaches: [], classTeacherOf: [] }), out.get(uid));
+    for (const d of slots.docs) { const x = d.data(); if (x.uid) of(x.uid).teaches.push(String(x.className || cname.get(x.classId) || x.classId) + ' \u00b7 ' + String(x.subject || x.subjectId || '')); }
+    for (const d of olds.docs) { const x = d.data(); if (x.className) { const t = String(x.className) + ' \u00b7 ' + String(x.subject || ''); const o = of(d.id); if (!o.teaches.includes(t)) o.teaches.push(t); } }
+    for (const d of cts.docs) { const x = d.data(); if (x.teacherUid) of(x.teacherUid).classTeacherOf.push(cname.get(d.id) || d.id); }
+    for (const o of out.values()) { o.teaches.sort(); o.classTeacherOf.sort(); }
+    return out;
+  }
   async function view(schoolId) {
-    const [snap, teachers] = await Promise.all([ref(schoolId).get(), teachersOf(schoolId)]);
+    const [snap, teachers, sc] = await Promise.all([ref(schoolId).get(), teachersOf(schoolId), scopes(schoolId)]);
     const d = snap.exists ? snap.data() : {};
     const pc = require('./acc-registry').summary().counts.teacher; // Light 5, Starter 10, Elite 19, Growth 20, from the registry (never typed in)
     return { kind: 'school', revision: revisionOf(d), planCounts: pc, mandatory: MANDATORY.map(([key, name, group]) => ({ key, name, group })),
       teacherFeatures: SCHOOL_TEACHER.map(([key, name, group, rules, levels]) => ({ key, name, group, rules, levels })), teacher: Object.fromEntries(SCHOOL_KEYS.map((k) => [k, levelOf({ teacher: d.teacher }, '', k)])),
-      teachers: teachers.map((t) => ({ ...t, perms: effective(d, t.uid, SCHOOL_KEYS), on: countOn(d, t.uid, SCHOOL_KEYS), exceptions: Object.keys((d.byTeacher || {})[t.uid] || {}).length })) };
+      teachers: teachers.map((t) => ({ ...t, perms: effective(d, t.uid, SCHOOL_KEYS), on: countOn(d, t.uid, SCHOOL_KEYS), exceptions: Object.keys((d.byTeacher || {})[t.uid] || {}).length,
+        scope: sc.get(t.uid) || { teaches: [], classTeacherOf: [] } })),
+      scopeNote: 'Classes and subjects come only from Teacher Assignment. Switching a screen on never adds a class or a subject.' };
   }
   // ACC022: a personal "on" for a screen the school's plan does not include is refused (the plan always wins anyway).
   // Only a real new exception counts: switching a screen ON for one teacher while it is OFF for all teachers.
@@ -134,7 +170,7 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
     async handle(request) {
       const schoolId = await requireOwner(request); const data = request.data || {};
       if (data.action === 'get') return view(schoolId);
-      if (data.action !== 'save') throw fail('invalid-argument', 'Unknown action.');
+      if (data.action !== 'save' && data.action !== 'preview') throw fail('invalid-argument', 'Unknown action.');
       if (!['role', 'person'].includes(data.scope)) throw fail('invalid-argument', 'Choose all teachers or one teacher.');
       let perms; try { perms = checkPerms(data.perms, SCHOOL_KEYS); } catch (e) { throw fail('invalid-argument', e.message); }
       // ACC019: an exception only for an active teacher of this school (the membership of this school, never another one).
@@ -144,9 +180,17 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
         if (!m || !m.exists || m.data().role !== 'teacher' || m.data().active !== true) throw fail('invalid-argument', 'That teacher was not found or is not active.');
       }
       const open = data.scope === 'person' && !data.reset ? await planOpenKeys(schoolId) : null;
+      // Access Control Phase 08 (ACC043): a read-only preview of what the teacher would get. It saves nothing and grants nothing.
+      if (data.action === 'preview') {
+        const cur = await ref(schoolId).get(); const before = cur.exists ? cur.data() : {}; const allOpen = await planOpenKeys(schoolId);
+        let pv; try { pv = preview(before, { ...data, perms }, SCHOOL_KEYS); } catch (e) { throw fail('invalid-argument', e.message); }
+        for (const k of SCHOOL_KEYS) if (!allOpen.has(k)) pv.perms[k] = { ...pv.perms[k], locked: true, on: false, level: false };
+        pv.on = SCHOOL_KEYS.filter((k) => pv.perms[k].on).length; return { preview: pv, revision: revisionOf(before) };
+      }
       if (!Number.isInteger(data.revision)) throw fail('failed-precondition', 'Reload the page and try again.');
       const auditRef = db.collection('schools/' + schoolId + '/auditLog').doc();
       // ACC022, ACC023: the revision check, the new record and its audit entry succeed or fail together.
+      let receipt;
       await db.runTransaction(async (tx) => {
         const cur = await tx.get(ref(schoolId)); const before = cur.exists ? cur.data() : {};
         const rev = revisionOf(before); if (data.revision !== rev) throw fail('aborted', CONFLICT);
@@ -159,10 +203,11 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
         tx.create(auditRef, { actor: request.auth.uid, action: 'save', target: 'rolePermissions', docId: 'rolePermissions', at: new Date().toISOString(), detail: detail.slice(0, 200),
           kind: 'permission-changed', scope: data.scope, personId: data.scope === 'person' ? data.personId : '', reset: data.reset === true,
           changed: ch.changed, before: ch.before, after: ch.after, revision: rev + 1, serverAt: Timestamp.now(), source: 'server' });
+        receipt = { revision: rev + 1, scope: data.scope, personId: data.scope === 'person' ? data.personId : '', reset: data.reset === true, changed: ch.changed, before: ch.before, after: ch.after };
       });
-      return view(schoolId);
+      return { ...(await view(schoolId)), receipt }; // ACC044: the server's own record of what changed
     },
   };
 }
 
-module.exports = { readableId, SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, KNOWN, VIEWABLE, MANDATORY, levelOf, canWrite, okValue, clean, checkPerms, changes, revisionOf, CONFLICT, allowed, effective, nextRecord, countOn, makeRolePerms };
+module.exports = { readableId, SCHOOL_TEACHER, COACH_TEACHER, COACH_MANDATORY, preview, normalize, SCHOOL_KEYS, COACH_KEYS, KNOWN, VIEWABLE, MANDATORY, levelOf, canWrite, okValue, clean, checkPerms, changes, revisionOf, CONFLICT, allowed, effective, nextRecord, countOn, makeRolePerms };

@@ -2903,11 +2903,12 @@ exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 },
     if (d.role === 'owner' && (!i.lastSeenAt || Date.now() - i.lastSeenAt.toMillis() > 6 * 3600000)) { try { await inst.ref.update({ lastSeenAt: Timestamp.now() }); } catch { /* tracking only */ } }
     seen.push({ uid: request.auth.uid, tenantId: d.tenantId, role: d.role, type: i.type });
     // Batch 67: a coaching teacher's switched-on screens (Teacher permissions), so the menu hides the ones the owner switched off.
-    let teacherPerms = null;
+    let teacherPerms = null; let teacherLevels = null; // ACC038: Off / View / Manage for each screen
     if (d.role === 'teacher' && i.type === 'coaching') { try { const pd = await db.doc('institutions/' + d.tenantId + '/config/teacherPermissions').get(); const doc = pd.exists ? pd.data() : {};
-      teacherPerms = Object.fromEntries(rolePermsLib.COACH_KEYS.map((k) => [k, rolePermsLib.allowed(doc, String(d.teacherId || ''), k)])); } catch { teacherPerms = null; } }
+      teacherPerms = Object.fromEntries(rolePermsLib.COACH_KEYS.map((k) => [k, rolePermsLib.allowed(doc, String(d.teacherId || ''), k)]));
+      teacherLevels = Object.fromEntries(rolePermsLib.COACH_KEYS.map((k) => [k, rolePermsLib.levelOf(doc, String(d.teacherId || ''), k)])); } catch { teacherPerms = null; teacherLevels = null; } }
     items.push(d.role === 'owner' ? { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, planId: i.planId, limits: i.limits, usage: i.usage, profile: i.profile || {} } : { tenantId: d.tenantId, type: i.type, role: d.role, status: i.status, name: i.name, teacherId: d.teacherId || '' });
-    if (teacherPerms) items[items.length - 1].teacherPerms = teacherPerms;
+    if (teacherPerms) { items[items.length - 1].teacherPerms = teacherPerms; items[items.length - 1].teacherLevels = teacherLevels; }
   }
   const nowMs = Date.now(); await Promise.all(seen.map((w) => recordActivity(w, nowMs)));
   return { institutions: items, emailVerified: request.auth.token.email_verified === true };
@@ -2988,10 +2989,13 @@ async function requireMember(request, data, roles, feature) {
   if (m.data().role === 'teacher' && m.data().teacherId) { const td = await db.doc('institutions/' + tenantId + '/teachers/' + m.data().teacherId).get(); if (td.exists && Array.isArray(td.data().classes)) teacherClasses = td.data().classes; }
   if (feature && (i.data().features || {})[feature] === false) throw new HttpsError('failed-precondition', 'This feature is switched off for your plan. Write to support@azizschoolmanagementsystem.com if you need it.');
   // Batch 67: a coaching teacher is refused a screen the owner switched off in Teacher permissions (attendance, timetable, exams, announcements).
+  // Access Control Phase 07 (ACC038): the level is kept on the context, so a save can refuse View (teacherMayWrite below).
+  let permLevel = true;
   if (m.data().role === 'teacher' && feature && rolePermsLib.COACH_KEYS.includes(feature)) { const pd = await db.doc('institutions/' + tenantId + '/config/teacherPermissions').get();
-    if (!rolePermsLib.allowed(pd.exists ? pd.data() : {}, String(m.data().teacherId || ''), feature)) throw new HttpsError('permission-denied', 'The owner has switched this off for you. Ask the owner to switch it on in Teacher permissions.'); }
+    permLevel = rolePermsLib.levelOf(pd.exists ? pd.data() : {}, String(m.data().teacherId || ''), feature);
+    if (permLevel === false) throw new HttpsError('permission-denied', 'The owner has switched this off for you. Ask the owner to switch it on in Teacher permissions.'); }
   if (typeof entGuard08 !== 'undefined') await entGuard08.guard({ kind: 'institution', tenantId, uid, action: 'write' }, HttpsError); // phase08-entitlement
-  return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
+  return { uid, tenantId, role: m.data().role, teacherId: m.data().teacherId || '', teacherClasses, permLevel, inst: i.data(), ref: i.ref, col: (name) => db.collection('institutions/' + tenantId + '/' + name), doc: (path) => db.doc('institutions/' + tenantId + '/' + path) };
 }
 const requireInstitution = (request, data) => requireMember(request, data, ['owner']);
 // Authentication Phase 02 (WA007): sensitive actions need a sign-in from the last 10 minutes (see recentsignin.js).
@@ -3010,7 +3014,12 @@ async function requireFinanceInst(request, data, roles = ['owner'], feature) {
   return ctx;
 }
 // A teacher reaches a batch only if the owner assigned them to it. The owner reaches every batch.
-const canReachBatch = (ctx, batch) => ctx.role === 'owner' || (ctx.role === 'teacher' && ((Array.isArray(batch.teacherIds) && batch.teacherIds.includes(ctx.teacherId)) || (Array.isArray(ctx.teacherClasses) && ctx.teacherClasses.includes(batch.className))));
+// Access Control Phase 09 (ACC048): a teacher reaches a batch only through the batch's own teacher list or a named class of theirs.
+// A batch with no class name, or a teacher with no id, never matches, so there is no centre-wide fallback.
+const canReachBatch = (ctx, batch) => ctx.role === 'owner' || (ctx.role === 'teacher' && !!batch && ((!!ctx.teacherId && Array.isArray(batch.teacherIds) && batch.teacherIds.includes(ctx.teacherId))
+  || (typeof batch.className === 'string' && batch.className.trim() !== '' && Array.isArray(ctx.teacherClasses) && ctx.teacherClasses.includes(batch.className))));
+// ACC038: View lets a coaching teacher open the screen; saving needs Manage. The owner always passes.
+const teacherMayWrite = (ctx) => { if (ctx.role === 'teacher' && ctx.permLevel !== true) throw new HttpsError('permission-denied', 'View only: the owner lets you see this screen but not save changes here.'); };
 const newRecordId = (prefix) => prefix + '-' + Date.now().toString(36).toUpperCase() + nodeCrypto.randomBytes(2).toString('hex').toUpperCase();
 const invalid = (checked) => new HttpsError('invalid-argument', Object.values(checked.errors)[0], { errors: checked.errors });
 const STUDENT_ID = /^ST-[A-Z0-9]{6,20}$/;
@@ -3504,7 +3513,7 @@ exports.tuitionAttendanceGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, 
 });
 exports.tuitionAttendanceMark = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const data = request.data || {};
-  const ctx = await requireMember(request, data, ['owner', 'teacher'], 'attendance');
+  const ctx = await requireMember(request, data, ['owner', 'teacher'], 'attendance'); teacherMayWrite(ctx);
   const batchId = text(data.batchId, 30);
   if (!BATCH_ID.test(batchId)) throw new HttpsError('invalid-argument', 'Choose a batch.');
   const checked = checkAttendanceEntries(data.entries, data.date);
@@ -4452,7 +4461,7 @@ exports.coachingSessionList = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
 
 // Exams and marks. The owner reaches every batch; a teacher only the batches assigned to them.
 exports.coachingExamSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner', 'teacher'], 'exams');
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner', 'teacher'], 'exams'); teacherMayWrite(ctx);
   const checked = checkExam(data.values || {}); if (!checked.ok) throw invalid(checked);
   const b = await ctx.doc('batches/' + checked.clean.batchId).get(); if (!b.exists || b.data().status !== 'active' || !canReachBatch(ctx, b.data())) throw new HttpsError('permission-denied', 'This batch is not assigned to you.');
   const editing = text(data.examId, 30); if (editing && !EXAM_ID.test(editing)) throw new HttpsError('invalid-argument', 'Unknown exam.');
@@ -4491,7 +4500,7 @@ exports.coachingMarksGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
     summary: { students: items.length, absent: items.filter((x) => x.entered && x.marks === null).length, highest: scored.length ? Math.max(...scored) : null, average: scored.length ? Math.round((scored.reduce((t, x) => t + x, 0) / scored.length) * 100) / 100 : null } };
 });
 exports.coachingMarksSave = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
-  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner', 'teacher'], 'exams'); const { examId, exam, ref } = await examForMarks(ctx, data);
+  const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner', 'teacher'], 'exams'); const { examId, exam, ref } = await examForMarks(ctx, data); teacherMayWrite(ctx);
   const checked = checkMarks(data.entries, exam.maxMarks); if (checked.error) throw new HttpsError('invalid-argument', checked.error);
   const studs = await db.getAll(...checked.entries.map((e) => ctx.doc('students/' + e.studentId)));
   if (studs.some((s) => !s.exists || s.data().batchId !== exam.batchId)) throw new HttpsError('invalid-argument', 'One of the students is not in this batch.');
@@ -11158,9 +11167,10 @@ const s360canReach = async (c, st) => { if (c.role === 'owner') return true; if 
 const s360Engine = student360.makeStudent360({ db, HttpsError, Timestamp, text, validDate, todayIST, newId: newRecordId, studentIdRe: STUDENT_ID, statement: (c, d) => feeEngine05.statement(c, d), canReach: s360canReach });
 const s360Call = (name, roles, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { const data = request.data || {}; const ctx = await requireMember(request, data, roles); return fn(ctx, data); }); };
 s360Call('tuitionStudent360Get', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'viewProfile'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.profile(c, d); }, 120);
-s360Call('tuitionStudentFind', ['owner', 'teacher'], (c, d) => s360Engine.find(c, d));
+// ACC037: Student 360 has two actions. Finding a student needs either of them; hiding a note is part of adding notes.
+s360Call('tuitionStudentFind', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'viewProfile')) && !(await control10.teacherAllowed(c, 'addNotes'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.find(c, d); });
 s360Call('tuitionStudentNoteAdd', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'addNotes'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.noteAdd(c, d); });
-s360Call('tuitionStudentNoteHide', ['owner', 'teacher'], (c, d) => s360Engine.noteHide(c, d));
+s360Call('tuitionStudentNoteHide', ['owner', 'teacher'], async (c, d) => { if (!(await control10.teacherAllowed(c, 'addNotes'))) throw new HttpsError('permission-denied', 'The owner has switched this off for you.'); return s360Engine.noteHide(c, d); });
 s360Call('tuitionStudentCommAdd', ['owner'], (c, d) => s360Engine.commAdd(c, d));
 s360Call('tuitionStudentDocSave', ['owner'], (c, d) => s360Engine.docSave(c, d));
 s360Call('tuitionCertificateIssue', ['owner'], (c, d) => s360Engine.certIssue(c, d));
@@ -11232,7 +11242,7 @@ exports.schoolEntitlements = onCall({ memory: '256MiB', timeoutSeconds: 30 }, as
 const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 ctrlCall10('tuitionIntegrityCheck', (c) => control10.integrityCheck(c), 120);
 ctrlCall10('tuitionAuditList', (c, d) => control10.auditList(c, d));
-ctrlCall10('tuitionPermsGet', (c) => control10.permsGet(c));
+ctrlCall10('tuitionPermsGet', (c, d) => (d && d.preview === true ? control10.permsPreview(c, d) : control10.permsGet(c))); // ACC043: preview reads only
 ctrlCall10('tuitionPermsSave', (c, d) => control10.permsSave(c, d));
 exports.adminInstitutionOptionalSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true }); const { tenantId, ref, inst } = await adminTenant(request.data); const d = request.data || {};

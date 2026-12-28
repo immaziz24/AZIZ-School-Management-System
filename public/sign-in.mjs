@@ -10251,12 +10251,15 @@ rolePermsSection?.addEventListener('mod-open', async () => {
   if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-4');
+    const m = await import('./role-perms-ui.mjs?v=rp-5');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
     host.dataset.rpxTitle = '0';
     m.mountRolePerms(host, { load: () => call({ action: 'get' }), save: (payload) => call({ action: 'save', ...payload }), title: '', roleName: 'All teachers', where: 'classes and subjects',
+      preview: (payload) => call({ ...payload, action: 'preview' }), // Access Control Phase 08 (ACC043): read-only, saves nothing
+      // ACC047: assignments are changed only in Teacher Assignment; this opens it with the teacher chosen.
+      scopeLink: { label: 'Change in Teacher Assignment', open: (t) => { openScreen('h-teacher-assignment'); setTimeout(() => { const s = document.querySelector('#rb-teacher'); if (s && [...s.options].some((o) => o.value === t.uid)) { s.value = t.uid; s.dispatchEvent(new Event('change')); } s?.scrollIntoView({ block: 'center' }); }, 250); } },
       lockOf: (key) => { const t = document.getElementById(key)?.getAttribute('data-plan-lock'); return t ? (P.NAMES[t] || t) : ''; } });
   } catch { rolePermsMounted = false; host.textContent = 'Role permissions could not open. Check your connection and try again.'; }
 });
