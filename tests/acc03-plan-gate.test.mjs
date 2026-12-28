@@ -94,6 +94,14 @@ test('ACC014 server calls that write plan-gated records check the plan first', (
     assert.ok(t.slice(i, i + 700).includes("planGate.requireSchoolPlan(db, HttpsError, ") && t.slice(i, i + 700).includes("'" + feature + "'"), fn + ' checks ' + feature);
   }
 });
+test('ACC014 the rules stay under Firebase\'s 256 KB compiled limit: field checks share one helper', () => {
+  const r = read('firestore.rules');
+  assert.match(r, /function keysIn\(m, o, a\) \{ return m\.keys\(\)\.hasOnly\(o\) && m\.keys\(\)\.hasAll\(a\); \}/);
+  assert.ok((r.match(/keysIn\(/g) || []).length >= 80, 'shared helper in use');
+  // validBilling and validDrill stay long-hand: older tests read their field lists from the text.
+  const rest = r.replace(/function validBilling\([\s\S]*?function validInvoice\(/, '').replace(/function validDrill\(item\) \{[\s\S]*?\r?\n    \}/, '');
+  assert.ok(!/(\b[\w.()]+?)\.keys\(\)\.hasOnly\(\[[^\]]*\]\)\s*&&\s*\1\.keys\(\)\.hasAll\(/.test(rest), 'no other long-hand pairs left');
+});
 test('ACC014 the rules use one plan reader that matches the screen', () => {
   const r = read('firestore.rules');
   assert.match(r, /function schoolPlanRank\(schoolId\)/);
@@ -101,6 +109,6 @@ test('ACC014 the rules use one plan reader that matches the screen', () => {
   assert.match(r, /function familyPlan\(\) \{\s*return schoolPlanRank\(schoolId\) != 0;/);
   assert.match(r, /&& collPlanOk\(coll\)\);/, 'owner rule checks the plan after the collection matched');
   const s = read('storage.rules');
-  assert.match(s, /planOpensFor\(schoolId, 3\)\n\s+&& docId\.matches\('EB-/, 'e-books: Growth');
-  assert.match(s, /planOpensFor\(schoolId, 2\)\n\s+&& docId\.matches\('SD-/, 'staff documents: Elite');
+  assert.match(s, /planOpensFor\(schoolId, 3\)\r?\n\s+&& docId\.matches\('EB-/, 'e-books: Growth');
+  assert.match(s, /planOpensFor\(schoolId, 2\)\r?\n\s+&& docId\.matches\('SD-/, 'staff documents: Elite');
 });

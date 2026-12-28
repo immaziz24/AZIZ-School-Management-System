@@ -13,7 +13,7 @@ Depends on the Phase 02 registry (accepted 28 Dec 2026). Owner decisions applied
 | `functions/school-entitlement.js` | `requireFamilyPortal` uses plan-gate. **This fixes "Reset parent/student password" for ABCD (standard), free-trial schools and custom plans** |
 | `functions/fee-gateway.js` | Online fee payment uses the same reader: Elite, Growth and open plans only |
 | `functions/index.js` | Plan checks added to: promoteStudents (Starter), runFeeRemindersNow (Elite), busKeyCreate, busPing, busStop (Growth), schoolSchedule, schoolTeacherAvailability (Elite), schoolTeacherWorkload (Elite). New read-only callable `schoolEntitlements` |
-| `firestore.rules` | `schoolPlanRank`, the same reading as the screen. Owner writes to 59 plan-gated collections (plus diary) are checked by plan. Settings for Elite and Growth screens are checked. 20 teacher and family write rules are checked. The family check now also catches custom plans based on Light |
+| `firestore.rules` | `schoolPlanRank`, the same reading as the screen. Owner writes to 59 plan-gated collections (plus diary) are checked by plan. Settings for Elite and Growth screens are checked. Teacher and family write rules check the plan (37 places). The family check also catches custom plans based on Light |
 | `storage.rules` | Staff documents (Elite) and e-books (Growth) uploads are checked by plan; the family check uses the shared reader |
 
 ## How the plan is read (ACC013)
@@ -58,7 +58,15 @@ No live school loses access.
 - Storage rules: compiled by Firebase (`validate_security_rules`, no errors).
 - Two older tests were widened for the shared reader (`fourplan-phase03`, `activation`). Their intent is unchanged: Light families are refused, and read-only schools stop every write.
 
-**Found and fixed while testing:** Firestore stops a rule check after 1,000 steps, and the first version of the plan table pushed several existing writes over that limit. The plan check now runs only after a collection rule has matched, and it costs almost nothing for schools with no lock.
+**Firebase's 256 KB compiled-rules limit (found at deploy, 28 Dec 2026):** the first two deploys were refused. Firebase reported 259,368 and then 258,583 bytes against a 256,000 limit. The live Batch 68 rules were already about 255,000 bytes, so the file had almost no room left.
+
+I measured the compiled size with the rules compiler inside the Firestore emulator, checked against both of Firebase's numbers (Firebase size ≈ 0.3353 × compiler size + 677). Two changes that don't alter what the rules allow:
+1. Every field check written as `x.keys().hasOnly([...]) && x.keys().hasAll([...])` now uses one shared helper, `keysIn(x, only, all)`. This was 87 places; `validBilling` and `validDrill` stay long-hand, because older tests read their text.
+2. 33 long database paths inside the school rules now use the existing `sg`/`sx` helpers.
+
+**Result:** about 250,850 bytes, roughly 5 KB under the limit, with every Phase 03 check in place. The 2,435 emulator tests show no new failures.
+
+**Also found and fixed while testing:** Firestore stops a rule check after 1,000 steps, and the first version of the plan table pushed several existing writes over that limit. The plan check now runs only after a collection rule has matched, and it costs almost nothing for schools with no lock.
 
 ## Rollback
 

@@ -37,22 +37,24 @@ service cloud.firestore {
 
 
     // Read-only school (trial or plan ended, suspended, cancelled): everyone still signs in and reads; nobody changes anything (Batch 3).
+    // Shared field check (kept short for Firebase's 256 KB compiled-rules limit): only fields in o, and every field in a.
+    function keysIn(m, o, a) { return m.keys().hasOnly(o) && m.keys().hasAll(a); }
     function canChange(schoolId) { return !schoolSuspended(schoolId); }
 
     // Access Control Centre Phase 03 (ACC013, ACC014): the school's plan, read exactly as the screen reads it (plan-modules.mjs gateOf).
     // 0 light, 1 starter, 2 elite, 3 growth. 9 = no plan lock: no billing record, a free trial, registered and not paid yet, no plan,
     // or an older plan with no base plan (such as "standard"). A custom plan counts as its base plan (plans/{id}.basedOn).
-    function planRankOf(p) {
-      return p == 'light' ? 0 : (p == 'starter' ? 1 : (p == 'elite' ? 2 : (p == 'growth' ? 3 : -1)));
-    }
+    function planRankOf(p) { return {'light': 0, 'starter': 1, 'elite': 2, 'growth': 3}.get(p, -1); }
     function customPlanRank(p) {
       let pd = /databases/$(database)/documents/plans/$(p);
-      return exists(pd) && planRankOf(get(pd).data.get('basedOn', '')) >= 0 ? planRankOf(get(pd).data.get('basedOn', '')) : 9;
+      let c = exists(pd) ? planRankOf(get(pd).data.get('basedOn', '')) : -1;
+      return c >= 0 ? c : 9;
     }
     function schoolPlanRank(schoolId) {
-      let billing = /databases/$(database)/documents/schools/$(schoolId)/billing/main;
-      return !exists(billing) || get(billing).data.get('status', '') in ['trial', 'pending'] || get(billing).data.get('plan', '') == '' ? 9
-        : (planRankOf(get(billing).data.get('plan', '')) >= 0 ? planRankOf(get(billing).data.get('plan', '')) : customPlanRank(get(billing).data.get('plan', '')));
+      let path = /databases/$(database)/documents/schools/$(schoolId)/billing/main;
+      let b = exists(path) ? get(path).data : {'status': 'trial'};
+      let r = planRankOf(b.get('plan', ''));
+      return b.get('status', '') in ['trial', 'pending'] || b.get('plan', '') == '' ? 9 : (r >= 0 ? r : customPlanRank(b.plan));
     }
     // A screen that first opens on plan "tier" may be used by this school.
     function schoolPlanOpens(schoolId, tier) { return schoolPlanRank(schoolId) >= planRankOf(tier); }
@@ -123,7 +125,7 @@ service cloud.firestore {
     // platformConfig/flags: feature switches the platform administrator controls. Any signed-in user reads.
     match /platformConfig/{docId} {
       function validTemplateConfig(item) {
-        return item.keys().hasOnly(['latest', 'notes']) && item.keys().hasAll(['latest'])
+        return keysIn(item, ['latest', 'notes'], ['latest'])
           && intIn(item.latest, 1, 20)
           && optionalText(item, 'notes', 300);
       }
@@ -168,8 +170,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/staffInvites/$(request.auth.token.get('email', '').lower())).data.status == 'invited';
       }
       function validAudit(a) {
-        return a.keys().hasOnly(['actor', 'actorEmail', 'action', 'schoolId', 'reason', 'detail', 'at'])
-          && a.keys().hasAll(['actor', 'action', 'at'])
+        return keysIn(a, ['actor', 'actorEmail', 'action', 'schoolId', 'reason', 'detail', 'at'], ['actor', 'action', 'at'])
           && textLen(a.action, 2, 60) && optText(a, 'actorEmail', 120) && optText(a, 'schoolId', 40)
           && optText(a, 'reason', 300) && optText(a, 'detail', 1500);
       }
@@ -212,8 +213,7 @@ service cloud.firestore {
     // planHistory entry (historyId) in the same batch.
     match /plans/{planId} {
       function validPlan(p) {
-        return p.keys().hasOnly(['name', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'studentLimit', 'staffLimit', 'storageMb', 'features', 'active', 'historyId'])
-          && p.keys().hasAll(['name', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'studentLimit', 'staffLimit', 'storageMb', 'active', 'historyId'])
+        return keysIn(p, ['name', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'studentLimit', 'staffLimit', 'storageMb', 'features', 'active', 'historyId'], ['name', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'studentLimit', 'staffLimit', 'storageMb', 'active', 'historyId'])
           && namedText(p.name, 60)
           && intIn(p.monthlyPrice, 0, 10000000) && intIn(p.yearlyPrice, 0, 100000000) && intIn(p.setupFee, 0, 10000000)
           && intIn(p.studentLimit, 0, 1000000) && intIn(p.staffLimit, 0, 1000000) && intIn(p.storageMb, 0, 10000000)
@@ -228,8 +228,7 @@ service cloud.firestore {
     }
     match /planHistory/{historyId} {
       function validPlanHistory(h) {
-        return h.keys().hasOnly(['planId', 'by', 'at', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'note'])
-          && h.keys().hasAll(['planId', 'by', 'at', 'monthlyPrice', 'yearlyPrice', 'setupFee'])
+        return keysIn(h, ['planId', 'by', 'at', 'monthlyPrice', 'yearlyPrice', 'setupFee', 'note'], ['planId', 'by', 'at', 'monthlyPrice', 'yearlyPrice', 'setupFee'])
           && h.planId is string && h.planId.matches('[a-z][a-z0-9-]{1,29}')
           && intIn(h.monthlyPrice, 0, 10000000) && intIn(h.yearlyPrice, 0, 100000000) && intIn(h.setupFee, 0, 10000000)
           && optText(h, 'note', 200);
@@ -256,8 +255,7 @@ service cloud.firestore {
     // person (signed in with that verified email) may accept it once, which creates platformStaff/{uid} in the same batch.
     match /staffInvites/{inviteEmail} {
       function validStaffInvite(item) {
-        return item.keys().hasOnly(['email', 'role', 'perms', 'status', 'by', 'at', 'auditId', 'acceptedAt'])
-          && item.keys().hasAll(['email', 'role', 'perms', 'status', 'by', 'at', 'auditId'])
+        return keysIn(item, ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId', 'acceptedAt'], ['email', 'role', 'perms', 'status', 'by', 'at', 'auditId'])
           && item.role in ['support', 'finance', 'auditor', 'operations']
           && validPerms(item.perms)
           && item.status in ['invited', 'cancelled', 'accepted']
@@ -286,8 +284,7 @@ service cloud.firestore {
     // changed or revoked only by the super admin, with an audit entry in the same batch. Revoking sets status 'revoked'; nothing is deleted.
     match /platformStaff/{staffUid} {
       function validStaffMember(item) {
-        return item.keys().hasOnly(['email', 'role', 'perms', 'status', 'joinedAt', 'revokedAt', 'changedAt', 'auditId'])
-          && item.keys().hasAll(['email', 'role', 'perms', 'status', 'joinedAt', 'auditId'])
+        return keysIn(item, ['email', 'role', 'perms', 'status', 'joinedAt', 'revokedAt', 'changedAt', 'auditId'], ['email', 'role', 'perms', 'status', 'joinedAt', 'auditId'])
           && textLen(item.email, 3, 120)
           && item.role in ['support', 'finance', 'auditor', 'operations']
           && validPerms(item.perms)
@@ -319,8 +316,7 @@ service cloud.firestore {
     // platformIncidents/{I-...}: a security or operations incident the platform is tracking.
     match /platformIncidents/{incidentId} {
       function validIncident(item) {
-        return item.keys().hasOnly(['title', 'severity', 'status', 'schoolId', 'notes', 'openedBy', 'openedAt', 'updatedAt', 'resolvedAt', 'auditId'])
-          && item.keys().hasAll(['title', 'severity', 'status', 'openedBy', 'openedAt', 'updatedAt', 'auditId'])
+        return keysIn(item, ['title', 'severity', 'status', 'schoolId', 'notes', 'openedBy', 'openedAt', 'updatedAt', 'resolvedAt', 'auditId'], ['title', 'severity', 'status', 'openedBy', 'openedAt', 'updatedAt', 'auditId'])
           && textLen(item.title, 3, 120)
           && item.severity in ['low', 'medium', 'high', 'critical']
           && item.status in ['open', 'investigating', 'resolved']
@@ -344,8 +340,7 @@ service cloud.firestore {
     // platformInfra/{YYYY-MM}: the month's usage and cost readings the platform administrator copies in from the Firebase and Google Cloud consoles.
     match /platformInfra/{monthId} {
       function validInfra(item) {
-        return item.keys().hasOnly(['reads', 'writes', 'deletes', 'storageMb', 'bandwidthMb', 'authActive', 'costInr', 'note', 'by', 'at'])
-          && item.keys().hasAll(['reads', 'writes', 'deletes', 'storageMb', 'bandwidthMb', 'authActive', 'costInr', 'by', 'at'])
+        return keysIn(item, ['reads', 'writes', 'deletes', 'storageMb', 'bandwidthMb', 'authActive', 'costInr', 'note', 'by', 'at'], ['reads', 'writes', 'deletes', 'storageMb', 'bandwidthMb', 'authActive', 'costInr', 'by', 'at'])
           && intIn(item.reads, 0, 1000000000000) && intIn(item.writes, 0, 1000000000000) && intIn(item.deletes, 0, 1000000000000)
           && intIn(item.storageMb, 0, 100000000) && intIn(item.bandwidthMb, 0, 100000000)
           && intIn(item.authActive, 0, 100000000) && intIn(item.costInr, 0, 1000000000)
@@ -391,8 +386,7 @@ service cloud.firestore {
           && intIn(item.alertPct, 10, 100);
       }
       function validBackupPolicy(item) {
-        return item.keys().hasOnly(['keepDays', 'frequency', 'alertAfterHours', 'notifyEmail'])
-          && item.keys().hasAll(['keepDays', 'frequency', 'alertAfterHours'])
+        return keysIn(item, ['keepDays', 'frequency', 'alertAfterHours', 'notifyEmail'], ['keepDays', 'frequency', 'alertAfterHours'])
           && intIn(item.keepDays, 7, 3650)
           && item.frequency in ['daily', 'weekly']
           && intIn(item.alertAfterHours, 6, 720)
@@ -412,8 +406,7 @@ service cloud.firestore {
     // roles that may use it. Signed-in users read it; only the platform administrator writes it.
     match /featureCatalogue/{featureKey} {
       function validFeature(f) {
-        return f.keys().hasOnly(['label', 'description', 'state', 'rollout', 'plans', 'roles'])
-          && f.keys().hasAll(['label', 'state', 'rollout', 'plans', 'roles'])
+        return keysIn(f, ['label', 'description', 'state', 'rollout', 'plans', 'roles'], ['label', 'state', 'rollout', 'plans', 'roles'])
           && textLen(f.label, 2, 60) && optText(f, 'description', 300)
           && f.state in ['live', 'beta', 'off']
           && intIn(f.rollout, 0, 100)
@@ -436,8 +429,7 @@ service cloud.firestore {
     // themeHistory/{id}: every published version of a marketplace theme, kept so a theme can be rolled back. Written once.
     match /themeHistory/{historyId} {
       function validThemeHistory(t) {
-        return t.keys().hasOnly(['themeKey', 'label', 'navy', 'ivory', 'gold', 'premium', 'version', 'removed', 'by', 'at'])
-          && t.keys().hasAll(['themeKey', 'label', 'navy', 'ivory', 'gold', 'premium', 'version', 'by', 'at'])
+        return keysIn(t, ['themeKey', 'label', 'navy', 'ivory', 'gold', 'premium', 'version', 'removed', 'by', 'at'], ['themeKey', 'label', 'navy', 'ivory', 'gold', 'premium', 'version', 'by', 'at'])
           && t.themeKey is string && t.themeKey.matches('mk-[a-z0-9]{3,12}')
           && textLen(t.label, 1, 40)
           && t.navy is string && t.navy.matches('#[0-9a-fA-F]{6}') && t.ivory is string && t.ivory.matches('#[0-9a-fA-F]{6}') && t.gold is string && t.gold.matches('#[0-9a-fA-F]{6}')
@@ -470,8 +462,7 @@ service cloud.firestore {
     // platformDrills/{id}: disaster-recovery drill log. Platform administrators only.
     match /platformDrills/{drillId} {
       function validDrill(item) {
-        return item.keys().hasOnly(['date', 'what', 'result', 'minutes'])
-          && item.keys().hasAll(['date', 'what', 'result'])
+        return item.keys().hasOnly(['date', 'what', 'result', 'minutes']) && item.keys().hasAll(['date', 'what', 'result'])
           && dateText(item.date)
           && namedText(item.what, 200)
           && maxText(item.result, 500)
@@ -487,8 +478,7 @@ service cloud.firestore {
     // A school owner raises tickets for the own school; the platform administrator reads and answers them.
     match /supportTickets/{ticketId} {
       function validSupportTicket(item) {
-        return item.keys().hasOnly(['schoolId', 'subject', 'body', 'status', 'createdBy', 'createdOn', 'reply', 'assignedTo', 'assignedEmail', 'priority', 'dueOn'])
-          && item.keys().hasAll(['schoolId', 'subject', 'body', 'status', 'createdBy', 'createdOn'])
+        return keysIn(item, ['schoolId', 'subject', 'body', 'status', 'createdBy', 'createdOn', 'reply', 'assignedTo', 'assignedEmail', 'priority', 'dueOn'], ['schoolId', 'subject', 'body', 'status', 'createdBy', 'createdOn'])
           && (!('assignedTo' in item) || textLen(item.assignedTo, 1, 40))
           && optText(item, 'assignedEmail', 120)
           && optIn(item, 'priority', ['low', 'normal', 'high', 'urgent'])
@@ -515,8 +505,7 @@ service cloud.firestore {
     // administrator approves or rejects it once and, on approval, raises the school's storage limit in billing/main.
     match /storageRequests/{reqId} {
       function validStorageRequest(item) {
-        return item.keys().hasOnly(['schoolId', 'mb', 'note', 'status', 'createdBy', 'createdOn', 'decidedOn', 'reply'])
-          && item.keys().hasAll(['schoolId', 'mb', 'status', 'createdBy', 'createdOn'])
+        return keysIn(item, ['schoolId', 'mb', 'note', 'status', 'createdBy', 'createdOn', 'decidedOn', 'reply'], ['schoolId', 'mb', 'status', 'createdBy', 'createdOn'])
           && item.schoolId is string && item.schoolId.matches('[a-z0-9-]{1,40}')
           && intIn(item.mb, 100, 100000)
           && optText(item, 'note', 300)
@@ -602,12 +591,10 @@ service cloud.firestore {
       // Principal switches. settings/principalAccess holds three on/off areas the owner controls for the
       // principal login: payroll (default off), fees and admissions (default on, as before).
       function principalAllows(schoolId, area, fallback) {
-        let path = /databases/$(database)/documents/schools/$(schoolId)/settings/principalAccess;
-        return isSchoolPrincipal(schoolId) && (exists(path) ? get(path).data.get(area, fallback) == true : fallback);
+        return isSchoolPrincipal(schoolId) && (sx('settings', 'principalAccess') ? sg('settings', 'principalAccess').data.get(area, fallback) == true : fallback);
       }
       function validApprovalRequest(item) {
-        return item.keys().hasOnly(['kind', 'title', 'amount', 'note', 'requestedBy', 'requestedByName', 'createdOn', 'status', 'decidedBy', 'decidedOn', 'decisionNote'])
-          && item.keys().hasAll(['kind', 'title', 'requestedBy', 'requestedByName', 'createdOn', 'status'])
+        return keysIn(item, ['kind', 'title', 'amount', 'note', 'requestedBy', 'requestedByName', 'createdOn', 'status', 'decidedBy', 'decidedOn', 'decisionNote'], ['kind', 'title', 'requestedBy', 'requestedByName', 'createdOn', 'status'])
           && item.kind in ['purchase', 'expense', 'repair', 'event', 'other']
           && textLen(item.title, 1, 80)
           && optInt(item, 'amount', 0, 100000000)
@@ -621,8 +608,7 @@ service cloud.firestore {
           && optText(item, 'decisionNote', 200);
       }
       function validAttempt(item) {
-        return item.keys().hasOnly(['testId', 'studentId', 'answers', 'by', 'at', 'score', 'gradedOn'])
-          && item.keys().hasAll(['testId', 'studentId', 'answers', 'by', 'at'])
+        return keysIn(item, ['testId', 'studentId', 'answers', 'by', 'at', 'score', 'gradedOn'], ['testId', 'studentId', 'answers', 'by', 'at'])
           && item.testId is string && item.testId.matches('OT-[A-Za-z0-9-]{1,27}')
           && idText(item.studentId)
           && item.answers is string && item.answers.matches('[0-3x](,[0-3x]){0,59}')
@@ -646,8 +632,7 @@ service cloud.firestore {
         return string(t.year()) + '-' + pad2(t.month()) + '-' + pad2(t.day());
       }
       function validPayment(item) {
-        return item.keys().hasOnly(['studentId', 'yearId', 'amount', 'date', 'method', 'receiptNo', 'receivedBy', 'voided'])
-          && item.keys().hasAll(['studentId', 'yearId', 'amount', 'date', 'method', 'receiptNo', 'receivedBy'])
+        return keysIn(item, ['studentId', 'yearId', 'amount', 'date', 'method', 'receiptNo', 'receivedBy', 'voided'], ['studentId', 'yearId', 'amount', 'date', 'method', 'receiptNo', 'receivedBy'])
           && idText(item.studentId)
           && idText(item.yearId)
           && intIn(item.amount, 1, 10000000)
@@ -671,8 +656,7 @@ service cloud.firestore {
           && validProfile(item);
       }
       function validDomainRequest(item) {
-        return item.keys().hasOnly(['domain', 'status', 'note', 'createdOn', 'dnsTarget', 'checkedOn', 'ssl'])
-          && item.keys().hasAll(['domain', 'status', 'createdOn'])
+        return keysIn(item, ['domain', 'status', 'note', 'createdOn', 'dnsTarget', 'checkedOn', 'ssl'], ['domain', 'status', 'createdOn'])
           && optionalText(item, 'dnsTarget', 100)
           && optDate(item, 'checkedOn')
           && optIn(item, 'ssl', ['pending', 'active'])
@@ -682,20 +666,17 @@ service cloud.firestore {
           && optText(item, 'note', 200);
       }
       function validDataRequest(item) {
-        return item.keys().hasOnly(['kind', 'status', 'note', 'createdOn'])
-          && item.keys().hasAll(['kind', 'status', 'createdOn'])
+        return keysIn(item, ['kind', 'status', 'note', 'createdOn'], ['kind', 'status', 'createdOn'])
           && item.kind in ['export', 'deletion']
           && item.status in ['requested', 'approved', 'completed', 'held']
           && dateText(item.createdOn)
           && optText(item, 'note', 300);
       }
       function isActiveMember(schoolId) {
-        let path = /databases/$(database)/documents/schools/$(schoolId)/members/$(me());
-        return exists(path) && get(path).data.active == true;
+        return sx('members', me()) && sg('members', me()).data.active == true;
       }
       function validMessage(item) {
-        return item.keys().hasOnly(['studentId', 'subject', 'body', 'createdAt', 'createdBy', 'reply', 'repliedAt', 'mod', 'modNote'])
-          && item.keys().hasAll(['studentId', 'subject', 'body', 'createdAt', 'createdBy'])
+        return keysIn(item, ['studentId', 'subject', 'body', 'createdAt', 'createdBy', 'reply', 'repliedAt', 'mod', 'modNote'], ['studentId', 'subject', 'body', 'createdAt', 'createdBy'])
           && optIn(item, 'mod', ['flagged', 'hidden'])
           && optionalText(item, 'modNote', 200)
           && idText(item.studentId)
@@ -742,18 +723,15 @@ service cloud.firestore {
       match /{coll}/{docId} {
         // Storage plan limit. Older usage records have no storageMb, which counts as nothing used.
         function withinStorage(schoolId) {
-          let billing = /databases/$(database)/documents/schools/$(schoolId)/billing/main;
-          let usage = /databases/$(database)/documents/schools/$(schoolId)/usage/main;
-          return !exists(billing) || !('storageMb' in get(billing).data) || !exists(usage)
-            || get(usage).data.get('storageMb', 0) < get(billing).data.storageMb;
+          return !sx('billing', 'main') || !('storageMb' in sg('billing', 'main').data) || !sx('usage', 'main')
+            || sg('usage', 'main').data.get('storageMb', 0) < sg('billing', 'main').data.storageMb;
         }
           function activeTeacherMember(uid) {
             let m = sg('members', uid).data;
             return m.active == true && m.role == 'teacher';
           }
           function activeStudent(studentId) {
-            let student = /databases/$(database)/documents/schools/$(schoolId)/students/$(studentId);
-            return exists(student) && get(student).data.status == 'active';
+            return sx('students', studentId) && sg('students', studentId).data.status == 'active';
           }
           function enrollmentAfter(yearId, studentId) {
             return sga('enrollments', yearId + '_' + studentId).data;
@@ -764,8 +742,7 @@ service cloud.firestore {
               && key.sectionId == enrollment.sectionId && key.rollNo == enrollment.rollNo;
           }
           function sectionInClass(sectionId, classId) {
-            let section = /databases/$(database)/documents/schools/$(schoolId)/sections/$(sectionId);
-            return exists(section) && get(section).data.classId == classId
+            return sx('sections', sectionId) && sg('sections', sectionId).data.classId == classId
               && sx('classes', classId);
           }
         function validYear(year) {
@@ -794,8 +771,7 @@ service cloud.firestore {
         // Scholarships (feature 152). A scheme says how much, how many seats and the lowest marks percent; an application
         // belongs to one scheme and one student and is decided once.
         function validScholarship(item) {
-          return item.keys().hasOnly(['name', 'criteria', 'amount', 'seats', 'minPercent', 'active'])
-            && item.keys().hasAll(['name', 'amount', 'seats', 'minPercent', 'active'])
+          return keysIn(item, ['name', 'criteria', 'amount', 'seats', 'minPercent', 'active'], ['name', 'amount', 'seats', 'minPercent', 'active'])
             && namedText(item.name, 60)
             && optText(item, 'criteria', 300)
             && intIn(item.amount, 1, 10000000)
@@ -804,8 +780,7 @@ service cloud.firestore {
             && item.active is bool;
         }
         function validScholarshipApp(item) {
-          return item.keys().hasOnly(['schemeId', 'schemeName', 'studentId', 'studentName', 'percent', 'status', 'appliedOn', 'decidedOn', 'note'])
-            && item.keys().hasAll(['schemeId', 'schemeName', 'studentId', 'studentName', 'percent', 'status', 'appliedOn'])
+          return keysIn(item, ['schemeId', 'schemeName', 'studentId', 'studentName', 'percent', 'status', 'appliedOn', 'decidedOn', 'note'], ['schemeId', 'schemeName', 'studentId', 'studentName', 'percent', 'status', 'appliedOn'])
             && item.schemeId is string && item.schemeId.matches('SC-[A-Za-z0-9-]{1,30}')
             && maxText(item.schemeName, 60)
             && idText(item.studentId)
@@ -819,8 +794,7 @@ service cloud.firestore {
         }
         // Parent consent forms (feature 151).
         function validConsentForm(item) {
-          return item.keys().hasOnly(['title', 'text', 'kind', 'status', 'dueOn', 'createdOn'])
-            && item.keys().hasAll(['title', 'text', 'kind', 'status', 'createdOn'])
+          return keysIn(item, ['title', 'text', 'kind', 'status', 'dueOn', 'createdOn'], ['title', 'text', 'kind', 'status', 'createdOn'])
             && namedText(item.title, 120)
             && namedText(item.text, 1000)
             && item.kind in ['trip', 'photo', 'other']
@@ -838,16 +812,14 @@ service cloud.firestore {
             && item.status in ['waiting', 'ready', 'collected', 'cancelled'];
         }
         function validHostelRoom(item) {
-          return item.keys().hasOnly(['name', 'block', 'beds', 'monthlyFee'])
-            && item.keys().hasAll(['name', 'beds'])
+          return keysIn(item, ['name', 'block', 'beds', 'monthlyFee'], ['name', 'beds'])
             && textLen(item.name, 1, 40)
             && intIn(item.beds, 1, 50)
             && optText(item, 'block', 40)
             && optInt(item, 'monthlyFee', 0, 1000000);
         }
         function validHostelStay(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'roomId', 'roomName', 'from', 'status', 'leftOn'])
-            && item.keys().hasAll(['studentId', 'studentName', 'roomId', 'roomName', 'from', 'status'])
+          return keysIn(item, ['studentId', 'studentName', 'roomId', 'roomName', 'from', 'status', 'leftOn'], ['studentId', 'studentName', 'roomId', 'roomName', 'from', 'status'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && item.roomId is string && id30(item.roomId)
@@ -857,16 +829,14 @@ service cloud.firestore {
             && optDate(item, 'leftOn');
         }
         function validBudget(item) {
-          return item.keys().hasOnly(['category', 'month', 'amount', 'note'])
-            && item.keys().hasAll(['category', 'month', 'amount'])
+          return keysIn(item, ['category', 'month', 'amount', 'note'], ['category', 'month', 'amount'])
             && namedText(item.category, 40)
             && item.month is string && item.month.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
             && intIn(item.amount, 1, 1000000000)
             && optText(item, 'note', 200);
         }
         function validPurchaseOrder(item) {
-          return item.keys().hasOnly(['vendor', 'item', 'quantity', 'rate', 'date', 'status', 'receivedOn', 'note'])
-            && item.keys().hasAll(['vendor', 'item', 'quantity', 'rate', 'date', 'status'])
+          return keysIn(item, ['vendor', 'item', 'quantity', 'rate', 'date', 'status', 'receivedOn', 'note'], ['vendor', 'item', 'quantity', 'rate', 'date', 'status'])
             && namedText(item.vendor, 80)
             && namedText(item.item, 120)
             && intIn(item.quantity, 1, 1000000)
@@ -877,8 +847,7 @@ service cloud.firestore {
             && optText(item, 'note', 200);
         }
         function validHostelAttendance(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'])
-            && item.keys().hasAll(['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'])
+          return keysIn(item, ['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'], ['studentId', 'studentName', 'roomId', 'date', 'kind', 'status'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && item.roomId is string && id30(item.roomId)
@@ -888,8 +857,7 @@ service cloud.firestore {
         }
         // Hostel visitors and incidents (feature 144). They are records: added and updated (time out, resolved), never removed.
         function validHostelVisitor(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'visitor', 'relation', 'date', 'timeIn', 'timeOut', 'note'])
-            && item.keys().hasAll(['studentId', 'studentName', 'visitor', 'date', 'timeIn'])
+          return keysIn(item, ['studentId', 'studentName', 'visitor', 'relation', 'date', 'timeIn', 'timeOut', 'note'], ['studentId', 'studentName', 'visitor', 'date', 'timeIn'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && namedText(item.visitor, 80)
@@ -900,8 +868,7 @@ service cloud.firestore {
             && optText(item, 'note', 160);
         }
         function validHostelIncident(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'date', 'kind', 'detail', 'status', 'action', 'resolvedOn'])
-            && item.keys().hasAll(['studentId', 'studentName', 'date', 'kind', 'detail', 'status'])
+          return keysIn(item, ['studentId', 'studentName', 'date', 'kind', 'detail', 'status', 'action', 'resolvedOn'], ['studentId', 'studentName', 'date', 'kind', 'detail', 'status'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && dateText(item.date) && item.date >= '2020-01-01'
@@ -912,8 +879,7 @@ service cloud.firestore {
             && optDate(item, 'resolvedOn');
         }
         function validWalletEntry(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'kind', 'amount', 'date', 'note'])
-            && item.keys().hasAll(['studentId', 'studentName', 'kind', 'amount', 'date'])
+          return keysIn(item, ['studentId', 'studentName', 'kind', 'amount', 'date', 'note'], ['studentId', 'studentName', 'kind', 'amount', 'date'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && item.kind in ['topup', 'spend']
@@ -922,8 +888,7 @@ service cloud.firestore {
             && optText(item, 'note', 100);
         }
         function validCanteenMenu(item) {
-          return item.keys().hasOnly(['day', 'meal', 'items', 'price', 'stock', 'diet', 'allergens'])
-            && item.keys().hasAll(['day', 'meal', 'items'])
+          return keysIn(item, ['day', 'meal', 'items', 'price', 'stock', 'diet', 'allergens'], ['day', 'meal', 'items'])
             && item.day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
             && item.meal in ['Breakfast', 'Lunch', 'Snacks', 'Dinner']
             && textLen(item.items, 1, 300)
@@ -933,8 +898,7 @@ service cloud.firestore {
             && optText(item, 'allergens', 100);
         }
         function validCanteenPlan(item) {
-          return item.keys().hasAll(['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active'])
-            && item.keys().hasOnly(['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active', 'diet', 'allergy'])
+          return keysIn(item, ['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active', 'diet', 'allergy'], ['studentId', 'studentName', 'plan', 'monthlyFee', 'from', 'active'])
             && optIn(item, 'diet', ['veg', 'egg', 'non-veg', 'vegan', 'jain']) && optText(item, 'allergy', 100)
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
@@ -943,8 +907,7 @@ service cloud.firestore {
             && dateText(item.from) && item.active is bool;
         }
         function validWorkflowRule(item) {
-          return item.keys().hasOnly(['name', 'over', 'kind', 'active', 'note'])
-            && item.keys().hasAll(['name', 'over', 'kind'])
+          return keysIn(item, ['name', 'over', 'kind', 'active', 'note'], ['name', 'over', 'kind'])
             && textLen(item.name, 1, 80)
             && item.kind in ['expense', 'purchaseOrder']
             && intIn(item.over, 1, 100000000)
@@ -952,8 +915,7 @@ service cloud.firestore {
             && optText(item, 'note', 200);
         }
         function validQuestion(item) {
-          return item.keys().hasOnly(['classId', 'subjectName', 'text', 'options', 'correct', 'marks'])
-            && item.keys().hasAll(['classId', 'text', 'options', 'correct', 'marks'])
+          return keysIn(item, ['classId', 'subjectName', 'text', 'options', 'correct', 'marks'], ['classId', 'text', 'options', 'correct', 'marks'])
             && item.classId is string && id30(item.classId)
             && textLen(item.text, 1, 300)
             && item.options is list && item.options.size() >= 2 && item.options.size() <= 4
@@ -983,8 +945,7 @@ service cloud.firestore {
             && item.marks is string && item.marks.matches('[0-9]{1,2}(,[0-9]{1,2}){0,59}');
         }
         function validEBook(item) {
-          return item.keys().hasOnly(['title', 'author', 'subject', 'fileName', 'sizeKb', 'uploadedOn', 'by'])
-            && item.keys().hasAll(['title', 'fileName', 'sizeKb', 'uploadedOn', 'by'])
+          return keysIn(item, ['title', 'author', 'subject', 'fileName', 'sizeKb', 'uploadedOn', 'by'], ['title', 'fileName', 'sizeKb', 'uploadedOn', 'by'])
             && namedText(item.title, 120)
             && optText(item, 'author', 80)
             && optText(item, 'subject', 60)
@@ -994,8 +955,7 @@ service cloud.firestore {
             && item.by is string;
         }
         function validStaffDocument(item) {
-          return item.keys().hasOnly(['staffId', 'staffName', 'kind', 'title', 'expiryOn', 'note', 'fileName', 'contentType', 'sizeKb', 'uploadedOn', 'by'])
-            && item.keys().hasAll(['staffId', 'staffName', 'kind', 'title', 'fileName', 'contentType', 'sizeKb', 'uploadedOn', 'by'])
+          return keysIn(item, ['staffId', 'staffName', 'kind', 'title', 'expiryOn', 'note', 'fileName', 'contentType', 'sizeKb', 'uploadedOn', 'by'], ['staffId', 'staffName', 'kind', 'title', 'fileName', 'contentType', 'sizeKb', 'uploadedOn', 'by'])
             && textLen(item.staffId, 1, 40)
             && namedText(item.staffName, 120)
             && item.kind in ['id-proof', 'contract', 'certificate', 'qualification', 'police', 'medical', 'other']
@@ -1009,8 +969,7 @@ service cloud.firestore {
             && item.by is string;
         }
         function validFeeReminder(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'amount', 'createdOn', 'message', 'by'])
-            && item.keys().hasAll(['studentId', 'studentName', 'amount', 'createdOn', 'by'])
+          return keysIn(item, ['studentId', 'studentName', 'amount', 'createdOn', 'message', 'by'], ['studentId', 'studentName', 'amount', 'createdOn', 'by'])
             && idText(item.studentId)
             && textLen(item.studentName, 1, 80)
             && intIn(item.amount, 1, 100000000)
@@ -1026,7 +985,7 @@ service cloud.firestore {
             && textLen(item.teacherUid, 1, 128);
         }
         function validStaffAttendance(item) {
-          return item.keys().hasAll(['staffUid', 'date', 'status', 'markedBy']) && item.keys().hasOnly(['staffUid', 'date', 'status', 'markedBy', 'reason'])
+          return keysIn(item, ['staffUid', 'date', 'status', 'markedBy', 'reason'], ['staffUid', 'date', 'status', 'markedBy'])
             && optionalText(item, 'reason', 120)
             && textLen(item.staffUid, 1, 128)
             && dateText(item.date) && item.date >= '2020-01-01'
@@ -1034,8 +993,7 @@ service cloud.firestore {
             && item.markedBy is string;
         }
         function validFeeStructure(item) {
-          return item.keys().hasOnly(['yearId', 'classId', 'head', 'name', 'amount', 'dueOn'])
-            && item.keys().hasAll(['yearId', 'classId', 'head', 'name', 'amount'])
+          return keysIn(item, ['yearId', 'classId', 'head', 'name', 'amount', 'dueOn'], ['yearId', 'classId', 'head', 'name', 'amount'])
             && optMatch(item, 'dueOn', '20[0-9]{2}-[0-9]{2}-[0-9]{2}')
             && idText(item.yearId)
             && idText(item.classId)
@@ -1044,8 +1002,7 @@ service cloud.firestore {
             && intIn(item.amount, 0, 10000000);
         }
         function validTimetableSlot(item) {
-          return item.keys().hasOnly(['classId', 'className', 'day', 'period', 'subject', 'start', 'end', 'teacher', 'teacherUid'])
-            && item.keys().hasAll(['classId', 'className', 'day', 'period', 'subject', 'start', 'end'])
+          return keysIn(item, ['classId', 'className', 'day', 'period', 'subject', 'start', 'end', 'teacher', 'teacherUid'], ['classId', 'className', 'day', 'period', 'subject', 'start', 'end'])
             && idText(item.classId)
             && textLen(item.className, 1, 40)
             && intIn(item.day, 1, 7)
@@ -1056,8 +1013,7 @@ service cloud.firestore {
             && optText(item, 'teacher', 60) && optText(item, 'teacherUid', 128);
         }
         function validCalendarEvent(item) {
-          return item.keys().hasOnly(['title', 'date', 'kind', 'note'])
-            && item.keys().hasAll(['title', 'date', 'kind'])
+          return keysIn(item, ['title', 'date', 'kind', 'note'], ['title', 'date', 'kind'])
             && namedText(item.title, 100)
             && dateText(item.date) && item.date >= '2020-01-01'
             && item.kind in ['holiday', 'exam', 'event', 'meeting']
@@ -1070,8 +1026,7 @@ service cloud.firestore {
             && intIn(item.copies, 1, 1000);
         }
         function validLoan(item) {
-          return item.keys().hasOnly(['bookId', 'studentId', 'issuedOn', 'dueOn', 'returnedOn', 'issuedBy', 'renewals'])
-            && item.keys().hasAll(['bookId', 'studentId', 'issuedOn', 'dueOn', 'issuedBy'])
+          return keysIn(item, ['bookId', 'studentId', 'issuedOn', 'dueOn', 'returnedOn', 'issuedBy', 'renewals'], ['bookId', 'studentId', 'issuedOn', 'dueOn', 'issuedBy'])
             && optInt(item, 'renewals', 1, 3)
             && idText(item.bookId)
             && idText(item.studentId)
@@ -1090,8 +1045,7 @@ service cloud.firestore {
             && item.recordedBy is string;
         }
         function validVisitor(item) {
-          return item.keys().hasOnly(['name', 'purpose', 'whom', 'phone', 'date', 'timeIn', 'timeOut', 'recordedBy'])
-            && item.keys().hasAll(['name', 'purpose', 'date', 'timeIn', 'recordedBy'])
+          return keysIn(item, ['name', 'purpose', 'whom', 'phone', 'date', 'timeIn', 'timeOut', 'recordedBy'], ['name', 'purpose', 'date', 'timeIn', 'recordedBy'])
             && namedText(item.name, 80)
             && namedText(item.purpose, 120)
             && optText(item, 'whom', 80)
@@ -1102,8 +1056,7 @@ service cloud.firestore {
             && item.recordedBy is string;
         }
         function validSubstitution(item) {
-          return item.keys().hasOnly(['date', 'classId', 'className', 'period', 'substituteUid', 'absentTeacher', 'note', 'createdBy'])
-            && item.keys().hasAll(['date', 'classId', 'className', 'period', 'substituteUid', 'createdBy'])
+          return keysIn(item, ['date', 'classId', 'className', 'period', 'substituteUid', 'absentTeacher', 'note', 'createdBy'], ['date', 'classId', 'className', 'period', 'substituteUid', 'createdBy'])
             && dateText(item.date) && item.date >= '2020-01-01'
             && idText(item.classId)
             && textLen(item.className, 1, 40)
@@ -1123,16 +1076,14 @@ service cloud.firestore {
             && optText(item, 'stops', 300);
         }
         function validRider(item) {
-          return item.keys().hasOnly(['studentId', 'routeId', 'stop', 'months'])
-            && item.keys().hasAll(['studentId', 'routeId'])
+          return keysIn(item, ['studentId', 'routeId', 'stop', 'months'], ['studentId', 'routeId'])
             && optInt(item, 'months', 0, 12)
             && idText(item.studentId)
             && item.routeId is string && id30(item.routeId)
             && optText(item, 'stop', 60);
         }
         function validActivity(item) {
-          return item.keys().hasOnly(['name', 'teacher', 'schedule'])
-            && item.keys().hasAll(['name'])
+          return keysIn(item, ['name', 'teacher', 'schedule'], ['name'])
             && namedText(item.name, 60)
             && optText(item, 'teacher', 60)
             && optText(item, 'schedule', 100);
@@ -1144,8 +1095,7 @@ service cloud.firestore {
             && dateText(item.joinedOn) && item.joinedOn >= '2020-01-01';
         }
         function validExpense(item) {
-          return item.keys().hasOnly(['date', 'category', 'amount', 'note', 'status', 'payMode', 'vendor', 'decidedOn'])
-            && item.keys().hasAll(['date', 'category', 'amount'])
+          return keysIn(item, ['date', 'category', 'amount', 'note', 'status', 'payMode', 'vendor', 'decidedOn'], ['date', 'category', 'amount'])
             && optIn(item, 'status', ['pending', 'approved', 'rejected'])
             && optIn(item, 'payMode', ['cash', 'bank', 'upi', 'cheque'])
             && optText(item, 'vendor', 80)
@@ -1156,8 +1106,7 @@ service cloud.firestore {
             && optText(item, 'note', 200);
         }
         function validCertificate(item) {
-          return item.keys().hasOnly(['type', 'studentId', 'studentName', 'issuedOn', 'purpose'])
-            && item.keys().hasAll(['type', 'studentId', 'studentName', 'issuedOn'])
+          return keysIn(item, ['type', 'studentId', 'studentName', 'issuedOn', 'purpose'], ['type', 'studentId', 'studentName', 'issuedOn'])
             && item.type in ['Bonafide', 'Transfer', 'Character']
             && idText(item.studentId)
             && namedText(item.studentName, 80)
@@ -1165,17 +1114,15 @@ service cloud.firestore {
             && optText(item, 'purpose', 200);
         }
         function validTicket(item) {
-          return item.keys().hasOnly(['title', 'place', 'priority', 'status', 'createdOn'])
-            && item.keys().hasAll(['title', 'priority', 'status', 'createdOn'])
+          return keysIn(item, ['title', 'place', 'priority', 'status', 'createdOn'], ['title', 'priority', 'status', 'createdOn'])
             && namedText(item.title, 120)
             && optText(item, 'place', 60)
             && item.priority in ['low', 'normal', 'high'] && item.status in ['open', 'done']
             && dateText(item.createdOn);
         }
         function validStaffCard(item) {
-          return item.keys().hasOnly(['name', 'role', 'phone', 'email', 'joinedOn', 'qualification', 'emergencyPhone', 'address', 'experienceYears',
-              'employeeId', 'department', 'employmentType', 'subjects', 'dateOfBirth', 'gender', 'bloodGroup', 'leftOn'])
-            && item.keys().hasAll(['name', 'role'])
+          return keysIn(item, ['name', 'role', 'phone', 'email', 'joinedOn', 'qualification', 'emergencyPhone', 'address', 'experienceYears',
+              'employeeId', 'department', 'employmentType', 'subjects', 'dateOfBirth', 'gender', 'bloodGroup', 'leftOn'], ['name', 'role'])
             && namedText(item.name, 80)
             && namedText(item.role, 40)
             && optMatch(item, 'phone', '[0-9+() -]{1,20}')
@@ -1195,8 +1142,7 @@ service cloud.firestore {
             && optDate(item, 'leftOn');
         }
         function validVehicle(item) {
-          return item.keys().hasOnly(['regNo', 'model', 'capacity', 'insuranceExpiry', 'fitnessExpiry', 'licenseExpiry', 'routeId'])
-            && item.keys().hasAll(['regNo', 'capacity'])
+          return keysIn(item, ['regNo', 'model', 'capacity', 'insuranceExpiry', 'fitnessExpiry', 'licenseExpiry', 'routeId'], ['regNo', 'capacity'])
             && namedText(item.regNo, 20)
             && optText(item, 'model', 60)
             && intIn(item.capacity, 1, 200)
@@ -1206,8 +1152,7 @@ service cloud.firestore {
             && optText(item, 'routeId', 40);
         }
         function validAppraisal(item) {
-          return item.keys().hasOnly(['staffName', 'date', 'rating', 'remarks', 'cycle', 'goals', 'status'])
-            && item.keys().hasAll(['staffName', 'date', 'rating'])
+          return keysIn(item, ['staffName', 'date', 'rating', 'remarks', 'cycle', 'goals', 'status'], ['staffName', 'date', 'rating'])
             && optText(item, 'cycle', 40)
             && optText(item, 'goals', 300)
             && optIn(item, 'status', ['draft', 'submitted', 'approved'])
@@ -1217,8 +1162,7 @@ service cloud.firestore {
             && optText(item, 'remarks', 300);
         }
         function validVendor(item) {
-          return item.keys().hasOnly(['name', 'trade', 'phone', 'note'])
-            && item.keys().hasAll(['name', 'trade'])
+          return keysIn(item, ['name', 'trade', 'phone', 'note'], ['name', 'trade'])
             && namedText(item.name, 80)
             && namedText(item.trade, 60)
             && optMatch(item, 'phone', '[0-9+() -]{1,20}')
@@ -1231,16 +1175,14 @@ service cloud.firestore {
             && namedText(item.notes, 3000);
         }
         function validLostFound(item) {
-          return item.keys().hasOnly(['item', 'kind', 'date', 'status', 'place'])
-            && item.keys().hasAll(['item', 'kind', 'date', 'status'])
+          return keysIn(item, ['item', 'kind', 'date', 'status', 'place'], ['item', 'kind', 'date', 'status'])
             && namedText(item.item, 100)
             && item.kind in ['lost', 'found'] && item.status in ['open', 'returned']
             && dateText(item.date)
             && optText(item, 'place', 60);
         }
         function validConcession(item) {
-          return item.keys().hasOnly(['studentId', 'studentName', 'kind', 'amount', 'givenOn', 'note'])
-            && item.keys().hasAll(['studentId', 'studentName', 'kind', 'amount', 'givenOn'])
+          return keysIn(item, ['studentId', 'studentName', 'kind', 'amount', 'givenOn', 'note'], ['studentId', 'studentName', 'kind', 'amount', 'givenOn'])
             && idText(item.studentId)
             && namedText(item.studentName, 80)
             && item.kind in ['Scholarship', 'Sibling discount', 'Staff ward', 'Other']
@@ -1257,8 +1199,7 @@ service cloud.firestore {
             && dateText(item.date);
         }
         function validComplaint(item) {
-          return item.keys().hasOnly(['title', 'raisedBy', 'date', 'status', 'note', 'assignedTo', 'priority', 'dueOn', 'response', 'respondedOn'])
-            && item.keys().hasAll(['title', 'raisedBy', 'date', 'status'])
+          return keysIn(item, ['title', 'raisedBy', 'date', 'status', 'note', 'assignedTo', 'priority', 'dueOn', 'response', 'respondedOn'], ['title', 'raisedBy', 'date', 'status'])
             && namedText(item.title, 120)
             && namedText(item.raisedBy, 80)
             && item.status in ['open', 'in-progress', 'escalated', 'resolved']
@@ -1271,8 +1212,7 @@ service cloud.firestore {
             && optDate(item, 'respondedOn');
         }
         function validAsset(item) {
-          return item.keys().hasOnly(['name', 'place', 'cost', 'condition', 'boughtOn'])
-            && item.keys().hasAll(['name', 'place', 'cost', 'condition'])
+          return keysIn(item, ['name', 'place', 'cost', 'condition', 'boughtOn'], ['name', 'place', 'cost', 'condition'])
             && namedText(item.name, 100)
             && namedText(item.place, 60)
             && intIn(item.cost, 0, 1000000000)
@@ -1296,8 +1236,7 @@ service cloud.firestore {
             && item.status in ['Pending', 'In progress', 'Done'];
         }
         function validTraining(item) {
-          return item.keys().hasOnly(['staffName', 'course', 'date', 'hours', 'status'])
-            && item.keys().hasAll(['staffName', 'course', 'date', 'hours'])
+          return keysIn(item, ['staffName', 'course', 'date', 'hours', 'status'], ['staffName', 'course', 'date', 'hours'])
             && optIn(item, 'status', ['planned', 'completed'])
             && namedText(item.staffName, 80)
             && namedText(item.course, 120)
@@ -1310,8 +1249,7 @@ service cloud.firestore {
             && namedText(item.entry, 3000);
         }
         function validInventoryItem(item) {
-          return item.keys().hasOnly(['name', 'category', 'unit', 'quantity', 'minQuantity'])
-            && item.keys().hasAll(['name', 'quantity', 'minQuantity'])
+          return keysIn(item, ['name', 'category', 'unit', 'quantity', 'minQuantity'], ['name', 'quantity', 'minQuantity'])
             && namedText(item.name, 80)
             && optText(item, 'category', 40)
             && optText(item, 'unit', 20)
@@ -1319,8 +1257,7 @@ service cloud.firestore {
             && intIn(item.minQuantity, 0, 1000000);
         }
         function validAlumnus(item) {
-          return item.keys().hasOnly(['name', 'passoutYear', 'contact', 'occupation', 'note'])
-            && item.keys().hasAll(['name', 'passoutYear'])
+          return keysIn(item, ['name', 'passoutYear', 'contact', 'occupation', 'note'], ['name', 'passoutYear'])
             && namedText(item.name, 80)
             && intIn(item.passoutYear, 1950, 2100)
             && optText(item, 'contact', 100)
@@ -1341,8 +1278,7 @@ service cloud.firestore {
             && optText(item, 'notes', 300);
         }
         function validPtmSlot(item) {
-          return item.keys().hasOnly(['classId', 'date', 'time', 'teacher', 'place', 'note'])
-            && item.keys().hasAll(['classId', 'date', 'time'])
+          return keysIn(item, ['classId', 'date', 'time', 'teacher', 'place', 'note'], ['classId', 'date', 'time'])
             && idText(item.classId)
             && dateText(item.date) && item.date >= '2020-01-01'
             && item.time is string && item.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
@@ -1351,8 +1287,7 @@ service cloud.firestore {
             && optText(item, 'note', 200);
         }
         function validPayroll(item) {
-          return item.keys().hasOnly(['staffUid', 'month', 'basic', 'allowances', 'deductions', 'paidOn', 'note', 'locked', 'lockedOn'])
-            && item.keys().hasAll(['staffUid', 'month', 'basic', 'allowances', 'deductions'])
+          return keysIn(item, ['staffUid', 'month', 'basic', 'allowances', 'deductions', 'paidOn', 'note', 'locked', 'lockedOn'], ['staffUid', 'month', 'basic', 'allowances', 'deductions'])
             && (!('locked' in item) || item.locked == true) && optDate(item, 'lockedOn')
             && textLen(item.staffUid, 1, 40)
             && item.month is string && item.month.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
@@ -1364,8 +1299,7 @@ service cloud.firestore {
             && optText(item, 'note', 200);
         }
         function validRiskReview(item) {
-          return item.keys().hasOnly(['status', 'note', 'reviewedOn', 'followUp', 'by'])
-            && item.keys().hasAll(['status', 'note', 'reviewedOn', 'by'])
+          return keysIn(item, ['status', 'note', 'reviewedOn', 'followUp', 'by'], ['status', 'note', 'reviewedOn', 'by'])
             && item.status in ['following', 'resolved']
             && namedText(item.note, 300)
             && dateText(item.reviewedOn) && item.reviewedOn >= '2020-01-01'
@@ -1406,8 +1340,7 @@ service cloud.firestore {
               ? get(/databases/$(database)/documents/platformConfig/templates).data.latest : 1);
         }
         function validStorageRecord(item) {
-          return item.keys().hasOnly(['name', 'kind', 'sizeKb', 'date', 'note'])
-            && item.keys().hasAll(['name', 'kind', 'sizeKb', 'date'])
+          return keysIn(item, ['name', 'kind', 'sizeKb', 'date', 'note'], ['name', 'kind', 'sizeKb', 'date'])
             && namedText(item.name, 100)
             && item.kind in ['document', 'photo', 'report', 'backup', 'other']
             && intIn(item.sizeKb, 0, 5000000)
@@ -1422,9 +1355,8 @@ service cloud.firestore {
             && textLen(item.summary, 1, 500);
         }
         function validStudentRecord(student) {
-          return student.keys().hasOnly(['admissionNo', 'name', 'guardianName', 'guardianPhone', 'status', 'dob', 'address',
-              'gender', 'motherName', 'previousSchool', 'emergencyPhone', 'guardianEmail', 'tcNo', 'docsReceived'])
-            && student.keys().hasAll(['admissionNo', 'name', 'guardianName', 'guardianPhone', 'status'])
+          return keysIn(student, ['admissionNo', 'name', 'guardianName', 'guardianPhone', 'status', 'dob', 'address',
+              'gender', 'motherName', 'previousSchool', 'emergencyPhone', 'guardianEmail', 'tcNo', 'docsReceived'], ['admissionNo', 'name', 'guardianName', 'guardianPhone', 'status'])
             && optDate(student, 'dob')
             && optText(student, 'address', 200)
             && optIn(student, 'gender', ['male', 'female', 'other'])
@@ -1458,8 +1390,7 @@ service cloud.firestore {
             && intIn(item.rollNo, 1, 999);
         }
         function validStaff(staff) {
-          return staff.keys().hasAll(['name', 'position', 'email'])
-            && staff.keys().hasOnly(['name', 'position', 'email'])
+          return keysIn(staff, ['name', 'position', 'email'], ['name', 'position', 'email'])
             && maxText(staff.name, 120)
             && staff.name.matches('.*[^[:space:]].*')
             && maxText(staff.position, 80)
@@ -1556,7 +1487,7 @@ service cloud.firestore {
           || (coll == 'eBooks' && mt() in ['create', 'update'] && (((mt() == 'create' && (docId.matches('EB-[A-Za-z0-9-]{1,30}') && validEBook(nd()) && withinStorage(schoolId))) || (mt() == 'update' && (validEBook(nd()) && onlyChanges(['title', 'author', 'subject']))))))
           || (coll == 'staffDocuments' && mt() in ['create', 'update'] && (((mt() == 'create' && (docId.matches('SD-[A-Za-z0-9-]{1,30}') && validStaffDocument(nd()) && withinStorage(schoolId))) || (mt() == 'update' && (validStaffDocument(nd()) && onlyChanges(['kind', 'title', 'expiryOn', 'note']))))))
           || (coll == 'studentHistory' && mt() == 'create' && (docId.matches('SH-[A-Za-z0-9-]{1,30}') && validStudentHistory(nd()) && nd().by == me()))
-          || (coll == 'academicYears' && mt() in ['create', 'update'] && (((mt() == 'create' && (docId.matches('[a-z0-9-]{1,20}') && validYear(nd()) && nd().status == 'draft')) || (mt() == 'update' && (validYear(nd()) && nd().label == od().label && ((od().status == 'draft' && nd().status == 'draft') || (od().status == 'draft' && nd().status == 'active' && getAfter(/databases/$(database)/documents/schools/$(schoolId)/settings/academic).data.activeYearId == docId) || (od().status == 'active' && nd().status == 'closed' && nd().startDate == od().startDate && nd().endDate == od().endDate)))))))
+          || (coll == 'academicYears' && mt() in ['create', 'update'] && (((mt() == 'create' && (docId.matches('[a-z0-9-]{1,20}') && validYear(nd()) && nd().status == 'draft')) || (mt() == 'update' && (validYear(nd()) && nd().label == od().label && ((od().status == 'draft' && nd().status == 'draft') || (od().status == 'draft' && nd().status == 'active' && sga('settings', 'academic').data.activeYearId == docId) || (od().status == 'active' && nd().status == 'closed' && nd().startDate == od().startDate && nd().endDate == od().endDate)))))))
           || (coll == 'classes' && mt() in ['create', 'update'] && (docId.matches('[a-z0-9-]{1,20}') && validClass(nd())))
           || (coll == 'sections' && mt() in ['create', 'update'] && (((mt() == 'create' && (docId.matches('[a-z0-9-]{1,31}') && validSection(nd()) && classExists(schoolId, nd().classId))) || (mt() == 'update' && (validSection(nd()) && nd().classId == od().classId)))))
           || (coll == 'subjects' && mt() in ['create', 'update'] && (docId.matches('[a-z0-9-]{1,30}') && validSubject(nd())))
@@ -1614,8 +1545,7 @@ service cloud.firestore {
       // teacherAssignments/{uid}: className and subject (strings).
       match /teacherAssignments/{uid} {
         function validAssignment(assignment) {
-          return assignment.keys().hasAll(['className', 'subject'])
-            && assignment.keys().hasOnly(['className', 'subject', 'classId', 'subjectId'])
+          return keysIn(assignment, ['className', 'subject', 'classId', 'subjectId'], ['className', 'subject'])
             && maxText(assignment.className, 80)
             && assignment.className.matches('.*[^[:space:]].*')
             && maxText(assignment.subject, 80)
@@ -1685,12 +1615,10 @@ service cloud.firestore {
         return m.active == true && m.role == 'teacher';
       }
       function teacherClassId() {
-        let path = /databases/$(database)/documents/schools/$(schoolId)/teacherAssignments/$(me());
-        return exists(path) && get(path).data.keys().hasAll(['classId', 'subjectId']) ? get(path).data.classId : '';
+        return sx('teacherAssignments', me()) && sg('teacherAssignments', me()).data.keys().hasAll(['classId', 'subjectId']) ? sg('teacherAssignments', me()).data.classId : '';
       }
       function teacherSubjectId() {
-        let path = /databases/$(database)/documents/schools/$(schoolId)/teacherAssignments/$(me());
-        return exists(path) && get(path).data.keys().hasAll(['classId', 'subjectId']) ? get(path).data.subjectId : '';
+        return sx('teacherAssignments', me()) && sg('teacherAssignments', me()).data.keys().hasAll(['classId', 'subjectId']) ? sg('teacherAssignments', me()).data.subjectId : '';
       }
       // Batch 96: a teacher may teach many classes and subjects. teacherSlots/{uid}_{classId}_{subjectId} says "this teacher teaches
       // this subject in this class"; teacherClasses/{uid}_{classId} says "this teacher teaches something in this class". The single
@@ -1723,8 +1651,7 @@ service cloud.firestore {
             && (r >= 1 || coll != 'diary'))));
       }
       function teacherFeatureOn(key) {
-        let p = /databases/$(database)/documents/schools/$(schoolId)/settings/rolePermissions;
-        return !exists(p) || get(p).data.get('byTeacher', {}).get(me(), {}).get(key, get(p).data.get('teacher', {}).get(key, true)) != false;
+        return !sx('settings', 'rolePermissions') || sg('settings', 'rolePermissions').data.get('byTeacher', {}).get(me(), {}).get(key, sg('settings', 'rolePermissions').data.get('teacher', {}).get(key, true)) != false;
       }
       function teachesExam(exam) {
         return teachesSubject(exam.classId, exam.subjectId);
@@ -1759,8 +1686,7 @@ service cloud.firestore {
       match /liveClasses/{liveId} {
         // Live classes (feature 138). A scheduled online class for one class: a title, a time, a join link and, later, a recording link.
         function validLive(item) {
-          return item.keys().hasOnly(['title', 'classId', 'date', 'start', 'minutes', 'link', 'recording', 'createdBy', 'at'])
-            && item.keys().hasAll(['title', 'classId', 'date', 'start', 'minutes', 'link', 'createdBy', 'at'])
+          return keysIn(item, ['title', 'classId', 'date', 'start', 'minutes', 'link', 'recording', 'createdBy', 'at'], ['title', 'classId', 'date', 'start', 'minutes', 'link', 'createdBy', 'at'])
             && textLen(item.title, 1, 100)
             && idText(item.classId)
             && item.date is string && item.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -1793,17 +1719,14 @@ service cloud.firestore {
           // A daily attendance mark needs: the signed-in class teacher, an open year, a date inside
           // that year and no later than tomorrow (UTC), and a student placed in the class that year.
           function attendanceAllowed(item) {
-            let year = /databases/$(database)/documents/schools/$(schoolId)/academicYears/$(item.yearId);
-            let enrollment = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(item.yearId + '_' + item.studentId);
             return classTeacherOf(item.classId) && teacherFeatureOn('attendance-mark')
-              && exists(year) && get(year).data.status in ['draft', 'active']
-              && get(year).data.startDate <= item.date && item.date <= get(year).data.endDate
+              && sx('academicYears', item.yearId) && sg('academicYears', item.yearId).data.status in ['draft', 'active']
+              && sg('academicYears', item.yearId).data.startDate <= item.date && item.date <= sg('academicYears', item.yearId).data.endDate
               && item.date <= latestAttendanceDate()
-              && exists(enrollment) && get(enrollment).data.classId == item.classId;
+              && sx('enrollments', item.yearId + '_' + item.studentId) && sg('enrollments', item.yearId + '_' + item.studentId).data.classId == item.classId;
           }
         function validAttendance(item) {
-          return item.keys().hasOnly(['yearId', 'classId', 'studentId', 'date', 'status', 'markedBy', 'reason'])
-            && item.keys().hasAll(['yearId', 'classId', 'studentId', 'date', 'status', 'markedBy'])
+          return keysIn(item, ['yearId', 'classId', 'studentId', 'date', 'status', 'markedBy', 'reason'], ['yearId', 'classId', 'studentId', 'date', 'status', 'markedBy'])
             && optionalText(item, 'reason', 120)
             && idText(item.yearId)
             && idText(item.classId)
@@ -1844,8 +1767,7 @@ service cloud.firestore {
       // once. A teacher reads only their own requests (query by staffUid). Never deleted.
       match /leaveRequests/{requestId} {
         function validLeaveRequest(item) {
-          return item.keys().hasAll(['staffUid', 'fromDate', 'toDate', 'reason', 'status'])
-            && item.keys().hasOnly(['staffUid', 'fromDate', 'toDate', 'reason', 'status', 'decidedBy'])
+          return keysIn(item, ['staffUid', 'fromDate', 'toDate', 'reason', 'status', 'decidedBy'], ['staffUid', 'fromDate', 'toDate', 'reason', 'status'])
             && textLen(item.staffUid, 1, 128)
             && dateText(item.fromDate) && item.fromDate >= '2020-01-01'
             && dateText(item.toDate)
@@ -1880,8 +1802,7 @@ service cloud.firestore {
       // requests (query by studentId). Never deleted.
       match /studentLeaves/{leaveId} {
         function validStudentLeave(item) {
-          return item.keys().hasAll(['studentId', 'studentName', 'classId', 'fromDate', 'toDate', 'reason', 'status', 'requestedBy'])
-            && item.keys().hasOnly(['studentId', 'studentName', 'classId', 'fromDate', 'toDate', 'reason', 'status', 'requestedBy', 'decidedBy', 'decisionNote'])
+          return keysIn(item, ['studentId', 'studentName', 'classId', 'fromDate', 'toDate', 'reason', 'status', 'requestedBy', 'decidedBy', 'decisionNote'], ['studentId', 'studentName', 'classId', 'fromDate', 'toDate', 'reason', 'status', 'requestedBy'])
             && textLen(item.studentId, 1, 40)
             && textLen(item.studentName, 1, 100)
             && textLen(item.classId, 1, 40)
@@ -1903,8 +1824,8 @@ service cloud.firestore {
           && !nd().keys().hasAny(['decidedBy', 'decisionNote'])
           && nd().requestedBy == me()
           && leaveId == nd().studentId + '_' + nd().fromDate
-          && exists(/databases/$(database)/documents/schools/$(schoolId)/settings/academic)
-          && sg('enrollments', get(/databases/$(database)/documents/schools/$(schoolId)/settings/academic).data.activeYearId + '_' + nd().studentId).data.classId
+          && sx('settings', 'academic')
+          && sg('enrollments', sg('settings', 'academic').data.activeYearId + '_' + nd().studentId).data.classId
             == nd().classId);
         allow update: if canChange(schoolId) && planOpens('elite') && (request.auth != null
           && (isSchoolOwner(schoolId) || isActivePrincipal(schoolId) || classTeacherOf(od().classId))
@@ -1961,17 +1882,13 @@ service cloud.firestore {
       // for a class they are class teacher of or teach. A linked student or parent reads notices for all
       // or for families, and class notices for the class their student is placed in this year.
       function familyInClass(classId) {
-        let settings = /databases/$(database)/documents/schools/$(schoolId)/settings/academic;
-        let link = /databases/$(database)/documents/schools/$(schoolId)/familyAccess/$(me());
-        let enrollment = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(get(settings).data.activeYearId + '_' + get(link).data.studentId);
-        return familyActive() && ((exists(settings) && exists(enrollment) && get(enrollment).data.classId == classId)
-          || classId in get(link).data.get('extraClassIds', []));
+        return familyActive() && ((sx('settings', 'academic') && sx('enrollments', sg('settings', 'academic').data.activeYearId + '_' + sg('familyAccess', me()).data.studentId) && sg('enrollments', sg('settings', 'academic').data.activeYearId + '_' + sg('familyAccess', me()).data.studentId).data.classId == classId)
+          || classId in sg('familyAccess', me()).data.get('extraClassIds', []));
       }
 
       match /notices/{noticeId} {
         function validNotice(item) {
-          return item.keys().hasOnly(['title', 'body', 'audience', 'classId', 'createdAt', 'createdBy'])
-            && item.keys().hasAll(['title', 'body', 'audience', 'createdAt', 'createdBy'])
+          return keysIn(item, ['title', 'body', 'audience', 'classId', 'createdAt', 'createdBy'], ['title', 'body', 'audience', 'createdAt', 'createdBy'])
             && namedText(item.title, 100)
             && namedText(item.body, 2000)
             && item.audience in ['all', 'teachers', 'families', 'class']
@@ -2002,8 +1919,7 @@ service cloud.firestore {
       // marks and attendance they save.
       match /auditLog/{logId} {
         function validAuditEntry(item) {
-          return item.keys().hasOnly(['actor', 'action', 'target', 'docId', 'at', 'detail'])
-            && item.keys().hasAll(['actor', 'action', 'target', 'docId', 'at'])
+          return keysIn(item, ['actor', 'action', 'target', 'docId', 'at', 'detail'], ['actor', 'action', 'target', 'docId', 'at'])
             && item.actor is string
             && item.action in ['save', 'remove', 'void', 'decide-leave', 'activate-year', 'close-year', 'bulk', 'marks', 'attendance']
             && textLen(item.target, 1, 40)
@@ -2134,8 +2050,8 @@ service cloud.firestore {
       match /busLocations/{routeId} {
         allow get: if (isStaffViewer(schoolId) || isFeeStaff(schoolId)
           || (familyActive()
-            && sx('transportRiders', get(/databases/$(database)/documents/schools/$(schoolId)/familyAccess/$(me())).data.studentId)
-            && sg('transportRiders', get(/databases/$(database)/documents/schools/$(schoolId)/familyAccess/$(me())).data.studentId).data.routeId == routeId));
+            && sx('transportRiders', sg('familyAccess', me()).data.studentId)
+            && sg('transportRiders', sg('familyAccess', me()).data.studentId).data.routeId == routeId));
         allow list: if (isStaffViewer(schoolId) || isFeeStaff(schoolId));
       }
 
@@ -2233,8 +2149,7 @@ service cloud.firestore {
       match /staffProfiles/{uid} {
         // Staff self-service (feature 143): a teacher's own contact details.
         function validStaffProfile(item) {
-          return item.keys().hasOnly(['phone', 'address', 'emergencyName', 'emergencyPhone', 'updatedOn'])
-            && item.keys().hasAll(['updatedOn'])
+          return keysIn(item, ['phone', 'address', 'emergencyName', 'emergencyPhone', 'updatedOn'], ['updatedOn'])
             && dateText(item.updatedOn)
             && optMatch(item, 'phone', '[0-9+() -]{0,20}')
             && optText(item, 'address', 200)
@@ -2367,8 +2282,7 @@ service cloud.firestore {
       // pickupLogs/{id}: one record each time a child is handed over (owner or principal), written once with the server time.
       match /pickupPeople/{docId} {
         function validPickupPerson(item) {
-          return item.keys().hasOnly(['studentId', 'name', 'relation', 'phone', 'code', 'active', 'createdBy'])
-            && item.keys().hasAll(['studentId', 'name', 'relation', 'code', 'active', 'createdBy'])
+          return keysIn(item, ['studentId', 'name', 'relation', 'phone', 'code', 'active', 'createdBy'], ['studentId', 'name', 'relation', 'code', 'active', 'createdBy'])
             && idText(item.studentId)
             && textLen(item.name, 1, 80)
             && textLen(item.relation, 1, 40)
@@ -2472,8 +2386,7 @@ service cloud.firestore {
       // The server reads these (with admin rights) to send notices and fee reminders.
       match /pushTokens/{uid} {
         function validPushToken(item) {
-          return item.keys().hasOnly(['token', 'studentId', 'classId', 'updatedOn'])
-            && item.keys().hasAll(['token', 'studentId', 'updatedOn'])
+          return keysIn(item, ['token', 'studentId', 'classId', 'updatedOn'], ['token', 'studentId', 'updatedOn'])
             && textLen(item.token, 20, 600)
             && idText(item.studentId)
             && dateText(item.updatedOn)
@@ -2504,8 +2417,7 @@ service cloud.firestore {
             && item.minB > item.minC && item.minC > item.minD && item.minD > item.minE && item.minE >= 1;
         }
         function validPreferences(item) {
-          return item.keys().hasOnly(['workingDays', 'startTime', 'endTime', 'lowAttendance', 'terms'])
-            && item.keys().hasAll(['workingDays', 'startTime', 'endTime', 'lowAttendance'])
+          return keysIn(item, ['workingDays', 'startTime', 'endTime', 'lowAttendance', 'terms'], ['workingDays', 'startTime', 'endTime', 'lowAttendance'])
             && item.workingDays is string && item.workingDays.matches('[1-7]{1,7}')
             && item.startTime is string && item.startTime.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
             && item.endTime is string && item.endTime.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
@@ -2634,8 +2546,7 @@ service cloud.firestore {
       match /billing/{docId} {
         function validBilling(item) {
           return item.keys().hasOnly(['plan', 'status', 'trialEnds', 'graceDays', 'studentLimit', 'staffLimit', 'storageMb',
-              'monthlyPrice', 'renewsOn', 'legalHold', 'autoBilling', 'note', 'startedOn', 'storageCheckedMb', 'storageCheckedOn', 'cycleMonths'])
-            && item.keys().hasAll(['plan', 'status'])
+              'monthlyPrice', 'renewsOn', 'legalHold', 'autoBilling', 'note', 'startedOn', 'storageCheckedMb', 'storageCheckedOn', 'cycleMonths']) && item.keys().hasAll(['plan', 'status'])
             && item.plan is string && item.plan.matches('[a-z][a-z0-9-]{1,29}')
             && item.status in ['trial', 'active', 'suspended', 'cancelled', 'pending']
             && (!('trialEnds' in item) || item.trialEnds is timestamp)
@@ -2661,8 +2572,7 @@ service cloud.firestore {
       // Invoices (071, 089). invoices/{id}: period, amount, dueOn, status due/paid/overdue, optional paidOn and note.
       match /invoices/{invoiceId} {
         function validInvoice(item) {
-          return item.keys().hasOnly(['period', 'amount', 'dueOn', 'status', 'paidOn', 'note', 'kind', 'amountPaid', 'refunded'])
-            && item.keys().hasAll(['period', 'amount', 'dueOn', 'status'])
+          return keysIn(item, ['period', 'amount', 'dueOn', 'status', 'paidOn', 'note', 'kind', 'amountPaid', 'refunded'], ['period', 'amount', 'dueOn', 'status'])
             && optIn(item, 'kind', ['subscription', 'setup', 'storage'])
             && (!('amountPaid' in item) || (intIn(item.amountPaid, 0, 100000000) && item.amountPaid <= item.amount))
             && (!('refunded' in item) || (intIn(item.refunded, 0, 100000000) && item.refunded <= item.get('amountPaid', 0)))
@@ -2682,8 +2592,7 @@ service cloud.firestore {
         // audit entry, which must be created in the same batch.
         match /payments/{paymentId} {
           function validInvoicePayment(p) {
-            return p.keys().hasOnly(['kind', 'amount', 'method', 'status', 'reference', 'note', 'by', 'at', 'auditId'])
-              && p.keys().hasAll(['kind', 'amount', 'method', 'status', 'by', 'at', 'auditId'])
+            return keysIn(p, ['kind', 'amount', 'method', 'status', 'reference', 'note', 'by', 'at', 'auditId'], ['kind', 'amount', 'method', 'status', 'by', 'at', 'auditId'])
               && p.kind in ['payment', 'refund']
               && intIn(p.amount, 1, 100000000)
               && p.method in ['cash', 'bank', 'upi', 'cheque', 'gateway']
@@ -2842,9 +2751,8 @@ service cloud.firestore {
           return m.active == true && m.role == 'office' && !schoolSuspended(schoolId);
         }
         function validEnquiry(item) {
-          return item.keys().hasOnly(['studentName', 'classApplying', 'guardianName', 'phone', 'email', 'message', 'createdAt', 'status', 'note',
-              'a1', 'a2', 'a3', 'a4', 'a5', 'a6'])
-            && item.keys().hasAll(['studentName', 'classApplying', 'guardianName', 'phone', 'createdAt', 'status'])
+          return keysIn(item, ['studentName', 'classApplying', 'guardianName', 'phone', 'email', 'message', 'createdAt', 'status', 'note',
+              'a1', 'a2', 'a3', 'a4', 'a5', 'a6'], ['studentName', 'classApplying', 'guardianName', 'phone', 'createdAt', 'status'])
             && namedText(item.studentName, 80)
             && namedText(item.classApplying, 40)
             && namedText(item.guardianName, 80)
@@ -2890,13 +2798,11 @@ service cloud.firestore {
       // the family reads its own; the owner reads all and removes.
       match /submissions/{submissionId} {
           function studentInClass(studentId, classId) {
-            let settings = /databases/$(database)/documents/schools/$(schoolId)/settings/academic;
-            return exists(settings)
-              && sg('enrollments', get(settings).data.activeYearId + '_' + studentId).data.classId == classId;
+            return sx('settings', 'academic')
+              && sg('enrollments', sg('settings', 'academic').data.activeYearId + '_' + studentId).data.classId == classId;
           }
         function validSubmission(item) {
-          return item.keys().hasOnly(['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'classId', 'answer', 'submittedOn', 'createdBy', 'feedback', 'feedbackAt'])
-            && item.keys().hasAll(['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'classId', 'answer', 'submittedOn', 'createdBy'])
+          return keysIn(item, ['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'classId', 'answer', 'submittedOn', 'createdBy', 'feedback', 'feedbackAt'], ['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'classId', 'answer', 'submittedOn', 'createdBy'])
             && item.homeworkId is string && id30(item.homeworkId)
             && textLen(item.homeworkTitle, 1, 100)
             && idText(item.studentId)
@@ -2955,12 +2861,11 @@ service cloud.firestore {
       match /assessmentScores/{scoreId} {
           function scoreAllowed(score) {
             let assessment = sg('assessments', score.assessmentId).data;
-            let enrollmentPath = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(score.yearId + '_' + score.studentId);
             return assessment.classId == score.classId && assessment.subjectId == score.subjectId
               && assessment.maxMarks == score.maxMarks && assessment.title == score.assessmentTitle
               && assessment.date == score.date && score.score <= assessment.maxMarks
               && teachesSubject(assessment.classId, assessment.subjectId) && teacherFeatureOn('teacher-assessments')
-              && exists(enrollmentPath) && get(enrollmentPath).data.classId == assessment.classId;
+              && sx('enrollments', score.yearId + '_' + score.studentId) && sg('enrollments', score.yearId + '_' + score.studentId).data.classId == assessment.classId;
           }
         function validScore(item) {
           return item.keys().hasAll(['assessmentId', 'assessmentTitle', 'subject', 'subjectId', 'date', 'studentId', 'classId', 'yearId', 'score', 'maxMarks', 'createdBy']) && item.size() == 11
@@ -2989,8 +2894,7 @@ service cloud.firestore {
 
       match /familyAccess/{uid} {
         function validFamilyAccess(item) {
-          return item.keys().hasOnly(['studentId', 'relation', 'active', 'extraStudentIds', 'extraClassIds'])
-            && item.keys().hasAll(['studentId', 'relation', 'active'])
+          return keysIn(item, ['studentId', 'relation', 'active', 'extraStudentIds', 'extraClassIds'], ['studentId', 'relation', 'active'])
             && idText(item.studentId)
             && item.relation in ['student', 'parent'] && item.active is bool
             && (!('extraStudentIds' in item) || (item.extraStudentIds is list && item.extraStudentIds.size() <= 4
@@ -3000,8 +2904,7 @@ service cloud.firestore {
         }
 
         function familyMember() {
-          let path = /databases/$(database)/documents/schools/$(schoolId)/members/$(uid);
-          return exists(path) && get(path).data.active == true && get(path).data.role in ['student', 'parent'];
+          return sx('members', uid) && sg('members', uid).data.active == true && sg('members', uid).data.role in ['student', 'parent'];
         }
         allow get: if (isSensitiveViewer(schoolId) || (me() == uid && familyMember()));
         allow list: if sensitiveAuth(schoolId);
@@ -3017,8 +2920,7 @@ service cloud.firestore {
 
       // Helpers for student placement (feature 028).
       function openYear(yearId) {
-        let year = /databases/$(database)/documents/schools/$(schoolId)/academicYears/$(yearId);
-        return exists(year) && get(year).data.status in ['draft', 'active'];
+        return sx('academicYears', yearId) && sg('academicYears', yearId).data.status in ['draft', 'active'];
       }
 
       // Academic setup (features 018, 019, 020). Owner only; IDs are lowercase slugs.
@@ -3049,8 +2951,7 @@ service cloud.firestore {
       match /settings/location {
         // School location and teacher check-in helpers (features 130, 128, 158).
         function validLocation(item) {
-          return item.keys().hasOnly(['lat', 'lng', 'radiusM', 'maxAccuracyM', 'tzMinutes', 'setBy', 'setOn', 'qrRequired', 'selfieRequired'])
-            && item.keys().hasAll(['lat', 'lng', 'radiusM', 'maxAccuracyM', 'tzMinutes', 'setBy', 'setOn'])
+          return keysIn(item, ['lat', 'lng', 'radiusM', 'maxAccuracyM', 'tzMinutes', 'setBy', 'setOn', 'qrRequired', 'selfieRequired'], ['lat', 'lng', 'radiusM', 'maxAccuracyM', 'tzMinutes', 'setBy', 'setOn'])
             && (!('qrRequired' in item) || item.qrRequired is bool)
             && (!('selfieRequired' in item) || item.selfieRequired is bool)
             && item.lat is number && item.lat >= -66 && item.lat <= 66
@@ -3082,7 +2983,7 @@ service cloud.firestore {
           return dx * dx + dy * dy <= loc.radiusM * loc.radiusM;
         }
         function validCheckinBase(schoolId, item, docId) {
-          let loc = get(/databases/$(database)/documents/schools/$(schoolId)/settings/location).data;
+          let loc = sg('settings', 'location').data;
           return item.kind in ['in', 'out']
             && item.at == request.time
             && item.date == checkinDay(loc)
@@ -3091,9 +2992,8 @@ service cloud.firestore {
               || sx('staffCheckins', item.date + '_' + item.staffUid + '_in'));
         }
         function validVerifiedCheckin(schoolId, item, docId) {
-          let loc = get(/databases/$(database)/documents/schools/$(schoolId)/settings/location).data;
-          return item.keys().hasOnly(['staffUid', 'date', 'kind', 'at', 'lat', 'lng', 'accuracy', 'status', 'qr'])
-            && item.keys().hasAll(['staffUid', 'date', 'kind', 'at', 'lat', 'lng', 'accuracy', 'status'])
+          let loc = sg('settings', 'location').data;
+          return keysIn(item, ['staffUid', 'date', 'kind', 'at', 'lat', 'lng', 'accuracy', 'status', 'qr'], ['staffUid', 'date', 'kind', 'at', 'lat', 'lng', 'accuracy', 'status'])
             && item.status == 'verified'
             && item.lat is number && item.lng is number && item.accuracy is number
             && item.accuracy >= 0 && item.accuracy <= loc.maxAccuracyM
@@ -3113,7 +3013,7 @@ service cloud.firestore {
             : loc.get('qrRequired', false) != true;
         }
         function validQrCode(schoolId, code) {
-          let posted = get(/databases/$(database)/documents/schools/$(schoolId)/settings/qrCode).data;
+          let posted = sg('settings', 'qrCode').data;
           return code is string && code.matches('^[A-HJ-NP-Z2-9]{8}$')
             && ((code == posted.code && request.time < posted.at + duration.value(150, 's'))
               || (code == posted.get('prev', '') && request.time < posted.at + duration.value(60, 's')));
@@ -3124,8 +3024,7 @@ service cloud.firestore {
             || sx('staffSelfies', docId);
         }
         function validReviewCheckin(schoolId, item, docId) {
-          return item.keys().hasOnly(['staffUid', 'date', 'kind', 'at', 'status', 'reason', 'note', 'lat', 'lng', 'accuracy'])
-            && item.keys().hasAll(['staffUid', 'date', 'kind', 'at', 'status', 'reason'])
+          return keysIn(item, ['staffUid', 'date', 'kind', 'at', 'status', 'reason', 'note', 'lat', 'lng', 'accuracy'], ['staffUid', 'date', 'kind', 'at', 'status', 'reason'])
             && item.status == 'review'
             && item.reason in ['gps-weak', 'gps-denied', 'other']
             && optText(item, 'note', 200)
@@ -3169,7 +3068,7 @@ service cloud.firestore {
           && optInt(nd(), 'motion', 0, 100) && optIn(nd(), 'liveness', ['moved', 'still'])
           && nd().staffUid == me()
           && nd().kind in ['in', 'out']
-          && nd().date == checkinDay(get(/databases/$(database)/documents/schools/$(schoolId)/settings/location).data)
+          && nd().date == checkinDay(sg('settings', 'location').data)
           && docId == nd().date + '_' + me() + '_' + nd().kind
           && maxText(nd().photo, 40000)
           && nd().photo.matches('^data:image/jpeg;base64,.*')
@@ -3181,9 +3080,8 @@ service cloud.firestore {
       // they came or left on a day the check-in did not work. The owner approves or rejects it once.
       match /attendanceDisputes/{docId} {
         function validDispute(schoolId, item, docId) {
-          let loc = get(/databases/$(database)/documents/schools/$(schoolId)/settings/location).data;
-          return item.keys().hasOnly(['staffUid', 'date', 'reason', 'inTime', 'outTime', 'status', 'createdAt'])
-            && item.keys().hasAll(['staffUid', 'date', 'reason', 'status', 'createdAt'])
+          let loc = sg('settings', 'location').data;
+          return keysIn(item, ['staffUid', 'date', 'reason', 'inTime', 'outTime', 'status', 'createdAt'], ['staffUid', 'date', 'reason', 'status', 'createdAt'])
             && item.keys().hasAny(['inTime', 'outTime'])
             && dateText(item.date) && item.date <= checkinDay(loc)
             && docId == item.date + '_' + item.staffUid
@@ -3325,12 +3223,11 @@ service cloud.firestore {
       match /marks/{markId} {
           function markAllowed(mark) {
             let exam = sg('exams', mark.examId).data;
-            let enrollmentPath = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(mark.yearId + '_' + mark.studentId);
             return exam.status == 'open'
               && exam.yearId == mark.yearId && exam.classId == mark.classId && exam.subjectId == mark.subjectId
               && exam.maxMarks == mark.maxMarks && mark.score <= exam.maxMarks
               && teachesExam(exam) && openYear(exam.yearId)
-              && exists(enrollmentPath) && get(enrollmentPath).data.classId == exam.classId;
+              && sx('enrollments', mark.yearId + '_' + mark.studentId) && sg('enrollments', mark.yearId + '_' + mark.studentId).data.classId == exam.classId;
           }
         function validResultMark(mark) {
           return mark.keys().hasOnly(['examId', 'yearId', 'classId', 'subjectId', 'studentId', 'score', 'maxMarks', 'enteredBy', 'draft'])
@@ -3370,9 +3267,7 @@ service cloud.firestore {
       // students/{studentId}: admissionNo, name, guardianName, guardianPhone, status.
       match /students/{studentId} {
           function classTeacherOfStudent(studentId) {
-            let settings = /databases/$(database)/documents/schools/$(schoolId)/settings/academic;
-            let enrollment = /databases/$(database)/documents/schools/$(schoolId)/enrollments/$(get(settings).data.activeYearId + '_' + studentId);
-            return exists(settings) && exists(enrollment) && classTeacherOf(get(enrollment).data.classId);
+            return sx('settings', 'academic') && sx('enrollments', sg('settings', 'academic').data.activeYearId + '_' + studentId) && classTeacherOf(sg('enrollments', sg('settings', 'academic').data.activeYearId + '_' + studentId).data.classId);
           }
 
         allow get, list: if (isStaffViewer(schoolId) || isFeeStaff(schoolId));
@@ -3393,8 +3288,7 @@ service cloud.firestore {
 
       match /teacherAssignments/{uid}/marks/{markId} {
         function validMark(mark, markId) {
-          return mark.keys().hasAll(['className', 'subject', 'exam', 'roll', 'score', 'maximum'])
-            && mark.keys().hasOnly(['className', 'subject', 'exam', 'roll', 'score', 'maximum'])
+          return keysIn(mark, ['className', 'subject', 'exam', 'roll', 'score', 'maximum'], ['className', 'subject', 'exam', 'roll', 'score', 'maximum'])
             && idText(mark.exam)
             && mark.roll is string && mark.roll.matches('[a-z0-9-]{1,24}')
             && markId == mark.exam + '_' + mark.roll
@@ -3403,14 +3297,12 @@ service cloud.firestore {
         }
 
         function assignedTeacher() {
-          let member = /databases/$(database)/documents/schools/$(schoolId)/members/$(uid);
-          return me() == uid && exists(member)
-            && get(member).data.active == true && get(member).data.role == 'teacher';
+          return me() == uid && sx('members', uid)
+            && sg('members', uid).data.active == true && sg('members', uid).data.role == 'teacher';
         }
         function matchesAssignment(mark) {
-          let assignment = /databases/$(database)/documents/schools/$(schoolId)/teacherAssignments/$(uid);
-          return exists(assignment) && mark.className == get(assignment).data.className
-            && mark.subject == get(assignment).data.subject;
+          return sx('teacherAssignments', uid) && mark.className == sg('teacherAssignments', uid).data.className
+            && mark.subject == sg('teacherAssignments', uid).data.subject;
         }
         allow get: if request.auth != null && assignedTeacher() && matchesAssignment(od());
         allow create, update: if canChange(schoolId) && (request.auth != null && assignedTeacher()
