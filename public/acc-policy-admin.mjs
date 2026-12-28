@@ -2,8 +2,8 @@
 // Publishing records an approved, versioned policy. It does not change what live schools can open yet: that is switched on in a later release,
 // after the owner's approval (PDF 05: never change actual plan availability during the initial build). Server text is shown as plain text.
 const PLANS = ['light', 'starter', 'elite', 'growth']; const PLAN_NAME = { light: 'Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' };
-const WHO = { 'school-owner': 'owner screen', 'school-teacher': 'teacher screen', 'school-portal': 'student and parent portal' };
-const ROLE_NAME = { owner: 'Owner', principal: 'Principal', teacher: 'Teacher', accountant: 'Fee office', office: 'Admission office', staff: 'Staff', student: 'Student', parent: 'Parent', admission: 'Admission office' };
+const WHO = { 'school-owner': 'in the school owner\'s panel', 'school-teacher': 'in the school teacher\'s panel', 'school-portal': 'in the student and parent portal' };
+const ROLE_NAME = { owner: 'School owner', principal: 'Principal', teacher: 'Teacher', accountant: 'Fee office', office: 'Admission office', staff: 'Staff', student: 'Student', parent: 'Parent', admission: 'Admission office' };
 const OFFER = { on: 'On by default', view: 'Look only by default', off: 'Off by default (owner can switch on)', none: 'Not offered on any school' };
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -44,13 +44,13 @@ export function policyTabs({ h, c, call, failText }) {
   const movable = c.entries.filter((e) => e.model === 'plan').sort((a, b) => a.label.localeCompare(b.label));
   const schoolFeats = c.entries.filter((e) => e.institutions.includes('school')).sort((a, b) => a.label.localeCompare(b.label));
   const grouped = (list, label) => h('select', { 'aria-label': label }, h('option', { value: '' }, 'Choose a feature'),
-    ...Object.keys(WHO).map((sf) => h('optgroup', { label: WHO[sf] }, ...list.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + (e.minPlan ? ' (registry: ' + PLAN_NAME[e.minPlan] + ')' : ''))))));
+    ...Object.keys(WHO).map((sf) => h('optgroup', { label: 'Features ' + WHO[sf] }, ...list.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + (e.minPlan ? ' (now on ' + PLAN_NAME[e.minPlan] + ')' : ''))))));
   function drawDraft() {
     const pane = panes.draft;
     if (!P) { pane.replaceChildren(msgs.draft, h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again')); return; }
     const fSel = grouped(movable, 'Feature to move'); const pSel = h('select', { 'aria-label': 'New minimum plan' }, ...PLANS.map((p) => h('option', { value: p }, 'Move to ' + PLAN_NAME[p])));
-    const rFeat = grouped(schoolFeats.filter((e) => !e.protected), 'Feature for a role offer'); const rRole = h('select', { 'aria-label': 'Role' }); const rVal = h('select', { 'aria-label': 'Offer' }, ...Object.entries(OFFER).map(([v, l]) => h('option', { value: v }, l)));
-    rFeat.addEventListener('change', () => { const e = byId.get(rFeat.value); rRole.replaceChildren(...(e ? Object.keys(e.roles).filter((r) => r !== 'owner') : []).map((r) => h('option', { value: r }, ROLE_NAME[r] || r))); });
+    const rFeat = grouped(schoolFeats.filter((e) => !e.protected), 'Feature for a role offer'); const rRole = h('select', { 'aria-label': 'Role' }, h('option', { value: '' }, 'Choose a feature first')); const rVal = h('select', { 'aria-label': 'Offer' }, ...Object.entries(OFFER).map(([v, l]) => h('option', { value: v }, l)));
+    rFeat.addEventListener('change', () => { const e = byId.get(rFeat.value); rRole.replaceChildren(h('option', { value: '' }, e ? 'Choose a role' : 'Choose a feature first'), ...(e ? Object.keys(e.roles).filter((r) => r !== 'owner') : []).map((r) => h('option', { value: r }, ROLE_NAME[r] || r))); });
     const rows = Object.entries(draft.features).map(([id, ch]) => { const e = byId.get(id) || { roles: {} };
       const parts = []; if ('minPlan' in ch) parts.push('plan ' + (PLAN_NAME[e.minPlan] || 'always open') + ' → ' + (PLAN_NAME[ch.minPlan] || 'always open'));
       if (ch.roles) for (const [r, v] of Object.entries(ch.roles)) if (v !== e.roles[r]) parts.push((ROLE_NAME[r] || r) + ': ' + OFFER[v]);
