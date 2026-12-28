@@ -20,7 +20,7 @@ test('ACC072 counts: on and off among switchable screens, then locked, always on
   assert.match(ui, /lockedN \? el\('span', \{\}, lockedN \+ ' locked by the plan'\)/); assert.match(ui, / \+ ' always on'\)/); assert.match(ui, / \+ ' owner only'\)/);
 });
 test('ACC073 search by name or ID and filters for all, on, off and locked; searching never changes a switch', () => {
-  assert.match(ui, /const hit = \(f\) => !qq \|\| \(f\.name \+ ' ' \+ f\.key\)\.toLowerCase\(\)\.includes\(qq\);/);
+  assert.match(ui, /const hit = \(f\) => !qq \|\| \(f\.name \+ ' ' \+ f\.key \+ ' ' \+ \(f\.group \|\| ''\)\)\.toLowerCase\(\)\.includes\(qq\);/);
   for (const c of ["chip('all'", "chip('on'", "chip('off'", "chip('locked'"]) assert.ok(ui.includes(c), c);
   assert.match(ui, /oninput: \(e\) => \{ q2 = e\.target\.value;/); assert.doesNotMatch(ui.slice(ui.indexOf('const vis ='), ui.indexOf('const vis =') + 400), /work\[/, 'the filter only reads');
 });
@@ -74,4 +74,9 @@ test('ACC088-ACC090 dry-run, release notes and tracker; nothing is marked Comple
   const notes = read('docs/access-control/phase14-17-release.md'); for (const t of ['Rollback', 'Changed files', 'Known limits', 'Owner approval', 'Android']) assert.ok(notes.includes(t), t);
   const tr = read('docs/access-control/tracker.md'); for (let i = 71; i <= 90; i++) assert.match(tr, new RegExp('ACC0' + i + '[^\\n]*Implemented'), 'ACC0' + i);
   assert.doesNotMatch(tr.split('\n').filter((l) => /ACC0(7[1-9]|8\d|90)/.test(l)).join('\n'), /\| Completed/, 'never Completed before the owner checks it live');
+});
+test('Batch 83 copy says plainly when nothing changes, messages show next to the tools, search finds groups, history refreshes after a save', () => {
+  assert.match(ui, /already have the same switches as ' \+ \(V\.roleName \|\| roleName\) \+ ', so nothing changed\./);
+  assert.match(ui, /toolsBox\(\), topMsg, histBox\(\),/); assert.match(ui, /\(f\.name \+ ' ' \+ f\.key \+ ' ' \+ \(f\.group \|\| ''\)\)/);
+  assert.match(ui, /say\(done, true\); if \(hist\) openHistory\(hist\.f\); \}/);
 });
