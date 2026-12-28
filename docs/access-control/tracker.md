@@ -37,3 +37,26 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC030 | 05 | Safe rollout gate | Ready for sign-off | Claude | (this batch) | docs/access-control/phase05-security.md | n/a | Owner sign-off after the live check |
 
 Phase 01 gate: decisions 1-4 signed off on 28 Dec 2026. Still open: staging project and Android project (ACC001, ACC006).
+
+# PDF 02 tracker (Marks 02–04, ACC031–ACC090)
+
+Requirements baseline: *AZIZ ACC Website Implementation, PDF 02, V1.0*. Dependency: ACC001–030 verified and registry sign-off. ACC030 sign-off is still waiting for Batch 73's live check, so every PDF 02 row stays below Verified until that is done.
+
+| ID | Phase | Requirement | Status | Owner/AI | Commit | Changed files | Test command / result | Blocker / next action |
+|---|---|---|---|---|---|---|---|---|
+| ACC031 | 06 | Teacher feature section | Implemented | Claude | (Batch 74) | functions/role-perms.js, public/role-perms-ui.mjs | `node --test tests/acc06-teacher.test.mjs`: 8 pass | Live check after deploy |
+| ACC032 | 06 | Default policy editor | Implemented | Claude | (Batch 74) | functions/role-perms.js, public/role-perms-ui.mjs, firestore.rules | same + emulator `tests/acc06-teacher.emulator.test.mjs`: 5 pass | Live check after deploy |
+| ACC033 | 06 | Teacher navigation and guards | Implemented | Claude | (Batch 74) | public/sign-in.mjs, public/ui.mjs, firestore.rules | same + browser check (evidence/acc06-direct-link.png) | Live check after deploy |
+| ACC034 | 06 | Existing teacher workflows | Implemented | Claude | (Batch 74) | firestore.rules | emulator 5 pass; full emulator suite 2476 pass / 60 old fails | Live check after deploy |
+| ACC035 | 06 | Teacher permission evidence | Implemented | Claude | (Batch 74) | docs/access-control/phase06-teacher.md, evidence/ | Light/Starter/Elite/Growth emulator test; full suite 1837 pass / 156 old fails | Owner review of the evidence |
+| ACC036–ACC040 | 07 | Coaching teacher permissions | Not started | | | | | Next batch |
+| ACC041–ACC045 | 08 | Individual teacher permissions | Not started | | | | | |
+| ACC046–ACC050 | 09 | Class, subject and batch scope | Not started | | | | | |
+| ACC051–ACC055 | 10 | Principal access | Not started | | | | | |
+| ACC056–ACC060 | 11 | Student access | Not started | | | | | |
+| ACC061–ACC065 | 12 | Parent access | Not started | | | | | |
+| ACC066–ACC070 | 13 | Fee office, admission office and staff | Not started | | | | | |
+| ACC071–ACC075 | 14 | Premium ACC screen | Not started | | | | | |
+| ACC076–ACC080 | 15 | Role defaults and exceptions | Not started | | | | | |
+| ACC081–ACC085 | 16 | History and management tools | Not started | | | | | |
+| ACC086–ACC090 | 17 | Website integration and release gate | Not started | | | | | |

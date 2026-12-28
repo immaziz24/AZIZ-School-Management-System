@@ -8,7 +8,7 @@ test('Batch 45: the module home has no "Set up your school" category; its parts 
   assert.match(u, /const inSetup = \(section\) => !!\(catList && \(section\.closest\('\.su-pane'\) \|\| SETUP_ALL\.has\(keyOf\(section\)\)\)\)/);
   assert.match(u, /const shown = words \? counted : counted\.filter\(\(section\) => !inSetup\(section\)\)/);
   assert.match(u, /su-cta/);
-  assert.match(rd('public/index.html'), /ui\.mjs\?v=batch-10[67]-b(50|67)/);
+  assert.match(rd('public/index.html'), /ui\.mjs\?v=batch-10[67]-b(50|67|74)/);
 });
 
 test('Batch 46: the All count still includes the Set up your school parts', () => {

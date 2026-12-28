@@ -11,15 +11,19 @@
 //          switches (viewProfile, addNotes) keep their names, so every saved choice keeps working.
 
 // School teacher screens (the section ids of the teacher dashboard). rules: true = the database rules also refuse the teacher's writes.
+// Access Control PDF 02 Phase 06 (ACC031): the groups are the teacher dashboard's own categories (ui.mjs TEACHER_CATS). The 5th value says
+// whether the screen has something to save, so the owner can choose View (open it, save nothing) as well as Manage or Off.
 const SCHOOL_TEACHER = [
-  ['attendance-mark', 'Daily Attendance', 'Classes', true], ['exam-marks', 'Enter Marks', 'Classes', true], ['teacher-homework', 'Homework', 'Classes', true],
-  ['teacher-submissions', 'Homework Submissions', 'Classes', true], ['teacher-assessments', 'Class Tests and Continuous Assessment', 'Classes', true],
-  ['teacher-lessons', 'Lesson Plans', 'Classes', true], ['teacher-materials', 'Study Materials', 'Classes', true], ['teacher-live', 'Live Classes', 'Classes', true],
-  ['teacher-timetable', 'Timetable', 'Classes', false], ['teacher-cover', 'Cover Duties', 'Classes', false], ['teacher-studentleave', 'Student Leave (my class)', 'Classes', false],
-  ['teacher-notices', 'Notices', 'School', false], ['teacher-calendar', 'School Calendar', 'School', false], ['teacher-requests', 'Ask for Approval', 'School', false],
-  ['checkin', 'Check In and Out', 'My work', false], ['dispute', 'Missed Check-in', 'My work', false], ['my-attendance', 'My Attendance', 'My work', false],
-  ['leave-request', 'Request Leave', 'My work', false], ['my-pay', 'My Pay and Details', 'My work', false],
+  ['attendance-mark', 'Daily Attendance', 'Teaching', true, true], ['exam-marks', 'Enter Marks', 'Teaching', true, true], ['teacher-homework', 'Homework', 'Teaching', true, true],
+  ['teacher-assessments', 'Class Tests and Continuous Assessment', 'Teaching', true, true], ['teacher-submissions', 'Homework Submissions', 'Teaching', true, true],
+  ['teacher-lessons', 'Lesson Plans', 'Teaching', true, true], ['teacher-materials', 'Study Materials', 'Teaching', true, true], ['teacher-studentleave', 'Student Leave (my class)', 'Teaching', true, true],
+  ['teacher-live', 'Live Classes', 'Teaching', true, true],
+  ['checkin', 'Check In and Out', 'My work', true, true], ['dispute', 'Missed Check-in', 'My work', true, true], ['my-attendance', 'My Attendance', 'My work', false, false],
+  ['leave-request', 'Request Leave', 'My work', true, true], ['teacher-requests', 'Ask for Approval', 'My work', true, true], ['my-pay', 'My Pay and Details', 'My work', false, false],
+  ['teacher-timetable', 'Timetable', 'School', false, false], ['teacher-cover', 'Cover Duties', 'School', false, false], ['teacher-calendar', 'School Calendar', 'School', false, false],
+  ['teacher-notices', 'Notices', 'School', false, false],
 ];
+const MANDATORY = [['my assignment', 'My Assignment', 'Teaching']]; // always on: it is the teacher's own home
 // Coaching teacher screens and actions. server: the callable feature name that requireMember checks for a teacher.
 const COACH_TEACHER = [
   ['attendance', 'Attendance', 'Classes'], ['timetable', 'Timetable', 'Classes'], ['exams', 'Examinations', 'Classes'], ['announcements', 'Announcements', 'Classes'],
@@ -27,39 +31,46 @@ const COACH_TEACHER = [
 ];
 const SCHOOL_KEYS = SCHOOL_TEACHER.map((x) => x[0]); const COACH_KEYS = COACH_TEACHER.map((x) => x[0]);
 const KNOWN = new Set([...SCHOOL_KEYS, ...COACH_KEYS]);
+const VIEWABLE = new Set(SCHOOL_TEACHER.filter((x) => x[4]).map((x) => x[0]));
+// A stored value: true (Manage, also the default), 'view' (open, save nothing; only where there is something to save) or false (Off).
+const okValue = (k, v) => v === true || v === false || (v === 'view' && VIEWABLE.has(k));
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
-// Keeps only known keys with true / false values.
+// Keeps only known keys with valid values.
 function clean(input, keys) {
   const out = {}; const src = input && typeof input === 'object' ? input : {};
-  for (const k of keys) if (typeof src[k] === 'boolean') out[k] = src[k];
+  for (const k of keys) if (okValue(k, src[k])) out[k] = src[k];
   return out;
 }
+// The level a teacher has: true (Manage), 'view' or false. Personal choice, then the setting for all teachers, then Manage.
+function levelOf(doc, personId, key) {
+  if (!KNOWN.has(key)) return false;
+  const d = doc || {}; const mine = ((d.byTeacher || {})[personId] || {}); const role = d.teacher || {};
+  if (okValue(key, mine[key])) return mine[key];
+  if (okValue(key, role[key])) return role[key];
+  return true;
+}
+// Saving is allowed only at Manage. The database rules make the same check (teacherFeatureOn).
+const canWrite = (doc, personId, key) => levelOf(doc, personId, key) === true;
 // Is this feature on for this teacher? The teacher's own exception wins, then the setting for all teachers, then ON.
 // Access Control Phase 04 (ACC021): a name that is not one of the known switches is refused (fail closed), never ON.
 // This decides only the owner's switch: the plan (plan-gate.js and the rules) and the class or batch scope are checked separately,
 // so a personal "on" can never open a feature the plan locks or reach a class the teacher does not teach.
-function allowed(doc, personId, key) {
-  if (!KNOWN.has(key)) return false;
-  const d = doc || {}; const mine = ((d.byTeacher || {})[personId] || {});
-  if (typeof mine[key] === 'boolean') return mine[key];
-  const role = d.teacher || {}; if (typeof role[key] === 'boolean') return role[key];
-  return true;
-}
+function allowed(doc, personId, key) { return levelOf(doc, personId, key) !== false; } // the screen opens (View or Manage)
 // Everything for one person, with where each value comes from (for the screen).
 function effective(doc, personId, keys) {
   const d = doc || {}; const mine = ((d.byTeacher || {})[personId] || {}); const role = d.teacher || {};
-  return Object.fromEntries(keys.map((k) => [k, { on: allowed(d, personId, k), from: typeof mine[k] === 'boolean' ? 'person' : typeof role[k] === 'boolean' ? 'role' : 'default' }]));
+  return Object.fromEntries(keys.map((k) => [k, { on: allowed(d, personId, k), level: levelOf(d, personId, k), from: okValue(k, mine[k]) ? 'person' : okValue(k, role[k]) ? 'role' : 'default' }]));
 }
 // The next stored record after one save: scope 'role' replaces the setting for all teachers; scope 'person' replaces one teacher's
 // exceptions (a value equal to the role's value is not stored, so the exception list stays short). reset: true removes the exceptions.
 function nextRecord(cur, { scope, personId, perms, reset }, keys) {
   const d = { teacher: { ...((cur || {}).teacher || {}) }, byTeacher: { ...((cur || {}).byTeacher || {}) } };
   const p = clean(perms, keys);
-  if (scope === 'role') { d.teacher = Object.fromEntries(Object.entries(p).filter(([, v]) => v === false)); return d; }
+  if (scope === 'role') { d.teacher = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== true)); return d; } // only Off and View are stored
   if (scope !== 'person' || !ID.test(String(personId || ''))) throw new Error('Choose a teacher.');
   if (reset) { delete d.byTeacher[personId]; return d; }
-  const roleOn = (k) => (typeof d.teacher[k] === 'boolean' ? d.teacher[k] : true);
+  const roleOn = (k) => (okValue(k, d.teacher[k]) ? d.teacher[k] : true);
   const diff = Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== roleOn(k)));
   if (Object.keys(diff).length) d.byTeacher[personId] = diff; else delete d.byTeacher[personId];
   return d;
@@ -68,7 +79,7 @@ function nextRecord(cur, { scope, personId, perms, reset }, keys) {
 function checkPerms(perms, keys) {
   if (perms == null) return {};
   if (typeof perms !== 'object' || Array.isArray(perms)) throw new Error('Permissions must be a list of switches.');
-  const bad = Object.entries(perms).filter(([k, v]) => !keys.includes(k) || typeof v !== 'boolean').map(([k]) => k);
+  const bad = Object.entries(perms).filter(([k, v]) => !keys.includes(k) || !okValue(k, v)).map(([k]) => k);
   if (bad.length) throw new Error('Unknown or invalid permission (' + bad.slice(0, 3).join(', ') + ').');
   return clean(perms, keys);
 }
@@ -77,7 +88,7 @@ function changes(before, after, personId, keys) {
   const pid = personId || '\u0000';
   const out = { changed: [], before: {}, after: {} };
   for (const k of keys) {
-    const a = allowed(before, pid, k); const b = allowed(after, pid, k);
+    const a = levelOf(before, pid, k); const b = levelOf(after, pid, k);
     if (a !== b) { out.changed.push(k); out.before[k] = a; out.after[k] = b; }
   }
   return out;
@@ -107,7 +118,9 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
   async function view(schoolId) {
     const [snap, teachers] = await Promise.all([ref(schoolId).get(), teachersOf(schoolId)]);
     const d = snap.exists ? snap.data() : {};
-    return { kind: 'school', revision: revisionOf(d), teacherFeatures: SCHOOL_TEACHER.map(([key, name, group, rules]) => ({ key, name, group, rules })), teacher: Object.fromEntries(SCHOOL_KEYS.map((k) => [k, allowed({ teacher: d.teacher }, '', k)])),
+    const pc = require('./acc-registry').summary().counts.teacher; // Light 5, Starter 10, Elite 19, Growth 20, from the registry (never typed in)
+    return { kind: 'school', revision: revisionOf(d), planCounts: pc, mandatory: MANDATORY.map(([key, name, group]) => ({ key, name, group })),
+      teacherFeatures: SCHOOL_TEACHER.map(([key, name, group, rules, levels]) => ({ key, name, group, rules, levels })), teacher: Object.fromEntries(SCHOOL_KEYS.map((k) => [k, levelOf({ teacher: d.teacher }, '', k)])),
       teachers: teachers.map((t) => ({ ...t, perms: effective(d, t.uid, SCHOOL_KEYS), on: countOn(d, t.uid, SCHOOL_KEYS), exceptions: Object.keys((d.byTeacher || {})[t.uid] || {}).length })) };
   }
   // ACC022: a personal "on" for a screen the school's plan does not include is refused (the plan always wins anyway).
@@ -116,7 +129,7 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
     const pg = require('./plan-gate'); const gate = (await pg.resolveSchoolPlan(db, schoolId)).gate;
     return new Set(SCHOOL_KEYS.filter((k) => pg.featureOpen(gate, 'school.teacher.' + k.replace(/[^a-z0-9]+/g, '-')).open));
   }
-  const lockedGrants = (before, perms, open) => Object.entries(perms || {}).filter(([k, v]) => v === true && !open.has(k) && allowed({ teacher: (before || {}).teacher }, '', k) === false).map(([k]) => k);
+  const lockedGrants = (before, perms, open) => Object.entries(perms || {}).filter(([k, v]) => v !== false && !open.has(k) && levelOf({ teacher: (before || {}).teacher }, '', k) === false).map(([k]) => k);
   return {
     async handle(request) {
       const schoolId = await requireOwner(request); const data = request.data || {};
@@ -152,4 +165,4 @@ function makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner }) {
   };
 }
 
-module.exports = { readableId, SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, KNOWN, clean, checkPerms, changes, revisionOf, CONFLICT, allowed, effective, nextRecord, countOn, makeRolePerms };
+module.exports = { readableId, SCHOOL_TEACHER, COACH_TEACHER, SCHOOL_KEYS, COACH_KEYS, KNOWN, VIEWABLE, MANDATORY, levelOf, canWrite, okValue, clean, checkPerms, changes, revisionOf, CONFLICT, allowed, effective, nextRecord, countOn, makeRolePerms };

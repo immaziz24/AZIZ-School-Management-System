@@ -141,6 +141,7 @@ function prepare(dash, label) {
   const open = (section, fromHash) => {
     if (hub && (section.closest('.su-pane') || hub.has(keyOf(section)))) { hub.show(keyOf(section), fromHash); return; } // a part of Set up your school: open it there
     if (section.hasAttribute('data-plan-lock')) { wanted = ''; lockNotice(section, dash); return; } // Batch 7: not in the school's plan
+    if (section.hasAttribute('data-perm-off')) { wanted = ''; lockNotice(section, dash, 'perm'); return; } // Access Control PDF 02 (ACC033): switched off by the owner, also from a direct link
     wanted = '';
     if (!fromHash && hashKey() !== keyOf(section)) history.pushState(null, '', '#m=' + encodeURIComponent(keyOf(section)));
     for (const m of dash.querySelectorAll(':scope > .mod-open')) m.classList.remove('mod-open');
@@ -349,8 +350,17 @@ if (!document.getElementById('su-style')) {
 
 // Batch 7: a module outside the school's plan. The owner gets a button to the plan board; everyone else is told who can upgrade.
 const PLAN_NAME = { light: 'AZIZ Light', starter: 'Starter', elite: 'Elite', growth: 'Growth' };
-function lockNotice(section, dash) {
+function lockNotice(section, dash, why) {
   document.getElementById('plan-lock-dialog')?.remove();
+  if (why === 'perm') { // the owner switched this screen off for this person
+    const wrap = document.createElement('div'); wrap.id = 'plan-lock-dialog'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'plan-lock-title');
+    const box = document.createElement('div'); box.className = 'pl-box'; const big = document.createElement('div'); big.className = 'pl-ico'; big.textContent = '\u26d4';
+    const h = document.createElement('h3'); h.id = 'plan-lock-title'; h.textContent = (section.querySelector('h1,h2,h3')?.textContent ?? '').trim();
+    const p = document.createElement('p'); p.textContent = 'Your school owner has switched this off for you.'; const p2 = document.createElement('p'); p2.className = 'pl-mut'; p2.textContent = 'Ask the owner if you need it.';
+    const row = document.createElement('div'); row.className = 'pl-row'; const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Close'; const close = () => wrap.remove(); x.addEventListener('click', close); row.append(x);
+    box.append(big, h, p, p2, row); wrap.append(box); wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); }); wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.body.append(wrap); x.focus(); return;
+  }
   const tier = section.getAttribute('data-plan-lock'); const plan = PLAN_NAME[tier] || tier;
   const title = (section.querySelector('h1,h2,h3')?.textContent ?? '').trim();
   const wrap = document.createElement('div'); wrap.id = 'plan-lock-dialog'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'plan-lock-title');

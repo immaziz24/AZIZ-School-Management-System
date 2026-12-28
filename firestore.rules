@@ -1651,7 +1651,7 @@ service cloud.firestore {
             && (r >= 1 || coll != 'diary'))));
       }
       function teacherFeatureOn(key) {
-        return !sx('settings', 'rolePermissions') || sg('settings', 'rolePermissions').data.get('byTeacher', {}).get(me(), {}).get(key, sg('settings', 'rolePermissions').data.get('teacher', {}).get(key, true)) != false;
+        return !sx('settings', 'rolePermissions') || sg('settings', 'rolePermissions').data.get('byTeacher', {}).get(me(), {}).get(key, sg('settings', 'rolePermissions').data.get('teacher', {}).get(key, true)) == true; // Access Control PDF 02 Phase 06: saving needs Manage (true); 'view' and false refuse
       }
       function teachesExam(exam) {
         return teachesSubject(exam.classId, exam.subjectId);
@@ -1711,9 +1711,9 @@ service cloud.firestore {
             || ((teachesClass(nd().classId) || classTeacherOf(nd().classId)) && teacherFeatureOn('teacher-live'))));
         allow update: if canChange(schoolId) && planOpens('growth') && (validLive(nd())
           && onlyChanges(['recording'])
-          && (isSchoolOwner(schoolId) || od().createdBy == me()));
+          && (isSchoolOwner(schoolId) || (od().createdBy == me() && teacherFeatureOn('teacher-live'))));
         allow delete: if canChange(schoolId) && planOpens('growth') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-live'))));
       }
       match /attendance/{attendanceId} {
           // A daily attendance mark needs: the signed-in class teacher, an open year, a date inside
@@ -1779,7 +1779,7 @@ service cloud.firestore {
 
         allow get, list: if (isSensitiveViewer(schoolId)
           || (od().staffUid == me() && isActiveTeacher()));
-        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher()
+        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher() && teacherFeatureOn('leave-request')
           && validLeaveRequest(nd())
           && nd().status == 'pending'
           && !('decidedBy' in nd())
@@ -1828,7 +1828,7 @@ service cloud.firestore {
           && sg('enrollments', sg('settings', 'academic').data.activeYearId + '_' + nd().studentId).data.classId
             == nd().classId);
         allow update: if canChange(schoolId) && planOpens('elite') && (request.auth != null
-          && (isSchoolOwner(schoolId) || isActivePrincipal(schoolId) || classTeacherOf(od().classId))
+          && (isSchoolOwner(schoolId) || isActivePrincipal(schoolId) || (classTeacherOf(od().classId) && teacherFeatureOn('teacher-studentleave')))
           && od().status == 'pending'
           && nd().status in ['approved', 'rejected']
           && nd().decidedBy == me()
@@ -1973,7 +1973,7 @@ service cloud.firestore {
           && (isSchoolOwner(schoolId)
             || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-homework'))));
         allow delete: if canChange(schoolId) && planOpens('starter') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-homework'))));
       }
 
       // Study materials. materials/{materialId}: classId, subject, title, link (an https web address to notes
@@ -2002,7 +2002,7 @@ service cloud.firestore {
           && classExists(schoolId, nd().classId)
           && (isSchoolOwner(schoolId) || (teachesClass(nd().classId) && teacherFeatureOn('teacher-materials'))));
         allow delete: if canChange(schoolId) && planOpens('starter') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-materials'))));
       }
 
       // School calendar. calendar/{eventId}: title, date, kind (holiday, exam, event or meeting), optional
@@ -2268,13 +2268,13 @@ service cloud.firestore {
       }
       match /approvalRequests/{docId} {
         allow get, list: if (isStaffViewer(schoolId) || od().requestedBy == me());
-        allow create: if canChange(schoolId) && planOpens('elite') && ((isActiveTeacher() || isActivePrincipal(schoolId))
+        allow create: if canChange(schoolId) && planOpens('elite') && (((isActiveTeacher() && teacherFeatureOn('teacher-requests')) || isActivePrincipal(schoolId))
           && docId.matches('AR-[A-Za-z0-9-]{1,27}') && validApprovalRequest(nd())
           && nd().status == 'pending'
           && nd().requestedBy == me()
           && !nd().keys().hasAny(['decidedBy', 'decidedOn', 'decisionNote']));
         // The owner deletes any request (handled by the shared owner rule in the {coll}/{docId} block); the person who made a still-pending request may withdraw it.
-        allow delete: if canChange(schoolId) && planOpens('elite') && (request.auth != null && od().requestedBy == me() && od().status == 'pending');
+        allow delete: if canChange(schoolId) && planOpens('elite') && (request.auth != null && od().requestedBy == me() && od().status == 'pending' && (isActivePrincipal(schoolId) || teacherFeatureOn('teacher-requests')));
       }
 
       // Student pickup (feature 146). pickupPeople/{id}: a person allowed to collect a student, with a 6-digit code the
@@ -2694,7 +2694,7 @@ service cloud.firestore {
           && (isSchoolOwner(schoolId)
             || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-lessons'))));
         allow delete: if canChange(schoolId) && planOpens('starter') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-lessons'))));
       }
 
       // Parent-teacher meetings. ptmSlots/{id}: classId, date, time (HH:MM), optional teacher, place, note.
@@ -2855,7 +2855,7 @@ service cloud.firestore {
           && (isSchoolOwner(schoolId)
             || (teachesSubject(nd().classId, nd().subjectId) && teacherFeatureOn('teacher-assessments'))));
         allow delete: if canChange(schoolId) && planOpens('starter') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-assessments'))));
       }
 
       match /assessmentScores/{scoreId} {
@@ -2889,7 +2889,7 @@ service cloud.firestore {
           && nd().createdBy == me()
           && scoreAllowed(nd()));
         allow delete: if canChange(schoolId) && planOpens('starter') && ((isSchoolOwner(schoolId)
-          || (isActiveTeacher() && od().createdBy == me())));
+          || (isActiveTeacher() && od().createdBy == me() && teacherFeatureOn('teacher-assessments'))));
       }
 
       match /familyAccess/{uid} {
@@ -3037,7 +3037,7 @@ service cloud.firestore {
         allow get: if (isSensitiveViewer(schoolId)
           || (isActiveTeacher() && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + me() + '_(in|out)')));
         allow list: if sensitiveAuth(schoolId);
-        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher()
+        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher() && teacherFeatureOn('checkin')
           && nd().staffUid == me()
           && (validVerifiedCheckin(schoolId, nd(), docId)
             || validReviewCheckin(schoolId, nd(), docId)));
@@ -3096,7 +3096,7 @@ service cloud.firestore {
           || (isActiveTeacher() && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + me())));
         allow list: if (isSensitiveViewer(schoolId)
           || (isActiveTeacher() && od().staffUid == me()));
-        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher()
+        allow create: if canChange(schoolId) && planOpens('elite') && (isActiveTeacher() && teacherFeatureOn('dispute')
           && nd().staffUid == me()
           && validDispute(schoolId, nd(), docId));
       }

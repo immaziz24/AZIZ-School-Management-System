@@ -6,7 +6,7 @@ test('default ON, the setting for all teachers, then one teacher\'s exception wi
   assert.equal(rp.allowed(null, 't1', 'exam-marks'), true);
   const d = { teacher: { 'exam-marks': false }, byTeacher: { t1: { 'exam-marks': true }, t2: { 'my-pay': false } } };
   assert.equal(rp.allowed(d, 't1', 'exam-marks'), true); assert.equal(rp.allowed(d, 't2', 'exam-marks'), false); assert.equal(rp.allowed(d, 't2', 'my-pay'), false); assert.equal(rp.allowed(d, 't3', 'my-pay'), true);
-  assert.deepEqual(rp.effective(d, 't1', ['exam-marks', 'my-pay']), { 'exam-marks': { on: true, from: 'person' }, 'my-pay': { on: true, from: 'default' } });
+  assert.deepEqual(rp.effective(d, 't1', ['exam-marks', 'my-pay']), { 'exam-marks': { on: true, level: true, from: 'person' }, 'my-pay': { on: true, level: true, from: 'default' } });
 });
 test('saving: unknown keys dropped, only OFF stored for the role, only real differences stored for one teacher, reset removes them', () => {
   let d = rp.nextRecord({}, { scope: 'role', perms: { 'exam-marks': false, 'teacher-live': true, hack: false } }, rp.SCHOOL_KEYS);
