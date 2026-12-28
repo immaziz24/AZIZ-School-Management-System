@@ -3,6 +3,7 @@
 // Every number is counted from the server's list; nothing is typed in here. Server text is shown as plain text only.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+import { policyTabs } from './acc-policy-admin.mjs?v=sa03-1';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
 const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
@@ -13,12 +14,12 @@ const STYLE = '.ac-cards{display:grid;grid-template-columns:repeat(auto-fit,minm
   + '.ac-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.ac-row input,.ac-row select{width:auto;min-width:150px;flex:0 1 auto}.ac-row input[type=search]{flex:1 1 260px}.ac-row select[aria-label="Feature to move"]{flex:1 1 320px}.ac-row button{width:auto}.ac-wrap{overflow-x:auto}.ac-wrap table{width:100%;border-collapse:collapse;font-size:.92rem}'
   + '.ac-wrap th,.ac-wrap td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.ac-tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:.78rem;margin:0 3px 3px 0}'
   + '.ac-tag{color:var(--ivory,#f4eedc)}.ac-tag.p{border-color:#e65f5f;color:#ffb4ad}.ac-tag.s{border-color:#c9a24a;color:#e8c766}.ac-ok{color:#8fe0ae}.ac-bad{color:#ffb4ad}.ac-mono{font-family:ui-monospace,monospace;font-size:.82rem;word-break:break-all}'
-  + '.ac-box{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}';
+  + '.ac-box{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}.ac-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}.ac-tabs .btn{width:auto}details summary{cursor:pointer;margin:.5rem 0}';
 
 export async function viewAccCatalogue({ h, show }) {
   const out = h('div', {}, h('p', { class: 'muted' }, 'Loading the feature catalogue.'));
   show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Feature catalogue'),
-    h('p', { class: 'muted' }, 'Every feature the code has, with its plan, roles and protections. Read only: nothing here changes what any school can open. Publishing plan changes comes in the next phase, after your approval.'), out));
+    h('p', { class: 'muted' }, 'Every feature the code has, with its plan, roles and protections. Plan and role changes are drafted, checked against the real schools and published as numbered versions. Publishing does not change what any school can open yet; that is switched on in a later release, after your approval.'), out));
   let c;
   try { c = await call('adminAccCatalogue'); } catch (e) { out.replaceChildren(h('p', { class: 'ac-bad', role: 'alert' }, failText(e))); return; }
   if (!c.ok) { out.replaceChildren(h('p', { class: 'ac-bad', role: 'alert' }, 'The registry has errors, so everything is refused until it is fixed: ' + (c.errors || []).join('; '))); return; }
@@ -90,4 +91,14 @@ export async function viewAccCatalogue({ h, show }) {
     h('div', { class: 'ac-box' }, h('b', {}, 'Check a plan change (nothing is saved)'), h('p', { class: 'muted' }, 'Choose a feature and the plan it would move to. The server checks the fixed rules (no student or parent portal on Light, owner-only screens stay owner only, always-open screens stay open, coaching keeps its own model, a screen never opens before the screen it is part of) and shows the counts before and after. Nothing is saved or published.'),
       h('div', { class: 'ac-row' }, fSel, pSel, h('button', { type: 'button', class: 'btn', onclick: add }, 'Add')), chosen, h('div', { class: 'ac-row' }, h('button', { type: 'button', class: 'btn gold', onclick: check }, 'Check these changes'), h('button', { type: 'button', class: 'btn', onclick: () => { changes.clear(); drawChosen(); result.replaceChildren(); } }, 'Clear')), result));
   draw();
+  // SA-M02: the same screen gets three more tabs: Draft and publish, Role eligibility, History.
+  const cat = h('div', {}, ...out.childNodes); const panes = { catalogue: cat, ...policyTabs({ h, c, call, failText }) };
+  const TABS = [['catalogue', 'Catalogue'], ['draft', 'Draft and publish'], ['roles', 'Role eligibility'], ['history', 'History']];
+  let tab = 'catalogue'; try { tab = sessionStorage.getItem('aziz-acc-tab') || 'catalogue'; } catch { /* storage may be blocked */ } if (!panes[tab]) tab = 'catalogue';
+  const bar = h('div', { class: 'ac-tabs', role: 'tablist', 'aria-label': 'Feature catalogue sections' });
+  const pick = (k) => { tab = k; try { sessionStorage.setItem('aziz-acc-tab', k); } catch { /* ok */ }
+    for (const b of bar.children) { const on = b.dataset.k === k; b.setAttribute('aria-selected', String(on)); b.className = 'btn' + (on ? ' gold' : ''); b.tabIndex = on ? 0 : -1; }
+    for (const [pk, node] of Object.entries(panes)) node.hidden = pk !== k; };
+  for (const [k, l] of TABS) bar.append(h('button', { type: 'button', class: 'btn', role: 'tab', 'data-k': k, onclick: () => pick(k) }, l));
+  out.replaceChildren(bar, ...Object.values(panes)); pick(tab);
 }
