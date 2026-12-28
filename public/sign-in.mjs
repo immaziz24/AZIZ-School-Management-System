@@ -10226,14 +10226,24 @@ function drawPrincipalAccess() {
 const rolePermsSection = document.querySelector('#role-perms');
 const TEACHER_PERM_KEYS = ['attendance-mark', 'exam-marks', 'teacher-homework', 'teacher-submissions', 'teacher-assessments', 'teacher-lessons', 'teacher-materials', 'teacher-live', 'teacher-timetable', 'teacher-cover', 'teacher-studentleave',
   'teacher-notices', 'teacher-calendar', 'teacher-requests', 'checkin', 'dispute', 'my-attendance', 'leave-request', 'my-pay'];
-const teacherPermOn = (rec, uid, key) => { const mine = ((rec.byTeacher || {})[uid] || {}); if (typeof mine[key] === 'boolean') return mine[key]; const all = rec.teacher || {}; return typeof all[key] === 'boolean' ? all[key] : true; };
-if (!document.getElementById('perm-off-css')) { const st = document.createElement('style'); st.id = 'perm-off-css'; st.textContent = '[data-perm-off]{display:none!important}'; document.head.append(st); }
+// Access Control PDF 02 Phase 06 (ACC032): true = Manage, 'view' = open the screen but save nothing, false = Off (same order as role-perms.js levelOf).
+const permOk = (v) => v === true || v === false || v === 'view';
+const teacherLevel = (rec, uid, key) => { const mine = ((rec.byTeacher || {})[uid] || {}); if (permOk(mine[key])) return mine[key]; const all = rec.teacher || {}; return permOk(all[key]) ? all[key] : true; };
+const teacherPermOn = (rec, uid, key) => teacherLevel(rec, uid, key) !== false;
+if (!document.getElementById('perm-off-css')) { const st = document.createElement('style'); st.id = 'perm-off-css'; st.textContent = '[data-perm-off]{display:none!important}.perm-view-note{margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid rgba(201,162,39,.45);background:rgba(201,162,39,.12);color:#F4F0E6;font-size:.92rem}section:not([data-perm-view])>.perm-view-note{display:none}'; document.head.append(st); }
 async function applyTeacherPerms(uid, request, ref) {
   try {
     const { doc, getDocFromServer } = firestoreTools;
     const found = await getDocFromServer(doc(ref, 'settings', 'rolePermissions')); if (request !== schoolRequest) return;
     const rec = found.exists() ? found.data() : {};
-    for (const key of TEACHER_PERM_KEYS) { const section = document.getElementById(key); if (!section) continue; if (teacherPermOn(rec, uid, key)) section.removeAttribute('data-perm-off'); else section.setAttribute('data-perm-off', ''); }
+    for (const key of TEACHER_PERM_KEYS) {
+      const section = document.getElementById(key); if (!section) continue; const level = teacherLevel(rec, uid, key);
+      if (level === false) section.setAttribute('data-perm-off', ''); else section.removeAttribute('data-perm-off');
+      if (level === 'view') {
+        section.setAttribute('data-perm-view', '');
+        if (!section.querySelector(':scope > .perm-view-note')) { const n = document.createElement('p'); n.className = 'perm-view-note'; n.setAttribute('role', 'note'); n.textContent = 'View only: the school owner lets you look at this screen but not save changes here.'; const hd = section.querySelector(':scope > h2, :scope > h3'); if (hd) hd.after(n); else section.prepend(n); }
+      } else section.removeAttribute('data-perm-view');
+    }
   } catch { /* no record or not readable: everything stays as it is (today's access) */ }
 }
 let rolePermsMounted = false;
@@ -10241,7 +10251,7 @@ rolePermsSection?.addEventListener('mod-open', async () => {
   if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-3');
+    const m = await import('./role-perms-ui.mjs?v=rp-4');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');

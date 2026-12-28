@@ -10,7 +10,7 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
   return e;
 };
-const CSS = '.rpx{color:inherit}.rpx .rpx-grid{display:grid;grid-template-columns:minmax(190px,270px) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){.rpx .rpx-grid{grid-template-columns:1fr}}'
+const CSS = '.rpx .rpx-lv{cursor:default;justify-content:space-between;flex-wrap:wrap}.rpx .rpx-seg{display:inline-flex;border:1px solid rgba(201,162,74,.45);border-radius:999px;overflow:hidden;flex:none}.rpx .rpx-seg button{background:none;border:0;color:inherit;font:inherit;font-size:.82rem;padding:5px 11px;cursor:pointer;min-height:32px}.rpx .rpx-seg button.sel{background:#C9A24A;color:#0B101C;font-weight:700}.rpx .rpx-seg button:focus-visible{outline:2px solid #E8C766;outline-offset:-2px}.rpx .rpx-plan{font-size:.9rem;opacity:.85;margin:6px 0 10px}.rpx{color:inherit}.rpx .rpx-grid{display:grid;grid-template-columns:minmax(190px,270px) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){.rpx .rpx-grid{grid-template-columns:1fr}}'
   + '.rpx .rpx-list{display:flex;flex-direction:column;gap:6px;border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:8px;background:rgba(12,19,38,.55);max-height:70vh;overflow:auto}'
   + '.rpx .rpx-item{display:grid;grid-template-columns:14px 1fr;column-gap:10px;text-align:left;width:100%;padding:10px 12px;border:0;border-left:3px solid transparent;border-radius:10px;background:none;color:inherit;cursor:pointer;font:inherit;margin:0}'
   + '.rpx .rpx-item.on{background:rgba(201,162,74,.12);border-left-color:var(--gold,#c9a24a)}.rpx .rpx-item small{grid-column:2;opacity:.9;font-size:.85rem}.rpx .rpx-item b{font-weight:600}'
@@ -30,7 +30,10 @@ export function mountRolePerms(root, { load, save, lockOf = () => '', title = 'R
   const errText = (e) => String((e && e.message) || 'That did not save. Try again.').replace(/^.*?: /, '');
   const keys = () => V.teacherFeatures.map((f) => f.key);
   const person = () => V.teachers.find((t) => t.uid === who);
-  const baseOf = () => (who === 'role' ? { ...V.teacher } : Object.fromEntries(keys().map((k) => [k, person().perms[k].on])));
+  // Access Control PDF 02 Phase 06 (ACC032): a value is true (Manage), 'view' (open, save nothing) or false (Off).
+  const baseOf = () => (who === 'role' ? { ...V.teacher } : Object.fromEntries(keys().map((k) => [k, person().perms[k].level ?? person().perms[k].on])));
+  const LEVELS = [[false, 'Off'], ['view', 'View'], [true, 'Manage']];
+  const levelName = (v) => (LEVELS.find(([x]) => x === v) || [, 'Manage'])[1];
   const guard = (fn) => { if (dirty && typeof confirm === 'function' && !confirm('You have changes that are not saved. Leave without saving?')) return; dirty = false; fn(); };
   async function start() {
     box.replaceChildren(el('p', {}, 'Loading.'));
@@ -50,10 +53,19 @@ export function mountRolePerms(root, { load, save, lockOf = () => '', title = 'R
     const pill = el('span', { class: 'rpx-pill' }, onCount + '/' + total + ' on');
     const p = who === 'role' ? null : person();
     const groups = [...new Set(V.teacherFeatures.map((f) => f.group))];
-    const tile = (f) => { const lock = lockOf(f.key); const on = work[f.key] !== false; const ex = p && on !== (V.teacher[f.key] !== false);
+    const roleVal = (k) => (V.teacher[k] === undefined ? true : V.teacher[k]);
+    const tile = (f) => { const lock = lockOf(f.key); const v = work[f.key] === undefined ? true : work[f.key]; const on = v !== false; const ex = p && v !== roleVal(f.key);
+      const note = lock ? el('small', {}, 'Locked: ' + lock + ' plan') : ex ? el('small', { class: 'rpx-ex' }, levelName(v) + ' for this teacher only') : null;
+      if (f.levels && !lock) { // three levels: Off, View, Manage
+        return el('div', { class: 'rpx-tile rpx-lv' + (on ? ' on' : ''), role: 'group', 'aria-label': f.name },
+          el('span', {}, f.name, note), el('span', { class: 'rpx-seg' }, ...LEVELS.map(([val, label]) => el('button', { type: 'button', 'aria-pressed': String(v === val), class: v === val ? 'sel' : '',
+            onclick: () => { work[f.key] = val; dirty = true; paint(); } }, label))));
+      }
       return el('button', { type: 'button', role: 'checkbox', class: 'rpx-tile' + (on && !lock ? ' on' : ''), 'aria-checked': String(on && !lock), disabled: !!lock, title: lock ? 'Opens on the ' + lock + ' plan' : null,
         onclick: () => { work[f.key] = !on; dirty = true; paint(); } },
-      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, lock ? '\ud83d\udd12' : on ? '\u2713' : ''), el('span', {}, f.name, lock ? el('small', {}, 'Locked: ' + lock + ' plan') : ex ? el('small', { class: 'rpx-ex' }, on ? 'On for this teacher only' : 'Off for this teacher only') : null)); };
+      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, lock ? '\ud83d\udd12' : on ? '\u2713' : ''), el('span', {}, f.name, note)); };
+    const fixed = (f) => el('button', { type: 'button', role: 'checkbox', class: 'rpx-tile on', 'aria-checked': 'true', disabled: true, title: 'Always on' },
+      el('span', { class: 'rpx-sq', 'aria-hidden': 'true' }, '\u2713'), el('span', {}, f.name, el('small', {}, 'Always on (the teacher\'s home)')));
     const all = (v) => { for (const k of keys()) if (!lockOf(k)) work[k] = v; dirty = true; paint(); };
     // Access Control Phase 04 (ACC022): every save names the version it was based on; if someone else saved in between, the server
     // refuses and this screen reloads the current settings instead of overwriting them.
@@ -62,7 +74,9 @@ export function mountRolePerms(root, { load, save, lockOf = () => '', title = 'R
     const right = el('div', { class: 'rpx-panel' },
       el('div', { class: 'rpx-head' }, el('div', {}, el('h3', {}, p ? (p.name || p.email || 'Teacher') : roleName), el('small', {}, p ? (p.email ? p.email + ' \u00b7 ' : '') + 'ticks here override "' + roleName + '" for this teacher only' : 'The setting for every teacher. Each teacher still sees only their own ' + where + '.')), pill),
       el('div', { class: 'rpx-tools' }, el('button', { type: 'button', onclick: () => all(true) }, 'Select all'), el('button', { type: 'button', onclick: () => all(false) }, 'Clear')),
-      ...groups.map((g) => [el('h4', {}, g), el('div', { class: 'rpx-tiles' }, ...V.teacherFeatures.filter((f) => f.group === g).map(tile))]).flat(),
+      V.planCounts ? el('p', { class: 'rpx-plan' }, 'Teacher screens by plan: Light ' + V.planCounts.light + ' \u00b7 Starter ' + V.planCounts.starter + ' \u00b7 Elite ' + V.planCounts.elite + ' \u00b7 Growth ' + V.planCounts.growth
+        + '. Open on this school\'s plan: ' + (keys().filter((k) => !lockOf(k)).length + (V.mandatory || []).length) + '. View means the teacher can open the screen but not save anything.') : null,
+      ...groups.map((g) => [el('h4', {}, g), el('div', { class: 'rpx-tiles' }, ...(V.mandatory || []).filter((f) => f.group === g).map(fixed), ...V.teacherFeatures.filter((f) => f.group === g).map(tile))]).flat(),
       msg,
       el('div', { class: 'rpx-bar' }, el('button', { type: 'button', class: 'as-save rpx-save', onclick: () => doSave({ scope: p ? 'person' : 'role', personId: p ? p.uid : undefined, perms: { ...work } }, p ? 'Saved for ' + (p.name || p.email) + '. They see it the next time they open the app.' : 'Saved for all teachers. They see it the next time they open the app.') }, 'Save changes'),
         p ? el('button', { type: 'button', onclick: () => doSave({ scope: 'person', personId: p.uid, reset: true }, 'Exceptions removed. ' + (p.name || p.email) + ' now follows "' + roleName + '".') }, 'Remove exceptions') :
