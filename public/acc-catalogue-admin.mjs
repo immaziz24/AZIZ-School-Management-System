@@ -52,10 +52,15 @@ export async function viewAccCatalogue({ h, show }) {
   // ACC123: check a proposed change. The server checks it against the fixed rules and shows what it would move. Nothing is saved.
   const changes = new Map(); // feature id -> new minimum plan
   const movable = c.entries.filter((e) => e.model === 'plan').sort((a, b) => a.label.localeCompare(b.label));
-  const fSel = h('select', { 'aria-label': 'Feature to move' }, h('option', { value: '' }, 'Choose a feature'), ...movable.map((e) => h('option', { value: e.id }, e.label + ' (now ' + PLAN_NAME[e.minPlan] + ')')));
+  // The same name can be on different screens (Homework for the teacher and Homework in the student and parent portal are two features),
+  // so the list is grouped by screen and each option says whose screen it is.
+  const WHO = { 'school-owner': 'owner screen', 'school-teacher': 'teacher screen', 'school-portal': 'student and parent portal' };
+  const nameOf = (e) => e.label + ' (' + (WHO[e.surface] || e.surface) + ')';
+  const fSel = h('select', { 'aria-label': 'Feature to move' }, h('option', { value: '' }, 'Choose a feature'),
+    ...Object.keys(WHO).map((sf) => h('optgroup', { label: SURFACE[sf] }, ...movable.filter((e) => e.surface === sf).map((e) => h('option', { value: e.id }, e.label + ' — ' + WHO[sf] + ' (now ' + PLAN_NAME[e.minPlan] + ')')))));
   const pSel = h('select', { 'aria-label': 'New minimum plan' }, ...PLANS.map((p) => h('option', { value: p }, 'Move to ' + PLAN_NAME[p])));
   const chosen = h('ul', { style: 'margin:.4rem 0;padding-left:1.2rem;line-height:2.2' });
-  const drawChosen = () => chosen.replaceChildren(...[...changes].map(([id, p]) => h('li', {}, (movable.find((e) => e.id === id) || {}).label + ': ' + PLAN_NAME[(movable.find((e) => e.id === id) || {}).minPlan] + ' → ' + PLAN_NAME[p] + ' ',
+  const drawChosen = () => chosen.replaceChildren(...[...changes].map(([id, p]) => h('li', {}, nameOf(movable.find((e) => e.id === id) || { label: id }) + ': ' + PLAN_NAME[(movable.find((e) => e.id === id) || {}).minPlan] + ' → ' + PLAN_NAME[p] + ' ',
     h('button', { type: 'button', class: 'btn sm red', onclick: () => { changes.delete(id); drawChosen(); } }, 'Remove'))));
   const add = () => { if (!fSel.value) return; changes.set(fSel.value, pSel.value); drawChosen(); result.replaceChildren(); };
   const result = h('div', { role: 'status' });
@@ -68,7 +73,7 @@ export async function viewAccCatalogue({ h, show }) {
       if (!r.ok) { result.replaceChildren(h('p', { class: 'ac-bad' }, '✗ This change cannot be published:'), h('ul', {}, ...r.errors.map((x) => h('li', {}, h('span', { class: 'ac-mono' }, x.feature || '(draft)'), ': ' + x.detail)))); return; }
       const im = r.impact;
       result.replaceChildren(h('p', { class: 'ac-ok' }, '✓ The change passes every check. Nothing was saved.'),
-        h('p', {}, im.moved.length + (im.moved.length === 1 ? ' feature moves: ' : ' features move: ') + im.moved.map((m) => m.label + ' (' + (PLAN_NAME[m.before.minPlan] || 'always open') + ' → ' + (PLAN_NAME[m.after.minPlan] || 'always open') + ')').join(', ')),
+        h('p', {}, im.moved.length + (im.moved.length === 1 ? ' feature moves: ' : ' features move: ') + im.moved.map((m) => nameOf(movable.find((e) => e.id === m.id) || { label: m.label }) + ' (' + (PLAN_NAME[m.before.minPlan] || 'always open') + ' → ' + (PLAN_NAME[m.after.minPlan] || 'always open') + ')').join(', ')),
         h('div', { class: 'ac-wrap', tabindex: '0', role: 'region', 'aria-label': 'Table' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Role'), ...PLANS.map((p) => h('th', {}, PLAN_NAME[p])))),
           h('tbody', {}, ...['owner', 'principal', 'teacher', 'student', 'parent'].map((rl) => h('tr', {}, h('td', {}, rl), ...PLANS.map((p) => { const a = im.before[rl][p]; const b = im.after[rl][p]; return h('td', {}, a === b ? String(a) : a + ' → ' + b); })))))));
     } catch (e) { result.replaceChildren(h('p', { class: 'ac-bad', role: 'alert' }, failText(e))); }
