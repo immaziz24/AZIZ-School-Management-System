@@ -105,9 +105,10 @@ function makeFeeGateway(deps) {
   const view = (v) => (v ? { connected: true, keyId: v.keyId, mode: String(v.keyId).startsWith('rzp_live_') ? 'live' : 'test', enabled: v.enabled === true, allowPartial: v.allowPartial === true,
     connectedOn: v.connectedOn || '', by: v.byEmail || '' } : { connected: false });
   // Plan check for schools (trial, pending and older plans without a base plan count as open, the same as the other locks).
+  // Access Control Phase 03 (ACC016): the shared plan reader (plan-gate.js), so online payment opens on exactly the plans the screen shows.
   async function schoolPlanOk(schoolId) {
-    const [b, p] = await Promise.all([db.doc('schools/' + schoolId + '/billing/main').get(), db.doc('schools/' + schoolId + '/billing/price').get()]);
-    return opens(tierOf(b.exists ? b.data() : null, p.exists ? p.data() : null), 'elite');
+    const pg = require('./plan-gate');
+    return pg.opens((await pg.resolveSchoolPlan(db, schoolId)).gate, 'elite');
   }
   async function ownerKey(request) {
     const d = request.data || {};

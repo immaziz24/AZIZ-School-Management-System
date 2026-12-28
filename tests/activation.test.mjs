@@ -132,7 +132,7 @@ test('Batch 3: stages - trial, trial ended (read-only), suspended, pending; the 
   assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now - 1) }, now), true); assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now + 1) }, now), false); assert.equal(ent.trialOver({ status: 'active' }, now), false);
   const rules = rd('firestore.rules');
   assert.match(rules, /function canChange\(schoolId\) \{ return !schoolSuspended\(schoolId\); \}/);
-  assert.ok((rules.match(/canChange\(schoolId\) && \(/g) || []).length >= 50, 'teacher, parent and staff writes all stop in a read-only school');
+  assert.ok((rules.match(/canChange\(schoolId\) && (planOpens\('[a-z]+'\) && )?\(/g) || []).length >= 50, 'teacher, parent and staff writes all stop in a read-only school'); // Access Control Phase 03 adds the plan check after it
   assert.doesNotMatch(rules, /allow read: if !schoolSuspended/, 'reading stays open');
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.promoteStudents[\s\S]{0,300}assertWritable/);
 });

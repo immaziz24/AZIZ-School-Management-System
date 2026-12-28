@@ -29,7 +29,7 @@ service firebase.storage {
     // replaced; the owner removes it. The owner and principal can read it.
     match /schools/{schoolId}/staffDocs/{docId} {
       allow read: if isViewer(schoolId);
-      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId)
+      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId) && planOpensFor(schoolId, 2)
         && docId.matches('SD-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
@@ -40,9 +40,23 @@ service firebase.storage {
     // E-library (feature 136): one PDF of at most 20 MB per book. The owner adds and removes; owner, principal, teachers and
     // families with active access can read.
     // Pricing PRC044 / four-plan Phase 03: the Light plan has no parent or student access. No billing record means no restriction.
+    // Access Control Phase 03: read like the screen, so a custom plan based on Light is Light too.
     function familyPlanOk(schoolId) {
+      return planOpensFor(schoolId, 1); // anything above Light, read like the screen (trial and older plans open)
+    }
+    // Access Control Phase 03 (ACC014): the school's plan rank, as in firestore.rules schoolPlanRank (9 = no plan lock).
+    function rankOf(p) { return p == 'light' ? 0 : (p == 'starter' ? 1 : (p == 'elite' ? 2 : (p == 'growth' ? 3 : -1))); }
+    function planOpensFor(schoolId, need) {
       let billing = /databases/(default)/documents/schools/$(schoolId)/billing/main;
-      return !firestore.exists(billing) || firestore.get(billing).data.get('plan', '') != 'light';
+      return !firestore.exists(billing) || billingOpens(firestore.get(billing).data, need);
+    }
+    function billingOpens(b, need) {
+      return b.get('status', '') in ['trial', 'pending'] || b.get('plan', '') == ''
+        || (rankOf(b.get('plan', '')) >= 0 ? rankOf(b.get('plan', '')) >= need : customOpens(b.get('plan', ''), need));
+    }
+    function customOpens(p, need) {
+      let pd = /databases/(default)/documents/plans/$(p);
+      return !firestore.exists(pd) || rankOf(firestore.get(pd).data.get('basedOn', '')) < 0 || rankOf(firestore.get(pd).data.get('basedOn', '')) >= need;
     }
     function canReadLibrary(schoolId) {
       let link = /databases/(default)/documents/schools/$(schoolId)/familyAccess/$(request.auth.uid);
@@ -52,7 +66,7 @@ service firebase.storage {
     }
     match /schools/{schoolId}/ebooks/{docId} {
       allow read: if canReadLibrary(schoolId);
-      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId)
+      allow create: if isOwner(schoolId) && resource == null && withinStorage(schoolId) && planOpensFor(schoolId, 3)
         && docId.matches('EB-[A-Za-z0-9-]{1,30}')
         && request.resource.size > 0 && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType == 'application/pdf';

@@ -390,6 +390,7 @@ exports.autoFeeReminders = onSchedule({ schedule: '0 9 * * *', timeZone: 'Asia/K
 
 exports.runFeeRemindersNow = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
   const schoolId = await requireOwner(request, 'fee-reminders');
+  await planGate.requireSchoolPlan(db, HttpsError, schoolId, 'school.owner.feereminders'); // Access Control Phase 03: Elite and up
   const setting = await db.doc('schools/' + schoolId + '/settings/autoReminders').get();
   if (!setting.exists || setting.data().on !== true) throw new HttpsError('failed-precondition', 'Switch automatic reminders on and save first.');
   return sendAutoReminders(schoolId);
@@ -1063,6 +1064,7 @@ exports.promoteStudents = onCall({ memory: '512MiB', timeoutSeconds: 300 }, asyn
   requireRecentSignIn(request);
   const { schoolId, uid } = await requireDesk(request, { ownerOnly: true });
   await activationApi.assertWritable(schoolId); // Batch 3: read-only school
+  await planGate.requireSchoolPlan(db, HttpsError, schoolId, 'school.owner.promotion'); // Access Control Phase 03: Starter and up
   await rateGate(schoolId, 'promote');
   const d = request.data || {};
   const fromYearId = text(d.fromYearId, 20);
@@ -9185,8 +9187,8 @@ exports.teacherCalendarSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 
 exports.teacherCalendarSettingsSet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.teacherCalendarSettingsSet(request));
 exports.institutionTeacherAvailability = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.institutionTeacherAvailability(request));
 exports.institutionTeacherWorkload = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.institutionTeacherWorkload(request));
-exports.schoolTeacherAvailability = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.schoolTeacherAvailability(request));
-exports.schoolTeacherWorkload = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => calendarApi.schoolTeacherWorkload(request));
+exports.schoolTeacherAvailability = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const sid = String((request.data || {}).schoolId || ''); if (/^[a-z][a-z0-9-]{2,29}$/.test(sid)) await planGate.requireSchoolPlan(db, HttpsError, sid, 'school.owner.timetable'); return calendarApi.schoolTeacherAvailability(request); });
+exports.schoolTeacherWorkload = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => { const sid = String((request.data || {}).schoolId || ''); if (/^[a-z][a-z0-9-]{2,29}$/.test(sid)) await planGate.requireSchoolPlan(db, HttpsError, sid, 'school.owner.workload'); return calendarApi.schoolTeacherWorkload(request); });
 exports.teacherPhotoSet = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.photoSet(request));
 exports.teacherCertificateAdd = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certAdd(request));
 exports.teacherCertificateGet = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => teacherRegApi.certGet(request));
@@ -9499,6 +9501,7 @@ exports.adminFeatureApprovalsSave = onCall({ memory: '256MiB', timeoutSeconds: 6
 const bus = require('./bus');
 exports.busKeyCreate = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const schoolId = await requireOwner(request);
+  await planGate.requireSchoolPlan(db, HttpsError, schoolId, 'school.owner.bus-tracking'); // Access Control Phase 03: Growth
   const routeId = request.data && request.data.routeId;
   if (!bus.idOk(routeId)) throw new HttpsError('invalid-argument', 'Choose a route.');
   const route = await db.doc('schools/' + schoolId + '/routes/' + routeId).get();
@@ -9516,6 +9519,7 @@ async function busAuth(data) {
 }
 exports.busPing = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const d = await busAuth(request.data);
+  await planGate.requireSchoolPlan(db, HttpsError, d.schoolId, 'school.owner.bus-tracking'); // a downgraded school's driver link stops
   const p = bus.validPing(d);
   if (!p.ok) throw new HttpsError('invalid-argument', p.error);
   const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
@@ -9527,6 +9531,7 @@ exports.busPing = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
 });
 exports.busStop = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const d = await busAuth(request.data);
+  await planGate.requireSchoolPlan(db, HttpsError, d.schoolId, 'school.owner.bus-tracking');
   const ref = db.doc('schools/' + d.schoolId + '/busLocations/' + d.routeId);
   const last = await ref.get();
   if (last.exists) await ref.update({ sharing: false, atMs: Date.now(), at: Timestamp.fromMillis(Date.now()) });
@@ -11199,11 +11204,26 @@ const analyticsEngine09 = analytics09.makeAnalytics({ HttpsError, text, validDat
 exports.tuitionAnalytics = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => { const data = request.data || {}; const ctx = await requireInstitution(request, data); control10.gate(ctx, 'analytics'); return analyticsEngine09.report(ctx, data); });
 
 // ---- Phase 10: Control Centre (money health check, audit log, teacher permissions, optional features) ----
+const planGate = require('./plan-gate'); // Access Control Phase 03: one server reader of the school's plan
 const rolePermsLib = require('./role-perms'); // Batch 67: one teacher permission engine for schools and coaching centres
 const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });
 // Batch 67: Role permissions for schools (teachers first): owner only; the record lives in settings/rolePermissions and the rules read it.
 const rolePermsApi = rolePermsLib.makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner: (request) => requireOwner(request) });
 exports.schoolRolePerms = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => rolePermsApi.handle(request));
+// Access Control Phase 03 (ACC018): the plan contract for one school, read by the website (and later the Android app).
+// Any active member or family login of that school; returns only open or locked per feature, the registry version and a policy
+// revision. Nothing here can unlock anything: every check still happens on the server and in the rules.
+exports.schoolEntitlements = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const schoolId = String((request.data || {}).schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
+  const base = 'schools/' + schoolId + '/'; const uid = request.auth.uid;
+  const [m, f, rp, pa] = await Promise.all([db.doc(base + 'members/' + uid).get(), db.doc(base + 'familyAccess/' + uid).get(), db.doc(base + 'settings/rolePermissions').get(), db.doc(base + 'settings/principalAccess').get()]);
+  if (!((m.exists && m.data().active === true) || (f.exists && f.data().active === true))) throw new HttpsError('permission-denied', 'You are not a member of this school.');
+  const p = await planGate.resolveSchoolPlan(db, schoolId);
+  if (f.exists && f.data().active === true && !(m.exists && m.data().active === true) && p.gate === 'light') throw new HttpsError('permission-denied', 'Your school plan does not include this feature.');
+  const rev = [rp.exists ? rp.updateTime.toMillis() : 0, pa.exists ? pa.updateTime.toMillis() : 0].join('.');
+  return planGate.contract(p.gate, { policyRevision: rev });
+});
 const ctrlCall10 = (name, fn, timeoutSeconds) => { exports[name] = onCall({ memory: '512MiB', timeoutSeconds: timeoutSeconds || 60 }, async (request) => { if (RECENT_SIGNIN_NAMES.has(name)) requireRecentSignIn(request); const data = request.data || {}; const ctx = await requireInstitution(request, data); return fn(ctx, data); }); };
 ctrlCall10('tuitionIntegrityCheck', (c) => control10.integrityCheck(c), 120);
 ctrlCall10('tuitionAuditList', (c, d) => control10.auditList(c, d));
@@ -11612,7 +11632,7 @@ const schoolSchedule = scheduleCore.makeScheduleApi({ db, HttpsError, newId: new
       leave: lv.docs.reduce((o, d) => { const x = d.data(); if (!x.staffUid || !x.fromDate) return o; (o[x.staffUid] = o[x.staffUid] || []).push({ from: x.fromDate, to: x.toDate || x.fromDate, reason: String(x.reason || 'approved leave').slice(0, 80) }); return o; }, {}),
       busy: await schedBusyMap(teachers, 'schools/' + sc.schoolId) };
   } });
-exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => schoolSchedule.handle(request));
+exports.schoolSchedule = onCall({ memory: '512MiB', timeoutSeconds: 60 }, async (request) => { const sid = String((request.data || {}).schoolId || ''); if (/^[a-z][a-z0-9-]{2,29}$/.test(sid)) await planGate.requireSchoolPlan(db, HttpsError, sid, 'school.owner.timetable'); return schoolSchedule.handle(request); }); // Access Control Phase 03: Elite
 // Mark 04 ATS112, ATS113: a teacher's own timetable and a family's class timetable at a school. Published lessons only (never the draft), only their own.
 const schoolScheduleViewApi = scheduleCore.makeScheduleApi({ db, HttpsError, newId: newRecordId, deliver: (uid, m) => schedDeliver(uid, m), sourceOf: (sc) => schoolSchedule.sourceOf(sc),
   scopeOf: async (request) => { if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); const schoolId = String((request.data || {}).schoolId || ''); if (!/^[a-z][a-z0-9-]{2,29}$/.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');

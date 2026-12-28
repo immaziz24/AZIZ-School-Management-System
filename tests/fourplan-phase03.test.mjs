@@ -47,7 +47,7 @@ test('suspended, unknown plan, unknown feature and unknown role are denied', () 
 });
 test('rules: every familyAccess read in firestore.rules is behind the plan check', () => {
   const t = read('firestore.rules');
-  assert.match(t, /function familyPlan\(\)[\s\S]{0,200}!= 'light'/);
+  assert.match(t, /function familyPlan\(\)[\s\S]{0,200}(!= 'light'|schoolPlanRank\(schoolId\) != 0)/); // Access Control Phase 03: shared plan reader
   assert.match(t, /function familyActive\(\) \{\s*return sg\('familyAccess', me\(\)\)\.data\.active == true && familyPlan\(\);/);
   assert.match(t, /function familyOwns[\s\S]{0,200}familyPlan\(\)/);
   const lines = t.split(/\r?\n/);
@@ -63,7 +63,7 @@ test('library gap: fix script exists and storage.rules is fixed once the script 
   const s = read('storage.rules');
   const i = s.indexOf('function canReadLibrary');
   if (/familyPlanOk/.test(s)) {
-    assert.match(s, /function familyPlanOk[\s\S]{0,260}!= 'light'/);
+    assert.match(s, /function familyPlanOk[\s\S]{0,260}(!= 'light'|planOpensFor\(schoolId, 1\))/); // Access Control Phase 03: shared plan reader
     assert.match(s.slice(i), /familyPlanOk\(schoolId\)/);
   }
 });
@@ -71,10 +71,10 @@ test('server gate: Light family password reset is denied, Starter allowed, no bi
   const g = require('../functions/school-entitlement.js');
   class HE extends Error { constructor(c, m) { super(m); this.code = c; } }
   const db = (data) => ({ doc: () => ({ get: async () => ({ exists: data !== null, data: () => data }) }) });
-  await assert.rejects(g.requireFamilyPortal(db({ plan: 'light', status: 'active' }), HE, 's', 'parent'), (x) => x.code === 'permission-denied');
-  await assert.rejects(g.requireFamilyPortal(db({ plan: 'light' }), HE, 's', 'student'), (x) => x.code === 'permission-denied');
-  assert.equal((await g.requireFamilyPortal(db({ plan: 'starter', status: 'active' }), HE, 's', 'parent')).allowed, true);
-  assert.equal((await g.requireFamilyPortal(db(null), HE, 's', 'parent')).allowed, true);
+  await assert.rejects(g.requireFamilyPortal(db({ plan: 'light', status: 'active' }), HE, 'abc-school', 'parent'), (x) => x.code === 'permission-denied');
+  await assert.rejects(g.requireFamilyPortal(db({ plan: 'light' }), HE, 'abc-school', 'student'), (x) => x.code === 'permission-denied');
+  assert.equal((await g.requireFamilyPortal(db({ plan: 'starter', status: 'active' }), HE, 'abc-school', 'parent')).allowed, true);
+  assert.equal((await g.requireFamilyPortal(db(null), HE, 'abc-school', 'parent')).allowed, true);
 });
 test('wiring script exists; index.js is either untouched or gated only by requireFamilyPortal', () => {
   assert.ok(fs.existsSync(new URL('../scripts/wire-family-gate.mjs', import.meta.url)));

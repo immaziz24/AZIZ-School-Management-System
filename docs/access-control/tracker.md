@@ -17,8 +17,13 @@ Statuses: Not started / In progress / Partial / Implemented / Verified / Blocked
 | ACC010 | 02 | Scope metadata | Implemented | Claude | (this batch) | same | same | none |
 | ACC011 | 02 | Owner-only flags | Implemented | Claude | (this batch) | same | same | none |
 | ACC012 | 02 | Version and compatibility | Implemented | Claude | (this batch) | same | same + full suite 1798 pass / 156 old fails | none |
-| ACC013–ACC018 | 03 | Subscription entitlement engine | Not started | | | | | Waits for the owner to accept Phase 02 |
-| ACC019–ACC024 | 04 | Role and individual permission engine | Not started | | | | | Partly exists from B67 (role-perms.js): verify, don't rewrite |
+| ACC013 | 03 | Resolve active plan | Implemented | Claude | (this batch) | functions/plan-gate.js, firestore.rules, storage.rules | `node --test tests/acc03-plan-gate.test.mjs`; emulator `tests/acc03-plans.emulator.test.mjs`: 8 pass | Live check after deploy |
+| ACC014 | 03 | Plan feature evaluation | Partial | Claude | (this batch) | firestore.rules, functions/index.js | same + full emulator suite 2435 pass / 60 old fails | Other server calls that hand off to modules: ACC026 |
+| ACC015 | 03 | Family portal gate | Implemented | Claude | (this batch) | firestore.rules, storage.rules, school-entitlement.js | same | Live check after deploy |
+| ACC016 | 03 | Payment entitlement | Implemented | Claude | (this batch) | functions/fee-gateway.js | same + onlinepay52, months-pay63 | none |
+| ACC017 | 03 | Downgrade and upgrade | Implemented | Claude | (this batch) | firestore.rules, plan-gate.js | emulator downgrade/upgrade test | none |
+| ACC018 | 03 | Entitlement contract | Partial | Claude | (this batch) | functions/index.js (schoolEntitlements) | acc03-plan-gate | Website keeps its identical gateOf; Android when it exists |
+| ACC019–ACC024 | 04 | Role and individual permission engine | Not started | | | | | Waits for the owner to accept Phase 03. Partly exists from B67 (role-perms.js): verify, don't rewrite |
 | ACC025–ACC030 | 05 | Firebase security and institution isolation | Not started | | | | | |
 
 Phase 01 gate: decisions 1-4 signed off on 28 Dec 2026. Still open: staging project and Android project (ACC001, ACC006).

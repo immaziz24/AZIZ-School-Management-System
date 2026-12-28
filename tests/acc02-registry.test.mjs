@@ -133,7 +133,7 @@ test('ACC012 the summary for screens and apps carries no typed-in counts and no 
   const src = fs.readFileSync(new URL('../functions/acc-registry.js', import.meta.url), 'utf8');
   assert.ok(!/\b(29|36|82|113)\b/.test(src), 'no count constants in the engine');
 });
-test('Phase 02 changes no behaviour: nothing in the server loads the registry yet', () => {
+test('Phase 03: the server loads the registry only through plan-gate.js', () => {
   const idx = fs.readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
-  assert.ok(!idx.includes("require('./acc-registry"));
+  assert.ok(!idx.includes("require('./acc-registry")); assert.ok(idx.includes("require('./plan-gate')"));
 });
