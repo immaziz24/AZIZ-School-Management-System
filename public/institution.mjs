@@ -145,11 +145,12 @@ function reportUse(inst, section) {
 }
 // Browser and device counting (Mark 4, batch B8): once per page load the server is told the screen width; it works out the browser group itself and keeps only counts. A failure is never shown.
 let clientSent = false;
+let ACC = null; // acc-client.mjs, once it has something to apply (SA-M05)
 function reportClient(inst) {
   if (clientSent) return; clientSent = true;
   try { httpsCallable(fns, 'recordClientInfo')({ tenantId: inst.tenantId, w: Math.round(window.innerWidth || 0) }).catch(() => {}); } catch { /* counting only */ }
   // SA-M05 (ACC157): the same background Access Control check as the school app (coaching is a mini school). Off: nothing changes on screen.
-  void import('./acc-client.mjs?v=sa09-1').then((m) => m.accPing(inst.tenantId)).catch(() => {});
+  void import('./acc-client.mjs?v=sa09-2').then(async (m) => { await m.accPing(inst.tenantId); if (m.accActive()) { ACC = m; render(); } }).catch(() => {});
 }
 // ACC049/ACC050: read this workspace's access again (same centre, never another one) and draw the screen with it.
 async function refreshAccess() {
@@ -163,7 +164,8 @@ function render(mode) {
   const isTeacher = inst.role === 'teacher';
   // Batch 67: a coaching teacher's menu leaves out what the owner switched off in Teacher permissions (the server refuses it too).
   const PERM_OF = { Attendance: 'attendance', Timetable: 'timetable', Examinations: 'exams', Announcements: 'announcements', 'Student 360': 'viewProfile' };
-  const nav = isTeacher ? NAV.teacher.filter((n) => !PERM_OF[n] || !inst.teacherPerms || inst.teacherPerms[PERM_OF[n]] !== false) : NAV[inst.type];
+  // SA-M05: Access Control (emergency blocks at once; the server's answer once enforcement is on) can only take sections away here.
+  const nav = (isTeacher ? NAV.teacher.filter((n) => !PERM_OF[n] || !inst.teacherPerms || inst.teacherPerms[PERM_OF[n]] !== false) : NAV[inst.type]).filter((n) => n === 'Dashboard' || !ACC || ACC.accAllows(n));
   // Access Control Phase 07 (ACC038): a link or button to a screen the owner switched off shows why, instead of a silent jump.
   const offWanted = isTeacher && !nav.includes(current) && NAV.teacher.includes(current) ? current : '';
   if (!nav.includes(current)) current = 'Dashboard';
@@ -249,6 +251,7 @@ function render(mode) {
     const old = h('details', { class: 'iq-old', style: 'margin-top:1rem' }, h('summary', { style: 'cursor:pointer;color:var(--mut)' }, 'Classic dashboard (setup checklist and today)')); const box = h('div', {}); old.append(box); body.append(old);
     const a2 = { ...args, body: box }; handled = (mountCoaching(a2) || mountTuition(a2)); if (handled) coachingExtras(a2);
   } else handled = (finance && mountFees(args)) || (inst.type === 'coaching' && mountCoaching(args)) || mountTuition(args);
+  if (ACC) ACC.accApplySection(body, current); // a paused section: its notice, and its forms switched off
   if (!intel && handled && !finance && inst.type === 'coaching' && !isTeacher && args.section !== 'Settings' && args.section !== 'Sessions' && args.section !== 'Promotion' && args.section !== 'Fee Centre' && args.section !== 'Student 360' && args.section !== 'Import' && args.section !== 'Notifications' && args.section !== 'Analytics' && args.section !== 'Control') coachingExtras(args);
   if (!handled) body.append(h('p', { class: 'empty' }, 'This coaching section opens in the next release. Everything you need for students, fees and attendance is already available.'));
   // On a phone the section menu of the tuition portal opens as a drawer from this button; the seven sections are the same.

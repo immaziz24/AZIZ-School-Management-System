@@ -8886,7 +8886,7 @@ async function applyPlatformPublicSettings() {
 async function readFlags() {
   void showMaintenanceBanner();
   // SA-M05 (ACC157): ask for the resolved Access Control answer in the background. While enforcement is off it changes nothing on screen.
-  void import('./acc-client.mjs?v=sa09-1').then((m) => m.accPing(academic.schoolRef && academic.schoolRef.id)).catch(() => {});
+  void import('./acc-client.mjs?v=sa09-2').then(async (m) => { await m.accPing(academic.schoolRef && academic.schoolRef.id); m.accApply(document); }).catch(() => {});
   void applyPlatformPublicSettings();
   let flags = {};
   const { doc, getDocFromServer } = firestoreTools;
@@ -8925,7 +8925,8 @@ function applyFlags(flags) {
     }
   }
   // Batch 6: then the plan (modules outside the plan are hidden, the others come back).
-  planModules.then((m) => m.applyPlanModules(flags.__planGate || '')).catch(() => {});
+  // SA-M05: then Access Control (emergency blocks at once; the server's answer once enforcement is on). It can only hide more, or show what an approved exception opens.
+  planModules.then((m) => m.applyPlanModules(flags.__planGate || '')).then(() => import('./acc-client.mjs?v=sa09-2')).then((a) => a.accApply(document)).catch(() => {});
 }
 
 // Website look, admission form questions, school settings and the launch checklist.
