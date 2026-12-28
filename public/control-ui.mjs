@@ -57,8 +57,9 @@ export function mountControl({ body, inst, call, go }) {
     try {
       const r = await call('tuitionPermsGet', {});
       if (r.mode !== 'coaching') tBox.replaceChildren(el('p', {}, 'In a tuition account you teach your own students yourself, so you control everything. Teacher permissions apply to coaching institutions.'));
-      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-10');
+      else { tBox.dataset.rpxTitle = '0'; const m = await import('./role-perms-ui.mjs?v=rp-11');
         m.mountRolePerms(tBox, { load: () => call('tuitionPermsGet', {}), save: (payload) => call('tuitionPermsSave', payload), title: '', roleName: 'All teachers', where: 'batches',
+          segments: true, noun: 'teacher', lookOnlyOn: false, // Batch 84: the same ON / OFF switches as the school's tabs
           preview: (payload) => call('tuitionPermsGet', payload), // Access Control Phase 08 (ACC043): { preview: true } reads only
           scopeLink: typeof go === 'function' ? { label: 'Change in Teachers \u2192 Assign to batches', open: () => go('Teachers') } : null, // ACC047
           intro: 'Every feature is on until you switch it off. A teacher only ever sees students in the batches assigned to them. Fees and private notes stay owner-only.' }); }

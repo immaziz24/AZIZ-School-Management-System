@@ -10296,6 +10296,7 @@ function drawTeacherPerms(uid, rec) {
 const RP_ROLES = ['teacher', 'principal', 'student', 'parent', 'office'];
 function chooseRoleTab(role) {
   if (!rolePermsSection || !RP_ROLES.includes(role)) return;
+  try { sessionStorage.setItem('aziz-rp-tab', role); } catch { /* storage may be blocked */ } // Batch 84: a refresh stays on this tab
   for (const tab of rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')) {
     const on = tab.dataset.role === role; tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
     const pane = document.getElementById(tab.getAttribute('aria-controls')); if (pane) pane.hidden = !on;
@@ -10316,7 +10317,10 @@ if (rolePermsSection) {
   });
   // An old link or bookmark to Principal access (#m=principal-access) opens Role permissions on the Principal tab.
   rolePermsSection.addEventListener('mod-open', () => { if (window.__rpRole) { chooseRoleTab(window.__rpRole); mountRoleBox(window.__rpRole); window.__rpRole = ''; } });
-  chooseRoleTab('teacher');
+  let lastTab = 'teacher'; try { lastTab = sessionStorage.getItem('aziz-rp-tab') || 'teacher'; } catch { /* storage may be blocked */ }
+  chooseRoleTab(RP_ROLES.includes(lastTab) ? lastTab : 'teacher');
+  // Batch 84: opening the screen also draws the tab that was open before (Principal, Student ...), not only Teacher.
+  rolePermsSection.addEventListener('mod-open', () => { const t = rolePermsSection.querySelector('.rp-roles [aria-selected="true"]'); if (t && t.dataset.role !== 'teacher') mountRoleBox(t.dataset.role); });
 }
 let rolePermsMounted = false; let rolePermsReady = false;
 // Batch 77: a refresh on #m=role-perms reopens the screen before this file is listening, so the 'mod-open' signal could be missed
@@ -10328,12 +10332,13 @@ async function mountTeacherPerms() {
   if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-10');
+    const m = await import('./role-perms-ui.mjs?v=rp-11');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
     host.dataset.rpxTitle = '0';
     m.mountRolePerms(host, { load: () => call({ action: 'get' }), save: (payload) => call({ action: 'save', ...payload }), title: '', roleName: 'All teachers', where: 'classes and subjects',
+      segments: true, noun: 'teacher', lookOnlyOn: false, // Batch 84: the same ON / OFF switches as the other tabs; a teacher's ON is today's Manage
       history: (filter) => call({ action: 'history', role: 'teacher', filter }), // Access Control Mark 04 (ACC081)
       preview: (payload) => call({ ...payload, action: 'preview' }), // Access Control Phase 08 (ACC043): read-only, saves nothing
       // ACC047: assignments are changed only in Teacher Assignment; this opens it with the teacher chosen.
@@ -10352,7 +10357,7 @@ async function mountRoleBox(role) {
   try {
     if (role === 'office') {
       // Batch 79 (ACC066-ACC070): switches for the fee office and the admission office; other staff have only their own account page.
-      const m = await import('./role-perms-ui.mjs?v=rp-10'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
+      const m = await import('./role-perms-ui.mjs?v=rp-11'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
       fee.className = 'rp-office-box'; adm.className = 'rp-office-box'; fee.dataset.rpxTitle = '0'; adm.dataset.rpxTitle = '0'; staff.className = 'rpx-plan';
       staff.textContent = 'Other staff: a staff login has only its own account page, so there is nothing to switch.';
       host.replaceChildren(fee, adm, staff);
@@ -10364,7 +10369,7 @@ async function mountRoleBox(role) {
       }
       return;
     }
-    const m = await import('./role-perms-ui.mjs?v=rp-10'); host.dataset.rpxTitle = '0';
+    const m = await import('./role-perms-ui.mjs?v=rp-11'); host.dataset.rpxTitle = '0';
     const who = role === 'principal' ? 'principal' : role === 'student' ? 'student' : 'parent';
     const other = role === 'student' ? 'parent' : role === 'parent' ? 'student' : '';
     m.mountRolePerms(host, { load: () => rolePermsCall({ role, action: 'get' }), save: (p) => rolePermsCall({ ...p, role, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role, action: 'preview' }),
