@@ -29,9 +29,11 @@ function decide(input) {
   if (mode === 'none') return deny('global', 'feature-' + g.state);
   if (mode === 'read' && !READS.has(q.action)) return deny('global', 'maintenance');
   if (mode === 'cohort' && !(Array.isArray(g.tenants) && g.tenants.includes(q.institutionId))) return deny('global', g.state + '-not-in-cohort');
-  // 2 plan (school only: coaching and tuition use their own entitlements, read by their own checks)
+  // 2 plan (school only: coaching and tuition use their own entitlements, read by their own checks). A published policy (SA-03), when given,
+  // replaces the registry's minimum plan; a feature it does not list keeps the registry's. It never changes the fixed rules below.
   if (f.institutions.includes('school') && q.institutionType === 'school') {
-    const open = pg.featureOpen(String(q.plan == null ? '' : q.plan), f.id);
+    const gate = String(q.plan == null ? '' : q.plan); const pf = q.policy && q.policy.ok && q.policy.features ? q.policy.features[f.id] : null;
+    const open = pf && 'minPlan' in pf ? (!pf.minPlan ? { open: true, reason: 'not-plan-controlled' } : pg.opens(gate, pf.minPlan) && (gate === '' || pg.RANK.includes(gate)) ? { open: true, reason: 'in-plan' } : { open: false, reason: 'not-in-plan', minPlan: pf.minPlan }) : pg.featureOpen(gate, f.id);
     if (f.surface === 'school-portal' && q.plan === 'light') return deny('plan', 'light-has-no-family-portal'); // fixed: no exception opens this
     if (!open.open) {
       const ex = q.exception; const ok = ex && ex.feature === f.id && ex.institutionId === q.institutionId && ex.status === 'approved' && (!ex.roles || ex.roles.includes(q.role))
@@ -43,9 +45,12 @@ function decide(input) {
   // 3 eligibility (owner-only, unknown role, unknown action, wrong institution type)
   const el = reg.eligible({ feature: f.id, role: q.role, action: q.action, institutionType: q.institutionType });
   if (!el.allowed) return deny('eligibility', el.reason);
+  const pr = q.policy && q.policy.ok && q.policy.features && q.policy.features[f.id] ? q.policy.features[f.id].roles || {} : null;
+  if (pr && q.role !== 'owner' && pr[q.role] === 'none') return deny('eligibility', 'not-offered'); // SA-04: withheld on every school
   // 4 the owner's Role permissions (undefined = today's default, which the role-perms modules already resolved into level)
   if (q.role !== 'owner') {
-    const lv = q.level === undefined ? (el.defaultOn ? true : false) : q.level;
+    const def = pr && pr[q.role] ? pr[q.role] !== 'off' : el.defaultOn; // the published default for this role, else the registry's
+    const lv = q.level === undefined ? (def ? true : false) : q.level;
     if (lv === false) return deny('policy', 'switched-off');
     if (lv === 'view' && !READS.has(q.action)) return deny('policy', 'view-only');
     if (lv !== true && lv !== 'view') return deny('policy', 'unknown-level');

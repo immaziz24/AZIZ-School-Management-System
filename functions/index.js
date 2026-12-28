@@ -11222,6 +11222,20 @@ const planGate = require('./plan-gate'); // Access Control Phase 03: one server 
 // Access Control PDF 05, SA-02 (ACC121-ACC125): the feature catalogue for the Super Admin, read only. The founder, or AZIZ staff with the ops
 // or audit permission. It returns the registry as the code has it, the checks of an optional draft (nothing is saved), and the result of the
 // shared decision fixtures, so the screen can show the registry is healthy. No school data, no prices, no keys.
+// Access Control PDF 05, SA-M02 (ACC126-ACC135): plan and role policy as a draft and published revisions (functions/acc-policy.js).
+// Reading and drafting: the founder, or staff with ops (draft) or audit (read). Publishing and going back to an earlier version: the founder
+// only, with a sign-in from the last 10 minutes (and the second factor when it is switched on). No reason box for the founder (owner's rule).
+// A published revision is recorded and versioned; it does not move what live schools can open until enforcement is switched on (SA-10).
+const accPolicyApi = require('./acc-policy').makeAccPolicy({ db, HttpsError, Timestamp, whoOf: (request) => rpWho(request), requireRecentSignIn,
+  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email) });
+exports.adminAccPolicy = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => accPolicyApi.handle(request));
+// ACC122 / ACC129: the published policy in force (server time), for any signed-in member's screens and apps. Plan mapping only: no prices,
+// no school, no exception, no draft.
+exports.accPolicyContract = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const C = require('./acc-catalogue'); const r = await accPolicyApi.inForce();
+  return C.contract({ revision: r.revision, effectiveAt: r.effectiveAtMs ? new Date(r.effectiveAtMs).toISOString() : null, from: { features: r.features || {} } });
+});
 exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const who = await rpWho(request); if (!who.admin && who.perms.ops !== true && who.perms.audit !== true) throw new HttpsError('permission-denied', 'Only the founder or staff with the operations or audit permission can open the feature catalogue.');
   const C = require('./acc-catalogue'); const E = require('./acc-evaluator'); const F = require('./acc-decision-fixtures.json');
@@ -11229,7 +11243,10 @@ exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asy
   const failed = F.cases.filter((x) => { const r = E.decide({ ...x.in, nowMs: F.nowMs }); return !Object.entries(x.out).every(([k, v]) => r[k] === v); }).map((x) => x.name);
   let check = null;
   if (d.draft !== undefined) { if (JSON.stringify(d.draft).length > 20000) throw new HttpsError('invalid-argument', 'That draft is too large.'); const v = C.validateDraft(d.draft); check = { ...v, impact: v.ok ? C.impact(d.draft) : null }; }
-  return { ...c, baseline: C.validateDraft(C.baselineDraft()), check, contract: { name: C.CONTRACT, schema: C.CONTRACT_SCHEMA, publishedRevision: 0 }, fixtures: { total: F.cases.length, failed } };
+  const R = require('./role-perms'); // ACC131: the coaching teacher's 7 menus and its 2 individual controls, shown apart from school plans
+  const coaching = { menus: c.entries.filter((e) => e.model === 'coaching-entitlement').map((e) => e.label), controls: R.COACH_TEACHER.filter((x) => ['viewProfile', 'addNotes'].includes(x[0])).map((x) => x[1]) };
+  const pub = await accPolicyApi.inForce();
+  return { ...c, baseline: C.validateDraft(C.baselineDraft()), check, coaching, contract: { name: C.CONTRACT, schema: C.CONTRACT_SCHEMA, publishedRevision: pub.revision || 0 }, fixtures: { total: F.cases.length, failed } };
 });
 const rolePermsLib = require('./role-perms'); // Batch 67: one teacher permission engine for schools and coaching centres
 const control10 = require('./control10').makeControl({ HttpsError, Timestamp, text, newId: (p) => p + '-' + nodeCrypto.randomBytes(5).toString('hex'), todayIST });

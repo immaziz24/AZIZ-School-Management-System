@@ -59,7 +59,9 @@ function contract({ revision = 0, effectiveAt = null, from = null } = {}) {
   for (const e of (from ? draftEntries(from) : c.entries)) features[e.id] = { minPlan: e.minPlan, model: e.model, surface: e.surface, roles: e.roles, actions: e.actions, protected: e.protected, mandatory: e.mandatory, institutions: e.institutions };
   return { contract: CONTRACT, schema: CONTRACT_SCHEMA, registryVersion: c.registryVersion, revision, effectiveAt, plans: RANK.slice(), features };
 }
-const ELIG = ['on', 'view', 'off'];
+// on / view / off = the default each school starts with (the owner can still change it); none = not offered on any school (SA-04, a
+// restriction only: it can never add a role the code does not support). Anything else is read as none, so it never opens anything.
+const ELIG = ['on', 'view', 'off', 'none'];
 // What a website or app reads. Anything it does not understand closes: a newer schema, a feature with a missing field, an unknown plan.
 function parseContract(raw) {
   const out = { ok: false, errors: [], revision: null, features: {} };
@@ -71,7 +73,7 @@ function parseContract(raw) {
   for (const [id, f] of Object.entries(raw.features || {})) {
     if (!f || typeof f !== 'object' || !('minPlan' in f) || !f.roles || typeof f.roles !== 'object') { out.errors.push(id + ': incomplete (closed)'); continue; }
     if (f.minPlan !== null && !RANK.includes(f.minPlan)) { out.errors.push(id + ': unknown plan (closed)'); continue; }
-    const roles = {}; for (const [r, v] of Object.entries(f.roles)) roles[r] = ELIG.includes(v) ? v : 'off';
+    const roles = {}; for (const [r, v] of Object.entries(f.roles)) roles[r] = ELIG.includes(v) ? v : 'none';
     out.features[id] = { minPlan: f.minPlan, surface: String(f.surface || ''), roles, protected: f.protected === true, actions: Array.isArray(f.actions) ? f.actions.filter((a) => typeof a === 'string') : [] };
   }
   return out;
@@ -79,7 +81,7 @@ function parseContract(raw) {
 // The client-side answer from a parsed contract: may this role be offered this feature on this plan? Unknown = no. The server still checks.
 function offered(parsed, { feature, role, plan }) {
   if (!parsed || !parsed.ok) return false; const f = parsed.features[feature]; if (!f) return false;
-  if (!(role in f.roles)) return false; // the code does not support this role here
+  if (!(role in f.roles) || f.roles[role] === 'none') return false; // the code does not support this role here, or it is not offered
   if (f.protected && role !== 'owner') return false; // owner only, never delegable
   if (f.surface === 'school-portal' && plan === 'light') return false; // no family portal on Light
   if (!f.minPlan || plan === '') return true; // not plan-controlled, or no plan lock (free trial, older plans), as plan-gate.js decides
@@ -114,10 +116,10 @@ function validateDraft(draft) {
       if (!f.roles || typeof f.roles !== 'object' || Array.isArray(f.roles)) { bad(id, 'bad-roles', 'Roles must be a list of role: on / view / off.'); continue; }
       for (const [r, v] of Object.entries(f.roles)) {
         if (!(r in e.roles)) bad(id, 'unsupported-role', 'The code does not support ' + r + ' on this screen.');
-        else if (!ELIG.includes(v)) bad(id, 'bad-eligibility', r + ' must be on, view or off.');
+        else if (!ELIG.includes(v)) bad(id, 'bad-eligibility', r + ' must be on, view, off or none.');
         else if (e.protected && r !== 'owner' && v !== 'off') bad(id, 'owner-only', 'This screen is the owner\'s alone and can never be given to ' + r + '.');
-        else if (r === 'owner' && v === 'off') bad(id, 'owner-keeps', 'The owner always keeps every screen of the plan.');
-        else if (e.mandatory && v === 'off') bad(id, 'always-open', 'Needed to use the app; it cannot be switched off for ' + r + '.');
+        else if (r === 'owner' && v !== 'on') bad(id, 'owner-keeps', 'The owner always keeps every screen of the plan.');
+        else if (e.mandatory && (v === 'off' || v === 'none')) bad(id, 'always-open', 'Needed to use the app; it cannot be switched off for ' + r + '.');
       }
       for (const r of Object.keys(e.roles)) if (!(r in f.roles)) bad(id, 'roles-incomplete', 'Give every role of this screen (' + r + ' is missing).');
     }

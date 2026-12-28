@@ -49,7 +49,7 @@ test('ACC122 the contract: drafts and published policy are separate, an unknown 
   assert.equal(C.parseContract({ ...k, contract: 'other' }).ok, false); assert.equal(C.parseContract(null).ok, false); assert.equal(C.parseContract({ ...k, revision: -1 }).ok, false);
   const broken = C.parseContract({ ...k, features: { 'school.owner.notices': { roles: { owner: 'on' } }, 'school.owner.calendar': { minPlan: 'platinum', roles: { owner: 'on' } }, 'school.owner.fees': { minPlan: 'light', roles: { owner: 'on', principal: 'everything' } } } });
   assert.equal(broken.features['school.owner.notices'], undefined, 'missing plan: closed'); assert.equal(broken.features['school.owner.calendar'], undefined, 'unknown plan: closed');
-  assert.equal(broken.features['school.owner.fees'].roles.principal, 'off', 'unknown value: off');
+  assert.equal(broken.features['school.owner.fees'].roles.principal, 'none', 'unknown value: not offered');
   const draft = C.contract({ from: { features: { 'school.owner.homework-owner': { minPlan: 'elite' } } } }); assert.equal(draft.features['school.owner.homework-owner'].minPlan, 'elite');
   assert.equal(C.contract().features['school.owner.homework-owner'].minPlan, 'starter', 'building a draft contract never changes the published one');
 });
@@ -100,9 +100,9 @@ test('ACC124 one evaluator: the shared decision fixtures all give the expected a
 test('ACC125 the Feature catalogue screen is inside Plans and pricing, read only, and owner-or-staff only on the server', () => {
   const idx = read('functions/index.js'); assert.match(idx, /exports\.adminAccCatalogue = onCall\(\{ memory: '256MiB', timeoutSeconds: 30 \}, async \(request\) => \{\s*const who = await rpWho\(request\); if \(!who\.admin && who\.perms\.ops !== true && who\.perms\.audit !== true\)/);
   const fn = idx.slice(idx.indexOf('exports.adminAccCatalogue'), idx.indexOf('exports.adminAccCatalogue') + 1600); assert.doesNotMatch(fn, /\.set\(|\.update\(|\.add\(|\.delete\(|runTransaction/, 'it writes nothing');
-  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa02-3'\)/);
+  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa03-1'\)/);
   assert.match(read('public/plan-hub-admin.mjs'), /'#\/acccatalogue' \}, 'Feature catalogue'/); assert.match(read('public/admin-nav.mjs'), /'analytics', 'acccatalogue'\]/);
-  assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-contract\\\.mjs\|/);
+  assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-policy-admin\\\.mjs\|acc-contract\\\.mjs\|/);
   const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /Nothing is saved or published\./); assert.doesNotMatch(ui, /adminAcc(Save|Publish)|adminPlanConfigPublish|adminFeatureDraftSave/, 'no save or publish from this screen');
 });
 test('SA-01 audit documents exist and say what was found, without changing anything', () => {
@@ -120,4 +120,9 @@ test('Batch 87 a name used on more than one screen is never a duplicate: the lis
   const plan = reg.DATA.features.filter((f) => f.plan); const seen = new Set();
   for (const f of plan) { const k = f.surface + '|' + f.label.toLowerCase(); assert.ok(!seen.has(k), 'a real duplicate on one screen: ' + f.label); seen.add(k); }
   const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /h\('optgroup', \{ label: SURFACE\[sf\] \}/); assert.match(ui, /'school-teacher': 'teacher screen', 'school-portal': 'student and parent portal'/);
+});
+test('SA-02 the website copy of the contract reader is the server\'s code, word for word', () => {
+  const srv = read('functions/acc-catalogue.js'); const web = read('public/acc-contract.mjs');
+  const part = (s) => s.slice(s.indexOf('const ELIG = '), s.indexOf('// ---- ACC123') > 0 ? s.indexOf('// ---- ACC123') : undefined).replace(/export /g, '').trim();
+  assert.equal(part(web), part(srv));
 });
