@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./sign-in.css?v=batch-88">
   <style>html.booting body>main{display:none}#boot{display:none}html.booting #boot{display:grid;place-items:center;min-height:100vh;gap:14px;align-content:center;color:#9ca7c0;font:500 1rem Inter,system-ui,sans-serif}#boot i{width:34px;height:34px;border-radius:50%;border:3px solid #c9a24a44;border-top-color:#c9a24a;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}html{background:#060b17}</style>
   <script>(function(){var h=document.documentElement;window.__bootDone=function(){h.classList.remove('booting')};setTimeout(window.__bootDone,6000)})();</script>
-  <link rel="modulepreload" href="./ui.mjs?v=batch-107-b74"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-199-b75"><link rel="modulepreload" href="./platform.mjs?v=batch-138-b59"><link rel="modulepreload" href="./firebase-client.mjs">
+  <link rel="modulepreload" href="./ui.mjs?v=batch-107-b76"><link rel="modulepreload" href="./i18n.mjs?v=batch-64"><link rel="modulepreload" href="./sign-in.mjs?v=batch-199-b76"><link rel="modulepreload" href="./platform.mjs?v=batch-138-b59"><link rel="modulepreload" href="./firebase-client.mjs">
 <style>
 /* School sign-in shares the coaching layout. Keep all dashboard styles intact. */
 /* Signed-in school app uses the full width of the screen, like the tuition and coaching pages. */
@@ -898,19 +898,36 @@ body:not(.signed-in) #signup>summary{font:400 1rem/1.6 Inter,system-ui,sans-seri
       </section>
       <section id="role-perms" aria-labelledby="role-perms-title" hidden>
         <h3 id="role-perms-title">Role permissions</h3>
-        <p>Choose what your teachers may use. Every feature is on until you switch it off. A teacher still sees only their own classes and subjects (Teacher Assignment). Principal, fee office, parent and student permissions come next.</p>
-        <div id="role-perms-box"></div>
-      </section>
-      <section id="principal-access" aria-labelledby="principal-access-title" hidden>
-        <h3 id="principal-access-title">Principal Access</h3>
-        <p>Choose which areas the principal login may open. Payroll is off until you switch it on. Fees and admissions are on, as before. A principal can only view; they never change these records.</p>
-        <p id="principal-access-status" role="status"></p>
-        <form id="principal-access-form">
-          <p><label><input type="checkbox" name="payroll"> Staff payroll</label></p>
-          <p><label><input type="checkbox" name="fees"> Fees and payments</label></p>
-          <p><label><input type="checkbox" name="admissions"> Admission enquiries</label></p>
-          <button type="submit">Save principal access</button>
-        </form>
+        <!-- Batch 76: one place for every role. Principal access moved in here from its own menu item. -->
+        <div class="rp-roles" role="tablist" aria-label="Whose permissions">
+          <button type="button" role="tab" id="rp-tab-teacher" aria-controls="rp-pane-teacher" aria-selected="true" data-role="teacher"><b>Teacher</b><small>What teachers may open and save</small></button>
+          <button type="button" role="tab" id="rp-tab-principal" aria-controls="principal-access" aria-selected="false" data-role="principal"><b>Principal</b><small>Payroll, fees and admissions</small></button>
+          <button type="button" role="tab" id="rp-tab-student" aria-controls="rp-pane-student" aria-selected="false" data-role="student"><b>Student</b><small>The student portal</small></button>
+          <button type="button" role="tab" id="rp-tab-parent" aria-controls="rp-pane-parent" aria-selected="false" data-role="parent"><b>Parent</b><small>The parent portal</small></button>
+        </div>
+        <div id="rp-pane-teacher" class="rp-pane" role="tabpanel" aria-labelledby="rp-tab-teacher">
+          <p>Choose what your teachers may use. Every feature is on until you switch it off. A teacher still sees only their own classes and subjects (Teacher Assignment).</p>
+          <div id="role-perms-box"></div>
+        </div>
+        <div id="principal-access" class="rp-pane" role="tabpanel" aria-labelledby="rp-tab-principal" hidden>
+          <h4 id="principal-access-title">Principal</h4>
+          <p>Choose which areas the principal login may open. Payroll is off until you switch it on. Fees and admissions are on, as before. A principal can only view; they never change these records.</p>
+          <p id="principal-access-status" role="status"></p>
+          <form id="principal-access-form">
+            <p><label><input type="checkbox" name="payroll"> Staff payroll</label></p>
+            <p><label><input type="checkbox" name="fees"> Fees and payments</label></p>
+            <p><label><input type="checkbox" name="admissions"> Admission enquiries</label></p>
+            <button type="submit">Save principal access</button>
+          </form>
+        </div>
+        <div id="rp-pane-student" class="rp-pane" role="tabpanel" aria-labelledby="rp-tab-student" hidden>
+          <h4>Student</h4>
+          <p>Switches for the student portal come in the next update. Until then, every student keeps the portal they have today: only their own records, and never fees of other students or staff pay.</p>
+        </div>
+        <div id="rp-pane-parent" class="rp-pane" role="tabpanel" aria-labelledby="rp-tab-parent" hidden>
+          <h4>Parent</h4>
+          <p>Switches for the parent portal come in the next update. Until then, every parent keeps the portal they have today: only their own child's records.</p>
+        </div>
       </section>
       <section id="routes" aria-labelledby="routes-title" hidden>
         <h3 id="routes-title">Transport Routes</h3>
@@ -2464,13 +2481,13 @@ body:not(.signed-in) #signup>summary{font:400 1rem/1.6 Inter,system-ui,sans-seri
     });
     try { await import('./prefs-apply.mjs?v=pa1-2'); } catch (error) { console.error(error); } // theme, text size and language before anything is drawn
     try {
-      await import('./ui.mjs?v=batch-107-b74');
+      await import('./ui.mjs?v=batch-107-b76');
       await import('./i18n.mjs?v=batch-64');
     } catch (error) {
       console.error(error);
     }
     try {
-      await import('./sign-in.mjs?v=batch-199-b75');
+      await import('./sign-in.mjs?v=batch-199-b76');
       const loginForm = document.getElementById('sign-in');
       const keep = loginForm.querySelector('#keep-signed-in')?.closest('label');
       if (keep) loginForm.querySelector('button[type=submit]').before(keep);

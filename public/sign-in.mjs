@@ -10246,6 +10246,33 @@ async function applyTeacherPerms(uid, request, ref) {
     }
   } catch { /* no record or not readable: everything stays as it is (today's access) */ }
 }
+// Batch 76: Role permissions holds every role (Teacher, Principal, Student, Parent) as tabs, like the owner's drawing:
+// Set up your school → Role permissions → Teacher / Principal / Student / Parent. Principal access is no longer a menu item of its own.
+const RP_ROLES = ['teacher', 'principal', 'student', 'parent'];
+function chooseRoleTab(role) {
+  if (!rolePermsSection || !RP_ROLES.includes(role)) return;
+  for (const tab of rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')) {
+    const on = tab.dataset.role === role; tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
+    const pane = document.getElementById(tab.getAttribute('aria-controls')); if (pane) pane.hidden = !on;
+  }
+}
+if (rolePermsSection) {
+  if (!document.getElementById('rp-roles-css')) { const st = document.createElement('style'); st.id = 'rp-roles-css';
+    st.textContent = '.rp-roles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 18px}.rp-roles [role=tab]{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;margin:0;padding:12px 16px;border-radius:14px;border:1px solid rgba(201,162,74,.35);background:rgba(12,19,38,.55);color:inherit;cursor:pointer;font:inherit}'
+      + '.rp-roles [role=tab] b{font-size:1.05rem;font-weight:600}.rp-roles [role=tab] small{opacity:.8;font-size:.82rem}.rp-roles [role=tab][aria-selected=true]{background:rgba(201,162,74,.16);border-color:#C9A24A;box-shadow:inset 0 -3px 0 #C9A24A}'
+      + '#principal-access,#rp-pane-student,#rp-pane-parent{border:1px solid rgba(201,162,74,.25);border-radius:16px;padding:18px 20px;background:rgba(12,19,38,.55);max-width:820px}#principal-access h4,#rp-pane-student h4,#rp-pane-parent h4{margin:0 0 .5rem;font-family:Georgia,"Cormorant Garamond",serif;font-size:1.6rem;font-weight:500}'
+      + '#principal-access-form p{margin:0 0 8px}#principal-access-form label{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid rgba(201,162,74,.3);border-radius:12px;cursor:pointer;font-weight:500}#principal-access-form input[type=checkbox]{width:20px;height:20px;margin:0;flex:none;accent-color:#C9A24A}#principal-access-form button{margin-top:6px;width:auto}'
+      + '@media (max-width:700px){.rp-roles{grid-template-columns:repeat(2,minmax(0,1fr))}}';
+    document.head.append(st); }
+  const tabs = [...rolePermsSection.querySelectorAll('.rp-roles [role="tab"]')];
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => chooseRoleTab(tab.dataset.role));
+    tab.addEventListener('keydown', (e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const n = tabs[(i + d + tabs.length) % tabs.length]; chooseRoleTab(n.dataset.role); n.focus(); });
+  });
+  // An old link or bookmark to Principal access (#m=principal-access) opens Role permissions on the Principal tab.
+  rolePermsSection.addEventListener('mod-open', () => { if (window.__rpRole) { chooseRoleTab(window.__rpRole); window.__rpRole = ''; } });
+  chooseRoleTab('teacher');
+}
 let rolePermsMounted = false;
 rolePermsSection?.addEventListener('mod-open', async () => {
   if (rolePermsMounted || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
@@ -10264,9 +10291,10 @@ rolePermsSection?.addEventListener('mod-open', async () => {
   } catch { rolePermsMounted = false; host.textContent = 'Role permissions could not open. Check your connection and try again.'; }
 });
 async function loadPrincipalAccess(request) {
-  principalAccessSection.hidden = viewOnly || document.body.dataset.role === 'accountant';
-  if (rolePermsSection) rolePermsSection.hidden = principalAccessSection.hidden; // Batch 67: owner only
-  if (principalAccessSection.hidden) return;
+  // Batch 76: the principal settings are now the Principal tab of Role permissions; the tabs show or hide that part.
+  const ownerOnly = viewOnly || document.body.dataset.role === 'accountant';
+  if (rolePermsSection) rolePermsSection.hidden = ownerOnly; // Batch 67: owner only
+  if (ownerOnly) return;
   try {
     const { doc, getDocFromServer } = firestoreTools;
     const found = await getDocFromServer(doc(academic.schoolRef, 'settings', 'principalAccess'));
@@ -10637,7 +10665,7 @@ function renderInsights() {
 }
 const resetInsights = () => {
   principalAccess = { ...PRINCIPAL_DEFAULTS };
-  for (const section of [checklistSection, defaultersSection, workloadSection, backupSection, principalAccessSection]) section.hidden = true;
+  for (const section of [checklistSection, defaultersSection, workloadSection, backupSection]) section.hidden = true;
   if (rolePermsSection) rolePermsSection.hidden = true;
   for (const list of [checklistList, defaultersList, workloadList]) list.replaceChildren();
   ebookItems = []; vaultItems = []; vaultLoaded = false; vaultSection.hidden = true; ebooksSection.hidden = true; qrcardsSection.hidden = true; vaultList.replaceChildren(); vaultStatus.textContent = ''; vaultAlert.textContent = '';
