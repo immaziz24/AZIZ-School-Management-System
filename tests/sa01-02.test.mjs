@@ -100,7 +100,7 @@ test('ACC124 one evaluator: the shared decision fixtures all give the expected a
 test('ACC125 the Feature catalogue screen is inside Plans and pricing, read only, and owner-or-staff only on the server', () => {
   const idx = read('functions/index.js'); assert.match(idx, /exports\.adminAccCatalogue = onCall\(\{ memory: '256MiB', timeoutSeconds: 30 \}, async \(request\) => \{\s*const who = await rpWho\(request\); if \(!who\.admin && who\.perms\.ops !== true && who\.perms\.audit !== true\)/);
   const fn = idx.slice(idx.indexOf('exports.adminAccCatalogue'), idx.indexOf('exports.adminAccCatalogue') + 1600); assert.doesNotMatch(fn, /\.set\(|\.update\(|\.add\(|\.delete\(|runTransaction/, 'it writes nothing');
-  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa02-1'\)/);
+  assert.match(read('public/admin.mjs'), /name === 'acccatalogue'\) \{ const m = await import\('\.\/acc-catalogue-admin\.mjs\?v=sa02-2'\)/);
   assert.match(read('public/plan-hub-admin.mjs'), /'#\/acccatalogue' \}, 'Feature catalogue'/); assert.match(read('public/admin-nav.mjs'), /'analytics', 'acccatalogue'\]/);
   assert.match(read('public/admin.html'), /data-r="acccatalogue" href="#\/acccatalogue"/); assert.match(read('.htaccess'), /\|acc-catalogue-admin\\\.mjs\|acc-contract\\\.mjs\|/);
   const ui = read('public/acc-catalogue-admin.mjs'); assert.match(ui, /Nothing is saved or published\./); assert.doesNotMatch(ui, /adminAcc(Save|Publish)|adminPlanConfigPublish|adminFeatureDraftSave/, 'no save or publish from this screen');
@@ -110,4 +110,9 @@ test('SA-01 audit documents exist and say what was found, without changing anyth
   for (const t of ['ACC116', 'ACC117', 'ACC118', 'ACC119', 'ACC120', 'adminMigrationApply', 'teacherWorkspaceOpen', 'entitlement.js', 'entitlements.js', 'Rollback', 'Owner decisions']) assert.ok(a.includes(t), t);
   const tr = read('docs/access-control/tracker.md'); for (let i = 116; i <= 125; i++) assert.match(tr, new RegExp('ACC' + i + ' \\|'), 'ACC' + i);
   assert.doesNotMatch(tr.split('\n').filter((l) => /ACC1(1[6-9]|2[0-5]) /.test(l)).join('\n'), /\| Completed/, 'never Completed before the owner accepts it');
+});
+test('Batch 86 every button on the Feature catalogue uses the Super Admin button style (readable colours), and the filters are not full width', () => {
+  const ui = read('public/acc-catalogue-admin.mjs');
+  const buttons = ui.match(/h\('button', \{[^}]*\}/g) || []; assert.ok(buttons.length >= 4); for (const b of buttons) assert.match(b, /class: 'btn/, b);
+  assert.match(ui, /\.ac-row input,\.ac-row select\{width:auto;/);
 });
