@@ -34,14 +34,14 @@ test('ACC159/ACC164 modes and clients: off, shadow, on; "on" cannot be set from 
   assert.deepEqual(R.MODES, ['off', 'shadow', 'on']); assert.deepEqual(R.MIN_CLIENT, { web: 1, android: 1 });
   const src = r('functions/acc-release.js');
   assert.match(src, /if \(m === 'on'\) throw fail\('failed-precondition', 'Switching enforcement on is the release step and needs the owner\\'s approval/);
-  assert.match(src, /return MODES\.includes\(v\) \? v : 'off'; \} \/\/ unknown = off/); assert.match(src, /if \(ping\) \{ const m = await modeNow\(\); if \(m === 'off'\) return/);
+  assert.match(src, /return MODES\.includes\(v\) \? v : 'off'; \} \/\/ unknown = off/); assert.match(src, /if \(ping && mode0 === 'off' && !Object\.keys\(sec\)\.length\) return \{ mode: 'off', blocks: \[\]/);
   assert.match(src, /serverChecksEveryRequest: true/);
 });
 
 test('ACC157/ACC165 wiring: school and coaching apps ask in the background; the Release tab; public plans carry the stamp; docs and tracker', () => {
-  assert.match(r('public/sign-in.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-1'\)\.then\(\(m\) => m\.accPing\(academic\.schoolRef && academic\.schoolRef\.id\)\)/);
-  assert.match(r('public/institution.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-1'\)\.then\(\(m\) => m\.accPing\(inst\.tenantId\)\)/, 'coaching too (a mini school)');
-  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-200-sa09/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-122-sa09/);
+  assert.match(r('public/sign-in.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-2'\)\.then\(async \(m\) => \{ await m\.accPing\(academic\.schoolRef && academic\.schoolRef\.id\); m\.accApply\(document\); \}\)/);
+  assert.match(r('public/institution.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-2'\)\.then\(async \(m\) => \{ await m\.accPing\(inst\.tenantId\); if \(m\.accActive\(\)\) \{ ACC = m; render\(\); \} \}\)/, 'coaching too (a mini school)');
+  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-201-sa09/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-123-sa09/);
   const cl = r('public/acc-client.mjs'); assert.match(cl, /catch \{ return null; \} \/\/ never blocks the app/); assert.match(cl, /last\.mode === 'on' \? last\.features : null/);
   const ui = r('public/acc-release-admin.mjs'); assert.doesNotMatch(ui, /innerHTML|'on'\)/); for (const b of ui.match(/h\('button', \{[^}]*\}/g)) assert.match(b, /class: 'btn/, b);
   assert.match(r('public/acc-catalogue-admin.mjs'), /\['release', 'Release'\]\]/);

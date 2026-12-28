@@ -127,7 +127,13 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
   const auditSet = (tx, who, action, target, detail) => tx.set(db.doc('platformAudit/' + newId('L-')), { actor: who.uid, actorEmail: who.email, action, schoolId: SCHOOL_ID.test(target) && !TENANT_ID.test(target) ? target : '', tenantId: TENANT_ID.test(target) ? target : '',
     reason: '', detail: JSON.stringify(detail).slice(0, 1500), at: Timestamp.now() });
   // ACC145: one notice per event, created once (a repeated event finds it there and adds nothing, so no spam and no longer grant).
-  const noticeCreate = (tx, eventId, body) => tx.create(db.doc('platformAccNotices/' + eventId), { ...body, delivery: 'recorded-not-sent', at: Timestamp.now() });
+  // ...and, for a school, the same words go to its owner's in-app inbox (schools/<id>/platformInbox: the existing channel; no email, no text message).
+  // The inbox message has the event's own id, so a repeated event writes the same message again instead of a second one.
+  const inboxOk = (id) => typeof id === 'string' && SCHOOL_ID.test(id) && !TENANT_ID.test(id);
+  const inbox = (id, eventId, kind, title, text) => db.doc('schools/' + id + '/platformInbox/acc-' + eventId);
+  const noticeCreate = (tx, eventId, body) => { const toSchool = body.audience === 'owner' && inboxOk(body.institutionId);
+    tx.create(db.doc('platformAccNotices/' + eventId), { ...body, delivery: toSchool ? 'in-app' : body.audience === 'staff' ? 'alerts' : 'recorded', at: Timestamp.now() });
+    if (toSchool) tx.set(inbox(body.institutionId, eventId), { kind: 'targeted', title: 'A change to your plan features', body: String(body.text).slice(0, 500), at: Timestamp.now(), source: 'access-control' }); };
   async function plansRead() { const out = {}; for (const p of PLAN_ORDER) { const d = await db.doc('plans/' + p).get(); if (d.exists) out[p] = d.data(); } return out; }
   async function activeFor(id, nowMs) {
     const q = await db.collection('platformAccExceptions').where('institutionId', '==', id).limit(100).get();
@@ -227,6 +233,15 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
       if (noticeText) noticeCreate(tx, 'state-r' + n, { audience: 'staff', text: noticeText });
       if (action === 'block') tx.set(db.doc('platformAlerts/acc-block-r' + n), { kind: 'acc-block', schoolId: 'platform', detail: noticeText.slice(0, 300), open: true, count: 1, at: Timestamp.now() });
     });
+    // ACC145: an emergency block or its end is told to every school's owner in the in-app inbox, in plain words (the notice the users see).
+    if (action === 'block' || action === 'unblock') {
+      const id = String((request.data || {}).feature || ''); const f = C.lookup(id); const s1 = next[id];
+      const text = action === 'block' ? f.label + ': ' + userNotice(s1) : f.label + ' is available again.';
+      const schools = await db.collection('schools').select().limit(450).get(); let b = db.batch(); let k = 0;
+      for (const d of schools.docs) { b.set(inbox(d.id, 'state-r' + n), { kind: 'maintenance', title: action === 'block' ? 'Paused for now' : 'Available again', body: text.slice(0, 500), at: Timestamp.now(), source: 'access-control' }); if (++k % 400 === 0) { await b.commit(); b = db.batch(); } }
+      if (k % 400) await b.commit();
+      await db.doc('platformAccNotices/state-r' + n).set({ delivery: 'in-app', schools: k }, { merge: true });
+    }
     return n;
   }
   async function statesView() {
@@ -253,7 +268,10 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
         const f = (x) => (!d.status || x.status === d.status) && (!d.feature || x.feature === d.feature) && (!d.plan || x.planAtRequest === d.plan) && (!d.actor || x.requestedBy === d.actor || x.requestedByName === d.actor);
         const counts = {}; for (const x of all) counts[x.status] = (counts[x.status] || 0) + 1;
         // ACC145: an expired exception gets its one notice the first time anyone looks after it ends (create fails quietly if it is there already).
-        for (const x of all.filter((y) => y.status === 'expired').slice(0, 20)) await db.doc('platformAccNotices/exc-' + x.id + '-expired').create({ audience: 'owner', institutionId: x.institutionId, text: 'The ' + x.kind + ' of ' + x.label + ' has ended.', delivery: 'recorded-not-sent', at: Timestamp.now() }).catch(() => null);
+        for (const x of all.filter((y) => y.status === 'expired').slice(0, 20)) {
+          const made = await db.doc('platformAccNotices/exc-' + x.id + '-expired').create({ audience: 'owner', institutionId: x.institutionId, text: 'The ' + x.kind + ' of ' + x.label + ' has ended.', delivery: inboxOk(x.institutionId) ? 'in-app' : 'recorded', at: Timestamp.now() }).then(() => true).catch(() => false);
+          if (made && inboxOk(x.institutionId)) await inbox(x.institutionId, 'exc-' + x.id + '-expired').set({ kind: 'targeted', title: 'A change to your plan features', body: 'The ' + x.kind + ' of ' + x.label + ' has ended.', at: Timestamp.now(), source: 'access-control' });
+        }
         return { items: all.filter(f).sort((x, y) => y.startMs - x.startMs).slice(0, 200), counts, total: all.length, you, enforcement: 'recorded-only' };
       }
       if (a === 'check' || a === 'request' || a === 'copy') { // ACC137 / ACC138 / ACC140 copy

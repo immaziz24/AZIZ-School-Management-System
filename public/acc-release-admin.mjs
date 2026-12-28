@@ -8,12 +8,12 @@ const KIND = { 'legacy-plan': 'Older plan', 'custom-plan': 'Custom plan', 'no-pl
   'staff-extra-boxes': 'Staff with extra boxes', 'invite-expired': 'Expired invitation', 'policy-would-change-access': 'Would change access' };
 const CHECK = [
   ['ACC156', 'Public pricing uses the published plans; app screens by plan appear only once enforcement is on', 'Ready'],
-  ['ACC157', 'Screens and apps get one resolved answer per person (accEffective); the server still checks every request', 'Answer ready; screens keep their own checks until enforcement is on'],
+  ['ACC157', 'Screens and apps follow one resolved answer per person (accEffective); the server still checks every request', 'Ready: screens follow it once enforcement is on; emergency blocks at once'],
   ['ACC158', 'AZIZ One Android app reads the same answer', 'Blocked: the Android project is not in GitHub or on this PC'],
   ['ACC159', 'Policy version, refresh, old-app update message', 'Ready'],
   ['ACC160', 'End-to-end scenario on the emulator', 'Passed on the emulator; live check by the owner pending'],
   ['ACC161', 'Migration dry-run (below), reviewed by the owner', 'Waiting for your review'],
-  ['ACC162', 'Full regression', 'Web passed; Android device test blocked'],
+  ['ACC162', 'Full regression', 'Web desktop and phone passed; Android device test blocked'],
   ['ACC163', 'Runbook and measurements', 'Written (docs/access-control/sa09-10.md)'],
   ['ACC164', 'Switch enforcement on in production', 'Waiting for your approval'],
   ['ACC165', 'Final tracker and handover', 'Written; Completed only after your acceptance'],

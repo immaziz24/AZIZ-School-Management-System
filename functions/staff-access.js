@@ -188,7 +188,12 @@ function makeStaffAccess({ db, HttpsError, Timestamp, FieldValue, getAuth, requi
         if (d.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(d.fromDate)) q = q.where('at', '>=', Timestamp.fromMillis(Date.parse(d.fromDate + 'T00:00:00+05:30')));
         if (d.toDate && /^\d{4}-\d{2}-\d{2}$/.test(d.toDate)) q = q.where('at', '<', Timestamp.fromMillis(Date.parse(d.toDate + 'T00:00:00+05:30') + DAY));
         const snap = await q.limit(1000).get(); const act = String(d.actionPrefix || ''); const tgt = String(d.target || ''); const actor = String(d.actor || '');
-        const rows = snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => (!act || String(x.action || '').startsWith(act)) && (!tgt || [x.schoolId, x.tenantId, x.target].includes(tgt)) && (!actor || x.actor === actor || x.actorEmail === actor))
+        // ACC151: an entry written by an older screen or function gets its role, correlation ID and outcome filled in here: the role from who the
+        // actor is (founder or their staff role), the correlation ID is the entry's own ID, and the outcome is ok (an entry is only written with its change).
+        const roleOf = new Map(); const fill = async (uid) => { if (!uid || roleOf.has(uid)) return; const [a, st] = await Promise.all([db.doc('platformAdmins/' + uid).get(), db.doc('platformStaff/' + uid).get()]);
+          roleOf.set(uid, a.exists ? 'founder' : st.exists ? String(st.data().role || 'staff') : 'other'); };
+        for (const x of snap.docs.slice(0, 1000)) { const r = x.data().actorRole; if (!r || r === 'platform') await fill(x.data().actor); }
+        const rows = snap.docs.map((x) => { const v = { id: x.id, ...x.data() }; if (!v.actorRole || v.actorRole === 'platform') v.actorRole = roleOf.get(v.actor) || 'other'; if (!v.correlationId) v.correlationId = x.id; if (!v.outcome) v.outcome = 'ok'; return v; }).filter((x) => (!act || String(x.action || '').startsWith(act)) && (!tgt || [x.schoolId, x.tenantId, x.target].includes(tgt)) && (!actor || x.actor === actor || x.actorEmail === actor))
           .slice(0, lim).map((x) => ({ id: x.id, atMs: x.at && x.at.toMillis ? x.at.toMillis() : 0, action: x.action, actor: who.admin ? x.actorEmail || x.actor : maskEmail(x.actorEmail) || 'staff', actorRole: x.actorRole || '', target: x.target || x.schoolId || x.tenantId || '',
             reason: x.reason || '', outcome: x.outcome || 'ok', correlationId: x.correlationId || '', source: x.source || 'browser', detail: who.admin ? String(x.detail || '').slice(0, 1500) : String(x.detail || '').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, (e) => maskEmail(e)).slice(0, 1500) }));
         const exportOk = can(who, 'audit.export');

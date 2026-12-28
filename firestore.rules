@@ -300,6 +300,7 @@ service cloud.firestore {
     // platformStaff/{uid}: an internal staff member. Created only by accepting an invitation (same role and permissions as the invitation);
     // changed or revoked only by the super admin, with an audit entry in the same batch. Revoking sets status 'revoked'; nothing is deleted.
     match /platformStaff/{staffUid} {
+      function inv(e) { return get(/databases/$(database)/documents/staffInvites/$(e)).data; }
       function validStaffMember(item) {
         return keysIn(item, ['email', 'role', 'perms', 'status', 'joinedAt', 'revokedAt', 'changedAt', 'auditId'], ['email', 'role', 'perms', 'status', 'joinedAt', 'auditId'])
           && textLen(item.email, 3, 120)
@@ -317,12 +318,10 @@ service cloud.firestore {
         && nd().status == 'active' && nd().joinedAt == request.time
         && !nd().keys().hasAny(['revokedAt', 'changedAt'])
         && exists(/databases/$(database)/documents/staffInvites/$(nd().email))
-        && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.status == 'invited'
-        && (!('expiresAt' in get(/databases/$(database)/documents/staffInvites/$(nd().email)).data)
-          ? get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.at + duration.value(14, 'd') > request.time
-          : get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.expiresAt > request.time)
-        && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.role == nd().role
-        && get(/databases/$(database)/documents/staffInvites/$(nd().email)).data.perms == nd().perms
+        && inv(nd().email).status == 'invited'
+        && inv(nd().email).get('expiresAt', inv(nd().email).at + duration.value(14, 'd')) > request.time
+        && inv(nd().email).role == nd().role
+        && inv(nd().email).perms == nd().perms
         && getAfter(/databases/$(database)/documents/staffInvites/$(nd().email)).data.status == 'accepted'
         && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
       // The status (and when it was revoked) is changed only by the server function adminStaffSetStatus, which also signs the person out everywhere.

@@ -4713,7 +4713,10 @@ exports.institutionLogoGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, as
 // ---- Super Admin controls for tuition and coaching (Phase 4) ----
 // Platform administrators only (the platformAdmins list). These functions use the Admin SDK, which bypasses the database rules, so each one checks the
 // administrator first, requires a reason for every change and for every look at private records, and writes platformAudit before it answers.
-const adminAudit = (uid, email, action, tenantId, reason, detail) => db.doc('platformAudit/' + newEventId('A')).set({ actor: uid, actorEmail: email, action, schoolId: '', tenantId, reason: String(reason || '').slice(0, 300), detail: JSON.stringify(detail || {}).slice(0, 1500), at: Timestamp.now() });
+// SA-M04/M05 (ACC151): every server audit entry also says which side wrote it, what it was about, a correlation ID (its own ID), the outcome, and
+// has secret-looking fields removed (staff-access.js scrub). The audit search fills in the person's role when it is read.
+const auditScrub = (d) => (typeof require === 'function' ? require('./staff-access').scrub(d || {}) : d || {});
+const adminAudit = (uid, email, action, tenantId, reason, detail) => { const id = newEventId('A'); return db.doc('platformAudit/' + id).set({ actor: uid, actorEmail: email, actorRole: 'platform', action, schoolId: '', tenantId, target: String(tenantId || ''), reason: String(reason || '').slice(0, 300), detail: JSON.stringify(typeof auditScrub === 'function' ? auditScrub(detail) : detail || {}).slice(0, 1500), correlationId: id, outcome: 'ok', source: 'super-admin', at: Timestamp.now() }); };
 const adminTenant = async (data) => {
   const tenantId = text((data || {}).tenantId, 40); if (!TENANT_ID.test(tenantId)) throw new HttpsError('invalid-argument', 'Unknown institution.');
   const ref = db.doc('institutions/' + tenantId); const snap = await ref.get(); if (!snap.exists) throw new HttpsError('not-found', 'Unknown institution.');
@@ -4836,7 +4839,7 @@ function transferPlan(members, keepUid) {
 // and signs the affected person out (their refresh tokens are revoked) so a revoked person cannot keep a session going.
 const revokeSessions = async (uid) => { try { await getAuth().revokeRefreshTokens(uid); return true; } catch (error) { logger.error('Could not sign the person out everywhere', error); return false; } };
 const accessReason = (value) => { const reason = text(value, 300); if (reason.length < 10) throw new HttpsError('invalid-argument', 'Give a reason of at least 10 characters.'); return reason; };
-const accessAudit = (tx, uid, email, action, schoolId, reason, detail) => { const id = newEventId('A'); tx.set(db.doc('platformAudit/' + id), { actor: uid, actorEmail: email, action, schoolId, tenantId: '', reason, detail: JSON.stringify(detail).slice(0, 1500), at: Timestamp.now() }); return id; };
+const accessAudit = (tx, uid, email, action, schoolId, reason, detail) => { const id = newEventId('A'); tx.set(db.doc('platformAudit/' + id), { actor: uid, actorEmail: email, actorRole: 'platform', action, schoolId, tenantId: '', target: String(schoolId || ''), reason, detail: JSON.stringify(typeof auditScrub === 'function' ? auditScrub(detail) : detail || {}).slice(0, 1500), correlationId: id, outcome: 'ok', source: 'super-admin', at: Timestamp.now() }); return id; };
 
 exports.adminStaffSetStatus = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
@@ -11266,7 +11269,14 @@ exports.adminStaffAccess = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asyn
 // Access Control PDF 05 SA-M05 (ACC156-ACC165): one resolved answer for screens and apps (accEffective), the enforcement mode (off / shadow;
 // "on" only at release with the owner's approval), the migration dry-run and the release checklist. See acc-release.js.
 const accReleaseApi = require('./acc-release').makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf: (request) => rpWho(request), requireRecentSignIn,
-  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email), policyInForce: () => accPolicyApi.inForce(), lifecycle: require('./acc-lifecycle') });
+  requireSensitive: (request, who) => requireRecentMfa(request, who.uid, who.email), policyInForce: () => accPolicyApi.inForce(), lifecycle: require('./acc-lifecycle'),
+  rolePermsFor: (schoolId) => rolePermsLib.makeRolePerms({ db, HttpsError, Timestamp, getAuth, requireOwner: async () => schoolId }) });
+// ACC154: nightly clean-up of the Access Control records with a limited life (legal holds respected; the audit log is never touched).
+exports.accRetention = onSchedule({ schedule: '20 4 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => { const r = await accReleaseApi.retentionRun(); logger.info('acc retention', r); });
+// ACC132: a new school gets the published role templates (only once enforcement is on; see acc-release.js applyTemplates).
+exports.accTemplatesOnSchoolCreate = onDocumentCreated({ document: 'schools/{schoolId}', memory: '256MiB' }, async (event) => {
+  const r = await accReleaseApi.applyTemplates(event.params.schoolId); if (r.applied.length) logger.info('acc templates applied', event.params.schoolId, r);
+});
 exports.accEffective = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => accReleaseApi.handleUser(request));
 exports.adminAccRelease = onCall({ memory: '512MiB', timeoutSeconds: 300 }, (request) => accReleaseApi.handleAdmin(request));
 exports.adminAccCatalogue = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {

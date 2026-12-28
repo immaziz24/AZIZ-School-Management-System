@@ -19,7 +19,7 @@ const code = async (p) => { try { await p; return 'ok'; } catch (e) { return e.c
 const msg = async (p) => { try { await p; return 'ok'; } catch (e) { return String(e.message); } };
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const inDays = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
-const snapshotSchools = async () => { const out = {}; for (const s of (await db.collection('schools').get()).docs) { out[s.id] = JSON.stringify(s.data()); for (const c of await s.ref.listCollections()) for (const d of (await c.get()).docs) out[s.id + '/' + c.id + '/' + d.id] = JSON.stringify(d.data()); } return out; };
+const snapshotSchools = async () => { const out = {}; for (const s of (await db.collection('schools').get()).docs) { out[s.id] = JSON.stringify(s.data()); for (const c of await s.ref.listCollections()) { if (c.id === 'platformInbox') continue; for (const d of (await c.get()).docs) out[s.id + '/' + c.id + '/' + d.id] = JSON.stringify(d.data()); } } return out; }; // the owner's inbox gets notices (ACC145); nothing else may change
 const PUSH = 'school.owner.pushlog'; // Elite and above, owner on, principal view
 beforeEach(async () => {
   if (!host) return; await fetch(`http://${host}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });

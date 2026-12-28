@@ -57,7 +57,10 @@ function diffOf(a, b) { // features or actions that differ between two answers
   return { gains, losses };
 }
 
-function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireRecentSignIn, requireSensitive, policyInForce, lifecycle }) {
+const blocksOf = (states) => Object.fromEntries(Object.entries(states || {}).filter(([, s]) => s && s.security === true && ['maintenance', 'disabled'].includes(s.state)));
+const lc = () => require('./acc-lifecycle');
+
+function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireRecentSignIn, requireSensitive, policyInForce, lifecycle, rolePermsFor }) {
   const fail = (code, m) => new HttpsError(code, m);
   const modeRef = db.doc('platformConfig/accEnforcement');
   async function modeNow() { const m = await modeRef.get(); const v = m.exists ? m.data().mode : 'off'; return MODES.includes(v) ? v : 'off'; } // unknown = off
@@ -83,12 +86,14 @@ function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireR
   async function effective(uid, institutionId, client, knownVersion, ping) {
     const nowMs = Date.now(); const app = client && client.app === 'android' ? 'android' : 'web'; const cv = Number(client && client.version);
     if (Number.isFinite(cv) && cv < MIN_CLIENT[app]) return { updateRequired: true, minVersion: MIN_CLIENT[app], retryAfterMs: 0 }; // ACC159: unsupported clients update and retry
-    if (ping) { const m = await modeNow(); if (m === 'off') return { mode: 'off', checkedAtMs: nowMs }; } // a background check while off costs one read
-    const [mode, ctx] = await Promise.all([modeNow(), contextOf(uid, institutionId, nowMs)]);
-    const live = { policy: undefined, exceptions: [], global: {} }; // what the live checks use today
-    let candidate = null; let pol = null; let st = null; let ex = [];
+    // ACC143: emergency blocks (security) apply in EVERY mode: they only take away. Everything else waits for enforcement.
+    const [mode0, st0] = await Promise.all([modeNow(), statesNow()]); const sec = blocksOf(st0.states);
+    if (ping && mode0 === 'off' && !Object.keys(sec).length) return { mode: 'off', blocks: [], checkedAtMs: nowMs }; // a background check while off: two reads
+    const mode = mode0; const ctx = await contextOf(uid, institutionId, nowMs);
+    const live = { policy: undefined, exceptions: [], global: sec }; // what the live checks use today, plus emergency blocks
+    let candidate = null; let pol = null; let st = st0; let ex = [];
     if (mode !== 'off') {
-      [pol, st, ex] = await Promise.all([policyInForce(), statesNow(), exceptionsFor(institutionId, nowMs)]);
+      [pol, ex] = await Promise.all([policyInForce(), exceptionsFor(institutionId, nowMs)]);
       const policy = C.parseContract(C.contract({ revision: pol.revision, effectiveAt: null, from: { features: pol.features || {} } }));
       candidate = { policy, exceptions: ex, global: st.states };
     }
@@ -104,7 +109,10 @@ function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireR
       else await db.doc('platformAccShadow/' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 10)).set({ answers: FieldValue.increment(1), at: Timestamp.now() }, { merge: true }).catch(() => null);
       shadow = { differs: d.gains.length + d.losses.length > 0 }; } // users are told only whether it differs, never what
     if (knownVersion && knownVersion === version) return { unchanged: true, version, mode, checkedAtMs: nowMs };
-    return { version, mode, type: ctx.type, role: ctx.role, features: enforced, shadow, policyRevision: mode === 'on' && pol ? pol.revision : 0, checkedAtMs: nowMs, refreshAfterMs: 5 * 60000, serverChecksEveryRequest: true };
+    // keys: every screen of this role (feature id -> the screen's key in the app), so a screen can tell "not allowed" from "not mine".
+    const keys = Object.fromEntries(C.catalogue().entries.filter((e) => e.institutions.includes(ctx.type) && (SURFACE_ROLES[e.surface] || []).includes(ctx.role) && ctx.role in e.roles).map((e) => [e.id, e.key]));
+    const blocks = Object.entries(sec).filter(([id]) => id in keys).map(([id, b]) => ({ id, key: keys[id], state: b.state, notice: lc().userNotice(b) }));
+    return { version, mode, type: ctx.type, role: ctx.role, features: enforced, keys, blocks, shadow, policyRevision: mode === 'on' && pol ? pol.revision : 0, checkedAtMs: nowMs, refreshAfterMs: 5 * 60000, serverChecksEveryRequest: true };
   }
 
   // ---- ACC161: migration inventory and dry-run. Reads only, bounded; flags differences, never overwrites them ---------------------------
@@ -145,8 +153,42 @@ function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireR
     return report;
   }
 
+  // ACC132: a NEW school starts with the published role templates, saved through the owner's own save code (same checks, rules markers and
+  // audit). Only once enforcement is on, only when a template was published, and only for a school with nothing saved yet.
+  async function applyTemplates(schoolId) {
+    if (!SCHOOL_ID.test(String(schoolId || ''))) return { applied: [], why: 'bad-id' };
+    if ((await modeNow()) !== 'on') return { applied: [], why: 'enforcement-off' };
+    const pol = await policyInForce(); const t = pol.templates || {}; const roles = Object.keys(t).filter((r) => t[r] && Object.keys(t[r]).length);
+    if (!roles.length) return { applied: [], why: 'no-template' };
+    const api = rolePermsFor(schoolId); const req = (data) => ({ auth: { uid: 'acc-template', token: {} }, data }); const applied = []; const skipped = []; const wrote = new Set();
+    for (const role of roles) {
+      const doc = { teacher: 'settings/rolePermissions', principal: 'settings/principalPolicy', student: 'settings/familyPolicy', parent: 'settings/familyPolicy', accountant: 'settings/feeOfficePolicy', admission: 'settings/admissionOfficePolicy' }[role];
+      const cur = doc ? await db.doc('schools/' + schoolId + '/' + doc).get() : null;
+      const rev = cur && cur.exists && Number.isInteger(cur.data().revision) ? cur.data().revision : 0;
+      if (cur && cur.exists && !wrote.has(doc)) { skipped.push(role + ': already saved by the owner'); continue; } // never overwritten
+      try { await api.handle(req(role === 'teacher' ? { action: 'save', scope: 'role', perms: t[role], revision: rev, meta: { source: 'acc-template', revision: pol.revision } } : { role, action: 'save', perms: t[role], revision: rev, meta: { source: 'acc-template' } })); applied.push(role); wrote.add(doc); }
+      catch (e) { skipped.push(role + ': ' + String(e.message || e).slice(0, 80)); }
+    }
+    return { applied, skipped, revision: pol.revision };
+  }
+  // ACC154: the Access Control records with a limited life. Shadow counters 90 days, notices 365 days; never the audit log, published versions,
+  // exceptions, their events or staff grants (those are the history). A legal hold (platformHolds) stops it: the platform hold for counters,
+  // the institution's own hold for its notices. Bounded per run; the result is written to platformJobs like the other nightly jobs.
+  const KEEP = { shadowDays: 90, noticeDays: 365 };
+  async function retentionRun(nowMs = Date.now()) {
+    const out = { shadowRemoved: 0, noticesRemoved: 0, keptByHold: 0 }; const held = async (id) => { const h = await db.doc('platformHolds/' + id).get().catch(() => null); return !!(h && h.exists && h.data().active === true); };
+    if (!(await held('platform'))) {
+      const cut = new Date(nowMs + 330 * 60000 - KEEP.shadowDays * 86400000).toISOString().slice(0, 10);
+      const q = await db.collection('platformAccShadow').where('day', '<', cut).limit(400).get(); const b = db.batch(); q.docs.forEach((d) => b.delete(d.ref)); if (!q.empty) await b.commit(); out.shadowRemoved = q.size;
+    } else out.keptByHold += 1;
+    const old = await db.collection('platformAccNotices').where('at', '<', Timestamp.fromMillis(nowMs - KEEP.noticeDays * 86400000)).limit(400).get(); const b2 = db.batch(); let n = 0;
+    for (const d of old.docs) { const inst = d.data().institutionId; if (inst && (await held(inst))) { out.keptByHold += 1; continue; } b2.delete(d.ref); n += 1; }
+    if (n) await b2.commit(); out.noticesRemoved = n;
+    await db.doc('platformJobs/acc-retention-' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 10)).set({ ...out, keep: KEEP, at: Timestamp.now() });
+    return out;
+  }
   return {
-    resolve, diffOf, schoolRead, modeNow,
+    resolve, diffOf, schoolRead, modeNow, applyTemplates, retentionRun,
     async handleUser(request) { // accEffective: any signed-in member, for one institution they belong to
       if (!request.auth) throw fail('unauthenticated', 'Sign in first.'); const d = request.data || {};
       return effective(request.auth.uid, String(d.institutionId || '').slice(0, 40), d.client, typeof d.knownVersion === 'string' ? d.knownVersion.slice(0, 32) : '', d.ping === true);
