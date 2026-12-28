@@ -10311,7 +10311,7 @@ async function mountTeacherPerms() {
   if (rolePermsMounted || !rolePermsReady || viewOnly || document.body.dataset.role === 'accountant') return; rolePermsMounted = true;
   const host = document.querySelector('#role-perms-box');
   try {
-    const m = await import('./role-perms-ui.mjs?v=rp-7');
+    const m = await import('./role-perms-ui.mjs?v=rp-8');
     const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js');
     const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'schoolRolePerms')({ schoolId: SCHOOL_ID, ...data })).data;
     const P = await import('./plan-modules.mjs?v=pm2-2');
@@ -10334,7 +10334,7 @@ async function mountRoleBox(role) {
   try {
     if (role === 'office') {
       // Batch 79 (ACC066-ACC070): switches for the fee office and the admission office; other staff have only their own account page.
-      const m = await import('./role-perms-ui.mjs?v=rp-7'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
+      const m = await import('./role-perms-ui.mjs?v=rp-8'); const fee = document.createElement('div'); const adm = document.createElement('div'); const staff = document.createElement('p');
       fee.className = 'rp-office-box'; adm.className = 'rp-office-box'; fee.dataset.rpxTitle = '0'; adm.dataset.rpxTitle = '0'; staff.className = 'rpx-plan';
       staff.textContent = 'Other staff: a staff login has only its own account page, so there is nothing to switch.';
       host.replaceChildren(fee, adm, staff);
@@ -10345,7 +10345,7 @@ async function mountRoleBox(role) {
       }
       return;
     }
-    const m = await import('./role-perms-ui.mjs?v=rp-7'); host.dataset.rpxTitle = '0';
+    const m = await import('./role-perms-ui.mjs?v=rp-8'); host.dataset.rpxTitle = '0';
     const who = role === 'principal' ? 'principal' : role === 'student' ? 'student' : 'parent';
     m.mountRolePerms(host, { load: () => rolePermsCall({ role, action: 'get' }), save: (p) => rolePermsCall({ ...p, role, action: 'save' }), preview: (p) => rolePermsCall({ ...p, role, action: 'preview' }),
       title: '', single: true, resetDefault: true, segments: true, roleName: role === 'principal' ? 'Principal' : role === 'student' ? 'Students' : 'Parents', where: who,

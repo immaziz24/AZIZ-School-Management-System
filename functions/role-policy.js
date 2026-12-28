@@ -157,7 +157,7 @@ function makeRolePolicy({ db, HttpsError, Timestamp }) {
       const feats = [
         ...AREAS.map((a) => tile(a.key, a.name, 'Money and admissions', false, '', 'Covers ' + a.modules.map((m) => m.label).join(', '), { onValue: 'view' })),
         ...P_SWITCH.map((f) => tile(f.key, f.label, groupOf(f), manageable(f), lockFor(st.gate, f, false), '', manageable(f) ? {} : { onValue: 'view' })),
-        ...P_HIDE.map((f) => tile(f.key, f.label, groupOf(f), false, lockFor(st.gate, f, false), 'Off hides this screen. Its records stay readable through the other screens that use them.', { onValue: 'view', hideOnly: true })),
+        ...P_HIDE.map((f) => tile(f.key, f.label, groupOf(f), false, lockFor(st.gate, f, false), 'Off hides the screen only.', { onValue: 'view', hideOnly: true, noteLong: 'Its records still show inside the other screens that use them.' })),
       ];
       return { kind: 'school', role, revision: Number.isInteger(st.pp.revision) ? st.pp.revision : 0, roleName: 'Principal', planCounts: counts.principal, openCount: OWNER.filter((f) => f.plan && !lockFor(st.gate, f, false)).length,
         teacherFeatures: feats, teacher: lv, teachers: [],
