@@ -1,7 +1,7 @@
 // Fees & Finance for a coaching centre or a tuition teacher (owner only): Overview, Class-wise Fees, Payments, Expenses, Profit & Loss, Reports, Fee Settings.
 // Every number comes from the server (coachingFeesByClass, coachingStudentLedger, tuitionPayments, tuitionReport). This file only draws screens.
 import { pdfFromJpegs } from './coaching-ui.mjs?v=tc-17';
-import { accountsTab } from './accounts-ui.mjs?v=ac-2';
+import { accountsTab } from './accounts-ui.mjs?v=ac-3';
 import { insightTab } from './insight-ui.mjs?v=in-1';
 import { controlsTab, reportCentre, refundsPanel, refundForm, accessCard, openReminder } from './controls-ui.mjs?v=ct-2';
 import { xlsxBlob } from './reports-ui.mjs?v=rp-1';

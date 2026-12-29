@@ -816,7 +816,7 @@ document.addEventListener('aziz-edit-student', (e) => {
 // Batch 55: Student 360 opens the full profile of that one student in a popup, wherever it is asked for.
 document.addEventListener('aziz-open-360', (e) => {
   const id = e.detail && e.detail.studentId; if (!id) return;
-  import('./people-hub.mjs?v=ph1-9').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
+  import('./people-hub.mjs?v=ph2-0').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
 });
 function renderStudents() {
   studentList.replaceChildren();
@@ -4414,9 +4414,26 @@ gradingForm.addEventListener('submit', async (event) => {
 
 // Printing. The browser's print dialog can save a PDF. Only the report card is printed (see the
 // print rules in sign-in.css); a heading with the school, student and date is filled in first.
+// Batch 98: a "Download PDF" button beside a Print button runs the same steps, but saves the PDF straight to Downloads (name set).
+let saveNotPrint = false;
+function addPdfButton(printSelector) {
+  const pb = document.querySelector(printSelector); if (!pb || pb.dataset.pdfPair) return; pb.dataset.pdfPair = '1';
+  if (/save as pdf/i.test(pb.textContent)) pb.textContent = '🖨 Print';
+  const b = document.createElement('button'); b.type = 'button'; b.className = pb.className; b.textContent = '⬇ Download PDF';
+  b.addEventListener('click', () => { saveNotPrint = true; setTimeout(() => { saveNotPrint = false; }, 4000); pb.click(); });
+  pb.before(b, ' ');
+}
 function printCard(headingId, who, after) {
   const heading = document.querySelector(headingId);
   heading.textContent = (schoolName.textContent || 'School') + ' - ' + who + ' - ' + localToday();
+  if (saveNotPrint) {
+    saveNotPrint = false; const target = heading.closest('.print-target') || heading.parentElement; let lg;
+    if (schoolLogo) { lg = document.createElement('img'); lg.className = 'print-logo'; lg.alt = ''; lg.src = schoolLogo; heading.prepend(lg); }
+    const name = who + ' - ' + (schoolName.textContent || 'School').trim();
+    import('./pdf-save.mjs?v=pd1').then((m) => m.elementToPdf(target, name)).catch((e) => window.alert((e && e.message) || 'The PDF could not be made. Please try again.'))
+      .finally(() => { lg?.remove(); after?.(); });
+    return;
+  }
   // Batch 97: Chrome and Edge name the PDF after the page title, so the file is named for what is printed (no typing).
   const titleBefore = document.title; document.title = String(who + ' - ' + (schoolName.textContent || 'School').trim()).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   let logo;
@@ -8531,9 +8548,8 @@ lists.payroll = ownerList({
       listItem(runs, run.month + ': ' + run.count + ' record(s), net ' + rupees(run.net) + ' - '
         + (run.state === 'locked' ? 'LOCKED' : run.state === 'part-locked' ? 'PART LOCKED (' + run.locked + ' of ' + run.count + ')' : 'open')
         + (run.unpaid ? ' - ' + run.unpaid + ' not marked paid' : '') + ' ');
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'link-button'; b.textContent = 'Download all payslips for ' + run.month;
-      b.addEventListener('click', () => openPayslips({}, all.filter((x) => x.month === run.month).map((x) => ({ ...x, person: { name: staffLabel(x.staffUid), role: 'Staff' } }))));
-      runs.lastElementChild?.append(b);
+      const monthItems = () => all.filter((x) => x.month === run.month).map((x) => ({ ...x, person: { name: staffLabel(x.staffUid), role: 'Staff' } }));
+      runs.lastElementChild?.append(pdfButton('⬇ Download all payslips for ' + run.month, (b) => openPayslips({}, monthItems(), b)), ' ', pdfButton('🖨 Print all', () => openPayslips({}, monthItems())));
     }
     const month = document.querySelector('#payroll-lock-month');
     if (!month.value) month.value = localToday().slice(0, 7);
@@ -8541,9 +8557,10 @@ lists.payroll = ownerList({
   extra: (record) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Payslip';
+    button.textContent = '🖨 Payslip';
     button.addEventListener('click', () => printPayslip(record.data()));
-    return [button];
+    const item = record.data();
+    return [pdfButton('⬇ Payslip PDF', (b) => openPayslips({ name: staffLabel(item.staffUid), role: 'Staff' }, [item], b)), button];
   },
 });
 
@@ -9637,6 +9654,7 @@ async function runBulkReportCards(mode) {
   }
 }
 document.querySelector('#bulk-run').addEventListener('click', () => runBulkReportCards('print'));
+for (const sel of ['#report-print', '#portal-print', '#roster-print']) addPdfButton(sel);
 document.querySelector('#bulk-pdf').addEventListener('click', () => runBulkReportCards('pdf'));
 
 // Accounts ledger (feature 149): fees received, approved expenses and salaries paid, in date order with a running balance.
@@ -9725,7 +9743,7 @@ document.querySelector('#staff-profiles').addEventListener('mod-open', async () 
 });
 
 // Teacher: my payslips and my own contact details.
-const MY_PAY_CSS = '.mp-list{list-style:none;padding:0;display:grid;gap:.55rem}.mp-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;align-items:stretch}.mp-head div{padding:.8rem 1rem;border:1px solid #2A3550;border-radius:14px;background:#111a2e;display:flex;flex-direction:column}.mp-head div:first-child{background:linear-gradient(135deg,#1a2442,#2a2414);border-color:rgba(216,180,95,.55)}.mp-head span{color:#C6A45D;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}.mp-head b{font-size:1.4rem;font-variant-numeric:tabular-nums}.mp-head div:first-child b{color:#EACB80}.mp-head small{color:#9ca7c0}.mp-head button{align-self:center;width:auto}.mp-row{display:grid;grid-template-columns:90px auto 1fr auto auto;gap:.8rem;align-items:center;padding:.7rem 1rem;border:1px solid #2A3550;border-radius:12px;background:#0f1729}.mp-row button{width:auto;margin:0}.mp-f{color:#9ca7c0;font-size:.88rem}.mp-net{color:#EACB80;font-size:1.1rem;font-variant-numeric:tabular-nums}.mp-chip{font-size:.78rem;padding:.18rem .6rem;border-radius:99px;border:1px solid}.mp-chip.ok{border-color:#3fbf7f;color:#7ee0ad}.mp-chip.due{border-color:#d4a03a;color:#f0c76a}@media(max-width:640px){.mp-row{grid-template-columns:1fr auto}.mp-f{grid-column:1/-1}}';
+const MY_PAY_CSS = '.mp-list{list-style:none;padding:0;display:grid;gap:.55rem}.mp-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;align-items:stretch}.mp-head div{padding:.8rem 1rem;border:1px solid #2A3550;border-radius:14px;background:#111a2e;display:flex;flex-direction:column}.mp-head div:first-child{background:linear-gradient(135deg,#1a2442,#2a2414);border-color:rgba(216,180,95,.55)}.mp-head span{color:#C6A45D;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}.mp-head b{font-size:1.4rem;font-variant-numeric:tabular-nums}.mp-head div:first-child b{color:#EACB80}.mp-head small{color:#9ca7c0}.mp-head button{align-self:center;width:auto}.mp-btns{display:inline-flex;gap:.4rem;flex-wrap:wrap;align-self:center}.mp-btns button{width:auto;margin:0}.mp-row{display:grid;grid-template-columns:90px auto 1fr auto auto;gap:.8rem;align-items:center;padding:.7rem 1rem;border:1px solid #2A3550;border-radius:12px;background:#0f1729}.mp-row button{width:auto;margin:0}.mp-f{color:#9ca7c0;font-size:.88rem}.mp-net{color:#EACB80;font-size:1.1rem;font-variant-numeric:tabular-nums}.mp-chip{font-size:.78rem;padding:.18rem .6rem;border-radius:99px;border:1px solid}.mp-chip.ok{border-color:#3fbf7f;color:#7ee0ad}.mp-chip.due{border-color:#d4a03a;color:#f0c76a}@media(max-width:640px){.mp-row{grid-template-columns:1fr auto}.mp-f{grid-column:1/-1}}';
 const myPaySection = document.querySelector('#my-pay');
 const myPayStatus = document.querySelector('#my-pay-status');
 const myPayList = document.querySelector('#my-pay-list');
@@ -9755,20 +9773,19 @@ async function loadMyPay(request, schoolRef, user) {
       const head = document.createElement('li'); head.className = 'mp-head';
       for (const [k, v, small] of [['Latest net pay', rupees(net(mine[0])), mine[0].month + (mine[0].paidOn ? ' · paid' : ' · pending')], ['Paid in ' + yr, rupees(paid.filter((x) => String(x.paidOn).startsWith(yr)).reduce((t, x) => t + net(x), 0)), paid.length + ' month(s) paid'], ['Pending', pend.length ? rupees(pend.reduce((t, x) => t + net(x), 0)) : 'Nothing', pend.length ? pend.length + ' month(s)' : 'All paid']]) {
         const c = document.createElement('div'); const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; const s2 = document.createElement('small'); s2.textContent = small; c.append(a, b, s2); head.append(c); }
-      const allBtn = document.createElement('button'); allBtn.type = 'button'; allBtn.className = 'gold'; allBtn.textContent = '⬇ Download all my payslips (' + mine.length + ')'; allBtn.addEventListener('click', () => openPayslips(me, mine));
-      head.append(allBtn); myPayList.append(head);
+      const allBtn = pdfButton('⬇ Download all my payslips (' + mine.length + ')', (b) => openPayslips(me, mine, b)); allBtn.className = 'gold';
+      const btns = document.createElement('span'); btns.className = 'mp-btns'; btns.append(allBtn, pdfButton('🖨 Print all', () => openPayslips(me, mine)));
+      head.append(btns); myPayList.append(head);
     }
     for (const item of mine) {
       const row = document.createElement('li'); row.className = 'mp-row';
       const m = document.createElement('b'); m.textContent = item.month; const chip = document.createElement('span'); chip.className = 'mp-chip ' + (item.paidOn ? 'ok' : 'due'); chip.textContent = item.paidOn ? 'Paid ' + item.paidOn : 'Pending';
       const f = document.createElement('span'); f.className = 'mp-f'; f.textContent = 'Basic ' + rupees(item.basic) + ' · allowances +' + rupees(item.allowances) + ' · deductions −' + rupees(item.deductions);
       const n = document.createElement('b'); n.className = 'mp-net'; n.textContent = rupees(net(item));
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = '⬇ Payslip';
-      button.setAttribute('aria-label', 'Download the payslip for ' + item.month);
-      button.addEventListener('click', () => openPayslips(me, [item]));
-      row.append(m, chip, f, n, button);
+      const dlb = pdfButton('⬇ Download', (b) => openPayslips(me, [item], b)); dlb.setAttribute('aria-label', 'Download the payslip for ' + item.month);
+      const prb = pdfButton('🖨 Print', () => openPayslips(me, [item])); prb.setAttribute('aria-label', 'Print the payslip for ' + item.month);
+      const btns = document.createElement('span'); btns.className = 'mp-btns'; btns.append(dlb, prb);
+      row.append(m, chip, f, n, btns);
       myPayList.append(row);
     }
     myPayStatus.textContent = pay ? (pay.docs.length ? '' : 'No salary records yet.') : 'Could not load your salary records.';
@@ -10222,12 +10239,17 @@ portalPickupForm.addEventListener('submit', async (event) => {
 // Payslip for one salary record.
 // Batch 97: one premium payslip design (public/payslip.mjs) for the owner's Payroll screen and a teacher's My payslips.
 // A PDF per month or a bundle; the file name is set for them ("Payslip - Arjun Nair - October 2026").
-const PAYSLIP_MJS = './payslip.mjs?v=ps1';
+const PAYSLIP_MJS = './payslip.mjs?v=ps2';
 const payslipOf = (item, person) => ({ person, month: item.month, earnings: [['Basic pay', item.basic], ['Allowances', item.allowances]], deductions: [['Deductions', item.deductions]], paidOn: item.paidOn || '' });
-function openPayslips(person, items) {
-  return import(PAYSLIP_MJS).then((m) => m.printPayslips({ org: { name: (schoolName.textContent || 'School').trim(), kind: 'School', logo: schoolLogo || '' }, person, slips: items.map((x) => payslipOf(x, x.person || person)) }))
-    .catch(() => { window.alert('The payslip could not open. Please try again.'); return false; });
+function openPayslips(person, items, btn) {
+  const args = { org: { name: (schoolName.textContent || 'School').trim(), kind: 'School', logo: schoolLogo || '' }, person, slips: items.map((x) => payslipOf(x, x.person || person)) };
+  if (!btn) return import(PAYSLIP_MJS).then((m) => m.printPayslips(args)).catch(() => { window.alert('The payslip could not open. Please try again.'); return false; });
+  // Batch 98: Download saves the PDF straight to Downloads with its name set.
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
+  return import(PAYSLIP_MJS).then((m) => m.downloadPayslips(args)).catch((e) => { window.alert((e && e.message) || 'The PDF could not be made. Please try again.'); return false; })
+    .finally(() => { btn.disabled = false; btn.textContent = label; });
 }
+const pdfButton = (text, onclick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', () => onclick(b)); return b; };
 function printPayslip(item) {
   if (item && item.month) { openPayslips({ name: staffLabel(item.staffUid), role: 'Staff' }, [item]); return; }
   const body = document.querySelector('#payslip-body');
