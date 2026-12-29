@@ -119,3 +119,9 @@ test('Batch 107: period setup shows total teaching time, a clock for shifts with
   assert.match(s, /class: 'sp-tclock'/); assert.match(s, /'AM' : 'PM'/); assert.match(s, /const autoEnd = \(s\) => toHHMM\(\(toMin\(s\.start\) \|\| 0\) \+ teachMin\(\) \+ breakMin\(\)\)/);
   assert.match(s, /'↺ Auto end '/); assert.match(s, /const blockTimes = \(\) =>/); assert.match(s, /'🕒 ' \+ ampm/);
 });
+
+test('Batch 108: the shift clock is the first period; assembly before P1 starts the day earlier', () => {
+  const s = rd('public/schedule-ui.mjs');
+  assert.match(s, /time\(p1Of\(s\), \{ 'aria-label': 'First period start'/); assert.match(s, /s\.start = toHHMM\(toMin\(e\.target\.value\) - beforeMin\(\)\)/);
+  assert.match(s, /'Day starts ' \+ ampm\(s\.start\) \+ ' with '/);
+});

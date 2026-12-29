@@ -12,7 +12,7 @@ test('ACC124/ACC143/ACC157 the apps: plan lock first, then Access Control; block
   assert.match(cl, /new MutationObserver\(\(\) => offAll\(el\)\)/, 'forms added later are switched off too');
   assert.match(cl, /s\.setAttribute\('data-plan-lock', s\.getAttribute\('data-acc-unlocked'\)\)/, 'the plan lock comes back');
   assert.match(cl, /export const accActive = \(\) => blocks\.length > 0 \|\| !!\(last && last\.mode === 'on'\);/);
-  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-210-sp/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-130-sp/);
+  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-211-sp/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-131-sp/);
 });
 
 test('ACC132/ACC145/ACC151/ACC154 server wiring: templates trigger, in-app inbox, full audit shape, nightly retention', () => {
