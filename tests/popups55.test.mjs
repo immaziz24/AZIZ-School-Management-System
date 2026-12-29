@@ -16,5 +16,5 @@ test('Student 360: the full school profile (tabs) of that student in a popup, fr
   const s = rd('public/sign-in.mjs');
   assert.match(s, /m\.openStudentPopup\(\{ app, schoolId: SCHOOL_ID, studentId: id \}\)/);
   assert.match(s, /btn\('Student 360', 'Student 360 of ' \+ student\.name, \(\) => document\.dispatchEvent\(new CustomEvent\('aziz-open-360'/);
-  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-[5-8]/); assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-138-b59/);
+  assert.match(rd('public/platform.mjs'), /people-hub\.mjs\?v=ph1-[5-9]/); assert.match(rd('public/index.html'), /platform\.mjs\?v=batch-139-ps/);
 });

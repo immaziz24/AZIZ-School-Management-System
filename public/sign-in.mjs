@@ -816,7 +816,7 @@ document.addEventListener('aziz-edit-student', (e) => {
 // Batch 55: Student 360 opens the full profile of that one student in a popup, wherever it is asked for.
 document.addEventListener('aziz-open-360', (e) => {
   const id = e.detail && e.detail.studentId; if (!id) return;
-  import('./people-hub.mjs?v=ph1-8').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
+  import('./people-hub.mjs?v=ph1-9').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
 });
 function renderStudents() {
   studentList.replaceChildren();
@@ -4417,6 +4417,8 @@ gradingForm.addEventListener('submit', async (event) => {
 function printCard(headingId, who, after) {
   const heading = document.querySelector(headingId);
   heading.textContent = (schoolName.textContent || 'School') + ' - ' + who + ' - ' + localToday();
+  // Batch 97: Chrome and Edge name the PDF after the page title, so the file is named for what is printed (no typing).
+  const titleBefore = document.title; document.title = String(who + ' - ' + (schoolName.textContent || 'School').trim()).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   let logo;
   if (schoolLogo) {
     logo = document.createElement('img');
@@ -4428,6 +4430,7 @@ function printCard(headingId, who, after) {
   document.body.classList.add('printing');
   const done = () => {
     logo?.remove();
+    document.title = titleBefore;
     after?.();
     document.body.classList.remove('printing');
     window.removeEventListener('afterprint', done);
@@ -8523,10 +8526,14 @@ lists.payroll = ownerList({
   summary: (items) => {
     const runs = document.querySelector('#payroll-runs');
     runs.replaceChildren();
-    for (const run of payRunSummary(items.map((record) => record.data()))) {
+    const all = items.map((record) => record.data());
+    for (const run of payRunSummary(all)) {
       listItem(runs, run.month + ': ' + run.count + ' record(s), net ' + rupees(run.net) + ' - '
         + (run.state === 'locked' ? 'LOCKED' : run.state === 'part-locked' ? 'PART LOCKED (' + run.locked + ' of ' + run.count + ')' : 'open')
-        + (run.unpaid ? ' - ' + run.unpaid + ' not marked paid' : ''));
+        + (run.unpaid ? ' - ' + run.unpaid + ' not marked paid' : '') + ' ');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'link-button'; b.textContent = 'Download all payslips for ' + run.month;
+      b.addEventListener('click', () => openPayslips({}, all.filter((x) => x.month === run.month).map((x) => ({ ...x, person: { name: staffLabel(x.staffUid), role: 'Staff' } }))));
+      runs.lastElementChild?.append(b);
     }
     const month = document.querySelector('#payroll-lock-month');
     if (!month.value) month.value = localToday().slice(0, 7);
@@ -9718,6 +9725,7 @@ document.querySelector('#staff-profiles').addEventListener('mod-open', async () 
 });
 
 // Teacher: my payslips and my own contact details.
+const MY_PAY_CSS = '.mp-list{list-style:none;padding:0;display:grid;gap:.55rem}.mp-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;align-items:stretch}.mp-head div{padding:.8rem 1rem;border:1px solid #2A3550;border-radius:14px;background:#111a2e;display:flex;flex-direction:column}.mp-head div:first-child{background:linear-gradient(135deg,#1a2442,#2a2414);border-color:rgba(216,180,95,.55)}.mp-head span{color:#C6A45D;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}.mp-head b{font-size:1.4rem;font-variant-numeric:tabular-nums}.mp-head div:first-child b{color:#EACB80}.mp-head small{color:#9ca7c0}.mp-head button{align-self:center;width:auto}.mp-row{display:grid;grid-template-columns:90px auto 1fr auto auto;gap:.8rem;align-items:center;padding:.7rem 1rem;border:1px solid #2A3550;border-radius:12px;background:#0f1729}.mp-row button{width:auto;margin:0}.mp-f{color:#9ca7c0;font-size:.88rem}.mp-net{color:#EACB80;font-size:1.1rem;font-variant-numeric:tabular-nums}.mp-chip{font-size:.78rem;padding:.18rem .6rem;border-radius:99px;border:1px solid}.mp-chip.ok{border-color:#3fbf7f;color:#7ee0ad}.mp-chip.due{border-color:#d4a03a;color:#f0c76a}@media(max-width:640px){.mp-row{grid-template-columns:1fr auto}.mp-f{grid-column:1/-1}}';
 const myPaySection = document.querySelector('#my-pay');
 const myPayStatus = document.querySelector('#my-pay-status');
 const myPayList = document.querySelector('#my-pay-list');
@@ -9737,23 +9745,30 @@ async function loadMyPay(request, schoolRef, user) {
     ]);
     if (request !== schoolRequest) return;
     myPayList.replaceChildren();
-    for (const record of (pay?.docs ?? []).sort((a, b) => b.data().month.localeCompare(a.data().month))) {
-      const item = record.data();
-      const row = document.createElement('li');
-      row.append(item.month + ' - net ' + rupees(item.basic + item.allowances - item.deductions) + (item.paidOn ? ' - paid ' + item.paidOn : ' - not paid yet') + ' ');
+    // Batch 97: my payslips, organised. Summary, one card per month (Paid or Pending) and a PDF per month or all at once.
+    const mine = (pay?.docs ?? []).map((record) => record.data()).sort((a, b) => b.month.localeCompare(a.month));
+    const net = (x) => x.basic + x.allowances - x.deductions; const me = { name: myPayContext?.name ?? '', role: 'Teacher' };
+    if (!document.getElementById('my-pay-style')) { const st = document.createElement('style'); st.id = 'my-pay-style'; st.textContent = MY_PAY_CSS; document.head.append(st); }
+    myPayList.classList.add('mp-list');
+    if (mine.length) {
+      const yr = localToday().slice(0, 4); const paid = mine.filter((x) => x.paidOn); const pend = mine.filter((x) => !x.paidOn);
+      const head = document.createElement('li'); head.className = 'mp-head';
+      for (const [k, v, small] of [['Latest net pay', rupees(net(mine[0])), mine[0].month + (mine[0].paidOn ? ' · paid' : ' · pending')], ['Paid in ' + yr, rupees(paid.filter((x) => String(x.paidOn).startsWith(yr)).reduce((t, x) => t + net(x), 0)), paid.length + ' month(s) paid'], ['Pending', pend.length ? rupees(pend.reduce((t, x) => t + net(x), 0)) : 'Nothing', pend.length ? pend.length + ' month(s)' : 'All paid']]) {
+        const c = document.createElement('div'); const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; const s2 = document.createElement('small'); s2.textContent = small; c.append(a, b, s2); head.append(c); }
+      const allBtn = document.createElement('button'); allBtn.type = 'button'; allBtn.className = 'gold'; allBtn.textContent = '⬇ Download all my payslips (' + mine.length + ')'; allBtn.addEventListener('click', () => openPayslips(me, mine));
+      head.append(allBtn); myPayList.append(head);
+    }
+    for (const item of mine) {
+      const row = document.createElement('li'); row.className = 'mp-row';
+      const m = document.createElement('b'); m.textContent = item.month; const chip = document.createElement('span'); chip.className = 'mp-chip ' + (item.paidOn ? 'ok' : 'due'); chip.textContent = item.paidOn ? 'Paid ' + item.paidOn : 'Pending';
+      const f = document.createElement('span'); f.className = 'mp-f'; f.textContent = 'Basic ' + rupees(item.basic) + ' · allowances +' + rupees(item.allowances) + ' · deductions −' + rupees(item.deductions);
+      const n = document.createElement('b'); n.className = 'mp-net'; n.textContent = rupees(net(item));
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = 'Print payslip';
-      button.addEventListener('click', () => {
-        const body = document.querySelector('#my-payslip-body');
-        body.replaceChildren();
-        for (const line of [['Staff member', myPayContext?.name ?? ''], ['Month', item.month], ['Basic pay', rupees(item.basic)], ['Allowances', rupees(item.allowances)],
-          ['Deductions', rupees(item.deductions)], ['Net pay', rupees(item.basic + item.allowances - item.deductions)], ['Paid on', item.paidOn ?? 'Not paid yet']]) addRow(body, line);
-        const slip = document.querySelector('#my-payslip');
-        slip.hidden = false;
-        printCard('#my-payslip-head', 'Payslip - ' + (myPayContext?.name ?? '') + ' - ' + item.month, () => { slip.hidden = true; body.replaceChildren(); });
-      });
-      row.append(button);
+      button.textContent = '⬇ Payslip';
+      button.setAttribute('aria-label', 'Download the payslip for ' + item.month);
+      button.addEventListener('click', () => openPayslips(me, [item]));
+      row.append(m, chip, f, n, button);
       myPayList.append(row);
     }
     myPayStatus.textContent = pay ? (pay.docs.length ? '' : 'No salary records yet.') : 'Could not load your salary records.';
@@ -10205,7 +10220,16 @@ portalPickupForm.addEventListener('submit', async (event) => {
 });
 
 // Payslip for one salary record.
+// Batch 97: one premium payslip design (public/payslip.mjs) for the owner's Payroll screen and a teacher's My payslips.
+// A PDF per month or a bundle; the file name is set for them ("Payslip - Arjun Nair - October 2026").
+const PAYSLIP_MJS = './payslip.mjs?v=ps1';
+const payslipOf = (item, person) => ({ person, month: item.month, earnings: [['Basic pay', item.basic], ['Allowances', item.allowances]], deductions: [['Deductions', item.deductions]], paidOn: item.paidOn || '' });
+function openPayslips(person, items) {
+  return import(PAYSLIP_MJS).then((m) => m.printPayslips({ org: { name: (schoolName.textContent || 'School').trim(), kind: 'School', logo: schoolLogo || '' }, person, slips: items.map((x) => payslipOf(x, x.person || person)) }))
+    .catch(() => { window.alert('The payslip could not open. Please try again.'); return false; });
+}
 function printPayslip(item) {
+  if (item && item.month) { openPayslips({ name: staffLabel(item.staffUid), role: 'Staff' }, [item]); return; }
   const body = document.querySelector('#payslip-body');
   body.replaceChildren();
   for (const row of [['Staff member', staffLabel(item.staffUid)], ['Month', item.month], ['Basic pay', rupees(item.basic)],

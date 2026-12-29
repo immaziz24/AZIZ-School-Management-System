@@ -1,0 +1,54 @@
+// Batch 97: premium payslips for schools and coaching centres, automatic PDF file names, clean profile print.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { inWords, fileTitle, monthLabel, schoolSlip, coachingSlip } from '../public/payslip.mjs';
+const rd = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+
+test('net pay in words uses Indian numbering', () => {
+  assert.equal(inWords(51215), 'Fifty One Thousand Two Hundred Fifteen Rupees Only');
+  assert.equal(inWords(100000), 'One Lakh Rupees Only');
+  assert.equal(inWords(12500000), 'One Crore Twenty Five Lakh Rupees Only');
+  assert.equal(inWords(0), 'Zero Rupees Only');
+  assert.equal(inWords(999), 'Nine Hundred Ninety Nine Rupees Only');
+});
+
+test('the PDF file name is automatic and safe for Windows', () => {
+  assert.equal(monthLabel('2026-10'), 'October 2026');
+  assert.equal(fileTitle({ name: 'Arjun Nair' }, [{ month: '2026-10' }]), 'Payslip - Arjun Nair - October 2026');
+  assert.equal(fileTitle({ name: 'Arjun Nair' }, [{ month: '2026-11' }, { month: '2026-09' }]), 'Payslips - Arjun Nair - September 2026 to November 2026');
+  assert.equal(fileTitle({ name: 'A:B/C?' }, [{ month: '2026-10' }]), 'Payslip - A B C - October 2026');
+  assert.equal(fileTitle({}, [{ month: '2026-10', person: { name: 'X' } }, { month: '2026-10', person: { name: 'Y' } }], { name: 'ABCD School' }), 'Payslips - October 2026 - 2 staff - ABCD School');
+});
+
+test('school and coaching records become the same payslip shape', () => {
+  const s = schoolSlip({ month: '2026-10', basic: 45500, allowances: 11375, deductions: 5660, paidOn: '2026-10-28' });
+  assert.deepEqual(s.earnings, [['Basic pay', 45500], ['Allowances', 11375]]); assert.equal(s.paidOn, '2026-10-28');
+  const c = coachingSlip({ cycle: '2026-10', basePaise: 2000000, bonusPaise: 50000, deductionPaise: 20000, paidPaise: 2030000, balancePaise: 0, lastPaidOn: '2026-10-30' });
+  assert.equal(c.month, '2026-10'); assert.equal(c.paidOn, '2026-10-30'); assert.deepEqual(c.earnings, [['Salary', 20000], ['Bonus', 500]]);
+  const d = coachingSlip({ cycle: '2026-11', basePaise: 2000000, paidPaise: 0, balancePaise: 2000000 });
+  assert.equal(d.paidOn, ''); assert.equal(d.statusText, 'Not paid yet');
+});
+
+test('payslips are built with text only (no HTML from data)', () => {
+  const src = rd('public/payslip.mjs');
+  assert.doesNotMatch(src.replace(/doc\.write\('<!doctype[^']*'\)/, ''), /innerHTML|insertAdjacentHTML|doc\.write\(/);
+});
+
+test('every place that prints sets the file name and uses the shared payslip', () => {
+  const si = rd('public/sign-in.mjs'); const ph = rd('public/people-hub.mjs'); const ac = rd('public/accounts-ui.mjs'); const ins = rd('public/institution.mjs');
+  assert.match(si, /const titleBefore = document\.title; document\.title = /); assert.match(si, /document\.title = titleBefore;/);
+  assert.match(si, /function openPayslips\(person, items\)/); assert.match(si, /Download all my payslips/); assert.match(si, /Download all payslips for /);
+  assert.match(ph, /printName = \(o\.name \|\| o\.email \|\| 'Staff'\) \+ ' - ' \+ \(o\.roleName \|\| 'Staff'\) \+ ' profile'/);
+  assert.match(ph, /payrollBox\(o, p\.payroll\)/); assert.match(ph, /body\.ph-printing \.print-target input/);
+  assert.match(ac, /Download all payslips/); assert.match(ac, /payslips\(\[x\]\)/);
+  assert.match(ins, /coachingMySalary/); assert.match(ins, /mountMyPayslips/);
+});
+
+test('a coaching teacher reads only their own salary', () => {
+  const src = rd('functions/index.js'); const i = src.indexOf('exports.coachingMySalary'); const body = src.slice(i, src.indexOf('\n});', i));
+  assert.match(body, /requireCoaching\(request, request\.data \|\| \{\}, \['teacher'\]\)/);
+  assert.match(body, /where\('teacherId', '==', ctx\.teacherId\)/g);
+  assert.doesNotMatch(body, /data\.teacherId|request\.data\.teacherId/);
+  assert.doesNotMatch(body, /reference|receiptNo|note:/);
+});

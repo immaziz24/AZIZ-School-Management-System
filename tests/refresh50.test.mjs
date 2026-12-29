@@ -14,5 +14,5 @@ test('school and coaching Fees & Finance keep the tab (and the school its billin
   assert.match(f, /const KEEP = 'azFin-' \+ schoolId/); assert.match(f, /keep\(\{ on: k \}\)/); assert.match(f, /go\(tabs\.some\(\(t\) => t\[0\] === kept\.on\) \? kept\.on : 'overview'\)/);
   assert.match(f, /keep\(\{ off: k \}\)/); assert.match(f, /let cwMonth = kept\.month \|\| ''/); assert.match(f, /keep\(\{ month: d\.month \}\)/);
   const c = rd('public/fees-ui.mjs'); assert.match(c, /sessionStorage\.getItem\('azFeesTabNow-' \+ tenantId\)/); assert.match(c, /sessionStorage\.setItem\('azFeesTabNow-' \+ S\.tenant, t\)/);
-  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(1[0-9]|2[0-9])/); assert.match(rd('public/institution.mjs'), /fees-ui\.mjs\?v=fx-13/); assert.match(rd('public/institution.html'), /institution\.mjs\?v=tc-1[12][0-9]-(b(50|6[78]|7[2458]|8[01234])|sa09)/);
+  assert.match(rd('public/sign-in.mjs'), /fin-centre\.mjs\?v=fc-(1[0-9]|2[0-9])/); assert.match(rd('public/institution.mjs'), /fees-ui\.mjs\?v=fx-1[3-9]/); assert.match(rd('public/institution.html'), /institution\.mjs\?v=tc-1[12][0-9]-(b(50|6[78]|7[2458]|8[01234])|sa09|ps)/);
 });

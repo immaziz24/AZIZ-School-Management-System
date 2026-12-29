@@ -3755,8 +3755,22 @@ exports.coachingSalaryLedger = onCall({ memory: '256MiB', timeoutSeconds: 60 }, 
   const payments = ps.docs.map((d) => { const y = d.data(); return { id: d.id, receiptNo: y.receiptNo, paidOn: y.paidOn, amountPaise: y.amountPaise, method: y.method, reference: y.reference || '', note: y.note || '', status: y.status, reverseReason: y.reverseReason || '', cycles: (y.allocations || []).map((a) => a.cycle) }; })
     .sort((a, b) => (a.paidOn < b.paidOn ? 1 : a.paidOn > b.paidOn ? -1 : a.id < b.id ? 1 : -1));
   const tot = (k) => dues.reduce((a, d) => a + d[k], 0); const posted = payments.filter((p) => p.status === 'posted');
+  const centreLogo = await liveLogo(ctx).catch(() => '');
   return { teacher: { id: teacherId, name: x.name, mobile: x.mobile || '', subjects: x.subjects || [], status: x.status || 'active', salaryPaise: salaryFor(x.salaryPlan, cycleOf(todayIST())), plan: (x.salaryPlan || []).slice().sort((a, b) => (a.from < b.from ? 1 : -1)) },
-    totals: { billedPaise: tot('amountPaise'), paidPaise: tot('paidPaise'), duePaise: tot('balancePaise'), bonusPaise: tot('bonusPaise'), deductionPaise: tot('deductionPaise'), lastPaidOn: posted.length ? posted.map((p) => p.paidOn).sort().pop() : '' }, dues, payments };
+    totals: { billedPaise: tot('amountPaise'), paidPaise: tot('paidPaise'), duePaise: tot('balancePaise'), bonusPaise: tot('bonusPaise'), deductionPaise: tot('deductionPaise'), lastPaidOn: posted.length ? posted.map((p) => p.paidOn).sort().pop() : '' }, dues, payments, centreLogo };
+});
+// Batch 97: a coaching teacher's own payslips. Only their own teacher record (the membership's teacherId), never anyone else's.
+// Month-wise salary (base, bonus, deduction, paid, balance) and the paid date of each month. No receipts, references or notes.
+exports.coachingMySalary = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  const ctx = await requireCoaching(request, request.data || {}, ['teacher']); if (!ctx.teacherId) return { found: false };
+  const t = await ctx.doc('teachers/' + ctx.teacherId).get(); if (!t.exists) return { found: false }; const x = t.data();
+  await ensureSalaryDues(ctx, ctx.teacherId, x);
+  const [ds, ps] = await Promise.all([ctx.col('salaryDues').where('teacherId', '==', ctx.teacherId).limit(200).get(), ctx.col('salaryPayments').where('teacherId', '==', ctx.teacherId).limit(300).get()]);
+  const posted = ps.docs.map((d) => d.data()).filter((p) => p.status === 'posted');
+  const paidOnOf = (c) => posted.filter((p) => (p.cycles || []).includes(c)).map((p) => p.paidOn).sort().pop() || '';
+  const dues = ds.docs.map((d) => { const y = d.data(); return { cycle: y.cycle, basePaise: y.basePaise || 0, bonusPaise: y.bonusPaise || 0, deductionPaise: y.deductionPaise || 0, amountPaise: y.amountPaise || 0, paidPaise: y.paidPaise || 0, balancePaise: y.balancePaise || 0, lastPaidOn: paidOnOf(y.cycle) }; })
+    .sort((a, b) => (a.cycle < b.cycle ? 1 : -1));
+  return { found: true, name: x.name || '', subjects: x.subjects || [], centre: ctx.inst.name || (ctx.inst.profile || {}).centreName || '', logo: await liveLogo(ctx).catch(() => ''), dues };
 });
 exports.coachingSalaryAdjust = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const data = request.data || {}; const ctx = await requireCoaching(request, data, ['owner']);
