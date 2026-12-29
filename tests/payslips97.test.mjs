@@ -93,3 +93,10 @@ test('Batch 102: a school owner\'s Teacher profiles has the coaching Teachers ta
   assert.match(a, /new MutationObserver\(\(\) => \{ if \(!sec\.classList\.contains\('mod-open'\)\) giveBack\(\); \}\)/);
   assert.doesNotMatch(a.slice(a.indexOf('Batch 102: the school')), /innerHTML/);
 });
+
+test('Batch 103: the school Teachers tab has Add teacher (by AZIZ ID or by email, through the existing invite form)', () => {
+  const a = rd('public/auid-card.mjs');
+  assert.match(a, /btn\('＋ Add teacher', \(\) => show\('add'\), 'gold'\)/); assert.match(a, /const addTeacher = \(\) =>/);
+  assert.match(a, /getElementById\('invite-form'\)/); assert.match(a, /namedItem\('role'\)\.value = 'teacher'/); assert.match(a, /form\.requestSubmit\(\)/);
+  assert.match(a, /schoolTeacherInvite/);
+});
