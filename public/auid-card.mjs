@@ -211,11 +211,11 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
   (sec.querySelector('h3') || sec.firstChild)?.after(bar, panel);
   let borrowed = null; // { el, mark }
   const giveBack = () => { if (!borrowed) return; const { el: m, mark, wasHidden } = borrowed; borrowed = null; m.hidden = wasHidden; if (mark.isConnected) mark.replaceWith(m); };
-  const borrow = (key, emptyText) => {
-    const m = moduleOf(key);
+  const borrow = (key, emptyText, into = panel) => {
+    giveBack(); const m = moduleOf(key);
     if (!m || m.hasAttribute('data-off')) return el('p', { class: 'hint' }, emptyText);
     if (m.hasAttribute('data-plan-lock')) return el('p', { class: 'hint' }, '🔒 This part is not in your plan.');
-    const mark = document.createComment('tt-' + key); m.before(mark); borrowed = { el: m, mark, wasHidden: m.hidden }; m.hidden = false; panel.append(m);
+    const mark = document.createComment('tt-' + key); m.before(mark); borrowed = { el: m, mark, wasHidden: m.hidden }; m.hidden = false; into.append(m);
     m.dispatchEvent(new CustomEvent('mod-open', { bubbles: true })); return null;
   };
   // Leaving Teacher profiles (another module, All modules, Back) puts a moved screen back where it was.
@@ -226,7 +226,15 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
     panel.replaceChildren();
     if (key === 'teachers') { panel.append(el('div', { class: 'tt-row' }, btn('＋ Add teacher', () => show('add'), 'gold'))); return; } // the profile cards (People hub) show below
     if (key === 'add') { panel.append(addTeacher()); return; }
-    if (key === 'classes') { const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.'); if (n) panel.append(n); return; }
+    // Batch 104: Assign to classes is the same timetable planner as a coaching centre's (Planner, Weekly view, Calendar, Smart assign,
+    // Conflicts, Workload, Substitutes, Publish checklist, Reports, Progress, Scenarios, History, Import & bulk, Period setup, Teacher subjects),
+    // on the school's own timetable (schoolSchedule). Quick access holds the school's older Teacher Assignment screen (routine builder, quick add).
+    if (key === 'classes') { const holder = el('div', {}); panel.append(holder);
+      import('./schedule-ui.mjs?v=sp-10').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: async (action, data) => (await fn('schoolSchedule')({ schoolId, action, ...(data || {}) })).data,
+        quick: (hb) => { hb.append(el('p', { class: 'hint' }, 'Quick access: the older Teacher Assignment screen. Build one teacher\'s day, or add one class and subject without periods. It decides which classes and subjects a teacher can work in; the timetable above never changes that.'));
+          const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.', hb); if (n) hb.append(n); } }))
+        .catch(() => { holder.append(el('p', { class: 'hint' }, 'The planner could not open. Check the internet and try again.')); const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.'); if (n) panel.append(n); });
+      return; }
     if (key === 'classteachers') { const n = borrow('class-teachers', 'Class teachers is not available for this account.'); if (n) panel.append(n); return; }
     if (key === 'find') { const box = el('div', {}); panel.append(el('p', { class: 'hint' }, 'Search by the teacher\'s AZIZ ID (it starts with TCH), their name, or their full mobile number or email. You see only what they share, and you can invite them from the result.'), box);
       mountTeacherLookup({ h: el, root: box, lookup: async (query) => (await find({ schoolId, query })).data, invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,

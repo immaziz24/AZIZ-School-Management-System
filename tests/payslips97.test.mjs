@@ -100,3 +100,9 @@ test('Batch 103: the school Teachers tab has Add teacher (by AZIZ ID or by email
   assert.match(a, /getElementById\('invite-form'\)/); assert.match(a, /namedItem\('role'\)\.value = 'teacher'/); assert.match(a, /form\.requestSubmit\(\)/);
   assert.match(a, /schoolTeacherInvite/);
 });
+
+test('Batch 104: school Assign to classes is the coaching timetable planner on schoolSchedule, with the old screen in Quick access', () => {
+  const a = rd('public/auid-card.mjs');
+  assert.match(a, /mountSchedulePlanner\(\{ box: holder, title: 'Assign to classes', api: async \(action, data\) => \(await fn\('schoolSchedule'\)\(\{ schoolId, action/);
+  assert.match(a, /quick: \(hb\) =>/); assert.match(a, /borrow\('Teacher Assignment', 'Teacher Assignment is not available for this account\.', hb\)/);
+});
