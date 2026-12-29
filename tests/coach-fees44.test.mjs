@@ -9,5 +9,5 @@ test('Batch 44: a coaching centre has no Fee Settings in Settings; old links and
   assert.match(rd('public/fees-ui.mjs'), /getItem\('azFeesTab'\)/);
   assert.match(rd('public/session-guard.mjs'), /inst\.type === 'coaching' \? go\('Fee settings'[^\n]*goTo\('Fees'\)/);
   assert.match(rd('public/tuition-ui.mjs'), /academic-ui\.mjs\?v=ac-21-b44/);
-  assert.match(rd('public/institution.mjs'), /fees-ui\.mjs\?v=fx-1[2-5]/);
+  assert.match(rd('public/institution.mjs'), /fees-ui\.mjs\?v=fx-1[2-6]/);
 });

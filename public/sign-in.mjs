@@ -816,7 +816,7 @@ document.addEventListener('aziz-edit-student', (e) => {
 // Batch 55: Student 360 opens the full profile of that one student in a popup, wherever it is asked for.
 document.addEventListener('aziz-open-360', (e) => {
   const id = e.detail && e.detail.studentId; if (!id) return;
-  import('./people-hub.mjs?v=ph2-0').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
+  import('./people-hub.mjs?v=ph2-1').then((m) => m.openStudentPopup({ app, schoolId: SCHOOL_ID, studentId: id })).catch(() => window.alert('Student 360 could not open. Please try again.'));
 });
 function renderStudents() {
   studentList.replaceChildren();
@@ -4430,7 +4430,7 @@ function printCard(headingId, who, after) {
     saveNotPrint = false; const target = heading.closest('.print-target') || heading.parentElement; let lg;
     if (schoolLogo) { lg = document.createElement('img'); lg.className = 'print-logo'; lg.alt = ''; lg.src = schoolLogo; heading.prepend(lg); }
     const name = who + ' - ' + (schoolName.textContent || 'School').trim();
-    import('./pdf-save.mjs?v=pd1').then((m) => m.elementToPdf(target, name)).catch((e) => window.alert((e && e.message) || 'The PDF could not be made. Please try again.'))
+    import('./pdf-save.mjs?v=pd2').then((m) => m.elementToPdf(target, name)).catch((e) => window.alert((e && e.message) || 'The PDF could not be made. Please try again.'))
       .finally(() => { lg?.remove(); after?.(); });
     return;
   }
@@ -10239,7 +10239,7 @@ portalPickupForm.addEventListener('submit', async (event) => {
 // Payslip for one salary record.
 // Batch 97: one premium payslip design (public/payslip.mjs) for the owner's Payroll screen and a teacher's My payslips.
 // A PDF per month or a bundle; the file name is set for them ("Payslip - Arjun Nair - October 2026").
-const PAYSLIP_MJS = './payslip.mjs?v=ps2';
+const PAYSLIP_MJS = './payslip.mjs?v=ps3';
 const payslipOf = (item, person) => ({ person, month: item.month, earnings: [['Basic pay', item.basic], ['Allowances', item.allowances]], deductions: [['Deductions', item.deductions]], paidOn: item.paidOn || '' });
 function openPayslips(person, items, btn) {
   const args = { org: { name: (schoolName.textContent || 'School').trim(), kind: 'School', logo: schoolLogo || '' }, person, slips: items.map((x) => payslipOf(x, x.person || person)) };

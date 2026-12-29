@@ -51,7 +51,7 @@ function pagesOf(cv, scale) {
 }
 // The print look on screen: white paper, dark text, no buttons or boxes to type in.
 const LIGHT = '.pdfx,.pdfx *{color:#14181f!important;background:transparent!important;box-shadow:none!important;text-shadow:none!important;-webkit-text-fill-color:#14181f!important;border-color:#c9ccd3!important}'
-  + '.pdfx{background:#fff!important;padding:8px 4px;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif}.pdfx button,.pdfx input,.pdfx select,.pdfx textarea,.pdfx .no-print,.pdfx .ph-noprint,.pdfx .noprint,.pdfx .ph-edit,.pdfx [hidden]{display:none!important}'
+  + '.pdfx{background:#fff!important;padding:8px 4px}.pdfx,.pdfx *{font-family:"Segoe UI",Arial,Helvetica,sans-serif!important;font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"kern" 0!important;font-kerning:none!important;word-spacing:1px}.pdfx button,.pdfx input,.pdfx select,.pdfx textarea,.pdfx .no-print,.pdfx .ph-noprint,.pdfx .noprint,.pdfx .ph-edit,.pdfx [hidden]{display:none!important}'
   + '.pdfx .print-only,.pdfx .ph-printonly{display:block!important}.pdfx .ph-sec h4.ph-noprint{display:block!important;margin:14px 0 6px;font:700 16px Georgia,serif}.pdfx img{max-width:100%}'
   + '.pdfx .print-only{font:700 18px/1.3 Georgia,serif;margin:0 0 10px}.pdfx .print-logo{height:44px;vertical-align:middle;margin-right:10px}.pdfx table{border-collapse:collapse;width:100%}.pdfx th,.pdfx td{border-bottom:1px solid #dcdfe5!important;padding:6px 8px;text-align:left}';
 // Save any part of the page as a PDF. node: the element; name: the file name; opts.all: show every tab of a profile.
