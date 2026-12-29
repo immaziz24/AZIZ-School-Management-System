@@ -202,3 +202,19 @@ test('the list filters the app uses are allowed, and wider ones are not', async 
   await denied(queryWhere('parent-1', A, [['audience', 'EQUAL', 'class']]), 'family all class notices');
   await denied(queryWhere('unlinked', A, [['audience', 'IN', ['all', 'families']]]), 'unlinked parent');
 });
+
+// ACC143 (Access Control PDF 05): an emergency block freezes its feature's collections in the database itself. billing/main accFrozen
+// (already read by canChange, so no extra read) lists them: no new write by anyone, from any screen or a direct call; reading stays.
+const frozen = (list) => fetch(`${base}/${A}/billing/main`, { method: 'PATCH', headers: headers(ADMIN),
+  body: JSON.stringify({ fields: { status: { stringValue: 'active' }, plan: { stringValue: 'starter' }, accFrozen: { arrayValue: { values: list.map((c) => ({ stringValue: c })) } } } }) });
+test('ACC143 an emergency block freezes notices: no create, change or delete; reading stays; other schools and other records are not touched', async () => {
+  await allowed(set('owner-a', path('n-ok'), note()), 'before the block');
+  assert.equal((await frozen(['notices'])).status, 200);
+  await denied(set('owner-a', path('n-2'), note()), 'create frozen');
+  await denied(set('owner-a', path('n-ok'), note({ title: 'Changed' })), 'change frozen');
+  await denied(remove('owner-a', path('n-ok')), 'delete frozen');
+  await allowed(get('owner-a', path('n-ok')), 'reading stays');
+  await allowed(set('owner-b', path('n-b', B), note({ createdBy: 'owner-b' })), 'another school is not frozen');
+  assert.equal((await frozen(['visitors'])).status, 200); await allowed(set('owner-a', path('n-3'), note()), 'a block on another feature leaves notices alone');
+  assert.equal((await frozen([])).status, 200); await allowed(set('owner-a', path('n-4'), note()), 'lifted: writes again');
+});

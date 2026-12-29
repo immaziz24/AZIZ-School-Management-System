@@ -184,6 +184,8 @@ function makeAccRelease({ db, HttpsError, Timestamp, FieldValue, whoOf, requireR
     const old = await db.collection('platformAccNotices').where('at', '<', Timestamp.fromMillis(nowMs - KEEP.noticeDays * 86400000)).limit(400).get(); const b2 = db.batch(); let n = 0;
     for (const d of old.docs) { const inst = d.data().institutionId; if (inst && (await held(inst))) { out.keptByHold += 1; continue; } b2.delete(d.ref); n += 1; }
     if (n) await b2.commit(); out.noticesRemoved = n;
+    // ACC143: put each school's frozen list back if a billing record was rewritten since the last block (merge-only, idempotent).
+    const fz = await lc().syncFrozen(db, Timestamp, (await statesNow()).states); out.frozenResynced = fz.schoolsChanged;
     await db.doc('platformJobs/acc-retention-' + new Date(nowMs + 330 * 60000).toISOString().slice(0, 10)).set({ ...out, keep: KEEP, at: Timestamp.now() });
     return out;
   }

@@ -25,3 +25,11 @@ test('ACC132/ACC145/ACC151/ACC154 server wiring: templates trigger, in-app inbox
   assert.match(rel, /const blocksOf = \(states\) => Object\.fromEntries\(Object\.entries\(states \|\| \{\}\)\.filter\(\(\[, s\]\) => s && s\.security === true/);
   assert.doesNotMatch(r('firestore.rules'), /platformAccShadow|platformAccNotices|platformAccExceptions/, 'all server-only: no new rules');
 });
+
+test('ACC143 the database freeze: canChange reads billing/main once and refuses writes to frozen collections; no extra read', () => {
+  const rules = r('firestore.rules');
+  assert.match(rules, /function canChange\(schoolId\) \{\s+let b = \/databases\/\$\(database\)\/documents\/schools\/\$\(schoolId\)\/billing\/main;\s+return !exists\(b\) \|\| !billingBlocked\(get\(b\)\.data\) && !\(request\.path\[3\] == 'schools'\s+&& request\.path != \/databases\/\$\(database\)\/documents\/schools\/\$\(schoolId\) && request\.path\[5\] in get\(b\)\.data\.get\('accFrozen', \[\]\)\);/);
+  const lc = r('functions/acc-lifecycle.js'); assert.match(lc, /await ref\.set\(\{ accFrozen: want, accFrozenAt: Timestamp\.now\(\) \}, \{ merge: true \}\);/); assert.match(lc, /st\.security !== true/, 'only emergency blocks freeze');
+  assert.match(r('functions/acc-release.js'), /const fz = await lc\(\)\.syncFrozen\(db, Timestamp, \(await statesNow\(\)\)\.states\); out\.frozenResynced = fz\.schoolsChanged;/);
+  const c = (t) => Math.round(t.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ').length * 1.74); assert.ok(c(rules) <= 259834, 'not larger than the rules Batch 92 deployed: ' + c(rules));
+});

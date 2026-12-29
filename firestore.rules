@@ -39,7 +39,12 @@ service cloud.firestore {
     // Read-only school (trial or plan ended, suspended, cancelled): everyone still signs in and reads; nobody changes anything (Batch 3).
     // Shared field check (kept short for Firebase's 256 KB compiled-rules limit): only fields in o, and every field in a.
     function keysIn(m, o, a) { return m.keys().hasOnly(o) && m.keys().hasAll(a); }
-    function canChange(schoolId) { return !schoolSuspended(schoolId); }
+    // ACC143: an emergency block freezes its feature's collections (billing/main accFrozen, already read here, so no extra read).
+    function canChange(schoolId) {
+      let b = /databases/$(database)/documents/schools/$(schoolId)/billing/main;
+      return !exists(b) || !billingBlocked(get(b).data) && !(request.path[3] == 'schools'
+        && request.path != /databases/$(database)/documents/schools/$(schoolId) && request.path[5] in get(b).data.get('accFrozen', []));
+    }
 
     // Access Control Centre Phase 03 (ACC013, ACC014): the school's plan, read exactly as the screen reads it (plan-modules.mjs gateOf).
     // 0 light, 1 starter, 2 elite, 3 growth. 9 = no plan lock: no billing record, a free trial, registered and not paid yet, no plan,

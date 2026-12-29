@@ -131,7 +131,7 @@ test('Batch 3: stages - trial, trial ended (read-only), suspended, pending; the 
   const ent = require('../functions/entitlement.js');
   assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now - 1) }, now), true); assert.equal(ent.trialOver({ status: 'trial', trialEnds: ts(now + 1) }, now), false); assert.equal(ent.trialOver({ status: 'active' }, now), false);
   const rules = rd('firestore.rules');
-  assert.match(rules, /function canChange\(schoolId\) \{ return !schoolSuspended\(schoolId\); \}/);
+  assert.match(rules, /function canChange\(schoolId\) \{\s+let b = \/databases\/\$\(database\)\/documents\/schools\/\$\(schoolId\)\/billing\/main;\s+return !exists\(b\) \|\| !billingBlocked\(get\(b\)\.data\) && /); // the same read-only check as schoolSuspended(), plus the ACC143 emergency freeze
   assert.ok((rules.match(/canChange\(schoolId\) && (planOpens\('[a-z]+'\) && )?\(/g) || []).length >= 50, 'teacher, parent and staff writes all stop in a read-only school'); // Access Control Phase 03 adds the plan check after it
   assert.doesNotMatch(rules, /allow read: if !schoolSuspended/, 'reading stays open');
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.promoteStudents[\s\S]{0,300}assertWritable/);

@@ -91,3 +91,16 @@ test('ACC154 retention: old shadow counters and notices go; a legal hold keeps t
   const job = (await db.collection('platformJobs').get()).docs[0].data(); assert.deepEqual([job.shadowRemoved, job.noticesRemoved, job.keptByHold], [1, 1, 1]);
   await db.doc('platformHolds/platform').set({ active: true }); await db.doc('platformAccShadow/2025-01-02').set({ day: '2025-01-02' }); await fn.accRetention.run({}); assert.ok((await db.doc('platformAccShadow/2025-01-02').get()).exists, 'platform hold keeps counters');
 });
+
+test('ACC143 the block freezes the feature\'s collections in every school\'s billing record (merge only); lifting clears it; a rewritten record is put back nightly', { skip }, async () => {
+  const L = (d) => fn.adminAccLifecycle.run(req('founder', d)); const NOTICES = 'school.owner.notices';
+  await db.doc('schools/no-bill').set({ name: 'No bill' });
+  const r = await L({ action: 'block', feature: NOTICES }); assert.deepEqual(r.frozen.collections, ['notices']); assert.equal(r.frozen.schoolsChanged, 2); assert.equal(r.frozen.schoolsWithoutBilling, 1);
+  const b = (await db.doc('schools/abcd-school/billing/main').get()).data(); assert.deepEqual(b.accFrozen, ['notices']); assert.equal(b.plan, 'starter', 'nothing else on the bill changes');
+  await db.doc('schools/abcd-school/billing/main').set({ plan: 'starter', status: 'active' }); // e.g. a payment rewrote it
+  const job = await fn.accRetention.run({}); void job; assert.deepEqual((await db.doc('schools/abcd-school/billing/main').get()).data().accFrozen, ['notices'], 'put back at night');
+  await L({ action: 'state-set', feature: 'school.owner.visitors', state: 'beta', tenants: ['abcd-school'] });
+  assert.deepEqual((await db.doc('schools/abcd-school/billing/main').get()).data().accFrozen, ['notices'], 'a non-emergency state freezes nothing');
+  await L({ action: 'states-rollback', toRevision: 0 }); assert.deepEqual((await db.doc('schools/other-school/billing/main').get()).data().accFrozen, ['notices'], 'rollback keeps the block');
+  const u = await L({ action: 'unblock', feature: NOTICES }); assert.deepEqual(u.frozen.collections, []); assert.deepEqual((await db.doc('schools/abcd-school/billing/main').get()).data().accFrozen, []);
+});

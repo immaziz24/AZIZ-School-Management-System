@@ -120,6 +120,31 @@ function userNotice(s) {
   return (s.notice ? clean(s.notice, 200) : base) + back;
 }
 
+// ACC143: what an emergency block freezes in the database itself. Each blocked feature's own collections (registry "collections") go into every
+// school's billing/main as accFrozen; firestore.rules canChange() already reads that record, so the rules refuse any new write to those
+// collections (any role, any screen, old or new, or a direct database call) at no extra read. Reading is never stopped. Schools without a
+// billing record are not frozen (they are counted), and a nightly run puts the list back if a billing record was rewritten.
+const REG = require('./acc-registry.json');
+function frozenCollections(states) {
+  const out = new Set();
+  for (const [id, st] of Object.entries(states || {})) {
+    if (!st || st.security !== true || !['maintenance', 'disabled'].includes(st.state)) continue;
+    const f = REG.features.find((x) => x.id === id); for (const c of (f && f.institutions.includes('school') && f.collections) || []) out.add(c);
+  }
+  return [...out].sort();
+}
+async function syncFrozen(db, Timestamp, states) {
+  const want = frozenCollections(states); const schools = await db.collection('schools').select().limit(450).get(); let set = 0; let noBilling = 0; let same = 0;
+  for (const d of schools.docs) {
+    const ref = db.doc('schools/' + d.id + '/billing/main'); const b = await ref.get();
+    if (!b.exists) { noBilling += 1; continue; }
+    const cur = Array.isArray(b.data().accFrozen) ? b.data().accFrozen : [];
+    if (JSON.stringify(cur) === JSON.stringify(want)) { same += 1; continue; }
+    await ref.set({ accFrozen: want, accFrozenAt: Timestamp.now() }, { merge: true }); set += 1; // merge: nothing else on the record changes
+  }
+  return { collections: want, schoolsChanged: set, schoolsAlready: same, schoolsWithoutBilling: noBilling };
+}
+
 function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignIn, requireSensitive, policyInForce }) {
   const fail = (code, m) => new HttpsError(code, m);
   const headRef = db.doc('platformConfig/accStates'); const histRef = (n) => db.doc('platformAccStateHistory/r' + String(n).padStart(6, '0'));
@@ -233,6 +258,8 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
       if (noticeText) noticeCreate(tx, 'state-r' + n, { audience: 'staff', text: noticeText });
       if (action === 'block') tx.set(db.doc('platformAlerts/acc-block-r' + n), { kind: 'acc-block', schoolId: 'platform', detail: noticeText.slice(0, 300), open: true, count: 1, at: Timestamp.now() });
     });
+    // ACC143: the database follows every published state map at once (block, unblock, set, rollback): frozen collections in each school.
+    const fz = await syncFrozen(db, Timestamp, next); await db.doc('platformAccStateHistory/r' + String(n).padStart(6, '0') + '/sync/frozen').set({ ...fz, at: Timestamp.now() });
     // ACC145: an emergency block or its end is told to every school's owner in the in-app inbox, in plain words (the notice the users see).
     if (action === 'block' || action === 'unblock') {
       const id = String((request.data || {}).feature || ''); const f = C.lookup(id); const s1 = next[id];
@@ -247,7 +274,10 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
   async function statesView() {
     const h = await statesHead(); const latest = await statesAt(h.latestRevision || 0); const hist = await db.collection('platformAccStateHistory').orderBy('revision', 'desc').limit(20).get();
     const states = latest.states || {}; const names = {}; for (const id of Object.values(states).flatMap((s) => [...s.tenants, ...s.stages.flatMap((st) => st.tenants)])) if (!names[id]) { const i = await institutionOf(db, id); names[id] = i ? i.name : id; }
+    const fzDoc = h.latestRevision ? await db.doc('platformAccStateHistory/r' + String(h.latestRevision).padStart(6, '0') + '/sync/frozen').get() : null;
+    const collectionsOf = Object.fromEntries(REG.features.filter((f) => f.institutions.includes('school')).map((f) => [f.id, f.collections || []]));
     return { latestRevision: h.latestRevision || 0, states, names, notices: Object.fromEntries(Object.entries(states).map(([id, s]) => [id, userNotice(s)])), enforcement: 'recorded-only',
+      frozen: fzDoc && fzDoc.exists ? fzDoc.data() : { collections: frozenCollections(states), schoolsChanged: 0, schoolsAlready: 0, schoolsWithoutBilling: 0 }, collectionsOf,
       history: hist.docs.map((d) => { const x = d.data(); return { revision: x.revision, publishedAtMs: x.publishedAtMs, action: x.action, by: x.byName || '', reason: x.reason || '', rollbackOf: x.rollbackOf ?? null, count: Object.keys(x.states || {}).length }; }) };
   }
 
@@ -342,4 +372,4 @@ function makeAccLifecycle({ db, HttpsError, Timestamp, whoOf, requireRecentSignI
   };
 }
 
-module.exports = { KINDS, LIMITS, statusAt, validateStates, userNotice, makeAccLifecycle };
+module.exports = { KINDS, LIMITS, statusAt, validateStates, userNotice, frozenCollections, syncFrozen, makeAccLifecycle };
