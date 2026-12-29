@@ -67,23 +67,35 @@ function slipNode(doc, org, person, s) {
   return root;
 }
 
-// Print (or save as PDF) one or more payslips. slips: [{ month: 'YYYY-MM', earnings: [[label, rupees]], deductions: [[label, rupees]], net?, paidOn?, paidAmount?, ref? }]
-// Sorted newest first on screen, oldest first in a bundle (so page 1 is the first month).
-export function printPayslips({ org = {}, person = {}, slips = [] }) {
-  const list = slips.filter((s) => s && s.month).slice().sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : String((a.person || {}).name || '').localeCompare(String((b.person || {}).name || '')))); if (!list.length) return false;
+// The slips in their own little page (an iframe), so the payslip styles never touch the app's styles.
+function slipFrame({ org, person, slips }, forDownload) {
+  const list = slips.filter((s) => s && s.month).slice().sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : String((a.person || {}).name || '').localeCompare(String((b.person || {}).name || ''))));
+  if (!list.length) return null;
   const title = fileTitle(person, list, org);
-  const frame = document.createElement('iframe'); frame.setAttribute('aria-hidden', 'true'); frame.title = title;
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  const frame = document.createElement('iframe'); frame.setAttribute('aria-hidden', 'true'); frame.title = title; frame.tabIndex = -1;
+  frame.style.cssText = forDownload ? 'position:fixed;left:-12000px;top:0;width:794px;height:1200px;border:0' : 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.append(frame);
   const doc = frame.contentDocument; doc.open(); doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title></title></head><body></body></html>'); doc.close();
-  doc.title = title; const st = doc.createElement('style'); st.textContent = CSS; doc.head.append(st);
+  doc.title = title; const st = doc.createElement('style'); st.textContent = CSS + (forDownload ? 'html,body{background:#fff!important;padding:0!important}.slip{box-shadow:none!important;margin:0 0 24px!important}' : ''); doc.head.append(st);
   for (const s of list) doc.body.append(slipNode(doc, org, s.person || person, s));
-  // Chrome and Edge name the PDF after the page being printed. The app page's own title is swapped too, and put back afterwards.
-  const before = document.title; document.title = title;
-  const done = () => { document.title = before; setTimeout(() => frame.remove(), 500); };
-  const go = () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } finally { setTimeout(done, 1500); } };
-  const imgs = [...doc.images]; if (imgs.length) Promise.all(imgs.map((i) => (i.complete ? 1 : new Promise((r) => { i.onload = r; i.onerror = r; setTimeout(r, 2500); })))).then(go); else setTimeout(go, 50);
-  return title;
+  const ready = Promise.all([...doc.images].map((i) => (i.complete ? 1 : new Promise((r) => { i.onload = r; i.onerror = r; setTimeout(r, 2500); }))));
+  return { frame, doc, title, ready };
+}
+// Print one or more payslips (the browser's print window). The page title is the file name Chrome and Edge suggest with "Save as PDF".
+export function printPayslips({ org = {}, person = {}, slips = [] }) {
+  const f = slipFrame({ org, person, slips }, false); if (!f) return false;
+  const before = document.title; document.title = f.title;
+  const done = () => { document.title = before; setTimeout(() => f.frame.remove(), 500); };
+  f.ready.then(() => { try { f.frame.contentWindow.focus(); f.frame.contentWindow.print(); } finally { setTimeout(done, 1500); } });
+  return f.title;
+}
+// Download payslips as a PDF file, saved straight to Downloads with its name set ("Payslip - Arjun Nair - October 2026.pdf").
+// One A4 page per month.
+export async function downloadPayslips({ org = {}, person = {}, slips = [] }) {
+  const f = slipFrame({ org, person, slips }, true); if (!f) return false;
+  try { await f.ready; await new Promise((r) => setTimeout(r, 80)); const { pagesToPdf } = await import('./pdf-save.mjs?v=pd1');
+    return await pagesToPdf([...f.doc.querySelectorAll('.slip')], f.title); }
+  finally { f.frame.remove(); }
 }
 // Rows from a school payroll record (schools/<id>/payroll: basic, allowances, deductions, paidOn, month), as the payslip needs them.
 export const schoolSlip = (x) => ({ month: x.month, earnings: [['Basic pay', x.basic], ['Allowances', x.allowances]], deductions: [['Deductions', x.deductions]], paidOn: x.paidOn || '' });
@@ -99,7 +111,7 @@ const MY_CSS = '.psm h3{margin:0 0 .2rem}.psm .hint{color:var(--mut,#9ca7c0);mar
   + '.psm-cards span{color:#C6A45D;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}.psm-cards b{font-size:1.4rem;font-variant-numeric:tabular-nums}.psm-cards div:first-child b{color:#EACB80}.psm-cards small{color:#9ca7c0}'
   + '.psm-row{display:grid;grid-template-columns:110px auto 1fr auto auto;gap:.8rem;align-items:center;padding:.7rem 1rem;border:1px solid #2A3550;border-radius:12px;background:#0f1729;margin-bottom:.5rem}.psm-row button{width:auto;margin:0}'
   + '.psm-f{color:#9ca7c0;font-size:.88rem}.psm-net{color:#EACB80;font-size:1.1rem;font-variant-numeric:tabular-nums}.psm-chip{font-size:.78rem;padding:.18rem .6rem;border-radius:99px;border:1px solid}.psm-chip.ok{border-color:#3fbf7f;color:#7ee0ad}.psm-chip.due{border-color:#d4a03a;color:#f0c76a}'
-  + '.psm-bar{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.3rem 0 .5rem}.psm-bar button{width:auto;margin:0}@media(max-width:640px){.psm-row{grid-template-columns:1fr auto}.psm-f{grid-column:1/-1}}';
+  + '.psm-bar{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.3rem 0 .5rem}.psm-bar button{width:auto;margin:0}.psm-btns{display:inline-flex;gap:.4rem;flex-wrap:wrap}.psm-btns button{width:auto;margin:0}@media(max-width:640px){.psm-row{grid-template-columns:1fr auto}.psm-f{grid-column:1/-1}}';
 export async function mountMyPayslips({ box, load }) {
   if (!document.getElementById('psm-style')) { const st = document.createElement('style'); st.id = 'psm-style'; st.textContent = MY_CSS; document.head.append(st); }
   const d = document; const mk = (t, c, x) => el(d, t, c, x); box.classList.add('psm');
@@ -109,18 +121,21 @@ export async function mountMyPayslips({ box, load }) {
   const dues = (r.dues || []).filter((x) => x.amountPaise || x.basePaise); const P = (x) => (x || 0) / 100;
   const person = { name: r.name || 'Teacher', role: 'Teacher', id: (r.subjects || []).join(', ') }; const org = { name: r.centre || 'Coaching centre', kind: 'Coaching centre', logo: r.logo || '' };
   const open = (list) => printPayslips({ org, person, slips: list.map(coachingSlip) });
+  const save = (list, btn) => { const t = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…'; downloadPayslips({ org, person, slips: list.map(coachingSlip) }).catch((e) => window.alert(e.message || 'The PDF could not be made. Please try again.')).finally(() => { btn.disabled = false; btn.textContent = t; }); };
   const kids = [mk('h3', '', 'My payslips'), mk('p', 'hint', 'Your month-wise salary at ' + org.name + '. Download any month as a PDF; the file is named for you.')];
   if (!dues.length) { kids.push(mk('p', 'hint', 'No salary has been set for you yet.')); box.replaceChildren(...kids); return; }
   const yr = String(new Date().getFullYear()); const due = dues.filter((x) => x.balancePaise > 0); const L = dues[0];
   const cards = mk('div', 'psm-cards');
   for (const [k, v, s] of [['Latest net pay', rupees(P(L.amountPaise)), monthLabel(L.cycle) + (L.balancePaise ? ' · pending' : ' · paid')], ['Paid in ' + yr, rupees(P(dues.filter((x) => String(x.lastPaidOn).startsWith(yr)).reduce((t, x) => t + x.paidPaise, 0))), dues.filter((x) => !x.balancePaise).length + ' month(s) paid'], ['Pending', due.length ? rupees(P(due.reduce((t, x) => t + x.balancePaise, 0))) : 'Nothing', due.length ? due.length + ' month(s)' : 'All paid']]) {
     const c = mk('div'); c.append(mk('span', '', k), mk('b', '', v), mk('small', '', s)); cards.append(c); }
-  const bar = mk('div', 'psm-bar'); const all = mk('button', 'gold', '⬇ Download all my payslips (' + dues.length + ')'); all.type = 'button'; all.addEventListener('click', () => open(dues)); bar.append(mk('b', '', 'Month-wise'), all);
+  const bar = mk('div', 'psm-bar'); const all = mk('button', 'gold', '⬇ Download all my payslips (' + dues.length + ')'); all.type = 'button'; all.addEventListener('click', () => save(dues, all));
+  const allP = mk('button', '', '🖨 Print all'); allP.type = 'button'; allP.addEventListener('click', () => open(dues)); const grp = mk('span', 'psm-btns'); grp.append(all, allP); bar.append(mk('b', '', 'Month-wise'), grp);
   kids.push(cards, bar);
   for (const x of dues) {
-    const row = mk('div', 'psm-row'); const b = mk('button', '', '⬇ Payslip'); b.type = 'button'; b.setAttribute('aria-label', 'Download the payslip for ' + monthLabel(x.cycle)); b.addEventListener('click', () => open([x]));
+    const row = mk('div', 'psm-row'); const b = mk('button', '', '⬇ Download'); b.type = 'button'; b.setAttribute('aria-label', 'Download the payslip for ' + monthLabel(x.cycle)); b.addEventListener('click', () => save([x], b));
+    const pb = mk('button', '', '🖨 Print'); pb.type = 'button'; pb.setAttribute('aria-label', 'Print the payslip for ' + monthLabel(x.cycle)); pb.addEventListener('click', () => open([x])); const g2 = mk('span', 'psm-btns'); g2.append(b, pb);
     row.append(mk('b', '', monthLabel(x.cycle)), mk('span', 'psm-chip ' + (x.balancePaise ? 'due' : 'ok'), x.balancePaise ? (x.paidPaise ? 'Part paid' : 'Pending') : 'Paid' + (x.lastPaidOn ? ' ' + dmy(x.lastPaidOn) : '')),
-      mk('span', 'psm-f', 'Salary ' + rupees(P(x.basePaise)) + (x.bonusPaise ? ' · bonus +' + rupees(P(x.bonusPaise)) : '') + (x.deductionPaise ? ' · deduction −' + rupees(P(x.deductionPaise)) : '')), mk('b', 'psm-net', rupees(P(x.amountPaise))), b);
+      mk('span', 'psm-f', 'Salary ' + rupees(P(x.basePaise)) + (x.bonusPaise ? ' · bonus +' + rupees(P(x.bonusPaise)) : '') + (x.deductionPaise ? ' · deduction −' + rupees(P(x.deductionPaise)) : '')), mk('b', 'psm-net', rupees(P(x.amountPaise))), g2);
     kids.push(row);
   }
   box.replaceChildren(...kids);

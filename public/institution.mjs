@@ -9,7 +9,7 @@ import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-46-b44';
 import { mountCoaching, coachingExtras } from './coaching-ui.mjs?v=tc-44-b31';
 import { mountIntelligence, PAGES as INTEL_PAGES } from './intelligence-ui.mjs?v=iq-6';
-import { mountFees } from './fees-ui.mjs?v=fx-14';
+import { mountFees } from './fees-ui.mjs?v=fx-15';
 import { icon, NAV_ICONS, obsidianOn } from './obsidian-icons.mjs?v=ob-4';
 import { mountAuidCard } from './auid-card.mjs?v=auid-11';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';
@@ -216,7 +216,7 @@ function render(mode) {
     import('./schedule-ui.mjs?v=sp-10').then((m) => m.mountMyTimetable({ box: tt, api: (action, data) => call('coachingMySchedule', { tenantId: inst.tenantId, action, ...(data || {}) }) })).catch(() => tt.remove()); }
     // Batch 97: the teacher's own payslips here (same payslip design as a school's), from coachingMySalary (own record only).
     const ps = h('div', { class: 'card', style: 'margin-top:1rem' }); tt.after(ps);
-    import('./payslip.mjs?v=ps1').then((m) => m.mountMyPayslips({ box: ps, load: () => call('coachingMySalary', { tenantId: inst.tenantId }) })).catch(() => ps.remove());
+    import('./payslip.mjs?v=ps2').then((m) => m.mountMyPayslips({ box: ps, load: () => call('coachingMySalary', { tenantId: inst.tenantId }) })).catch(() => ps.remove());
   const args = { section: mode || current, inst, call, h, body, go };
   // The logo block of a coaching centre is shown inside the Settings workspace (Branding & Logo), not below it.
   if (inst.type === 'coaching' && !isTeacher) args.brandingMount = (box) => coachingExtras({ ...args, body: box });

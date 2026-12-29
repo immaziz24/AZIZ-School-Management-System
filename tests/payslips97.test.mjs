@@ -38,7 +38,7 @@ test('payslips are built with text only (no HTML from data)', () => {
 test('every place that prints sets the file name and uses the shared payslip', () => {
   const si = rd('public/sign-in.mjs'); const ph = rd('public/people-hub.mjs'); const ac = rd('public/accounts-ui.mjs'); const ins = rd('public/institution.mjs');
   assert.match(si, /const titleBefore = document\.title; document\.title = /); assert.match(si, /document\.title = titleBefore;/);
-  assert.match(si, /function openPayslips\(person, items\)/); assert.match(si, /Download all my payslips/); assert.match(si, /Download all payslips for /);
+  assert.match(si, /function openPayslips\(person, items, btn\)/); assert.match(si, /Download all my payslips/); assert.match(si, /Download all payslips for /);
   assert.match(ph, /printName = \(o\.name \|\| o\.email \|\| 'Staff'\) \+ ' - ' \+ \(o\.roleName \|\| 'Staff'\) \+ ' profile'/);
   assert.match(ph, /payrollBox\(o, p\.payroll\)/); assert.match(ph, /body\.ph-printing \.print-target input/);
   assert.match(ac, /Download all payslips/); assert.match(ac, /payslips\(\[x\]\)/);
@@ -51,4 +51,17 @@ test('a coaching teacher reads only their own salary', () => {
   assert.match(body, /where\('teacherId', '==', ctx\.teacherId\)/g);
   assert.doesNotMatch(body, /data\.teacherId|request\.data\.teacherId/);
   assert.doesNotMatch(body, /reference|receiptNo|note:/);
+});
+
+test('Batch 98: Download PDF saves straight to Downloads with the name set, next to every Print', async () => {
+  const { pdfName, pdfFromJpegs } = await import('../public/pdf-save.mjs');
+  assert.equal(pdfName('Payslip - Arjun Nair - October 2026'), 'Payslip - Arjun Nair - October 2026.pdf');
+  assert.equal(pdfName('a/b:c'), 'a b c.pdf'); assert.equal(pdfName('x.pdf'), 'x.pdf');
+  const pdf = new TextDecoder().decode(pdfFromJpegs([{ jpeg: new Uint8Array([255, 216, 255, 217]), w: 10, h: 14 }]));
+  assert.match(pdf, /^%PDF-1\.4/); assert.match(pdf, /\/Count 1/); assert.match(pdf, /%%EOF$/);
+  const ps = rd('public/payslip.mjs'); assert.match(ps, /export async function downloadPayslips/);
+  const ph = rd('public/people-hub.mjs'); assert.match(ph, /⬇ Download PDF/); assert.match(ph, /🖨 Print/); assert.match(ph, /downloadPayslips/);
+  const si = rd('public/sign-in.mjs'); assert.match(si, /addPdfButton\(sel\)/); assert.match(si, /m\.downloadPayslips\(args\)/); assert.match(si, /if \(saveNotPrint\)/);
+  assert.match(rd('public/accounts-ui.mjs'), /downloadPayslips/); assert.match(rd('.htaccess'), /pdf-save\\\.mjs\|html2canvas\\\.min\\\.js\|/);
+  assert.ok(rd('public/html2canvas.min.js').startsWith('/*!\n * html2canvas 1.4.1'));
 });
