@@ -221,10 +221,11 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
   // Leaving Teacher profiles (another module, All modules, Back) puts a moved screen back where it was.
   new MutationObserver(() => { if (!sec.classList.contains('mod-open')) giveBack(); }).observe(sec, { attributes: true, attributeFilter: ['class', 'hidden'] });
   const show = (key) => {
-    giveBack(); sec.dataset.ttab = key;
-    bar.replaceChildren(...TABS.map(([k, l]) => { const b = btn(l, () => show(k)); b.setAttribute('role', 'tab'); if (k === key) b.setAttribute('aria-current', 'true'); b.setAttribute('aria-selected', String(k === key)); return b; }));
+    giveBack(); sec.dataset.ttab = key === 'add' ? 'add' : key;
+    bar.replaceChildren(...TABS.map(([k, l]) => { const b = btn(l, () => show(k)); b.setAttribute('role', 'tab'); const on = k === key || (key === 'add' && k === 'teachers'); if (on) b.setAttribute('aria-current', 'true'); b.setAttribute('aria-selected', String(on)); return b; }));
     panel.replaceChildren();
-    if (key === 'teachers') return; // the profile cards (People hub) show below
+    if (key === 'teachers') { panel.append(el('div', { class: 'tt-row' }, btn('＋ Add teacher', () => show('add'), 'gold'))); return; } // the profile cards (People hub) show below
+    if (key === 'add') { panel.append(addTeacher()); return; }
     if (key === 'classes') { const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.'); if (n) panel.append(n); return; }
     if (key === 'classteachers') { const n = borrow('class-teachers', 'Class teachers is not available for this account.'); if (n) panel.append(n); return; }
     if (key === 'find') { const box = el('div', {}); panel.append(el('p', { class: 'hint' }, 'Search by the teacher\'s AZIZ ID (it starts with TCH), their name, or their full mobile number or email. You see only what they share, and you can invite them from the result.'), box);
@@ -232,6 +233,33 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
         listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data, cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data }); return; }
     if (key === 'invites') { panel.append(invitations()); return; }
     if (key === 'team') panel.append(team());
+  };
+  // Batch 103: Add teacher, like a coaching centre's: by AZIZ ID (the teacher accepts the invitation), or by email (they sign in with it and accept).
+  const addTeacher = () => {
+    const box = el('div', {});
+    const idBox = el('div', {});
+    mountTeacherLookup({ h: el, root: idBox, lookup: async (query) => (await find({ schoolId, query })).data, invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,
+      listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data, cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data });
+    const email = el('input', { type: 'email', maxlength: 120, placeholder: 'teacher@example.com', 'aria-label': 'Teacher email', autocomplete: 'off', style: 'max-width:360px' });
+    const msg = el('p', { class: 'hint', role: 'status' });
+    const send = () => {
+      const v = email.value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { msg.textContent = 'Type the teacher\'s full email address.'; return; }
+      const form = document.getElementById('invite-form'); if (!form) { msg.textContent = 'Invitations by email are not available for this account.'; return; }
+      form.elements.namedItem('email').value = v; form.elements.namedItem('role').value = 'teacher';
+      const status = document.getElementById('plan-status'); // the People and roles screen reports there
+      const before = status ? status.textContent : ''; msg.textContent = 'Sending.';
+      if (status) { const ob = new MutationObserver(() => { if (status.textContent && status.textContent !== before) { msg.textContent = status.textContent; ob.disconnect(); } }); ob.observe(status, { childList: true, characterData: true, subtree: true }); setTimeout(() => ob.disconnect(), 15000); }
+      form.requestSubmit(); email.value = '';
+      setTimeout(() => { if (msg.textContent === 'Sending.') msg.textContent = 'Invitation saved. Ask the teacher to sign in with that email on this page and press Accept.'; }, 4000);
+    };
+    box.append(el('div', { class: 'tt-row' }, btn('← Back to Teachers', () => show('teachers'))),
+      el('h3', {}, 'Add teacher'),
+      el('div', { class: 'card', style: 'margin:.6rem 0' }, el('h4', { style: 'margin-top:0' }, '1. The teacher has an AZIZ ID (recommended)'),
+        el('p', { class: 'hint' }, 'Find them by AZIZ ID (it starts with TCH), name, mobile or email, then fill in the invitation. They join your school when they accept. Their name, photo and qualifications then come from their own AZIZ profile.'), idBox),
+      el('div', { class: 'card', style: 'margin:.6rem 0' }, el('h4', { style: 'margin-top:0' }, '2. No AZIZ ID yet? Invite by email'),
+        el('p', { class: 'hint' }, 'Type their email and press Send invitation. They sign in on this page with that same email and press Accept. You can give them a class and subject in Assign to classes.'),
+        el('div', { class: 'tt-row' }, email, btn('Send invitation', send, 'gold')), msg));
+    return box;
   };
   const invitations = () => {
     const box = el('div', {}, loadingP()); const m = el('p', { class: 'hint', role: 'status' });
