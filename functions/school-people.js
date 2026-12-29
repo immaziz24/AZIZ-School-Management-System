@@ -26,6 +26,9 @@ function tierOf(billing, price) {
 }
 const opens = (tier, need) => !tier || RANK.indexOf(tier) >= RANK.indexOf(need);
 
+// 'demo-anita-das' -> 'Anita Das'; an ID that is not made of words -> 'Teacher' plus its last four characters (same as role-perms.js).
+const readableId = (uid) => { const w = String(uid || '').replace(/^demo-/, '').split(/[-_]+/).filter(Boolean);
+  return w.length > 1 && w.every((x) => /^[a-z]+$/i.test(x)) ? w.map((x) => x[0].toUpperCase() + x.slice(1)).join(' ') : 'Staff ' + String(uid || '').slice(-4); };
 function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
   const S = (id, p) => db.doc('schools/' + id + (p ? '/' + p : ''));
   const C = (id, name) => db.collection('schools/' + id + '/' + name);
@@ -80,9 +83,12 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
     if (!ctx.full) throw new HttpsError('permission-denied', 'Only the owner, principal and office can see the staff list.');
     const members = await rows(C(ctx.schoolId, 'members'));
     const people = members.filter((m) => ROLES.includes(m.role));
-    const [who, profs] = await Promise.all([users(people.map((m) => m.id)), Promise.all(people.map((m) => one(db.doc('teacherProfiles/' + m.id))))]);
-    const items = people.map((m, i) => { const u = who.get(m.id) || {}; const p = profs[i] || {};
-      return { uid: m.id, role: m.role, roleName: ROLE_NAME[m.role] || m.role, active: m.active === true, name: p.fullName || u.name || '', email: u.email || m.email || '',
+    // A person with no sign-in name and no AZIZ profile is still shown by a name: the invitation's email, or a readable ID ('demo-anita-das' is
+    // shown as 'Anita Das'), as the Role permissions screen already does (role-perms.js readableId). Never a blank card.
+    const [who, profs, invs] = await Promise.all([users(people.map((m) => m.id)), Promise.all(people.map((m) => one(db.doc('teacherProfiles/' + m.id)))),
+      Promise.all(people.map((m) => (m.inviteId && ID_RE.test(String(m.inviteId)) ? one(S(ctx.schoolId, 'invitations/' + m.inviteId)) : null)))]);
+    const items = people.map((m, i) => { const u = who.get(m.id) || {}; const p = profs[i] || {}; const inv = invs[i] || {}; const email = u.email || m.email || inv.email || '';
+      return { uid: m.id, role: m.role, roleName: ROLE_NAME[m.role] || m.role, active: m.active === true, name: p.fullName || u.name || m.name || inv.name || (email ? '' : readableId(m.id)), email,
         auid: m.auid || p.auid || '', verified: p.verificationStatus === 'verified', via: m.via || '' }; });
     items.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.name || a.email).localeCompare(b.name || b.email));
     return { items };
@@ -168,7 +174,7 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
     for (const a of att) { if (st[a.status] === undefined) continue; st[a.status]++; const k = String(a.date).slice(0, 7); const x = months.get(k) || { month: k, present: 0, absent: 0, late: 0, leave: 0 }; x[a.status]++; months.set(k, x); }
     const counted = st.present + st.late + st.absent;
     const out = {
-      overview: { uid, name: p.fullName || u.name || '', email: u.email || '', role: m.role, roleName: ROLE_NAME[m.role] || m.role, active: m.active === true, auid: m.auid || p.auid || '',
+      overview: { uid, name: p.fullName || u.name || m.name || (u.email || m.email ? '' : readableId(uid)), email: u.email || m.email || '', role: m.role, roleName: ROLE_NAME[m.role] || m.role, active: m.active === true, auid: m.auid || p.auid || '',
         verified: p.verificationStatus === 'verified', via: m.via || '', phone: (sp && sp.phone) || '', address: (sp && sp.address) || '', emergency: sp && sp.emergencyName ? sp.emergencyName + (sp.emergencyPhone ? ' (' + sp.emergencyPhone + ')' : '') : '',
         qualification: p.highestQualification || '', subjects: Array.isArray(p.subjects) ? p.subjects : [], experience: p.experienceYears || '', photo },
       classes: { classTeacherOf: ct.map((c) => n.cls.get(c.id) || c.id), teaches: [...new Set(links.map((l) => n.cls.get(l.classId) || l.classId))],
@@ -222,4 +228,4 @@ function makeSchoolPeople({ db, getAuth, bucket, HttpsError }) {
   return { handle, ctxOf, tierOf };
 }
 
-module.exports = { makeSchoolPeople, tierOf, opens, ROLE_NAME };
+module.exports = { makeSchoolPeople, tierOf, opens, ROLE_NAME, readableId };
