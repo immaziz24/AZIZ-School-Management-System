@@ -13,7 +13,7 @@ const CHECK = [
   ['ACC159', 'Policy version, refresh, old-app update message', 'Ready'],
   ['ACC160', 'End-to-end scenario on the emulator', 'Passed on the emulator; live check by the owner pending'],
   ['ACC161', 'Migration dry-run (below), reviewed by the owner', 'Waiting for your review'],
-  ['ACC162', 'Full regression', 'Web desktop and phone passed; Android device test blocked'],
+  ['ACC162', 'Full regression', 'Web desktop and phone passed (real-phone check by the owner in sa09-10.md); the native app test is under ACC158'],
   ['ACC163', 'Runbook and measurements', 'Written (docs/access-control/sa09-10.md)'],
   ['ACC164', 'Switch enforcement on in production', 'Waiting for your approval'],
   ['ACC165', 'Final tracker and handover', 'Written; Completed only after your acceptance'],

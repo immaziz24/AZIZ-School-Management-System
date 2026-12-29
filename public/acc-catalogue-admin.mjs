@@ -4,7 +4,7 @@
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { policyTabs } from './acc-policy-admin.mjs?v=sa03-3';
-import { lifecycleTabs } from './acc-lifecycle-admin.mjs?v=sa05-1';
+import { lifecycleTabs } from './acc-lifecycle-admin.mjs?v=sa05-2';
 import { releaseTabs } from './acc-release-admin.mjs?v=sa09-1';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name)(data || {})).data;
