@@ -62,6 +62,15 @@ test('Batch 98: Download PDF saves straight to Downloads with the name set, next
   const ps = rd('public/payslip.mjs'); assert.match(ps, /export async function downloadPayslips/);
   const ph = rd('public/people-hub.mjs'); assert.match(ph, /⬇ Download PDF/); assert.match(ph, /🖨 Print/); assert.match(ph, /downloadPayslips/);
   const si = rd('public/sign-in.mjs'); assert.match(si, /addPdfButton\(sel\)/); assert.match(si, /m\.downloadPayslips\(args\)/); assert.match(si, /if \(saveNotPrint\)/);
-  assert.match(rd('public/accounts-ui.mjs'), /downloadPayslips/); assert.match(rd('.htaccess'), /pdf-save\\\.mjs\|html2canvas\\\.min\\\.js\|/);
+  assert.match(rd('public/accounts-ui.mjs'), /downloadPayslips/); assert.match(rd('.htaccess'), /pdf-save\\.mjs\|(coaching-teacher-profile\\.mjs\|)?html2canvas\\.min\\.js\|/);
   assert.ok(rd('public/html2canvas.min.js').startsWith('/*!\n * html2canvas 1.4.1'));
+});
+
+test('Batch 100: a coaching owner opens a teacher profile like a school owner (tabs, payslips, Download PDF and Print)', () => {
+  const ui = rd('public/coaching-ui.mjs'); const p = rd('public/coaching-teacher-profile.mjs');
+  assert.match(ui, /openCoachingTeacherProfile/); assert.match(ui, /'Profile'\)/);
+  for (const tab of ['Overview', 'Classes and batches', 'Timetable', 'Payroll', 'Added by this centre']) assert.ok(p.includes("'" + tab + "'"), tab);
+  assert.match(p, /coachingSalaryLedger/); assert.match(p, /downloadPayslips/); assert.match(p, /printPayslips/); assert.match(p, /elementToPdf\(pop, fileName/);
+  assert.match(p, /' - Teacher profile'/); assert.doesNotMatch(p, /innerHTML/);
+  assert.match(rd('.htaccess'), /coaching-teacher-profile\\\.mjs\|/);
 });
