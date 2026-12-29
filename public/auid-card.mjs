@@ -175,25 +175,101 @@ export async function mountSchoolAuidCard({ app, schoolId, root }) {
   mountAuidCard({ h: el, body: root, load: async () => (await get({ schoolId })).data, quiet: ['unimplemented', 'not-found', 'internal'] });
   if (root.id === 'school-auid-owner') {
     const fn = (name) => httpsCallable(getFunctions(app, 'asia-south1'), name);
-    // 25 Dec 2026: the teacher search lives in People › Teacher profiles, not on the home page.
+    // Batch 102: People › Teacher profiles has the same tabs as a coaching centre's Teachers: Teachers, Assign to classes,
+    // Class teachers, Find a teacher, Invitations, Team & resignations. Assign to classes and Class teachers are the school's own
+    // screens, moved into the tab while it is open and put back afterwards (nothing is copied).
     const peopleTile = document.getElementById('people-teachers');
-    const box = el('div', { id: 'teacher-find' });
-    if (peopleTile) { document.getElementById('teacher-find')?.remove(); (peopleTile.querySelector('h3') || peopleTile.firstChild)?.after(box); } else root.append(box);
-    mountTeacherLookup({ h: el, root: box, lookup: async (query) => (await find({ schoolId, query })).data,
-      invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,
-      listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data,
-      cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data });
-    // Batch 21h: teachers' resignations. Accept (they work until the last day they chose) or decline with a reason.
-    const rbox = el('div', { class: 'card', style: 'margin-top:14px' }); box.after(rbox);
-    const loadResign = async () => {
-      let r; try { r = (await fn('schoolEmploymentList')({ schoolId })).data; } catch (e) { rbox.replaceChildren(el('h4', {}, 'Teacher resignations'), el('p', { class: 'hint' }, 'Could not load resignations just now. Refresh the page to try again.')); return; }
-      const open = (r.requests || []).filter((q) => q.status === 'requested'); const names = Object.fromEntries((r.members || []).map((m) => [m.auid, m.name]));
-      const msg = el('p', { class: 'hint', role: 'status' });
-      const act = async (q, decision, reason) => { msg.textContent = 'Saving.'; try { await fn('schoolSeparationRespond')({ schoolId, id: q.id, decision, ...(reason ? { reason } : {}) }); await loadResign(); } catch (e) { msg.textContent = e && e.message ? String(e.message).replace(/^.*?: /, '') : 'Could not save. Try again.'; } };
-      rbox.replaceChildren(el('h4', {}, 'Teacher resignations'), open.length ? el('div', {}, ...open.map((q) => { const why = el('input', { maxlength: 500, placeholder: 'Reason, if you decline (at least 5 letters)', 'aria-label': 'Reason for declining' });
-        return el('div', { style: 'border-top:1px solid var(--line);padding:10px 0' }, el('p', {}, el('b', {}, names[q.teacherAuid] || q.teacherAuid || 'A teacher'), ' (' + (q.teacherAuid || '') + ') wants to leave. Last day: ' + q.lastDay.split('-').reverse().join('-') + (q.note ? '. Reason: ' + q.note : '.')),
-          el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, (() => { const b = el('button', { type: 'button', class: 'gold' }, 'Accept'); b.addEventListener('click', () => act(q, 'accept')); return b; })(), why, (() => { const b = el('button', { type: 'button' }, 'Decline'); b.addEventListener('click', () => act(q, 'decline', why.value)); return b; })())); })) : el('p', { class: 'hint' }, 'No resignations waiting. When a teacher presses Resign on their AZIZ teacher page, it appears here to accept or decline.'), msg);
-    };
-    loadResign();
+    if (peopleTile) mountTeacherTabs({ sec: peopleTile, fn, schoolId, find });
+    else { const box = el('div', { id: 'teacher-find' }); root.append(box); mountTeacherLookup({ h: el, root: box, lookup: async (query) => (await find({ schoolId, query })).data }); }
   }
+}
+
+// ---------- Batch 102: the school's Teachers tabs ----------
+const TT_CSS = '#people-teachers .tt-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}#people-teachers .tt-tabs button{width:auto;margin:0;border-radius:99px;padding:.55rem 1.1rem}'
+  + '#people-teachers .tt-tabs button[aria-current]{background:linear-gradient(135deg,#e9c977,#b98d3c);color:#15110a;border-color:transparent}'
+  + '#people-teachers[data-ttab]:not([data-ttab="teachers"])>.ph{display:none!important}#people-teachers .tt-panel>.mod,#people-teachers .tt-panel>section{display:block!important}'
+  + '#people-teachers .tt-table{width:100%;border-collapse:collapse}#people-teachers .tt-table th{text-align:left;color:#C6A45D;padding:.55rem;border-bottom:1px solid #2A3550}#people-teachers .tt-table td{padding:.55rem;border-bottom:1px solid #1d2638;vertical-align:top}'
+  + '#people-teachers .tt-acts{display:flex;gap:.4rem;flex-wrap:wrap}#people-teachers .tt-acts button,#people-teachers .tt-row button{width:auto;margin:0}#people-teachers .tt-row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:.4rem 0}';
+const ERR = (e) => (e && e.message ? String(e.message).replace(/^.*?: /, '') : 'Something went wrong. Try again.');
+const loadingP = () => el('p', { class: 'hint' }, 'Loading.');
+function ttTable(head, rows, empty) {
+  if (!rows.length) return el('p', { class: 'hint' }, empty);
+  return el('table', { class: 'tt-table' }, el('thead', {}, el('tr', {}, ...head.map((x) => el('th', {}, x)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, c == null ? '' : c))))));
+}
+const btn = (label, onclick, cls) => { const b = el('button', { type: 'button', ...(cls ? { class: cls } : {}) }, label); b.addEventListener('click', onclick); return b; };
+// The school's own module (a direct section of the dashboard) found by its id or by its heading.
+function moduleOf(idOrTitle) {
+  const byId = document.getElementById(idOrTitle); if (byId) return byId;
+  const want = idOrTitle.toLowerCase(); const dash = document.getElementById('people-teachers')?.parentElement;
+  return [...(dash ? dash.children : [])].find((m) => m.tagName === 'SECTION' && !m.id && (m.querySelector('h1,h2,h3')?.textContent || '').trim().toLowerCase() === want) || null;
+}
+export function mountTeacherTabs({ sec, fn, schoolId, find }) {
+  if (sec.dataset.ttDone) return; sec.dataset.ttDone = '1';
+  if (!document.getElementById('tt-style')) { const st = document.createElement('style'); st.id = 'tt-style'; st.textContent = TT_CSS; document.head.append(st); }
+  const TABS = [['teachers', 'Teachers'], ['classes', 'Assign to classes'], ['classteachers', 'Class teachers'], ['find', 'Find a teacher'], ['invites', 'Invitations'], ['team', 'Team & resignations']];
+  const bar = el('div', { class: 'tt-tabs', role: 'tablist', 'aria-label': 'Teachers' }); const panel = el('div', { class: 'tt-panel' });
+  (sec.querySelector('h3') || sec.firstChild)?.after(bar, panel);
+  let borrowed = null; // { el, mark }
+  const giveBack = () => { if (!borrowed) return; const { el: m, mark, wasHidden } = borrowed; borrowed = null; m.hidden = wasHidden; if (mark.isConnected) mark.replaceWith(m); };
+  const borrow = (key, emptyText) => {
+    const m = moduleOf(key);
+    if (!m || m.hasAttribute('data-off')) return el('p', { class: 'hint' }, emptyText);
+    if (m.hasAttribute('data-plan-lock')) return el('p', { class: 'hint' }, '🔒 This part is not in your plan.');
+    const mark = document.createComment('tt-' + key); m.before(mark); borrowed = { el: m, mark, wasHidden: m.hidden }; m.hidden = false; panel.append(m);
+    m.dispatchEvent(new CustomEvent('mod-open', { bubbles: true })); return null;
+  };
+  // Leaving Teacher profiles (another module, All modules, Back) puts a moved screen back where it was.
+  new MutationObserver(() => { if (!sec.classList.contains('mod-open')) giveBack(); }).observe(sec, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  const show = (key) => {
+    giveBack(); sec.dataset.ttab = key;
+    bar.replaceChildren(...TABS.map(([k, l]) => { const b = btn(l, () => show(k)); b.setAttribute('role', 'tab'); if (k === key) b.setAttribute('aria-current', 'true'); b.setAttribute('aria-selected', String(k === key)); return b; }));
+    panel.replaceChildren();
+    if (key === 'teachers') return; // the profile cards (People hub) show below
+    if (key === 'classes') { const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.'); if (n) panel.append(n); return; }
+    if (key === 'classteachers') { const n = borrow('class-teachers', 'Class teachers is not available for this account.'); if (n) panel.append(n); return; }
+    if (key === 'find') { const box = el('div', {}); panel.append(el('p', { class: 'hint' }, 'Search by the teacher\'s AZIZ ID (it starts with TCH), their name, or their full mobile number or email. You see only what they share, and you can invite them from the result.'), box);
+      mountTeacherLookup({ h: el, root: box, lookup: async (query) => (await find({ schoolId, query })).data, invite: async (d) => (await fn('schoolTeacherInvite')({ schoolId, ...d })).data,
+        listInvites: async () => (await fn('schoolInviteList')({ schoolId })).data, cancelInvite: async (inviteId) => (await fn('schoolInviteCancel')({ schoolId, inviteId })).data }); return; }
+    if (key === 'invites') { panel.append(invitations()); return; }
+    if (key === 'team') panel.append(team());
+  };
+  const invitations = () => {
+    const box = el('div', {}, loadingP()); const m = el('p', { class: 'hint', role: 'status' });
+    const load = async () => { try { const r = (await fn('schoolInviteList')({ schoolId })).data; const items = r.items || [];
+      box.replaceChildren(m, ttTable(['Teacher ID', 'Role', 'Employment', 'Subjects', 'Status', 'Reply by', ''], items.map((i) => [i.teacherAuid || '', i.role || '', i.employmentType || '', Array.isArray(i.subjects) ? i.subjects.join(', ') : '', i.status || '',
+        i.expiresAtMs ? new Date(i.expiresAtMs).toLocaleDateString('en-IN') : '', i.status === 'pending' ? btn('Cancel', async () => { m.textContent = 'Cancelling.'; try { await fn('schoolInviteCancel')({ schoolId, inviteId: i.id }); m.textContent = ''; load(); } catch (e) { m.textContent = ERR(e); } }) : '']),
+        'No invitations yet. Use Find a teacher, then invite.')); } catch (e) { box.replaceChildren(el('p', { class: 'hint' }, ERR(e))); } };
+    load(); return box;
+  };
+  const team = () => {
+    const box = el('div', {}, loadingP()); const m = el('p', { class: 'hint', role: 'status' });
+    const reason = el('input', { maxlength: 500, placeholder: 'Reason (needed for notice, suspend, end and decline)', 'aria-label': 'Reason', style: 'width:100%;max-width:640px' });
+    const archived = el('input', { type: 'checkbox', 'aria-label': 'Show archived' });
+    const when = (ms) => (ms ? new Date(ms - 1).toLocaleDateString('en-IN') : '');
+    const act = async (call, extra) => { m.textContent = 'Saving.'; try { await fn(call)({ schoolId, ...extra }); m.textContent = 'Saved.'; load(); } catch (e) { m.textContent = ERR(e); } };
+    const moves = { active: [['notice', 'Give notice'], ['suspend', 'Suspend'], ['end', 'End']], notice: [['withdraw-notice', 'Withdraw notice'], ['suspend', 'Suspend'], ['end', 'End']], suspended: [['reactivate', 'Reactivate'], ['end', 'End']], ended: [['archive', 'Archive']], archived: [] };
+    // Hours worked here, and (only if the teacher agreed) when they are free.
+    const peek = () => { const out = el('div', {}); const mm = el('p', { class: 'hint', role: 'status' }); const id = el('input', { placeholder: 'TCH7K2M9QXA', maxlength: 12, 'aria-label': 'Teacher AZIZ ID', style: 'text-transform:uppercase;font-family:monospace;max-width:220px' });
+      const hours = (x) => Math.floor(x / 60) + ' h ' + (x % 60) + ' min';
+      const run = async (call) => { out.replaceChildren(); mm.textContent = 'Checking.'; try { const r = (await fn(call)({ schoolId, auid: id.value })).data; mm.textContent = '';
+        if (call === 'schoolTeacherWorkload') out.append(el('p', {}, 'Weekly teaching time here: ' + hours(r.totalMinutes || 0)));
+        else if (!r.shared) out.append(el('p', { class: 'hint' }, 'This teacher has not shared their free time.'));
+        else out.append(el('p', { class: 'hint' }, 'Busy times (India time). Everything else is free.'), ...(r.days || []).map((d) => el('p', {}, d.dayName + ': ' + (d.busy.length ? d.busy.map((b) => b.start + '-' + b.end).join(', ') : 'free all day')))); } catch (e) { mm.textContent = ERR(e); } };
+      return el('div', { class: 'card', style: 'margin:.6rem 0' }, el('b', {}, 'Hours and free time'), el('div', { class: 'tt-row' }, id, btn('Hours here', () => run('schoolTeacherWorkload')), btn('Free time', () => run('schoolTeacherAvailability'))), mm, out); };
+    const load = async () => { try { const r = (await fn('schoolEmploymentList')({ schoolId, includeArchived: archived.checked })).data; const names = Object.fromEntries((r.members || []).map((x) => [x.auid, x.name]));
+      const open = (r.requests || []).filter((q) => q.status === 'requested');
+      box.replaceChildren(m, peek(), el('label', { style: 'display:block;margin:.4rem 0' }, reason), el('div', { class: 'tt-row' }, el('label', {}, archived, ' Show archived'), btn('Refresh', load)),
+        ttTable(['Teacher', 'AZIZ ID', 'Role', 'Employment', 'State', ''], (r.members || []).map((x) => [x.name || '', x.auid || '', (x.roles || []).join(', '), x.employmentType || '-',
+          (x.state || '') + (x.state === 'notice' ? ' until ' + when(x.noticeEndsMs) : '') + (x.endReason ? ' (' + x.endReason + ')' : ''),
+          el('span', { class: 'tt-acts' }, ...(moves[x.state] || []).map(([a, l]) => btn(l, () => act('schoolEmploymentSet', { auid: x.auid, action: a, reason: reason.value }))))]),
+          'Nobody has joined with an AZIZ ID yet. Invite a teacher from Find a teacher.'),
+        el('h4', { style: 'margin-top:1.2rem' }, 'Teacher resignations'),
+        open.length ? el('div', {}, ...open.map((q) => { const why = el('input', { maxlength: 500, placeholder: 'Reason, if you decline (at least 5 letters)', 'aria-label': 'Reason for declining' });
+          return el('div', { style: 'border-top:1px solid var(--line);padding:10px 0' }, el('p', {}, el('b', {}, names[q.teacherAuid] || q.teacherAuid || 'A teacher'), ' (' + (q.teacherAuid || '') + ') wants to leave. Last day: ' + String(q.lastDay || '').split('-').reverse().join('-') + (q.note ? '. Reason: ' + q.note : '.')),
+            el('div', { class: 'tt-row' }, btn('Accept', () => act('schoolSeparationRespond', { id: q.id, decision: 'accept' }), 'gold'), why, btn('Decline', () => act('schoolSeparationRespond', { id: q.id, decision: 'decline', reason: why.value })))); }))
+          : el('p', { class: 'hint' }, 'No resignations waiting. When a teacher presses Resign on their AZIZ teacher page, it appears here to accept or decline.'));
+    } catch (e) { box.replaceChildren(el('p', { class: 'hint' }, ERR(e))); } };
+    load(); return box;
+  };
+  show('teachers');
 }
