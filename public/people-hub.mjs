@@ -151,7 +151,7 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
   function saveNow(all, btn) {
     const target = box.closest('.ph-pop') || box; const label = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
     const name = safeName([printName || 'Profile', orgName()].filter(Boolean).join(' - '));
-    return import('./pdf-save.mjs?v=pd1').then((m) => m.elementToPdf(target, name, { all, heading: [orgName(), printName, new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })].filter(Boolean).join(' - ') })).catch((e) => window.alert(say(e)))
+    return import('./pdf-save.mjs?v=pd2').then((m) => m.elementToPdf(target, name, { all, heading: [orgName(), printName, new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })].filter(Boolean).join(' - ') })).catch((e) => window.alert(say(e)))
       .finally(() => { if (btn) { btn.disabled = false; btn.textContent = label; } });
   }
   function shell(head, parts, sopts = {}) {
@@ -235,9 +235,9 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     const msg = el('p', { class: 'ph-empty', role: 'status', style: 'text-align:left;margin:.4rem 0' });
     const org = () => ({ name: orgName() || 'School', kind: 'School', logo: (document.querySelector('#school-logo img, img#school-logo, img.school-logo') || {}).src || '' });
     const dl = (items, btn) => { const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
-      import('./payslip.mjs?v=ps2').then((m) => m.downloadPayslips({ org: org(), person, slips: items.map(slip) })).then((t) => { msg.textContent = t ? 'Saved to your Downloads as "' + t + '".' : ''; })
+      import('./payslip.mjs?v=ps3').then((m) => m.downloadPayslips({ org: org(), person, slips: items.map(slip) })).then((t) => { msg.textContent = t ? 'Saved to your Downloads as "' + t + '".' : ''; })
         .catch((e) => { msg.textContent = say(e); }).finally(() => { btn.disabled = false; btn.textContent = label; }); };
-    const pr = (items) => import('./payslip.mjs?v=ps2').then((m) => { m.printPayslips({ org: org(), person, slips: items.map(slip) }); msg.textContent = ''; }).catch(() => { msg.textContent = 'The payslip could not open. Please try again.'; });
+    const pr = (items) => import('./payslip.mjs?v=ps3').then((m) => { const t = m.printPayslips({ org: org(), person, slips: items.map(slip) }); msg.textContent = t ? 'In the print window set Destination to "Save as PDF" (not Microsoft Print to PDF): the name "' + t + '" then fills itself. Or use Download.' : ''; }).catch(() => { msg.textContent = 'The payslip could not open. Please try again.'; });
     const chip = (x) => el('span', { class: 'ph-chip ' + (x.paidOn ? 'ok' : 'warn') }, x.paidOn ? 'Paid ' + dmy(x.paidOn) : 'Pending');
     const L = list[0]; const sum = (a, k) => a.reduce((t, x) => t + (Number(x[k]) || 0), 0);
     return el('div', { class: 'ph-pay' },

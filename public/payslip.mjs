@@ -76,7 +76,7 @@ function slipFrame({ org, person, slips }, forDownload) {
   frame.style.cssText = forDownload ? 'position:fixed;left:-12000px;top:0;width:794px;height:1200px;border:0' : 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.append(frame);
   const doc = frame.contentDocument; doc.open(); doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title></title></head><body></body></html>'); doc.close();
-  doc.title = title; const st = doc.createElement('style'); st.textContent = CSS + (forDownload ? 'html,body{background:#fff!important;padding:0!important}.slip{box-shadow:none!important;margin:0 0 24px!important}' : ''); doc.head.append(st);
+  doc.title = title; const st = doc.createElement('style'); st.textContent = CSS + (forDownload ? 'html,body{background:#fff!important;padding:0!important}.slip{box-shadow:none!important;margin:0 0 24px!important}*{font-family:"Segoe UI",Arial,Helvetica,sans-serif!important;font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"kern" 0!important;font-kerning:none!important;word-spacing:1px}.org b{font-family:Georgia,"Times New Roman",serif!important}' : ''); doc.head.append(st);
   for (const s of list) doc.body.append(slipNode(doc, org, s.person || person, s));
   const ready = Promise.all([...doc.images].map((i) => (i.complete ? 1 : new Promise((r) => { i.onload = r; i.onerror = r; setTimeout(r, 2500); }))));
   return { frame, doc, title, ready };
@@ -93,7 +93,7 @@ export function printPayslips({ org = {}, person = {}, slips = [] }) {
 // One A4 page per month.
 export async function downloadPayslips({ org = {}, person = {}, slips = [] }) {
   const f = slipFrame({ org, person, slips }, true); if (!f) return false;
-  try { await f.ready; await new Promise((r) => setTimeout(r, 80)); const { pagesToPdf } = await import('./pdf-save.mjs?v=pd1');
+  try { await f.ready; await new Promise((r) => setTimeout(r, 80)); const { pagesToPdf } = await import('./pdf-save.mjs?v=pd2');
     return await pagesToPdf([...f.doc.querySelectorAll('.slip')], f.title); }
   finally { f.frame.remove(); }
 }
