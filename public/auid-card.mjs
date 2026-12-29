@@ -189,6 +189,7 @@ const TT_CSS = '#people-teachers .tt-tabs{display:flex;gap:.5rem;flex-wrap:wrap;
   + '#people-teachers .tt-tabs button[aria-current]{background:linear-gradient(135deg,#e9c977,#b98d3c);color:#15110a;border-color:transparent}'
   + '#people-teachers[data-ttab]:not([data-ttab="teachers"])>.ph{display:none!important}#people-teachers .tt-panel>.mod,#people-teachers .tt-panel>section{display:block!important}'
   + '#people-teachers .tt-table{width:100%;border-collapse:collapse}#people-teachers .tt-table th{text-align:left;color:#C6A45D;padding:.55rem;border-bottom:1px solid #2A3550}#people-teachers .tt-table td{padding:.55rem;border-bottom:1px solid #1d2638;vertical-align:top}'
+  + '#people-teachers .sp .tabs2 button.on{background:linear-gradient(135deg,#e9c977,#b98d3c)!important;color:#15110a!important;border-color:transparent!important;font-weight:700}#people-teachers .sp .tabs2 button.on::before{content:"● ";font-size:.7em;vertical-align:middle}'
   + '#people-teachers .tt-acts{display:flex;gap:.4rem;flex-wrap:wrap}#people-teachers .tt-acts button,#people-teachers .tt-row button{width:auto;margin:0}#people-teachers .tt-row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:.4rem 0}';
 const ERR = (e) => (e && e.message ? String(e.message).replace(/^.*?: /, '') : 'Something went wrong. Try again.');
 const loadingP = () => el('p', { class: 'hint' }, 'Loading.');
@@ -220,8 +221,11 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
   };
   // Leaving Teacher profiles (another module, All modules, Back) puts a moved screen back where it was.
   new MutationObserver(() => { if (!sec.classList.contains('mod-open')) giveBack(); }).observe(sec, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  const TAB_KEYS = TABS.map(([k]) => k).concat('add');
+  const fromAddress = () => { const m = /[#&]tt=([a-z]+)/.exec(location.hash); return m && TAB_KEYS.includes(m[1]) ? m[1] : 'teachers'; };
+  const keepAddress = (key) => { try { const h = location.hash.replace(/&tt=[a-z]+/, ''); if (/[#&]m=people-teachers(&|$)/.test(h)) history.replaceState(history.state, '', location.pathname + location.search + h + (key === 'teachers' ? '' : '&tt=' + key)); } catch { /* the address stays */ } };
   const show = (key) => {
-    giveBack(); sec.dataset.ttab = key === 'add' ? 'add' : key;
+    keepAddress(key); giveBack(); sec.dataset.ttab = key === 'add' ? 'add' : key;
     bar.replaceChildren(...TABS.map(([k, l]) => { const b = btn(l, () => show(k)); b.setAttribute('role', 'tab'); const on = k === key || (key === 'add' && k === 'teachers'); if (on) b.setAttribute('aria-current', 'true'); b.setAttribute('aria-selected', String(on)); return b; }));
     panel.replaceChildren();
     if (key === 'teachers') { panel.append(el('div', { class: 'tt-row' }, btn('＋ Add teacher', () => show('add'), 'gold'))); return; } // the profile cards (People hub) show below
@@ -307,5 +311,7 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
     } catch (e) { box.replaceChildren(el('p', { class: 'hint' }, ERR(e))); } };
     load(); return box;
   };
-  show('teachers');
+  show(fromAddress());
+  // Opening Teacher profiles again (from the module list) starts where the address says.
+  sec.addEventListener('mod-open', (e) => { if (e.target === sec) { const k = fromAddress(); if (k !== sec.dataset.ttab) show(k); } });
 }
