@@ -4859,7 +4859,7 @@ async function readBySlot(schoolRef, name, classIds) {
 // Mark 04 (ATS112, ATS113): the published timetable from the planner, with this week's changes (covers, cancellations, make-ups). Shown above the older routine list.
 function mountPlannerTimetable(section) {
   let box = section.querySelector('.sp-mine'); if (!box) { box = document.createElement('div'); box.className = 'sp-mine'; section.prepend(box); }
-  import('./schedule-ui.mjs?v=sp-11').then((m) => m.mountMyTimetable({ box, api: (action, data) => restoreCall('schoolScheduleView', { action, ...(data || {}) }) })).catch(() => box.remove());
+  import('./schedule-ui.mjs?v=sp-12').then((m) => m.mountMyTimetable({ box, api: (action, data) => restoreCall('schoolScheduleView', { action, ...(data || {}) }) })).catch(() => box.remove());
 }
 async function loadTeacherTimetable(request, schoolRef, uid) {
   const { collection, query, where, getDocsFromServer } = firestoreTools;
@@ -11984,7 +11984,7 @@ onAuthStateChanged(auth, async (user) => {
     for (const slot of document.querySelectorAll('.school-auid')) { slot.dataset.token = ''; slot.replaceChildren(); }
     if (membership.data()?.active === true && ['owner', 'teacher'].includes(viewerRole)) {
       const root = document.querySelector('#school-auid-' + viewerRole);
-      import('./auid-card.mjs?v=auid-17').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
+      import('./auid-card.mjs?v=auid-18').then((m) => m.mountSchoolAuidCard({ app, schoolId: SCHOOL_ID, root })).catch(() => {});
     }
     // Admission / office staff: the Admission desk only.
     if (membership.data()?.active === true && membership.data().role === 'office') {

@@ -235,7 +235,7 @@ export function mountTeacherTabs({ sec, fn, schoolId, find }) {
     // Conflicts, Workload, Substitutes, Publish checklist, Reports, Progress, Scenarios, History, Import & bulk, Period setup, Teacher subjects),
     // on the school's own timetable (schoolSchedule). Quick access holds the school's older Teacher Assignment screen (routine builder, quick add).
     if (key === 'classes') { const holder = el('div', {}); panel.append(holder);
-      import('./schedule-ui.mjs?v=sp-11').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: async (action, data) => (await fn('schoolSchedule')({ schoolId, action, ...(data || {}) })).data,
+      import('./schedule-ui.mjs?v=sp-12').then((m) => m.mountSchedulePlanner({ box: holder, title: 'Assign to classes', api: async (action, data) => (await fn('schoolSchedule')({ schoolId, action, ...(data || {}) })).data,
         quick: (hb) => { hb.append(el('p', { class: 'hint' }, 'Quick access: the older Teacher Assignment screen. Build one teacher\'s day, or add one class and subject without periods. It decides which classes and subjects a teacher can work in; the timetable above never changes that.'));
           const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.', hb); if (n) hb.append(n); } }))
         .catch(() => { holder.append(el('p', { class: 'hint' }, 'The planner could not open. Check the internet and try again.')); const n = borrow('Teacher Assignment', 'Teacher Assignment is not available for this account.'); if (n) panel.append(n); });
