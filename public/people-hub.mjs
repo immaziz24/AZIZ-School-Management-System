@@ -8,9 +8,11 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const rs = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dmy = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? String(s).split('-').reverse().join('-') : String(s || ''));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const mLabel = (m) => { const x = /^(\d{4})-(\d{2})$/.exec(String(m || '')); return x ? MONTHS[Number(x[2]) - 1] + ' ' + x[1] : String(m || ''); };
 const say = (e) => String((e && e.message) || 'Something went wrong. Please try again.').replace(/^functions\//, '');
 const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
-const STYLE_360 = '.ph-st{width:100%;border-collapse:collapse}.ph-st th{text-align:left;color:#C6A45D;font-weight:600;padding:.7rem .6rem;border-bottom:1px solid #2A3550}.ph-st td{padding:.75rem .6rem;border-bottom:1px solid #2A3550;vertical-align:top}.ph-st .s{color:#9ca7c0;font-size:.88em}.ph-tablewrap{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:.2rem .6rem}.ph-acts{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:flex-end}.ph-acts button,.ph-360acts button{width:auto;margin:0;border-radius:99px;padding:.45rem 1rem}.ph-360t{margin:.4rem 0 1rem;font-size:2rem}.ph-360name{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}.ph-360name h3{margin:0;font-size:1.8rem}.ph-360name span{color:#9ca7c0}.ph-360acts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0}.ph-360acts .gold,.ph-acts .gold{background:linear-gradient(135deg,#D8B45F,#B38A3A);color:#0B101C;border-color:#D8B45F}.ph-tiles{display:flex;gap:.8rem;flex-wrap:wrap;margin:.2rem 0 1rem}.ph-tile{border:1px solid #2A3550;border-radius:12px;padding:.8rem 1rem;min-width:150px}.ph-tile small{display:block;color:#9ca7c0}.ph-tile b{font-size:1.35rem}@media print{body.ph-printall .ph-sec{display:block!important}body.ph-printall .ph-sec h4.ph-noprint{display:block!important;margin-top:1rem}body.printing .ph-veil{position:static!important;padding:0;background:none!important}body.printing .ph-pop{max-height:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;width:100%}body.printing .ph-tile,body.printing .ph-st td,body.printing .ph-st th{border-color:#999!important}body.printing .ph-chip{border:1px solid #999!important}body.printing .ph-sec{break-inside:auto}}';
+const STYLE_360 = '.ph-pay-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.7rem;margin:.2rem 0 1rem}.ph-pay-cards div{padding:.9rem 1rem;border:1px solid #2A3550;border-radius:14px;background:#111a2e;display:flex;flex-direction:column;gap:.15rem}.ph-pay-cards div.hero{background:linear-gradient(135deg,#1a2442,#2a2414);border-color:rgba(216,180,95,.55)}.ph-pay-cards span{color:#C6A45D;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}.ph-pay-cards b{font-size:1.45rem;color:#F4F0E6;font-variant-numeric:tabular-nums}.ph-pay-cards .hero b{color:#EACB80;font-size:1.7rem}.ph-pay-cards b.warn{color:#f0c76a}.ph-pay-cards b.ok{color:#7ee0ad}.ph-pay-cards small{color:#9ca7c0}.ph-pay-bar{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 .3rem}.ph-slips{display:grid;gap:.55rem}.ph-slip{display:grid;grid-template-columns:minmax(120px,1fr) 2.2fr minmax(110px,.9fr) auto;gap:.8rem;align-items:center;padding:.75rem 1rem;border:1px solid #2A3550;border-radius:12px;background:#0f1729}.ph-slip .m b{display:block;margin-bottom:.25rem}.ph-slip .f{display:flex;gap:1.1rem;flex-wrap:wrap;color:#9ca7c0;font-size:.85rem}.ph-slip .f b{display:block;color:#F4F0E6;font-weight:500;font-variant-numeric:tabular-nums}.ph-slip .n span{display:block;color:#9ca7c0;font-size:.75rem}.ph-slip .n b{color:#EACB80;font-size:1.15rem;font-variant-numeric:tabular-nums}@media(max-width:640px){.ph-slip{grid-template-columns:1fr 1fr}.ph-slip .f{grid-column:1/-1;order:3}}@media print{.ph-pay-cards div,.ph-slip{background:#fff!important;border-color:#999!important}}.ph-st{width:100%;border-collapse:collapse}.ph-st th{text-align:left;color:#C6A45D;font-weight:600;padding:.7rem .6rem;border-bottom:1px solid #2A3550}.ph-st td{padding:.75rem .6rem;border-bottom:1px solid #2A3550;vertical-align:top}.ph-st .s{color:#9ca7c0;font-size:.88em}.ph-tablewrap{overflow-x:auto;border:1px solid rgba(216,180,95,.22);border-radius:16px;padding:.2rem .6rem}.ph-acts{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:flex-end}.ph-acts button,.ph-360acts button{width:auto;margin:0;border-radius:99px;padding:.45rem 1rem}.ph-360t{margin:.4rem 0 1rem;font-size:2rem}.ph-360name{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}.ph-360name h3{margin:0;font-size:1.8rem}.ph-360name span{color:#9ca7c0}.ph-360acts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0}.ph-360acts .gold,.ph-acts .gold{background:linear-gradient(135deg,#D8B45F,#B38A3A);color:#0B101C;border-color:#D8B45F}.ph-tiles{display:flex;gap:.8rem;flex-wrap:wrap;margin:.2rem 0 1rem}.ph-tile{border:1px solid #2A3550;border-radius:12px;padding:.8rem 1rem;min-width:150px}.ph-tile small{display:block;color:#9ca7c0}.ph-tile b{font-size:1.35rem}@media print{body.ph-printall .ph-sec{display:block!important}body.ph-printall .ph-sec h4.ph-noprint{display:block!important;margin-top:1rem}body.printing .ph-veil{position:static!important;padding:0;background:none!important}body.printing .ph-pop{max-height:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;width:100%}body.printing .ph-tile,body.printing .ph-st td,body.printing .ph-st th{border-color:#999!important}body.printing .ph-chip{border:1px solid #999!important}body.printing .ph-sec{break-inside:auto}body.ph-printing .ph-veil{display:block!important}body.ph-printing .print-target{margin:0!important;padding:0!important}body.ph-printing .ph-head{margin-top:0!important}body.ph-printing .print-target input,body.ph-printing .print-target textarea,body.ph-printing .print-target button,body.ph-printing .ph-edit{display:none!important}body.ph-printing .ph-printonly{display:block!important}body.ph-printing .ph-pay-cards div{border:1px solid #999!important}}';
 const STYLE_POP = '.ph-veil{position:fixed;inset:0;z-index:75;background:rgba(3,6,14,.75);display:grid;place-items:center;padding:16px}.ph-pop{width:min(1100px,100%);max-height:92vh;overflow:auto;background:#0F1626;border:1px solid rgba(216,180,95,.5);border-radius:20px;padding:1.2rem 1.4rem;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#F4F0E6}@media print{.ph-veil{position:static;background:none;padding:0}.ph-pop{max-height:none;overflow:visible;border:0;box-shadow:none}}';
 const STYLE = '.ph{margin-top:.6rem}.ph-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 1rem}'
   + '.ph-tabs button{width:auto;margin:0;padding:.55rem 1rem;border-radius:99px;display:flex;gap:.5rem;align-items:center}.ph-tabs button.on{background:var(--gold,#c9a24a);color:#0a0f1d;font-weight:600}'
@@ -132,9 +134,17 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     role === 'owner' ? el('button', { type: 'button', style: 'width:auto;margin-left:.6rem', onclick: () => document.dispatchEvent(new CustomEvent('aziz-open-plan')) }, 'See plans') : null);
 
   // Batch 58: printing uses the app's plain-white print mode, so the dark page does not print as white text on white paper.
+  // Batch 97: the PDF is named after the person automatically (Chrome and Edge use the page title as the file name), for example
+  // "Arjun Nair - Teacher profile - ABCD School". The edit boxes and buttons never print.
+  let printName = '';
+  const orgName = () => String((document.querySelector('#school-name') || {}).textContent || '').trim();
+  const safeName = (t) => String(t || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   function printNow(all) {
-    const target = box.closest('.ph-pop') || box; target.classList.add('print-target'); document.body.classList.add('printing'); if (all) document.body.classList.add('ph-printall');
-    const done = () => { target.classList.remove('print-target'); document.body.classList.remove('printing', 'ph-printall'); removeEventListener('afterprint', done); };
+    const target = box.closest('.ph-pop') || box; target.classList.add('print-target'); document.body.classList.add('printing'); document.body.classList.add('ph-printing'); if (all) document.body.classList.add('ph-printall');
+    const before = document.title; if (printName) document.title = safeName([printName, orgName()].filter(Boolean).join(' - '));
+    // The profile moves to the top of the page while printing (so no blank space above it) and goes back afterwards.
+    const home = target.parentNode; const next = target.nextSibling; if (home && home !== document.body) document.body.prepend(target);
+    const done = () => { if (home && target.parentNode === document.body && home !== document.body) home.insertBefore(target, next && next.parentNode === home ? next : null); document.title = before; target.classList.remove('print-target'); document.body.classList.remove('printing', 'ph-printing', 'ph-printall'); removeEventListener('afterprint', done); };
     addEventListener('afterprint', done); window.print(); setTimeout(done, 1500);
   }
   function shell(head, parts, sopts = {}) {
@@ -153,7 +163,7 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
   async function student(id) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
     let r; try { r = await call({ action: 'student', studentId: id }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => (opts.onBack ? opts.onBack() : list()) }, opts.onBack ? 'Close' : '← Back to the list')); return; }
-    const p = r.profile; const o = p.overview; const a = p.attendance;
+    const p = r.profile; const o = p.overview; const a = p.attendance; printName = (o.name || 'Student') + ' - Student profile';
     // Batch 56: Student 360 in the coaching style: back button, name line, actions, tabs, and on Overview four tiles and a Detail / Value table.
     const cls = o.className ? o.className + (o.section ? ' ' + o.section : '') : '';
     const due = p.fees && p.fees.years[0] ? p.fees.years[0].due : null;
@@ -202,14 +212,40 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
     wrap.append(el('p', { class: 'ph-empty', style: 'text-align:left' }, (pn.ownProfile ? 'This teacher joined with an AZIZ ID: their name, photo, qualifications and contact details belong to them and only they can change them. ' : '') + 'Details added here stay with this school. Only this school and the person (when they open this school) see them; they never go to the teacher\'s main profile or to any other school or centre.'));
     if (!pn.canEdit) { wrap.append(pn.extra.length ? kv(pn.extra.map((x) => [x.label, x.value])) : el('p', { class: 'ph-empty' }, 'Nothing added yet.')); return wrap; }
     pn.extra.forEach(add); if (!pn.extra.length) add(null);
-    wrap.append(rows, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, el('button', { type: 'button', style: 'width:auto', onclick: () => add(null) }, '＋ Add a detail'),
+    wrap.append(el('div', { class: 'ph-printonly', style: 'display:none' }, pn.extra.length ? kv(pn.extra.map((x) => [x.label, x.value])) : el('p', { class: 'ph-empty' }, 'Nothing added yet.')));
+    rows.classList.add('ph-edit'); wrap.append(rows, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, el('button', { type: 'button', style: 'width:auto', onclick: () => add(null) }, '＋ Add a detail'),
       el('button', { type: 'button', class: 'gold', style: 'width:auto', onclick: async () => { msg.textContent = 'Saving.'; try { const r = await call({ action: 'staffNotesSave', uid, extra: [...rows.children].map((x) => ({ id: x.dataset.id || undefined, label: x.querySelector('[data-k=label]').value, value: x.querySelector('[data-k=value]').value })) }); pn.extra = r.extra; msg.textContent = 'Saved.'; } catch (e) { msg.textContent = say(e); } } }, 'Save')), msg);
     return wrap;
+  }
+  // Batch 97: a premium Payroll tab. Summary cards, month-wise slips with Paid or Pending, and a payslip PDF per month or all of them at once.
+  function payrollBox(o, rows) {
+    const list = rows.slice().sort((a, b) => (a.month < b.month ? 1 : -1)); if (!list.length) return el('p', { class: 'ph-empty' }, 'No salary records yet. Add them in Payroll.');
+    const year = String(new Date().getFullYear()); const paid = list.filter((x) => x.paidOn); const pending = list.filter((x) => !x.paidOn);
+    const person = { name: o.name || o.email || 'Staff', role: o.roleName || 'Staff', id: o.auid || '' };
+    const slip = (x) => ({ month: x.month, earnings: [['Basic pay', x.basic], ['Allowances', x.allowances]], deductions: [['Deductions', x.deductions]], paidOn: x.paidOn || '' });
+    const msg = el('p', { class: 'ph-empty', role: 'status', style: 'text-align:left;margin:.4rem 0' });
+    const dl = (items) => import('./payslip.mjs?v=ps1').then((m) => { const org = { name: orgName() || 'School', kind: 'School', logo: (document.querySelector('.print-logo, #school-logo img, img#school-logo') || {}).src || '' };
+      const t = m.printPayslips({ org, person, slips: items.map(slip) }); msg.textContent = t ? 'Opening the print window. Choose "Save as PDF". The file is named "' + t + '".' : ''; }).catch(() => { msg.textContent = 'The payslip could not open. Please try again.'; });
+    const chip = (x) => el('span', { class: 'ph-chip ' + (x.paidOn ? 'ok' : 'warn') }, x.paidOn ? 'Paid ' + dmy(x.paidOn) : 'Pending');
+    const L = list[0]; const sum = (a, k) => a.reduce((t, x) => t + (Number(x[k]) || 0), 0);
+    return el('div', { class: 'ph-pay' },
+      el('div', { class: 'ph-pay-cards' },
+        el('div', { class: 'hero' }, el('span', {}, 'Latest net pay'), el('b', {}, rs(L.net)), el('small', {}, mLabel(L.month) + ' · ' + (L.paidOn ? 'Paid' : 'Pending'))),
+        el('div', {}, el('span', {}, 'Paid in ' + year), el('b', {}, rs(sum(paid.filter((x) => String(x.paidOn).startsWith(year)), 'net'))), el('small', {}, paid.length + ' month' + (paid.length === 1 ? '' : 's') + ' paid in all')),
+        el('div', {}, el('span', {}, 'Pending'), el('b', { class: pending.length ? 'warn' : 'ok' }, pending.length ? rs(sum(pending, 'net')) : 'Nothing'), el('small', {}, pending.length ? pending.length + ' month' + (pending.length === 1 ? '' : 's') + ' not paid yet' : 'All months paid')),
+        el('div', {}, el('span', {}, 'Monthly gross'), el('b', {}, rs((Number(L.basic) || 0) + (Number(L.allowances) || 0))), el('small', {}, 'Basic ' + rs(L.basic) + ' + allowances ' + rs(L.allowances)))),
+      el('div', { class: 'ph-pay-bar no-print' }, el('h4', { style: 'margin:0' }, 'Payslips'),
+        el('button', { type: 'button', class: 'gold', style: 'width:auto;margin:0', onclick: () => dl(list) }, '⬇ Download all payslips (' + list.length + ')')), msg,
+      el('div', { class: 'ph-slips' }, ...list.map((x) => el('div', { class: 'ph-slip' },
+        el('div', { class: 'm' }, el('b', {}, mLabel(x.month)), chip(x)),
+        el('div', { class: 'f' }, el('span', {}, 'Basic', el('b', {}, rs(x.basic))), el('span', {}, 'Allowances', el('b', {}, '+' + rs(x.allowances))), el('span', {}, 'Deductions', el('b', {}, '−' + rs(x.deductions)))),
+        el('div', { class: 'n' }, el('span', {}, 'Net pay'), el('b', {}, rs(x.net))),
+        el('button', { type: 'button', class: 'no-print', style: 'width:auto;margin:0', 'aria-label': 'Download the payslip for ' + mLabel(x.month), onclick: () => dl([x]) }, '⬇ Payslip')))));
   }
   async function person(uid) {
     box.replaceChildren(el('p', { class: 'ph-empty' }, 'Opening the profile.'));
     let r; try { r = await call({ action: 'staff', uid }); } catch (e) { box.replaceChildren(el('p', { class: 'ph-empty' }, say(e)), el('button', { type: 'button', style: 'width:auto', onclick: () => list() }, '← Back to the list')); return; }
-    const p = r.profile; const o = p.overview; const a = p.attendance;
+    const p = r.profile; const o = p.overview; const a = p.attendance; printName = (o.name || o.email || 'Staff') + ' - ' + (o.roleName || 'Staff') + ' profile';
     const head = el('div', { class: 'ph-head' }, av(o.photo, o.name || o.email), el('div', {}, el('h3', {}, o.name || o.email),
       el('div', { class: 's', style: 'color:#9ca7c0' }, [o.roleName, o.auid, o.email].filter(Boolean).join(' · ')),
       el('div', { class: 'ph-chips' }, el('span', { class: 'ph-chip ' + (o.active ? 'ok' : 'off') }, o.active ? 'Active' : 'Not active'), o.verified ? el('span', { class: 'ph-chip ok' }, '✓ Verified by AZIZ') : o.auid ? el('span', { class: 'ph-chip' }, 'Not verified yet') : null,
@@ -222,7 +258,7 @@ function tile(sec, tab, title, call, loadList, opts = {}) {
       ['attendance', 'Attendance and leave', () => el('div', {}, stats([['Present', a.present], ['Absent', a.absent], ['Late', a.late], ['On leave', a.leave], ['Attendance', a.percent == null ? null : a.percent + '%']]),
         table(['Month', 'Present', 'Absent', 'Late', 'Leave'], a.months.map((m) => [m.month, m.present, m.absent, m.late, m.leave]), 'No staff attendance marked yet.'),
         el('h4', {}, 'Leave requests'), table(['From', 'To', 'Reason', 'Status'], p.leave.map((l) => [dmy(l.from), dmy(l.to), l.reason, l.status]), 'No leave requests.'))],
-      ['payroll', 'Payroll', () => (locked(p.payroll) ? lock(p.payroll) : table(['Month', 'Basic', 'Allowances', 'Deductions', 'Net pay', 'Paid on'], p.payroll.map((x) => [x.month, rs(x.basic), rs(x.allowances), rs(x.deductions), rs(x.net), dmy(x.paidOn)]), 'No salary records yet.'))],
+      ['payroll', 'Payroll', () => (locked(p.payroll) ? lock(p.payroll) : payrollBox(o, p.payroll))],
       ['documents', 'Documents', () => (locked(p.documents) ? lock(p.documents) : table(['Document', 'Kind', 'Uploaded', 'Expires'], p.documents.map((d) => [d.title, d.kind, dmy(d.uploadedOn), dmy(d.expiryOn)]), 'No documents in the staff vault yet.'))],
       ['checkins', 'Check-ins', () => (locked(p.checkins) ? lock(p.checkins) : table(['Date', 'In or out', 'Status'], p.checkins.map((c) => [dmy(c.date), c.kind, c.status]), 'No check-ins yet.'))],
       // Batch 21r: details this school adds about the person (add, change, delete). Only this school and the person, inside this school, see them.
