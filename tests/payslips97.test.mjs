@@ -74,3 +74,12 @@ test('Batch 100: a coaching owner opens a teacher profile like a school owner (t
   assert.match(p, /' - Teacher profile'/); assert.doesNotMatch(p, /innerHTML/);
   assert.match(rd('.htaccess'), /coaching-teacher-profile\\\.mjs\|/);
 });
+
+test('Batch 100 fix: the coaching teacher payslip card stays inside the teacher-only Dashboard block (an owner page never touches it)', () => {
+  const src = rd('public/institution.mjs'); const start = src.indexOf("if (!mode && isTeacher && inst.type === 'coaching' && current === 'Dashboard') {");
+  assert.ok(start > 0); let depth = 0; let end = -1;
+  for (let i = src.indexOf('{', start); i < src.length; i++) { const c = src[i]; if (c === '{') depth++; else if (c === '}') { depth--; if (!depth) { end = i; break; } } }
+  const block = src.slice(start, end);
+  assert.match(block, /const tt = h\(/); assert.match(block, /const ps = h\(/); assert.match(block, /mountMyPayslips/);
+  assert.doesNotMatch(src.slice(end), /tt\.after\(ps\)/);
+});
