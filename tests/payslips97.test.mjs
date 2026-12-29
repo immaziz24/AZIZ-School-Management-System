@@ -112,3 +112,10 @@ test('Batch 105: the school Teachers tab is kept in the address and the open pla
   assert.match(a, /&tt=' \+ key/); assert.match(a, /show\(fromAddress\(\)\)/); assert.match(a, /#people-teachers \.sp \.tabs2 button\.on,#people-teachers \.sp \.sp-quick\.on\{background/);
   assert.match(rd('public/ui.mjs'), /\(\?:\^\|\[#&\]\)m=\(\[\^&\]\+\)/); // ui.mjs reads m= even with &tt= after it
 });
+
+test('Batch 107: period setup shows total teaching time, a clock for shifts with an automatic end, and clock times for breaks', () => {
+  const s = rd('public/schedule-ui.mjs');
+  assert.match(s, /const teachMin = \(\) =>/); assert.match(s, /const breakMin = \(\) =>/); assert.match(s, /' teaching \(' \+ c\.periodCount/);
+  assert.match(s, /class: 'sp-tclock'/); assert.match(s, /'AM' : 'PM'/); assert.match(s, /const autoEnd = \(s\) => toHHMM\(\(toMin\(s\.start\) \|\| 0\) \+ teachMin\(\) \+ breakMin\(\)\)/);
+  assert.match(s, /'↺ Auto end '/); assert.match(s, /const blockTimes = \(\) =>/); assert.match(s, /'🕒 ' \+ ampm/);
+});
