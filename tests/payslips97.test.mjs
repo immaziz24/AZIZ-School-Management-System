@@ -106,3 +106,9 @@ test('Batch 104: school Assign to classes is the coaching timetable planner on s
   assert.match(a, /mountSchedulePlanner\(\{ box: holder, title: 'Assign to classes', api: async \(action, data\) => \(await fn\('schoolSchedule'\)\(\{ schoolId, action/);
   assert.match(a, /quick: \(hb\) =>/); assert.match(a, /borrow\('Teacher Assignment', 'Teacher Assignment is not available for this account\.', hb\)/);
 });
+
+test('Batch 105: the school Teachers tab is kept in the address and the open planner tab is clearly marked', () => {
+  const a = rd('public/auid-card.mjs');
+  assert.match(a, /&tt=' \+ key/); assert.match(a, /show\(fromAddress\(\)\)/); assert.match(a, /#people-teachers \.sp \.tabs2 button\.on\{background/);
+  assert.match(rd('public/ui.mjs'), /\(\?:\^\|\[#&\]\)m=\(\[\^&\]\+\)/); // ui.mjs reads m= even with &tt= after it
+});
