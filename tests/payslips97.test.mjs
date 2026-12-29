@@ -83,3 +83,13 @@ test('Batch 100 fix: the coaching teacher payslip card stays inside the teacher-
   assert.match(block, /const tt = h\(/); assert.match(block, /const ps = h\(/); assert.match(block, /mountMyPayslips/);
   assert.doesNotMatch(src.slice(end), /tt\.after\(ps\)/);
 });
+
+test('Batch 102: a school owner\'s Teacher profiles has the coaching Teachers tabs', () => {
+  const a = rd('public/auid-card.mjs');
+  for (const t of ['Teachers', 'Assign to classes', 'Class teachers', 'Find a teacher', 'Invitations', 'Team & resignations']) assert.ok(a.includes("'" + t + "'"), t);
+  assert.match(a, /mountTeacherTabs\(\{ sec: peopleTile, fn, schoolId, find \}\)/);
+  assert.match(a, /borrow\('Teacher Assignment'/); assert.match(a, /borrow\('class-teachers'/);
+  assert.match(a, /schoolEmploymentSet/); assert.match(a, /schoolSeparationRespond/); assert.match(a, /schoolInviteList/); assert.match(a, /schoolTeacherWorkload/);
+  assert.match(a, /new MutationObserver\(\(\) => \{ if \(!sec\.classList\.contains\('mod-open'\)\) giveBack\(\); \}\)/);
+  assert.doesNotMatch(a.slice(a.indexOf('Batch 102: the school')), /innerHTML/);
+});
