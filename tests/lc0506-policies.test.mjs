@@ -77,7 +77,7 @@ test('LC-017 to LC-020: wiring, immutability and safe screens', () => {
   const ui = rd('public/policy-admin.mjs'); assert.doesNotMatch(ui, /innerHTML|checked: true|checked = true/); assert.match(ui, /I, the owner, have read this version and approve publishing it/);
   const site = rd('public/site/site.js'); assert.doesNotMatch(site, /innerHTML/); assert.match(site, /publicPolicy\?type=/);
   for (const [f, ty] of [['terms', 'terms'], ['privacy', 'privacy'], ['refund-policy', 'refund'], ['delivery-policy', 'delivery']]) assert.match(rd('public/site/' + f + '.html'), new RegExp('data-policy="' + ty + '"'));
-  assert.match(rd('public/legal-admin.mjs'), /'policies', 'Policies & versions'/); assert.match(rd('public/admin.mjs'), /legal-admin\.mjs\?v=lc56-1/);
+  assert.match(rd('public/legal-admin.mjs'), /'policies', 'Policies & versions'/); assert.match(rd('public/admin.mjs'), /legal-admin\.mjs\?v=lc56-2/);
   assert.match(rd('.htaccess'), /policy-admin\\\.mjs/);
   const acc = rd('public/account.mjs'); assert.match(acc, /action: 'policyAccept'/); assert.doesNotMatch(acc.slice(acc.indexOf('const needRow')), /checked: true/);
 });

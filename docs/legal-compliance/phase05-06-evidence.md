@@ -69,3 +69,16 @@ Super Admin › Legal & Compliance › Policies & versions, after a lawyer's rev
 3. Publish without the tick → refused; with open items → refused.
 4. Acceptance records › Count older records → numbers shown, nothing changed.
 5. Account Centre as an ABCD parent → "For your places" › Authorise → recorded.
+
+## Live checks done on 30 Dec 2026 (10:36–10:45 IST, by Claude in the Super Admin panel)
+1. Policies & versions: 5 policies; Terms 33 sections, 3 open items; DPS 11 sections, 1 open item. **Pass.**
+2. Edit draft › Save draft: "Saved as revision 1. Fingerprint 9b107ae93999. Nothing is published." **Pass.**
+3. Publish without the owner tick: refused, nothing published (owner box left unticked; not ticked for the owner). **Pass**, but the
+   message read "NaN" when no date was chosen → fixed in Batch 112 (plain-words message, no empty date sent).
+4. Preview by role: student, parent and staff see 20 of 33 sections and no billing, renewal, failed-payment or cancellation section;
+   owners see 29. **Pass.**
+5. Acceptance records: dry run found 16 older records; copy made 16 ledger records; a second dry run: 16 already copied, 0 to copy;
+   originals unchanged. **Pass.**
+6. Public /terms: still the fixed page (16 headings); `publicPolicy?type=terms` returns current null, upcoming null (no draft leaks). **Pass.**
+7. Account Centre (Super Admin account): own-account acceptance on the old key 2026-11-1; no "For your places" card while the DPS is unpublished. **Pass.**
+Still open: a parent's guardian authorisation on the live site (needs a parent sign-in; covered by the emulator test).
