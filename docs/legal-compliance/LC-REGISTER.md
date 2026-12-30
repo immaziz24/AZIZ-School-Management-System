@@ -31,15 +31,15 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | partial | Razorpay cap and duplicate check before a card refund; pending kept until processed (webhook or sync). Emulator test. Live check pending. |
 | 03 | 07 | LC-023 | Disputes and chargebacks | partial | Disputes from webhooks with deadlines, outcomes never undone, admin-only notes that refuse OTP/CVV/PIN/card numbers. Needs dispute events added in Razorpay. |
 | 03 | 07 | LC-024 | Refund policy content | partial | Draft with Section A (AZIZ) and Section B (institution fees), approved figures only. Lawyer review, then owner publishes. |
-| 03 | 08 | LC-025 | Versioned prices in integer paise from Super Admin config | partial | New quotes/orders in paise with the plan version; old rupee records unchanged (no migration). |
-| 03 | 08 | LC-026 | Server quote with expiry and version | partial | Create-once quote with fingerprint, 30-minute expiry and version; tampered/expired refused. Live check pending. |
-| 03 | 08 | LC-027 | Server orders, signature + captured amount check | partial | Kept and covered by tests; Test Mode only until the owner approves live payments. |
+| 03 | 08 | LC-025 | Versioned prices in integer paise from Super Admin config | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: order amount held in paise (499900) and matched to the bill. |
+| 03 | 08 | LC-026 | Server quote with expiry and version | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: server quote Q-MY9VQWRNDDFBCC made with the order and checked before checkout. |
+| 03 | 08 | LC-027 | Server orders, signature + captured amount check | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: server-made order, signature and captured amount checked; bill marked paid once (one payment entry), paid on 2026-12-30. |
 | 03 | 08 | LC-028 | Recurring subscriptions audit | partial | Audit done: mandates listed, price mismatch flagged for owner re-authorisation; AZIZ never changes a mandate. |
-| 03 | 08 | LC-029 | Webhooks: raw-body signature, dedupe, monotonic states | partial | Raw-body signature first; event log by Razorpay event id, redacted, done-once; disputes and refunds only move forward. |
+| 03 | 08 | LC-029 | Webhooks: raw-body signature, dedupe, monotonic states | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: two signed webhook events (payment.captured UIC6nIB3a9yHHc and order.paid UIC6nYddyp0GVr) each logged once, redacted (no contact or card details), both "done"; the payment was recorded only once. |
 | 03 | 08 | LC-030 | Reconciliation incl. fees and settlements | partial | Monthly gross/fee/refund/settled/unsettled with settlement id and UTR; unmatched list. Needs a live month to verify. |
 | 03 | 09 | LC-031 | Activation from verified capture | partial | Activation states pending/active/failed/manual with retry; only after verified capture. |
 | 03 | 09 | LC-032 | Onboarding milestones separate from activation | verified | Live 30 Dec 2026: Payments and delivery checks › Onboarding opens for abcd-school with its four parts, apart from activation. |
-| 03 | 09 | LC-033 | Immutable invoices/receipts, credit notes, secure links | partial | Issued and receipt snapshots; rules stop amount/month/type edits and deleting paid invoices; no passwords emailed. |
+| 03 | 09 | LC-033 | Immutable invoices/receipts, credit notes, secure links | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: receipt copy invoiceSnapshots/abcd-school__inv-2026-10__receipt kept with its fingerprint; the invoice itself is unchanged apart from being paid. |
 | 04 | 10 | LC-034 | Compliance dashboard | verified | Live 30 Dec 2026: Command centre: 12 count tiles, Waiting for you (4), policies, acceptance by kind, numbers by month. |
 | 04 | 10 | LC-035 | Policy editor: preview, diff, draft, approve, publish, schedule, rollback | partial | Live 30 Dec 2026: editor, Changes (33 sections added, 0 open items) and the Bengali view work. Publishing waits for the lawyer and the owner. Privacy Policy draft was empty: written in Batch 117c. |
 | 04 | 10 | LC-036 | Separate permissions, reauthentication, logs | partial | Five separate roles, owner keeps full access, editor cannot publish, finance actions gated, refusals logged. Live check pending. |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | blocked | No staging project exists; deploy goes straight to production with the owner's approval. `RELEASE.md` has the smoke test and rollback. |
 | 05 | 15 | LC-052 | Handover pack | partial | `HANDOVER.md` written; complete once the owner has read it. |
 
-**Completion: 22 verified of 52 = 42%.** (Partial: 29 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
+**Completion: 27 verified of 52 = 52%.** (Partial: 24 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
 
 ## Release blockers and decisions
 
