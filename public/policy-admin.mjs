@@ -6,7 +6,7 @@ import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const call = async (data) => (await httpsCallable(getFunctions(app, 'asia-south1'), 'adminPolicy')(data || {})).data;
-const failText = (e) => (e && e.message && !/^internal$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
+const failText = (e) => (e && e.message && !/^(internal|nan)$/i.test(e.message) ? e.message.replace(/^.*?: /, '') : 'Something went wrong. Check the internet and that the server functions are deployed.');
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-');
 const day = (ms) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-');
 const AUD = [['all', 'Everyone'], ['institution', 'Every owner'], ['school-owner', 'School owner'], ['coaching-owner', 'Coaching owner'], ['tuition-teacher', 'Tuition teacher'], ['staff', 'Staff'], ['parent', 'Parent'], ['student', 'Student']];
@@ -92,7 +92,7 @@ async function previewMode({ h, body, t }) {
   const g = await call({ action: 'get', type: t.type }); const out = h('div', { class: 'pl-doc' });
   const sel = h('select', { 'aria-label': 'Show as', onchange: () => draw() }, ...AUD.filter(([k]) => k !== 'all' && k !== 'institution').map(([k, l]) => h('option', { value: k }, l)));
   const draw = () => { const list = sectionsFor(g.draft.sections, sel.value);
-    out.replaceChildren(h('p', { class: 'muted' }, list.length + ' of ' + g.draft.sections.length + ' sections show for a ' + AUD_NAME[sel.value].toLowerCase() + '. This is the draft, not the published page.'),
+    out.replaceChildren(h('p', { class: 'muted' }, list.length + ' of ' + g.draft.sections.length + ' sections show when read as: ' + AUD_NAME[sel.value] + '. This is the draft, not the published page.'),
       ...list.flatMap((x, i) => [h('h4', {}, (i + 1) + '. ' + x.title, ...x.audiences.map((a) => h('span', { class: 'pl-chip' }, AUD_NAME[a] || a))), ...bodyNodes(h, x.body)])); };
   body.replaceChildren(h('div', { class: 'pl-row' }, h('label', {}, 'Show as ', sel)), out); draw();
 }
@@ -110,9 +110,12 @@ function publishForm(h, t, { label, extra, onGo }) {
   const date = h('input', { type: 'date', 'aria-label': 'Takes effect on' }); const ok = h('input', { type: 'checkbox' }); const msg = h('div', { role: 'status' });
   const go = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
     const change = minor.checked ? 'minor' : material.checked ? 'material' : '';
-    const effectiveAtMs = date.value ? new Date(date.value + 'T00:00:00+05:30').getTime() : NaN;
+    const effectiveAtMs = date.value ? new Date(date.value + 'T00:00:00+05:30').getTime() : 0;
+    // Said here first, in the same order as the server checks; the server checks again anyway. Never sends an empty date as a number.
+    const missing = !ok.checked ? 'Tick the owner approval box first.' : !change ? 'Choose whether this is a small correction or an important change.' : !effectiveAtMs ? 'Choose the date it takes effect.' : '';
+    if (missing) { msg.className = 'pl-bad'; msg.textContent = missing; return; }
     go.disabled = true; msg.className = 'muted'; msg.textContent = 'Publishing...';
-    try { const r = await onGo({ change, effectiveAtMs: Number.isFinite(effectiveAtMs) ? Math.max(effectiveAtMs, Date.now()) : NaN, approve: ok.checked });
+    try { const r = await onGo({ change, effectiveAtMs: Math.max(effectiveAtMs, Date.now()), approve: ok.checked });
       msg.className = 'pl-ok'; msg.textContent = 'Published version ' + r.version + ', taking effect ' + day(r.effectiveAtMs) + '. Fingerprint ' + r.contentHash.slice(0, 12) + '. ' + (r.asksAgain ? 'People will be asked to accept it (key ' + r.acceptanceKey + ').' : 'Nobody is asked to accept again.'); }
     catch (e) { msg.className = 'pl-bad'; msg.textContent = failText(e); } finally { go.disabled = false; } } }, label);
   return h('div', { class: 'pl-card' }, extra || '', h('fieldset', { style: 'border:0;padding:0;margin:.4rem 0' }, h('legend', {}, 'What kind of change is it?'),
@@ -143,18 +146,21 @@ async function versionsMode({ h, body, t }) {
 export async function acceptanceTab({ h, box }) {
   box.replaceChildren(h('style', {}, STYLE), h('div', { class: 'muted' }, 'Loading...'));
   let r; try { r = await call({ action: 'acceptance' }); } catch (e) { box.replaceChildren(h('style', {}, STYLE), h('div', { class: 'pl-bad' }, failText(e))); return; }
+  const POL = { terms: 'Terms', privacy: 'Privacy Policy', dps: 'Data-processing schedule', refund: 'Refund policy', delivery: 'Delivery policy', guardian: 'Guardian authorisation', marketing: 'AZIZ news (optional)', 'early-access': 'Early access (optional)' };
+  const CAP = { institution: 'For the institution', personal: 'Own account', guardian: 'Parent or guardian', staff: 'Staff' };
+  const HOW = { checkbox: 'Ticked box', migrated: 'Copied from older record' };
   const ACT = { accept: 'Accepted (contract)', acknowledge: 'Read (notice)', consent: 'Said yes (optional)', withdraw: 'Withdrew (optional)', authorise: 'Authorised (guardian)' };
   const mig = h('div', {}); const mmsg = h('div', { role: 'status' });
   const dry = h('button', { class: 'btn', type: 'button', onclick: async () => { mmsg.className = 'muted'; mmsg.textContent = 'Counting...';
     try { const x = await call({ action: 'migrate', run: false }); mmsg.className = 'pl-ok'; mmsg.textContent = 'Found ' + x.found + ' older acceptance records; ' + x.already + ' already copied; ' + x.toCopy + ' to copy. Nothing was changed.'; copy.disabled = !x.toCopy; }
     catch (e) { mmsg.className = 'pl-bad'; mmsg.textContent = failText(e); } } }, 'Count older records (dry run)');
   const copy = h('button', { class: 'btn gold', type: 'button', disabled: true, onclick: async () => { copy.disabled = true; mmsg.className = 'muted'; mmsg.textContent = 'Copying...';
-    try { const x = await call({ action: 'migrate', run: true }); mmsg.className = 'pl-ok'; mmsg.textContent = 'Copied ' + x.copied + ' records into the ledger. The original records were not changed.'; }
+    try { const x = await call({ action: 'migrate', run: true }); mmsg.className = 'pl-ok'; mmsg.textContent = 'Copied ' + x.copied + ' records into the ledger. The original records were not changed. Updating the counts...'; setTimeout(() => acceptanceTab({ h, box }), 1500); }
     catch (e) { mmsg.className = 'pl-bad'; mmsg.textContent = failText(e); copy.disabled = false; } } }, 'Copy them into the ledger');
   mig.append(h('div', { class: 'pl-card' }, h('h3', {}, 'Older acceptances (LC-020)'), h('p', { class: 'muted' }, 'Acceptances recorded before the ledger existed (school owners, tuition and coaching registration, own accounts) are kept where they are. This copies them into the ledger too, marked "migrated". Running it again copies nothing twice.'), h('div', { class: 'pl-row' }, dry, copy), mmsg));
   box.replaceChildren(h('style', {}, STYLE),
     h('p', { class: 'muted' }, 'Every acceptance is one record that is never changed: who, which place, which policy and version, what they did, and the server time. Contracts accepted, notices read and optional choices are kept apart. Versions in force: terms ' + r.keys.terms + ', privacy ' + r.keys.privacy + '.'),
-    h('div', { class: 'pl-card' }, h('h3', {}, 'Counts'), table(h, ['Policy', 'Version key', 'What they did', 'As', 'How', 'People'], r.rows.map((x) => [x.policyType, x.acceptanceKey, ACT[x.action] || x.action, x.capacity, x.method, String(x.count)])),
+    h('div', { class: 'pl-card' }, h('h3', {}, 'Counts'), table(h, ['Policy', 'Version key', 'What they did', 'As', 'How', 'People'], r.rows.map((x) => [POL[x.policyType] || x.policyType, x.acceptanceKey, ACT[x.action] || x.action, CAP[x.capacity] || x.capacity, HOW[x.method] || x.method, String(x.count)])),
       r.truncated ? h('p', { class: 'pl-warn' }, 'Counted from the latest 3000 records only.') : ''),
-    h('div', { class: 'pl-card' }, h('h3', {}, 'Latest records'), table(h, ['When', 'Policy', 'What', 'Version key', 'As', 'Place', 'Who', 'How'], r.recent.map((x) => [when(x.atMs), x.policyType, ACT[x.action] || x.action, x.acceptanceKey, x.capacity, x.workspace, x.who, x.method + ' · ' + x.source]))), mig);
+    h('div', { class: 'pl-card' }, h('h3', {}, 'Latest records'), table(h, ['When', 'Policy', 'What', 'Version key', 'As', 'Place', 'Who', 'How'], r.recent.map((x) => [when(x.atMs), POL[x.policyType] || x.policyType, ACT[x.action] || x.action, x.acceptanceKey, CAP[x.capacity] || x.capacity, x.workspace, x.who, (HOW[x.method] || x.method) + ' · ' + (x.source === 'android' ? 'Android app' : x.source === 'migration' ? 'older record' : 'website')]))), mig);
 }

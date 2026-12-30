@@ -33,8 +33,8 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
   if (tab === 'enquiries') return enquiriesTab({ h, box, toast });
   if (tab === 'targets') return targetsTab({ h, box, toast });
   // Mark 02 Phases 05 and 06 (LC-014 to LC-020): drafts, numbered versions, rollback and the acceptance ledger.
-  if (tab === 'policies') { const m = await import('./policy-admin.mjs?v=pl1'); return m.policiesTab({ h, box, toast, parts }); }
-  if (tab === 'acceptance') { const m = await import('./policy-admin.mjs?v=pl1'); return m.acceptanceTab({ h, box, toast }); }
+  if (tab === 'policies') { const m = await import('./policy-admin.mjs?v=pl2'); return m.policiesTab({ h, box, toast, parts }); }
+  if (tab === 'acceptance') { const m = await import('./policy-admin.mjs?v=pl2'); return m.acceptanceTab({ h, box, toast }); }
   let s;
   try { box.replaceChildren(h('div', { class: 'muted' }, 'Loading...')); s = await call({ action: 'get' }); } catch (e) { box.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); return; }
   draw();

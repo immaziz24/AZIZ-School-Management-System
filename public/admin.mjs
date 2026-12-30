@@ -2330,7 +2330,7 @@ async function route() {
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'people') { const m = await import('./accounts-admin.mjs?v=pa-1'); await m.viewAccounts({ h, show, toast, parts }); }
     else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=lc04-1'); await m.viewPrivacy({ h, show, toast, parts }); }
-    else if (name === 'legal') { const m = await import('./legal-admin.mjs?v=lc56-1'); await m.viewLegal({ h, show, toast, parts }); }
+    else if (name === 'legal') { const m = await import('./legal-admin.mjs?v=lc56-2'); await m.viewLegal({ h, show, toast, parts }); }
     else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
     else if (name === 'compare') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewCompare({ h, show, toast, parts }); }
