@@ -9403,7 +9403,8 @@ async function rzpCall(method, path, body) {
   const res = await fetch('https://api.razorpay.com/v1' + path, { method, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text(); let json = {}; try { json = JSON.parse(text); } catch { json = {}; }
   if (!res.ok) {
-    logger.error('razorpay call failed', { path, status: res.status, code: json.error && json.error.code });
+    const er = json.error || {}; // Razorpay's own explanation (never holds keys); kept so a refusal can be understood afterwards
+    logger.error('razorpay call failed', { path, status: res.status, code: er.code, description: String(er.description || '').slice(0, 200), field: er.field || '', reason: er.reason || '', step: er.step || '', source: er.source || '' });
     throw new HttpsError('failed-precondition', 'The card service refused this: ' + String((json.error && json.error.description) || 'try again later').slice(0, 160));
   }
   return json;
