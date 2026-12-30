@@ -52,8 +52,11 @@ function requestsTab({ h, body, toast }) {
         h('div', { class: 'pv-row' }, h('button', { class: 'btn gold', type: 'button', onclick: async () => { try { await call('adminPrivacyRequestUpdate', { requestId: r.id, to, note: noteBox.value.trim(), retentionChecked: keep.checked }); toast(label + ': saved.'); load(true); } catch (e) { toast(failText(e)); } } }, 'Confirm: ' + label), h('button', { class: 'btn', type: 'button', onclick: () => form.replaceChildren() }, 'Cancel')));
     }
     return h('div', { class: 'pv-card' }, h('div', { class: 'pv-row' }, h('b', {}, KIND[r.kind]), h('span', { class: 'pill' }, STATUS[r.status]), h('span', { class: 'pill' }, FAMILY[r.family] || r.family),
-        ...(r.overdue ? [h('span', { class: 'pv-bad' }, 'Overdue')] : r.daysLeft !== null ? [h('span', { class: 'muted' }, r.daysLeft + ' days left')] : [])),
-      h('div', {}, r.summary), h('div', { class: 'muted' }, 'Account ' + r.tenantId + '  |  Person ref ' + r.subjectRef + '  |  ' + r.requesterType + '  |  Logged ' + when(r.createdAtMs) + '  |  Due ' + when(r.dueAtMs)), hist, actions, form);
+        ...(r.overdue ? [h('span', { class: 'pv-bad' }, 'Overdue')] : r.daysLeft !== null ? [h('span', { class: 'muted' }, r.daysLeft + ' days left')] : []),
+        ...(r.ackLate ? [h('span', { class: 'pv-bad' }, 'Not acknowledged in 48 hours')] : []), ...(r.legalOverdue ? [h('span', { class: 'pv-bad' }, 'Past the 90-day legal limit')] : []),
+        ...(r.route === 'with-school' ? [h('span', { class: 'pill' }, r.schoolTold ? 'With the school (told ' + when(r.schoolTold) + ')' : 'With the school')] : [h('span', { class: 'pill' }, 'AZIZ account data')]),
+        ...(r.onBehalfOf === 'child' ? [h('span', { class: 'pill' }, r.guardianVerified ? 'For a child: parent link checked' : 'For a child')] : [])),
+      h('div', {}, r.summary), h('div', { class: 'muted' }, 'Account ' + r.tenantId + '  |  Person ref ' + r.subjectRef + '  |  ' + r.requesterType + '  |  Logged ' + when(r.createdAtMs) + '  |  Acknowledge by ' + when(r.ackDueAtMs) + '  |  AZIZ target ' + when(r.dueAtMs) + '  |  Legal limit ' + when(r.legalDueAtMs)), hist, actions, form);
   }
   async function load(first) {
     if (first) { cursor = ''; list.replaceChildren(); } note.textContent = 'Loading...'; more.replaceChildren();
@@ -87,9 +90,15 @@ function inventoryTab({ h, body, toast }) {
     try {
       const r = await call('adminPrivacyInventory', acct ? { family: acct.family, id: acct.id } : {});
       chosen.replaceChildren(h('span', { class: 'pill' }, acct ? 'Counts for ' + (acct.name || acct.id) : 'All accounts (no counts)'), ...(acct ? [h('button', { class: 'btn', type: 'button', onclick: () => { acct = null; load(); } }, 'Clear')] : []));
-      out.replaceChildren(h('p', { class: 'muted' }, r.note), h('div', { class: 'card pv-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'What it holds', 'Type', 'Platform view', 'Where'].map((t) => h('th', {}, t)))),
-        h('tbody', {}, r.items.map((x) => h('tr', {}, h('td', { 'data-l': 'Data' }, x.label), h('td', { 'data-l': 'What it holds' }, x.holds), h('td', { 'data-l': 'Type' }, x.sensitivity), h('td', { 'data-l': 'Platform view' }, x.platformView),
-          h('td', { 'data-l': 'Where' }, x.counts ? x.counts.map((c) => c.collection + ': ' + (c.count === null ? 'n/a' : c.count)).join(', ') : x.collections.join(', '))))))));
+      // LC-010: every kind of data with its purpose, source, who receives it, how long it is kept, who can see it and how it is deleted.
+      const where = (x) => (x.counts ? x.counts.map((c) => c.collection + ': ' + (c.count === null ? 'n/a' : c.count)).join(', ') : x.collections.join(', ')) || 'AZIZ platform';
+      const COLS = [['Data', (x) => x.label], ['What it holds', (x) => x.holds], ['Why (purpose)', (x) => x.purpose], ['Comes from', (x) => x.source], ['Who receives it', (x) => x.recipients], ['Kept for', (x) => x.retention],
+        ['Who can see it', (x) => x.access], ['How it is deleted', (x) => x.deletion], ['Child data', (x) => (x.minors ? 'Yes' : 'No')], ['Decided by', (x) => (x.owner === 'school' ? 'The school' : 'AZIZ')], ['Type', (x) => x.sensitivity], ['Platform view', (x) => x.platformView], ['Where', where]];
+      const csv = () => { const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"'; const lines = [COLS.map((c) => q(c[0])).join(','), ...r.items.map((x) => COLS.map((c) => q(c[1](x))).join(','))];
+        const a = h('a', { href: URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })), download: 'AZIZ data inventory' + (acct ? ' - ' + (acct.name || acct.id) : '') + '.csv' }); document.body.append(a); a.click(); a.remove(); };
+      out.replaceChildren(h('p', { class: 'muted' }, r.note + (r.reviewedOn ? ' Reviewed ' + r.reviewedOn + '.' : '')), h('div', { class: 'pv-row' }, h('button', { class: 'btn', type: 'button', onclick: csv }, 'Download as CSV')),
+        h('div', { class: 'card pv-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, COLS.map((c) => h('th', {}, c[0])))),
+        h('tbody', {}, r.items.map((x) => h('tr', {}, ...COLS.map((c) => h('td', { 'data-l': c[0] }, c[1](x)))))))));
     } catch (e) { out.replaceChildren(h('div', { class: 'muted' }, failText(e))); }
   }
   body.append(h('p', { class: 'muted' }, 'Where personal data is kept. Pick an account to see how many records of each kind it has (counts only, never content).'), picker({ h, onPick: (x) => { acct = x; load(); } }), chosen, out); load();

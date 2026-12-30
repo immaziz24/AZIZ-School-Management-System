@@ -698,6 +698,20 @@ async function dataView() {
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Correct a detail'), el('p', { class: 'hint' }, 'Your name, photo, mobile and short bio you change yourself in ', el('a', { href: '#profile' }, 'Personal profile'), '. A detail a school keeps (class, date of birth, marks, fee records) is checked by that school before it changes.'),
     el('div', { class: 'grid' }, field('Where', csel), field('Which detail', what), field('What it should be', wanted)),
     el('button', { type: 'button', onclick: async () => { try { await acd({ action: 'correction', key: csel.value, what: what.value, wanted: wanted.value }); ok(cm, 'Sent. Its progress shows under Your requests.'); what.value = wanted.value = ''; setTimeout(render, 1200); } catch (e) { fail(cm, say(e)); } } }, 'Send correction request'), cm));
+  // LC-012: a parent or guardian asks for their child (copy, correction, deletion or complaint). AZIZ checks the school's parent link,
+  // and the request is handled together with the school, which keeps the child's records.
+  const kids = o.workspaces.filter((w) => w.kind === 'family' && w.role !== 'student');
+  if (kids.length) {
+    const km = msg(); const ksel = el('select', { 'aria-label': 'Your child\'s school' }, ...kids.map((w) => el('option', { value: w.key }, w.name)));
+    const kkind = el('select', { 'aria-label': 'What you need' }, el('option', { value: 'access' }, 'A copy of my child\'s data'), el('option', { value: 'correction' }, 'Correct a detail about my child'), el('option', { value: 'deletion' }, 'Delete my child\'s data'), el('option', { value: 'grievance' }, 'A privacy complaint about my child\'s data'));
+    const ktext = el('textarea', { rows: 3, maxlength: '400', placeholder: 'What you need, for example: the date of birth is wrong, it should be 12-03-2015' });
+    const kok = el('input', { type: 'checkbox', id: 'k-ok' });
+    out.push(el('div', { class: 'card' }, el('h3', {}, 'For my child (parents and guardians)'),
+      el('p', { class: 'hint' }, 'Ask for a copy, a correction or deletion of your child\'s data, or make a complaint. AZIZ checks that your parent access to this child is active, and handles it together with the school, because the school keeps your child\'s records. You get an answer within 30 days. Fee and attendance records the law says must be kept are not deleted.'),
+      el('div', { class: 'grid' }, field('School', ksel), field('What you need', kkind)), field('Details', ktext),
+      el('label', { for: 'k-ok', class: 'li', style: 'justify-content:flex-start;gap:10px' }, kok, el('span', {}, 'I am this child\'s parent or legal guardian.')),
+      el('button', { type: 'button', onclick: async () => { try { await acd({ action: 'childRequest', key: ksel.value, kind: kkind.value, details: ktext.value, guardianConfirm: kok.checked }); ok(km, 'Sent. The school has been told. Its progress shows under Your requests.'); ktext.value = ''; kok.checked = false; setTimeout(render, 1200); } catch (e) { fail(km, say(e)); } } }, 'Send request for my child'), km));
+  }
   // ACC108-ACC109
   const om = msg(); const mk = el('input', { type: 'checkbox', id: 'c-mk', checked: o.consents.marketing ? true : null }); const ea = el('input', { type: 'checkbox', id: 'c-ea', checked: o.consents.earlyAccess ? true : null });
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Optional choices'), el('p', { class: 'hint' }, 'These are only what you choose. They are separate from the terms a school owner accepts to use AZIZ, which are shown in Privacy and legal.'),
@@ -727,7 +741,7 @@ async function dataView() {
   const rm = msg();
   out.push(el('div', { class: 'card' }, el('h3', {}, 'Your requests'), o.requests.length ? el('div', { class: 'list' }, ...o.requests.map((q) => el('div', { class: 'li', style: 'display:block' },
     el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, (REQ_KIND[q.kind] || q.kind) + ' · ' + q.id), el('span', { class: 'chip ' + (q.status === 'completed' ? 'ok' : q.status === 'rejected' ? 'off' : '') }, REQ_STATUS[q.status] || q.status)),
-    el('div', { class: 'hint', style: 'margin:2px 0' }, 'Sent ' + when(q.createdAtMs) + (['received', 'verified', 'in-progress'].includes(q.status) ? ' · AZIZ answers by ' + formatDate(q.dueAtMs) + (q.overdue ? ' (late: AZIZ will tell you why)' : '') : '')),
+    el('div', { class: 'hint', style: 'margin:2px 0' }, 'Sent ' + when(q.createdAtMs) + (q.forChild ? ' · for your child' : '') + (q.route === 'with-school' ? ' · handled with the school' : '') + (['received', 'verified', 'in-progress'].includes(q.status) ? ' · AZIZ answers by ' + formatDate(q.dueAtMs) + (q.overdue ? ' (late: AZIZ will tell you why)' : '') : '')),
     ...q.events.filter((e) => e.note).map((e) => el('div', { class: 'hint', style: 'margin:0' }, (REQ_STATUS[e.status] || e.status) + ' ' + when(e.atMs) + ': ' + e.note)),
     q.canWithdraw ? el('button', { type: 'button', onclick: async () => { if (!confirm('Withdraw this request?')) return; try { await acd({ action: 'withdraw', id: q.id }); render(); } catch (e) { fail(rm, say(e)); } } }, 'Withdraw') : null))) : el('p', { class: 'hint' }, 'No requests yet.'), rm));
   // ACC105-ACC106

@@ -1,5 +1,5 @@
 // Super Admin data governance (Mark 4, batch B2): legal holds, the retention policy, two-person approval of bulk data exports, a staff access review, and support deadlines.
-// This screen records decisions and shows reports. It never deletes data and never exports anything itself. Server text is shown as plain text only.
+// This screen records decisions and shows reports. Only the nightly retention job (LC-013) deletes, and only when switched on. Server text is shown as plain text only.
 import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
@@ -23,7 +23,7 @@ export async function viewGovernanceTools({ h, show, toast, parts }) {
   let tab = parts[1] || 'holds'; if (!TABS.some(([k]) => k === tab)) tab = 'holds';
   const body = h('div', {}); const tabs = h('div', { class: 'gv-row' }); const go = (k) => { tab = k; draw(); };
   const draw = () => { tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: 'btn' + (tab === k ? ' gold' : ''), type: 'button', onclick: () => go(k) }, l))); body.replaceChildren(); ({ holds, retention, exports: exportsTab, access, support })[tab]({ h, body, toast }); };
-  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Data governance'), h('p', { class: 'muted' }, 'Legal holds, how long data is kept, approval of bulk data exports and a review of who has platform access. This screen records decisions and shows reports. It never deletes data and never exports anything itself.'), tabs, body));
+  show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Data governance'), h('p', { class: 'muted' }, 'Legal holds, how long data is kept, approval of bulk data exports and a review of who has platform access. This screen records decisions and shows reports. It never exports anything itself; old records are deleted only by the nightly retention job, and only after the owner switches deletion on under Retention.'), tabs, body));
   draw();
 }
 
@@ -64,7 +64,33 @@ function retention({ h, body, toast }) {
     const v = {}; for (const k of Object.keys(F)) { const t = inputs[k].value.trim(); if (!/^\d{1,4}$/.test(t)) { toast(F[k] + ': a whole number.'); return; } v[k] = Number(t); }
     const reason = ask(toast, 'Why is the retention policy changing?'); if (!reason) return; try { await call('adminRetentionPolicySet', { ...v, reason }); toast('Policy saved.'); load(); } catch (e) { toast(failText(e)); }
   }
-  body.replaceChildren(out); load();
+  const job = h('div', {}); body.replaceChildren(out, job); load(); jobBox({ h, box: job, toast });
+}
+
+// LC-013: the automatic deletion job. Dry run by default; deletion only after the owner approves the retention matrix.
+const RJ_MODE = { off: ['muted', 'Off'], 'dry-run': ['gv-warn', 'Dry run (counts only, nothing deleted)'], on: ['gv-ok', 'On (approved: deleting old records)'] };
+const RJ_STEP = { count: 'Counted only', notice: 'School told: removal after 48 hours', wait: 'Waiting for the 48 hours', delete: 'Moved to the restore bin', 'skip-held': 'Skipped: legal hold', cancel: 'Notice cancelled', nothing: 'Nothing old' };
+function jobBox({ h, box, toast }) {
+  async function load() {
+    box.replaceChildren(h('div', { class: 'muted' }, 'Loading the deletion job...'));
+    try {
+      const r = await call('adminRetentionJob', { action: 'get' }); const approve = h('input', { type: 'checkbox', 'aria-label': 'I approve the retention matrix' });
+      const set = async (mode) => { try { await call('adminRetentionJob', { action: 'set', mode, approveMatrix: approve.checked }); toast('Deletion job: ' + RJ_MODE[mode][1] + '.'); load(); } catch (e) { toast(failText(e)); } };
+      const dry = async (btn) => { btn.disabled = true; btn.textContent = 'Counting...'; try { const x = await call('adminRetentionJob', { action: 'dryrun' }); toast('Dry run done: ' + (x.totals.selfies + x.totals.visitors + x.totals.messages) + ' old records found, nothing deleted.'); load(); } catch (e) { toast(failText(e)); btn.disabled = false; btn.textContent = 'Run a dry run now'; } };
+      const restore = async (schoolId, runId) => { try { const x = await call('adminRetentionJob', { action: 'restore', schoolId, runId }); toast('Restored ' + x.restored + ' records' + (x.more ? '. Press Restore again for the rest.' : '.')); load(); } catch (e) { toast(failText(e)); } };
+      const runs = r.runs.map((x) => h('div', { class: 'gv-card' }, h('div', { class: 'gv-row' }, h('b', {}, x.runId), pill(h, RJ_MODE, x.mode), h('span', { class: 'muted' }, when(x.atMs) + ' · by ' + x.by)),
+        h('div', { class: 'muted' }, 'Older than the schedule: ' + x.totals.selfies + ' selfies, ' + x.totals.visitors + ' visitor logs, ' + x.totals.messages + ' messages' + (x.mode === 'on' ? ' · moved to bin ' + x.totals.deleted + ' · removed for good ' + x.totals.purged + ' · schools told ' + x.totals.noticed : '')),
+        x.rows.length ? table(h, ['School', 'Selfies', 'Visitor logs', 'Messages', 'Step', ''], x.rows.map((w) => [h('span', {}, h('b', {}, w.name || w.schoolId), h('div', { class: 'muted' }, w.schoolId)), String(w.counts.selfies || 0), String(w.counts.visitors || 0), String(w.counts.messages || 0),
+          h('span', { class: w.held ? 'gv-bad' : '' }, RJ_STEP[w.step] || w.step), w.moved ? h('button', { class: 'btn', type: 'button', onclick: () => restore(w.schoolId, x.runId) }, 'Restore') : ''])) : h('div', { class: 'muted' }, 'No school has records older than the schedule.')));
+      box.replaceChildren(h('h3', {}, 'Automatic deletion job'),
+        h('div', { class: 'gv-card' }, h('div', { class: 'gv-row' }, h('b', {}, 'Now: '), pill(h, RJ_MODE, r.mode), r.approvedBy ? h('span', { class: 'muted' }, 'Matrix approved by ' + r.approvedBy + ' on ' + when(r.approvedAtMs)) : ''),
+          h('div', { class: 'muted' }, 'Runs every night at 03:40. It only ever removes ' + r.kinds.map((k) => k.label.toLowerCase() + ' older than ' + r.days[k.key] + ' days' + (k.min >= 365 ? ' (never under ' + k.min + ')' : '')).join(', ') + '. Fees, invoices, payroll, attendance, marks, audit and sign-in records are never removed. Schools on legal hold are skipped. Each school is told ' + r.noticeHours + ' hours before, and removed records stay in a restore bin for ' + r.binDays + ' days.'),
+          h('label', { class: 'gv-row' }, approve, ' I approve the retention matrix (docs/legal-compliance/phase04-retention-matrix.md) and want old records deleted on this schedule.'),
+          h('div', { class: 'gv-row' }, h('button', { class: 'btn', type: 'button', onclick: (e) => dry(e.currentTarget) }, 'Run a dry run now'), h('button', { class: 'btn', type: 'button', onclick: () => set('dry-run') }, 'Dry run only'), h('button', { class: 'btn gold', type: 'button', onclick: () => set('on') }, 'Switch deletion on'), h('button', { class: 'btn', type: 'button', onclick: () => set('off') }, 'Switch off'))),
+        h('h3', {}, 'Last runs'), ...(runs.length ? runs : [h('div', { class: 'muted' }, 'No runs yet. Press "Run a dry run now" to see what the schedule covers.')]));
+    } catch (e) { failed(h, box, e, load); }
+  }
+  load();
 }
 
 function exportsTab({ h, body, toast }) {
