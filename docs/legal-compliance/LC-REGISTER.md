@@ -27,19 +27,19 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 02 | 06 | LC-018 | Acceptance records (notice vs contract vs optional consent) | partial | One create-once ledger (`policyAcceptances`) for contract, notice, optional and guardian records with server time; Acceptance records screen. Live check pending. |
 | 02 | 06 | LC-019 | Role handling: adults accept, guardians authorise, marketing separate | partial | Owners accept for the institution (+DPS), staff only for themselves, parents authorise per child (link checked), students asked nothing; marketing consent/withdraw separate. |
 | 02 | 06 | LC-020 | Migration of acceptance records; stale tabs, concurrency, offline Android | partial | Old records kept and copied once (dry run first); new acceptance only for important versions from their date; stale tab and retry handled. Offline Android blocked (no Android project, ACC158). |
-| 03 | 07 | LC-021 | Merchant separation of AZIZ and institution ledgers | partial | Separate Razorpay accounts and collections exist; scope fields to audit. |
-| 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | partial | `functions/refunds.js` exists; audit against LC-022. |
-| 03 | 07 | LC-023 | Disputes and chargebacks | not started | — |
-| 03 | 07 | LC-024 | Refund policy content | partial | Draft page awaiting approval. |
-| 03 | 08 | LC-025 | Versioned prices in integer paise from Super Admin config | partial | Prices come from Super Admin config; amounts in rupees today. |
-| 03 | 08 | LC-026 | Server quote with expiry and version | partial | Quotes exist; expiry/version to verify. |
-| 03 | 08 | LC-027 | Server orders, signature + captured amount check | partial | `plan-pay.js` does this in Test Mode; to be covered by the payment matrix. |
-| 03 | 08 | LC-028 | Recurring subscriptions audit | partial | `autoRenewStart/Cancel` exist; audit pending. |
-| 03 | 08 | LC-029 | Webhooks: raw-body signature, dedupe, monotonic states | partial | `razorpayWebhook` exists; audit pending. |
-| 03 | 08 | LC-030 | Reconciliation incl. fees and settlements | partial | `adminRefundReconcile`; settlements view in Financial Centre for schools. |
-| 03 | 09 | LC-031 | Activation from verified capture | partial | Plan activation after capture exists. |
-| 03 | 09 | LC-032 | Onboarding milestones separate from activation | not started | — |
-| 03 | 09 | LC-033 | Immutable invoices/receipts, credit notes, secure links | partial | Invoices + school receipts exist; audit pending. |
+| 03 | 07 | LC-021 | Merchant separation of AZIZ and institution ledgers | partial | Orders now record merchant side, test/live mode and workspace; Merchant separation check (pooling, wrong side, live key). Live check pending. |
+| 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | partial | Razorpay cap and duplicate check before a card refund; pending kept until processed (webhook or sync). Emulator test. Live check pending. |
+| 03 | 07 | LC-023 | Disputes and chargebacks | partial | Disputes from webhooks with deadlines, outcomes never undone, admin-only notes that refuse OTP/CVV/PIN/card numbers. Needs dispute events added in Razorpay. |
+| 03 | 07 | LC-024 | Refund policy content | partial | Draft with Section A (AZIZ) and Section B (institution fees), approved figures only. Lawyer review, then owner publishes. |
+| 03 | 08 | LC-025 | Versioned prices in integer paise from Super Admin config | partial | New quotes/orders in paise with the plan version; old rupee records unchanged (no migration). |
+| 03 | 08 | LC-026 | Server quote with expiry and version | partial | Create-once quote with fingerprint, 30-minute expiry and version; tampered/expired refused. Live check pending. |
+| 03 | 08 | LC-027 | Server orders, signature + captured amount check | partial | Kept and covered by tests; Test Mode only until the owner approves live payments. |
+| 03 | 08 | LC-028 | Recurring subscriptions audit | partial | Audit done: mandates listed, price mismatch flagged for owner re-authorisation; AZIZ never changes a mandate. |
+| 03 | 08 | LC-029 | Webhooks: raw-body signature, dedupe, monotonic states | partial | Raw-body signature first; event log by Razorpay event id, redacted, done-once; disputes and refunds only move forward. |
+| 03 | 08 | LC-030 | Reconciliation incl. fees and settlements | partial | Monthly gross/fee/refund/settled/unsettled with settlement id and UTR; unmatched list. Needs a live month to verify. |
+| 03 | 09 | LC-031 | Activation from verified capture | partial | Activation states pending/active/failed/manual with retry; only after verified capture. |
+| 03 | 09 | LC-032 | Onboarding milestones separate from activation | partial | Milestones per school (workspace, domain, data import, training); delivery policy draft with approved times. |
+| 03 | 09 | LC-033 | Immutable invoices/receipts, credit notes, secure links | partial | Issued and receipt snapshots; rules stop amount/month/type edits and deleting paid invoices; no passwords emailed. |
 | 04 | 10 | LC-034 | Compliance dashboard | partial | Legal & Compliance menu created (identity screen only). |
 | 04 | 10 | LC-035 | Policy editor: preview, diff, draft, approve, publish, schedule, rollback | not started | — |
 | 04 | 10 | LC-036 | Separate permissions, reauthentication, logs | partial | Identity publish uses the recent-sign-in check and audit log. |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 5 verified of 52 = 10%.** (Partial: 32 · Not started: 15 · Blocked: 0.) Phase 04 built 30 Dec 2026 (Batch 109); Phases 05 and 06 built 30 Dec 2026 (Batch 111). They become verified after the live checks in `phase04-evidence.md` and `phase05-06-evidence.md`.
+**Completion: 5 verified of 52 = 10%.** (Partial: 34 · Not started: 13 · Blocked: 0.) Phases 04 to 09 built 30 Dec 2026 (Batches 109 to 114); they become verified after their live checks (`phase04-evidence.md`, `phase05-06-evidence.md`, `phase07-09-evidence.md`).
 
 ## Release blockers and decisions
 

@@ -221,7 +221,7 @@ service cloud.firestore {
         && nd().expiresAt > request.time
         && nd().expiresAt <= request.time + duration.value(nd().tier == 'sensitive' ? 15 : 60, 'm')
         && (nd().tier == 'standard' || mfaOk())
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
       allow delete: if isPlatformAdmin() && grantId.matches(me() + '_.*');
     }
 
@@ -291,11 +291,11 @@ service cloud.firestore {
         && nd().by == me() && nd().at == request.time
         && !('acceptedAt' in nd())
         && 'expiresAt' in nd() && nd().expiresAt > request.time && nd().expiresAt <= request.time + duration.value(14, 'd')
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
       allow update: if (isPlatformAdmin() && validStaffInvite(nd()) && nd().email == inviteEmail
           && nd().status in ['invited', 'cancelled'] && od().status != 'accepted'
           && nd().by == me() && nd().at == request.time
-          && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId)))
+          && auditAfter())
         || (request.auth != null && request.auth.token.get('email_verified', false) == true
           && request.auth.token.get('email', '').lower() == inviteEmail && inviteOpen(od())
           && onlyChanges(['status', 'acceptedAt'])
@@ -328,13 +328,13 @@ service cloud.firestore {
         && inv(nd().email).role == nd().role
         && inv(nd().email).perms == nd().perms
         && getAfter(/databases/$(database)/documents/staffInvites/$(nd().email)).data.status == 'accepted'
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
       // The status (and when it was revoked) is changed only by the server function adminStaffSetStatus, which also signs the person out everywhere.
       // A direct write from the browser may change the role and permissions, never revoke or restore.
       allow update: if isPlatformAdmin() && validStaffMember(nd()) && nd().email == od().email
         && nd().status == od().status && nd().get('revokedAt', null) == od().get('revokedAt', null)
         && nd().joinedAt == od().joinedAt && nd().changedAt == request.time
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
     }
 
     // platformIncidents/{I-...}: a security or operations incident the platform is tracking.
@@ -353,12 +353,12 @@ service cloud.firestore {
         && nd().status == 'open' && nd().openedBy == me()
         && nd().openedAt == request.time && nd().updatedAt == request.time
         && !('resolvedAt' in nd())
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
       allow update: if (isPlatformAdmin() || staffCan('audit')) && validIncident(nd())
         && nd().openedBy == od().openedBy && nd().openedAt == od().openedAt
         && nd().updatedAt == request.time
         && (nd().status != 'resolved' || nd().resolvedAt == request.time)
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
     }
 
     // platformInfra/{YYYY-MM}: the month's usage and cost readings the platform administrator copies in from the Firebase and Google Cloud consoles.
@@ -480,7 +480,7 @@ service cloud.firestore {
       allow get, list: if isPlatformAdmin();
       allow create: if isPlatformAdmin() && messageId.matches('M-[A-Za-z0-9-]{4,40}') && validMessageLog(nd())
         && nd().by == me() && nd().at == request.time
-        && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+        && auditAfter();
     }
 
     // platformDrills/{id}: disaster-recovery drill log. Platform administrators only.
@@ -2610,8 +2610,10 @@ service cloud.firestore {
         }
 
         allow get, list: if (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
-        allow create, update: if isPlatformAdmin() && invoiceId.matches('[A-Za-z0-9-]{1,40}') && validInvoice(nd());
-        allow delete: if isPlatformAdmin();
+        // LC-033: an issued invoice keeps its amount, month and type (mistakes get a credit or debit note); only an unpaid one with nothing received can be removed.
+        allow create: if isPlatformAdmin() && invoiceId.matches('[A-Za-z0-9-]{1,40}') && validInvoice(nd());
+        allow update: if isPlatformAdmin() && validInvoice(nd()) && !nd().diff(od()).affectedKeys().hasAny(['amount', 'period', 'kind']);
+        allow delete: if isPlatformAdmin() && od().status != 'paid' && od().get('amountPaid', 0) == 0;
 
         // Payments, failed attempts and refunds against an invoice (Batch 77). Written once, never changed. Every entry carries the id of its
         // audit entry, which must be created in the same batch.
@@ -2630,7 +2632,7 @@ service cloud.firestore {
           allow get, list: if (isSchoolViewer(schoolId) || isPlatformAdmin() || staffCan('finance'));
           allow create: if isPlatformAdmin() && paymentId.matches('PAY-[A-Za-z0-9-]{4,40}') && validInvoicePayment(nd())
             && nd().by == me() && nd().at == request.time
-            && existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId));
+            && auditAfter();
         }
       }
 
@@ -3451,6 +3453,7 @@ service cloud.firestore {
     function keysAll(l) { return nd().keys().hasAll(l); }
     function nd() { return request.resource.data; }
     function od() { return resource.data; }
+    function auditAfter() { return existsAfter(/databases/$(database)/documents/platformAudit/$(nd().auditId)); }
     function me() { return request.auth.uid; }
     function mt() { return request.method; }
     function optInt(i, k, a, b) { return !(k in i) || intIn(i[k], a, b); }

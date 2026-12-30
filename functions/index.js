@@ -9460,8 +9460,14 @@ exports.razorpayWebhook = onRequest({ memory: '256MiB', timeoutSeconds: 60, secr
   if (req.method !== 'POST') { res.status(405).send('POST only'); return; }
   if (!ap.verifySignature(req.rawBody, req.get('x-razorpay-signature'), RZP_WEBHOOK_SECRET.value())) { logger.warn('razorpay webhook: bad signature'); await entAlert08('webhook-mismatch', 'platform', 'a webhook call had a wrong signature').catch(() => {}); res.status(400).send('bad signature'); return; }
   let event; try { event = JSON.parse(req.rawBody.toString('utf8')); } catch { res.status(400).send('bad body'); return; }
-  try { if (!(await planPay.webhook(event))) await applyAutopayEvent(ap.eventAction(event)); res.status(200).send('ok'); }
-  catch (error) { logger.error('razorpay webhook failed', error); res.status(500).send('retry'); }
+  // LC-029: each event is logged once (redacted) under Razorpay's event id; one already done is answered without running again.
+  const evId = commerceX.eventIdOf(req.get('x-razorpay-event-id'), req.rawBody); const evRef = db.doc('platformWebhookEvents/' + evId);
+  try { const seen = await evRef.get(); if (seen.exists && seen.data().processingStatus === 'done') { res.status(200).send('ok (already done)'); return; }
+    await evRef.set({ ...commerceX.redactEvent(event, evId), receivedAt: Timestamp.now(), receivedAtMs: Date.now(), processingStatus: 'processing', retryCount: seen.exists ? (Number(seen.data().retryCount) || 0) + 1 : 0 }, { merge: true }); }
+  catch (error) { logger.warn('webhook log not written', { evId }); }
+  try { if (!(await commerceWebhook(event)) && !(await planPay.webhook(event))) await applyAutopayEvent(ap.eventAction(event));
+    await evRef.set({ processingStatus: 'done', doneAtMs: Date.now() }, { merge: true }).catch(() => {}); res.status(200).send('ok'); }
+  catch (error) { logger.error('razorpay webhook failed', error); await evRef.set({ processingStatus: 'failed', lastError: String(error && error.message || error).slice(0, 200) }, { merge: true }).catch(() => {}); res.status(500).send('retry'); }
 });
 
 
@@ -9581,7 +9587,10 @@ exports.adminEntitlementAlertClose = onCall({ memory: '256MiB', timeoutSeconds: 
 // ---- Phase 09: refund management and cancellation management (phase09-refunds) ----
 // Server-only collections: platformRefunds, platformCancellations, platformReactivations (no browser rules). Nothing here refunds or cancels by itself.
 const refundApi = require('./refunds').makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today: () => billIstDay(Date.now()), newId: newEventId, HttpsError,
-  rzpRefund: (paymentId, paise, refundId) => rzpCall('POST', '/payments/' + encodeURIComponent(paymentId) + '/refund', { amount: paise, receipt: refundId, notes: { refundId } }) });
+  rzpRefund: (paymentId, paise, refundId) => rzpCall('POST', '/payments/' + encodeURIComponent(paymentId) + '/refund', { amount: paise, receipt: refundId, notes: { refundId } }),
+  // LC-022: Razorpay's own figures are read before a refund is sent, and its refunds for the payment are checked so a retry never refunds twice.
+  rzpPayment: (paymentId) => rzpCall('GET', '/payments/' + encodeURIComponent(paymentId)), rzpRefundsOf: (paymentId) => rzpCall('GET', '/payments/' + encodeURIComponent(paymentId) + '/refunds'),
+  rzpRefundGet: (id) => rzpCall('GET', '/refunds/' + encodeURIComponent(id)) });
 exports.adminRefundSettingsGet = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => refundApi.settings(request));
 exports.adminRefundSettingsSave = onCall({ memory: '256MiB', timeoutSeconds: 30 }, (request) => refundApi.saveSettings(request));
 exports.adminRefundCreate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, (request) => refundApi.create(request));
@@ -11957,3 +11966,107 @@ exports.publicPolicy = require('firebase-functions/v2/https').onRequest({ memory
   catch (error) { logger.error('publicPolicy failed', error); res.status(503).json({ error: 'unavailable' }); }
 });
 Object.defineProperty(exports, '__policyApiForTests', { value: policyApi, enumerable: false }); // for the emulator tests only; not a deployed function
+
+// ---- Legal & Compliance Mark 03 Phases 07 to 09 (LC-021 to LC-033): merchant separation, refunds from Razorpay, disputes, webhook log,
+// reconciliation, recurring audit, activation, onboarding milestones and invoice snapshots. See commerce.js. ----
+const commerceX = require('./commerce');
+// Refund and dispute events from Razorpay. Returns true when the event was one of these (so nothing else runs on it).
+async function commerceWebhook(event) {
+  const name = String((event && event.event) || '');
+  if (/^refund\.(processed|failed)$/.test(name)) {
+    const r = event.payload && event.payload.refund && event.payload.refund.entity; if (!r) return true;
+    await refundApi.providerUpdate({ refundId: r.notes && r.notes.refundId, razorpayRefundId: r.id, status: r.status || name.split('.')[1] }); return true;
+  }
+  const d = commerceX.disputeFromEvent(event); if (!d) return false;
+  // Which side the disputed payment belongs to: an AZIZ order, or an institution's fee order (that one is the institution's own case).
+  let schoolId = ''; let scope = 'unknown';
+  if (d.paymentId) { const o = await db.collection('platformPayOrders').where('paymentId', '==', d.paymentId).limit(1).get(); if (!o.empty) { schoolId = o.docs[0].data().schoolId; scope = 'aziz'; }
+    else { const f = await db.collection('feeOrders').where('paymentId', '==', d.paymentId).limit(1).get(); if (!f.empty) { schoolId = String(f.docs[0].data().schoolId || f.docs[0].data().tenant || ''); scope = 'institution'; } } }
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc('platformDisputes/' + d.id); const s = await tx.get(ref); const next = commerceX.disputeNext(s.exists ? s.data() : null, { ...d, schoolId, merchantScope: scope, updatedAtMs: Date.now() });
+    if (!next) return; tx.set(ref, { ...next, history: [...(s.exists ? s.data().history || [] : []), { status: d.status, atMs: Date.now(), eventAtMs: d.eventAtMs }].slice(-30) });
+  });
+  return true;
+}
+// LC-033: every invoice gets an "issued" snapshot when it is made and a "receipt" snapshot when it is paid. Created once, never changed.
+exports.invoiceSnapshot = onDocumentWritten({ document: 'schools/{schoolId}/invoices/{invoiceId}', memory: '256MiB' }, async (event) => {
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null; if (!after) return;
+  const { schoolId, invoiceId } = event.params; const make = async (kind) => { const snap = commerceX.snapshotOf(kind, schoolId, invoiceId, after);
+    try { await db.doc('invoiceSnapshots/' + schoolId + '__' + invoiceId + '__' + kind).create({ ...snap, at: Timestamp.now() }); } catch (e) { /* already there */ } };
+  await make('issued'); if (after.status === 'paid') await make('receipt');
+});
+const cmLiveApproved = async () => { const s = await db.doc('platformConfig/payments').get(); return s.exists && s.data().liveApproved === true; };
+const cmAudit = (who, action, schoolId, detail) => db.runTransaction(async (tx) => { accessAudit(tx, who.uid, who.email, action, schoolId || '', '', detail || {}); });
+const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet'];
+exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
+  const d = request.data || {}; const a = String(d.action || '');
+  const who = await requirePlatformAdmin(request, { sensitive: CM_SENSITIVE.includes(a) }); const nowMs = Date.now();
+  const sid = () => { const s = String(d.schoolId || ''); if (!NEW_SCHOOL_ID.test(s)) throw new HttpsError('invalid-argument', 'Unknown school.'); return s; };
+  if (a === 'merchantCheck') {
+    const [g, po, fo] = await Promise.all([db.collection('payGateways').limit(500).get(), db.collection('platformPayOrders').orderBy('createdAt', 'desc').limit(300).get(), db.collection('feeOrders').orderBy('createdAt', 'desc').limit(300).get()]);
+    let azizKeyId = ''; try { azizKeyId = RZP_KEY_ID.value(); } catch { azizKeyId = ''; }
+    return commerceX.merchantCheck({ azizKeyId, liveApproved: await cmLiveApproved(), gateways: g.docs.map((x) => ({ id: x.id, keyId: String(x.data().keyId || '') })),
+      payOrders: po.docs.map((x) => ({ id: x.id, mode: x.data().mode, notesKind: x.data().notesKind })), feeOrders: fo.docs.map((x) => ({ id: x.id, mode: x.data().mode, notesKind: x.data().notesKind })) });
+  }
+  if (a === 'disputes') {
+    const q = await db.collection('platformDisputes').limit(300).get();
+    const items = q.docs.map((x) => { const v = x.data(); return { id: x.id, status: v.status, paymentId: v.paymentId, amount: v.amountPaise / 100, deducted: (v.amountDeductedPaise || 0) / 100, reasonCode: v.reasonCode, phase: v.phase, respondByMs: v.respondByMs,
+      deadline: commerceX.deadlineOf(v, nowMs), schoolId: v.schoolId || '', scope: v.merchantScope || 'unknown', notes: (v.notes || []).length }; }).sort((x, y) => (x.respondByMs || 9e15) - (y.respondByMs || 9e15));
+    return { items };
+  }
+  if (a === 'disputeGet') { const id = String(d.id || ''); if (!/^disp_[A-Za-z0-9]{6,40}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown dispute.'); const s = await db.doc('platformDisputes/' + id).get(); if (!s.exists) throw new HttpsError('not-found', 'Unknown dispute.');
+    const v = s.data(); return { id, ...v, deadline: commerceX.deadlineOf(v, nowMs), notes: (v.notes || []).map((n) => ({ text: n.text, by: n.by, atMs: n.atMs })) }; }
+  if (a === 'disputeNote') {
+    const id = String(d.id || ''); if (!/^disp_[A-Za-z0-9]{6,40}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown dispute.');
+    const bad = commerceX.evidenceCheck(d.text); if (bad) throw new HttpsError('invalid-argument', bad);
+    await db.runTransaction(async (tx) => { const ref = db.doc('platformDisputes/' + id); const s = await tx.get(ref); if (!s.exists) throw new HttpsError('not-found', 'Unknown dispute.');
+      tx.update(ref, { notes: [...(s.data().notes || []), { text: String(d.text).trim().slice(0, 1000), by: who.email, atMs: nowMs }].slice(-50) }); accessAudit(tx, who.uid, who.email, 'dispute-note', s.data().schoolId || '', '', { id }); });
+    return { ok: true };
+  }
+  if (a === 'webhooks') {
+    const q = await db.collection('platformWebhookEvents').orderBy('receivedAtMs', 'desc').limit(100).get();
+    return { items: q.docs.map((x) => { const v = x.data(); return { id: x.id, event: v.event, status: v.processingStatus, retries: v.retryCount || 0, receivedAtMs: v.receivedAtMs, createdAtMs: v.createdAtMs, ref: (v.payment && v.payment.id) || (v.refund && v.refund.id) || (v.dispute && v.dispute.id) || (v.subscription && v.subscription.id) || '', error: v.lastError || '' }; }) };
+  }
+  if (a === 'reconcile') {
+    const month = String(d.month || ''); if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpsError('invalid-argument', 'Choose a month.');
+    const [y, m] = month.split('-').map(Number); const from = Date.UTC(y, m - 1, 1) - 330 * 60000; const to = Date.UTC(y, m, 1) - 330 * 60000;
+    const q = await db.collection('platformPayOrders').where('status', '==', 'paid').limit(500).get();
+    const orders = q.docs.map((x) => x.data()).filter((o) => { const t = msOfAny(o.paidAt); return t >= from && t < to && o.paymentId; }).map((o) => ({ orderId: o.orderId, paymentId: o.paymentId, schoolId: o.schoolId, amountPaise: (o.amountPaise || o.amountInr * 100) }));
+    const payments = {}; let recon = []; let providerError = '';
+    try { for (const o of orders.slice(0, 100)) payments[o.paymentId] = await rzpCall('GET', '/payments/' + encodeURIComponent(o.paymentId));
+      const r = await rzpCall('GET', '/settlements/recon/combined?year=' + y + '&month=' + m + '&count=1000'); recon = (r && r.items) || []; }
+    catch (error) { providerError = String(error && error.message || 'Razorpay could not be asked').slice(0, 200); }
+    return { month, ...commerceX.reconcile(orders, payments, recon), providerError, limited: orders.length > 100 };
+  }
+  if (a === 'recurring') {
+    const schools = await db.collection('schools').limit(1000).get(); const rows = [];
+    for (const s of schools.docs) { const au = await db.doc('schools/' + s.id + '/billing/autopay').get(); if (!au.exists) continue; const pr = await db.doc('schools/' + s.id + '/billing/price').get();
+      rows.push(commerceX.recurringRow({ schoolId: s.id, name: String(s.data().name || s.id), status: String(au.data().status || ''), mandateInr: au.data().amountInr, priceInr: pr.exists ? pr.data().amount : 0, cycleMonths: au.data().cycleMonths, subscriptionId: String(au.data().subscriptionId || '') })); }
+    return { rows, note: 'AZIZ never changes a running mandate. A mandate that differs from the plan price needs the owner to switch automatic renewal off and on again.' };
+  }
+  if (a === 'activations') {
+    const q = await db.collection('platformActivations').limit(300).get();
+    return { items: q.docs.map((x) => { const v = x.data(); return { id: x.id, schoolId: v.schoolId, invoiceId: v.invoiceId, state: v.state, attempts: v.attempts || 0, updatedAtMs: v.updatedAtMs, lastError: v.lastError || '' }; }).sort((x, y) => y.updatedAtMs - x.updatedAtMs) };
+  }
+  if (a === 'activationRetry') { const s = sid(); const inv = String(d.invoiceId || ''); if (!/^[A-Za-z0-9_-]{1,60}$/.test(inv)) throw new HttpsError('invalid-argument', 'Unknown invoice.');
+    const r = await planPay.retryActivation(s, inv); await cmAudit(who, 'activation-retry', s, { invoiceId: inv, ok: r.ok }); return r; }
+  if (a === 'activationManual') { const s = sid(); const inv = String(d.invoiceId || ''); if (!/^[A-Za-z0-9_-]{1,60}$/.test(inv)) throw new HttpsError('invalid-argument', 'Unknown invoice.');
+    await planPay.markManual(s, inv, d.note); await cmAudit(who, 'activation-manual', s, { invoiceId: inv }); return { ok: true }; }
+  if (a === 'onboardingGet') { const s = sid(); const [m, act] = await Promise.all([db.doc('schools/' + s + '/onboarding/milestones').get(), db.collection('platformActivations').where('schoolId', '==', s).limit(5).get()]);
+    const v = m.exists ? m.data() : {}; return { schoolId: s, milestones: commerceX.milestonesClean(v.milestones || {}, {}).value, names: commerceX.MILESTONES, states: commerceX.MILESTONE_STATES, paidOn: v.paidOn || '', activation: act.docs.map((x) => ({ invoiceId: x.data().invoiceId, state: x.data().state })),
+      approved: 'Onboarding starts within 2 working days of payment and usually takes 3 to 10 working days.' }; }
+  if (a === 'onboardingSet') { const s = sid(); const ref = db.doc('schools/' + s + '/onboarding/milestones');
+    return db.runTransaction(async (tx) => { const cur = await tx.get(ref); const old = cur.exists ? cur.data() : {}; const c = commerceX.milestonesClean(d.milestones, old.milestones); if (c.error) throw new HttpsError('invalid-argument', c.error);
+      const paidOn = /^\d{4}-\d{2}-\d{2}$/.test(String(d.paidOn || '')) ? String(d.paidOn) : old.paidOn || '';
+      tx.set(ref, { milestones: c.value, paidOn, rev: (Number(old.rev) || 0) + 1, updatedAtMs: nowMs, updatedBy: who.email }); accessAudit(tx, who.uid, who.email, 'onboarding-milestones', s, '', { milestones: Object.fromEntries(Object.entries(c.value).map(([k, v]) => [k, v.status])) }); return { ok: true, milestones: c.value }; }); }
+  if (a === 'invoiceCheck') {
+    const s = sid(); const invs = await db.collection('schools/' + s + '/invoices').limit(300).get(); const out = [];
+    for (const i of invs.docs) { const iss = await db.doc('invoiceSnapshots/' + s + '__' + i.id + '__issued').get(); const rec = await db.doc('invoiceSnapshots/' + s + '__' + i.id + '__receipt').get();
+      out.push({ invoiceId: i.id, amount: Number(i.data().amount) || 0, status: i.data().status, issued: iss.exists, receipt: rec.exists, changed: iss.exists && commerceX.snapshotDiffers(iss.data(), i.data()) }); }
+    return { schoolId: s, items: out, changed: out.filter((x) => x.changed).length };
+  }
+  if (a === 'refundSync') return refundApi.sync(request);
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+const msOfAny = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : Number(t) || 0);
+Object.defineProperty(exports, '__commerceForTests', { value: { commerceWebhook, refundApi }, enumerable: false }); // emulator tests only; not a deployed function

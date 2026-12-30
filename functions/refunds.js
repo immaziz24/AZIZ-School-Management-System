@@ -3,7 +3,8 @@
 // A refund never moves money by itself. "Manual" means the Super Admin paid it outside and records the bank reference. The API path only runs when the setting is on
 // AND an administrator presses Process on an approved refund. Money is counted in paise inside; screens show rupees.
 const TYPES = ['full', 'partial', 'setup', 'subscription', 'addon', 'goodwill'];
-const STATUSES = ['requested', 'approved', 'processing', 'completed', 'rejected', 'failed', 'cancelled'];
+const STATUSES = ['requested', 'approved', 'processing', 'pending', 'completed', 'rejected', 'failed', 'cancelled']; // LC-022: 'pending' = Razorpay accepted it but has not sent the money yet
+const commerce = require('./commerce');
 const DEFAULTS = { enabled: true, manual: true, apiRefund: false, dualApproval: false, auto: false, policy: '' };
 const SCHOOL = /^[a-z][a-z0-9-]{2,29}$/; const INVOICE = /^[A-Za-z0-9_-]{1,60}$/;
 const paise = (v) => Math.round(Number(v) * 100);
@@ -31,7 +32,7 @@ function check(d, inv, settings) {
 const csvCell = (v) => { const s = String(v ?? ''); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
 const toCsv = (rows) => [['Refund', 'School', 'Invoice', 'Type', 'Status', 'Mode', 'Amount (Rs)', 'Tax part (Rs)', 'Reference', 'Created', 'Completed'], ...rows.map((r) => [r.id, r.schoolId, r.invoiceId, r.type, r.status, r.mode, r.amount, r.tax, r.reference || '', r.createdOn || '', r.completedOn || ''])].map((r) => r.map(csvCell).join(',')).join('\n');
 
-function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today, newId, HttpsError, rzpRefund }) {
+function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today, newId, HttpsError, rzpRefund, rzpPayment = null, rzpRefundsOf = null, rzpRefundGet = null }) {
   const settingsRef = () => db.doc('platformConfig/refundSettings'); const refundRef = (id) => db.doc('platformRefunds/' + id);
   const invRef = (s, i) => db.doc('schools/' + s + '/invoices/' + i);
   const getSettings = async (get) => { const s = await get(settingsRef()); return { ...DEFAULTS, ...(s.exists ? cleanSettings(s.data()) : {}) }; };
@@ -106,8 +107,21 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
         if (!x.paymentRef) throw new HttpsError('failed-precondition', 'This refund has no payment id to refund against.');
         tx.set(refundRef(id), { ...x, status: 'processing', history: trail(x, email, 'processing') }); return x;
       });
-      let result; try { result = await rzpRefund(r.paymentRef, r.amountPaise, id); } catch (error) {
+      let result; try {
+        // LC-022: Razorpay's own figures cap the refund (captured amount minus what was already refunded there), and a refund
+        // that Razorpay already made for this request (a retry after a time-out) is used instead of asking twice.
+        if (rzpRefundsOf) { const list = await rzpRefundsOf(r.paymentRef); const hit = ((list && list.items) || []).find((x) => x.notes && x.notes.refundId === id); if (hit) result = hit; }
+        if (!result && rzpPayment) { const pay = await rzpPayment(r.paymentRef); const room = commerce.providerRoom(pay);
+          if (r.amountPaise > room) { const e = new HttpsError('failed-precondition', 'Razorpay shows only Rs ' + rupees(room) + ' left to refund on this payment.'); e.keepApproved = true; throw e; } }
+        if (!result) result = await rzpRefund(r.paymentRef, r.amountPaise, id);
+      } catch (error) {
+        if (error && error.keepApproved) { await refundRef(id).set({ ...r, status: 'approved', history: trail(r, email, 'refused by the Razorpay check') }); throw error; }
         await refundRef(id).set({ ...r, status: 'failed', error: String(error && error.message || 'failed').slice(0, 200), history: trail(r, email, 'failed') }); throw error;
+      }
+      const state = commerce.refundStateOf(result && result.status ? result.status : 'processed');
+      if (state !== 'completed') {
+        const next = { ...r, status: state, razorpayRefundId: String(result && result.id || ''), reference: String(result && result.id || '').slice(0, 60), history: trail(r, email, state === 'pending' ? 'sent to Razorpay, waiting' : 'Razorpay failed it') };
+        await refundRef(id).set(next); return view(id, next);
       }
       return db.runTransaction(async (tx) => {
         const s = await tx.get(refundRef(id)); const x = s.data(); const inv = await tx.get(invRef(x.schoolId, x.invoiceId)); const i = inv.exists ? inv.data() : {};
@@ -116,6 +130,30 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
         if (inv.exists) tx.set(invRef(x.schoolId, x.invoiceId), { refunded: rupees(paise(i.refunded || 0) + x.amountPaise), refundHold: Math.max(0, rupees(paise(i.refundHold || 0) - x.amountPaise)) }, { merge: true });
         accessAudit(tx, uid, email, 'refund-completed', x.schoolId, '', { id, amount: rupees(x.amountPaise), reference: next.reference, correlationId: newId('C') }); return view(id, next);
       });
+    },
+    // LC-022: Razorpay's later word on a refund (webhook refund.processed / refund.failed, or the sync). Runs once; a finished refund never changes.
+    async providerUpdate({ refundId, razorpayRefundId, status }) {
+      let id = refundId && /^RF-[A-Za-z0-9-]{4,40}$/.test(refundId) ? refundId : '';
+      if (!id && razorpayRefundId) { const q = await db.collection('platformRefunds').where('razorpayRefundId', '==', String(razorpayRefundId)).limit(1).get(); if (!q.empty) id = q.docs[0].id; }
+      if (!id) return { ok: false, why: 'not ours' };
+      const to = commerce.refundStateOf(status); if (to === 'pending') return { ok: true, unchanged: true };
+      return db.runTransaction(async (tx) => {
+        const s = await tx.get(refundRef(id)); if (!s.exists) return { ok: false, why: 'unknown' }; const x = s.data();
+        if (!['pending', 'processing'].includes(x.status)) return { ok: true, unchanged: true };
+        const inv = await tx.get(invRef(x.schoolId, x.invoiceId)); const i = inv.exists ? inv.data() : {};
+        if (to === 'failed') { tx.set(refundRef(id), { ...x, status: 'failed', error: 'Razorpay failed this refund', history: trail(x, 'razorpay', 'failed') }); return { ok: true, status: 'failed' }; }
+        tx.set(refundRef(id), { ...x, status: 'completed', completedOn: today(), creditNote: 'CN-' + id.slice(3), razorpayRefundId: String(razorpayRefundId || x.razorpayRefundId || ''), history: trail(x, 'razorpay', 'completed') });
+        if (inv.exists) tx.set(invRef(x.schoolId, x.invoiceId), { refunded: rupees(paise(i.refunded || 0) + x.amountPaise), refundHold: Math.max(0, rupees(paise(i.refundHold || 0) - x.amountPaise)) }, { merge: true });
+        accessAudit(tx, 'razorpay', '', 'refund-completed', x.schoolId, '', { id, amount: rupees(x.amountPaise), reference: String(razorpayRefundId || ''), correlationId: newId('C') });
+        return { ok: true, status: 'completed' };
+      });
+    },
+    async sync(request) {
+      await requirePlatformAdmin(request); if (!rzpRefundGet) return { checked: 0, changed: 0 };
+      const q = await db.collection('platformRefunds').where('status', '==', 'pending').limit(50).get(); let changed = 0;
+      for (const d of q.docs) { const x = d.data(); if (!x.razorpayRefundId) continue; try { const r = await rzpRefundGet(x.razorpayRefundId); const u = await this.providerUpdate({ refundId: d.id, razorpayRefundId: x.razorpayRefundId, status: r && r.status });
+        if (u.status) changed++; } catch (error) { /* tried again next time */ } }
+      return { checked: q.size, changed };
     },
     async list(request) {
       await requirePlatformAdmin(request); const snap = await db.collection('platformRefunds').limit(500).get();

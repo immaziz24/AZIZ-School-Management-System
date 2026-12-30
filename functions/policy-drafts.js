@@ -203,5 +203,70 @@ const APPROVALS = [
   { id: 'free-plans', what: 'Free tuition and coaching plans and their limits', status: 'approved', decided: '30 Dec 2026', value: 'Everything a tuition or coaching account shows is free, no card, no end date; within the limits shown in the account (set in Super Admin).' },
 ];
 
-const DRAFTS = { terms: TERMS, dps: DPS };
+// LC-024: the Refund and Cancellation Policy. Two separate payment systems: what an institution pays AZIZ (Section A) and what
+// parents pay an institution (Section B, the institution's own money and its own decision). Figures are the owner's (24 and 30 Dec 2026).
+const REFUND = [
+  s('scope', 'What this policy covers', ['all'], `
+There are two separate kinds of payment in AZIZ, and this policy treats them separately.
+
+- Section A: what a school pays {{displayName}} for its plan and setup. That money is AZIZ's.
+- Section B: fees that parents pay a school, coaching centre or tuition teacher through AZIZ. That money goes straight to the institution's own Razorpay account; AZIZ never receives or holds it.
+
+This policy is part of the Terms and Conditions. Nothing in it removes rights you have under consumer law.`),
+  s('free', 'A1. Free trial and free plans', ['institution'], `
+- Nothing is charged during the 30-day free trial of a school plan.
+- Tuition and coaching plans are free, so there is nothing to refund.`),
+  s('setup', 'A2. Setup fee', ['institution'], `
+The one-time setup (onboarding) fee is refunded in full if you ask within 7 days of paying and the setup has not been used: no data has been imported, configured or entered for you and no training has taken place. After that it is not refundable, because the setup work has been done.`),
+  s('plan-fees', 'A3. Plan fees', ['institution'], `
+- A plan period that has started is not refunded. You can cancel at any time: the plan stays active until the end of the paid period and does not renew.
+- A double payment, or money taken while the plan was not activated, is refunded in full.
+- If AZIZ stops the service without fault on your side, the unused part of the prepaid plan is refunded.
+- An upgrade starts when you pay the amount shown at checkout. A downgrade starts from your next renewal; the current period is not refunded.`),
+  s('cancel', 'A4. How to cancel, and when it takes effect', ['institution'], `
+- In the app: Plan and billing on the owner's account, or write to {{supportEmail}} or call {{phoneDisplay}} from the owner's registered email or phone.
+- Cancelling takes effect at the end of the paid period. Automatic renewal stops at once, so no further charge is made.
+- If you pay by automatic renewal (a Razorpay subscription or UPI mandate), you can also cancel the mandate in your bank or UPI app.`),
+  s('how', 'A5. How to ask for a refund and how long it takes', ['institution'], `
+- Write to {{supportEmail}} with the school name, the invoice number and the Razorpay payment ID shown on your receipt.
+- AZIZ tells you within 2 working days whether the refund is approved.
+- An approved refund is started within 5 to 7 working days, back to the same card, UPI or bank account that paid. Your bank may take another 5 to 10 working days to show it.
+- Each refund gets a credit note in the app. The original invoice is never changed.`),
+  s('disputes', 'A6. Chargebacks and disputes', ['institution'], `
+If something is wrong with a payment, please contact us first; most issues are settled in a few days. If you raise a dispute with your bank, AZIZ shares the invoice and payment records with Razorpay and your bank. AZIZ never asks for an OTP, CVV, UPI PIN or card number, by phone, email, chat or any other way.`),
+  s('institution-fees', 'B. Fees paid to a school, coaching centre or tuition teacher', ['all'], `
+- Fees that parents pay to an institution through AZIZ go to that institution's own Razorpay account. The institution is the merchant: it sets its fees and decides and makes its own refunds.
+- To ask for a refund of a fee, contact the institution. AZIZ gives the institution the payment records and receipts it needs.
+- AZIZ does not receive, hold or move that money, so it cannot refund it.`),
+  s('contact', 'Complaints', ['all'], `
+Complaints are acknowledged within 48 hours and resolved within 30 days. Grievance officer: {{proprietor}}, {{supportEmail}}, {{phoneDisplay}}, {{addressText}}.`),
+];
+
+// LC-032: the Digital Service Delivery Policy. Only the delivery times the owner approved (24 Dec 2026). Activation and onboarding are separate.
+const DELIVERY = [
+  s('what', 'What AZIZ delivers', ['all'], `
+{{displayName}} sells online software services only. Nothing physical is shipped and there are no shipping charges. The service works anywhere in India with an internet connection, in a web browser and in the AZIZ One app.`),
+  s('activation', 'Activation of a paid plan', ['institution'], `
+- A paid plan is switched on right after Razorpay confirms the payment, and at the latest within 24 hours.
+- The invoice and the receipt are in the app and, where an email address is on file, sent by email.
+- If a paid plan is not active within 24 hours of a successful payment, write to {{supportEmail}} or call {{phoneDisplay}} with the payment ID; AZIZ activates it or refunds you as the Refund and Cancellation Policy says.`),
+  s('onboarding', 'Onboarding, tracked separately', ['institution'], `
+Onboarding is separate from activation: your plan works from activation, while setup continues. It starts within 2 working days of payment and usually takes 3 to 10 working days, depending on the plan and how soon your data is ready. AZIZ tracks each part on its own:
+
+- Workspace set up (school details, classes, roles).
+- Website and domain (if your plan includes them).
+- Data import (students, staff, fees), once you send the data.
+- Training for your staff, by video call or phone.`),
+  s('free-accounts', 'Free trial, tuition and coaching accounts', ['institution'], `
+A free trial, a tuition account or a coaching account opens online right after registration.`),
+  s('renewals', 'Renewals and receipts for parents', ['all'], `
+- A renewed plan continues without a break on its renewal date, once paid.
+- When an institution collects fees online, the parent gets a numbered receipt with a QR code to check it as soon as the payment is confirmed.`),
+  s('access', 'Secure access, never passwords', ['all'], `
+AZIZ sends sign-in links and one-time codes, never a password. Nobody at AZIZ will ask for your password, PIN or sign-in code.`),
+  s('delays', 'Delays', ['all'], `
+If onboarding is delayed because of AZIZ, you are told the new date. Delays caused by internet, payment or hosting outages beyond our control are fixed as soon as the service is back. Complaints: {{supportEmail}}, acknowledged within 48 hours and resolved within 30 days.`),
+];
+
+const DRAFTS = { terms: TERMS, dps: DPS, refund: REFUND, delivery: DELIVERY };
 module.exports = { DRAFTS, APPROVALS };

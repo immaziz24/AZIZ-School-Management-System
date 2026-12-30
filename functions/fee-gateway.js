@@ -154,7 +154,8 @@ function makeFeeGateway(deps) {
     const o = await rzp(cred, 'POST', '/orders', { amount: rec.amountPaise, currency: 'INR', receipt: (rec.tenant + '|' + rec.studentId).slice(0, 40), payment_capture: 1,
       notes: { kind: 'aziz-fee', tenant: rec.tenant, studentId: rec.studentId } });
     if (!o || !ORDER_ID.test(String(o.id))) throw fail('unavailable', 'Razorpay did not answer. Try again in a minute.');
-    await orders().doc(o.id).set({ ...rec, orderId: o.id, status: 'created', createdAt: Timestamp.now() });
+    // LC-021: an institution fee order is on the institution's own merchant account, never AZIZ's.
+    await orders().doc(o.id).set({ ...rec, orderId: o.id, merchantScope: 'institution', mode: /^rzp_live_/.test(String(cred && cred.keyId || '')) ? 'live' : 'test', workspaceId: String(rec.tenant || ''), notesKind: 'aziz-fee', status: 'created', createdAt: Timestamp.now() });
     return o.id;
   }
   async function confirmWith(orderId, paymentId, signature, cred, check) {

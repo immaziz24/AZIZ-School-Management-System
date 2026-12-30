@@ -6,6 +6,7 @@
 // signature and asked Razorpay itself that the payment is captured for that exact order and amount. The same payment can never
 // count twice: its entry id is made from the Razorpay payment id. Webhook and a 30-minute sweep catch payments whose page was closed.
 const crypto = require('crypto');
+const commerce = require('./commerce'); // LC-021, LC-025, LC-026, LC-031
 
 const ORDER_ID = /^order_[A-Za-z0-9]{6,40}$/;
 const PAYMENT_ID = /^pay_[A-Za-z0-9]{6,40}$/;
@@ -83,6 +84,25 @@ function makePlanPayApi(deps) {
   const { db, FieldValue, Timestamp, HttpsError, logger, rzp, keyId, keySecret, today, addMonths, settle, entryId, sendEmail, afterStart, invoicePdf } = deps;
   const school = (id) => db.doc('schools/' + id);
   const orders = () => db.collection('platformPayOrders');
+  const quotes = () => db.collection('platformQuotes');
+  // LC-031: the activation of a paid plan is tracked on its own: pending, active, failed or manual. Failures are kept, never hidden.
+  async function activation(schoolId, invoiceId, to, extra = {}) {
+    const ref = db.doc('platformActivations/' + schoolId + '__' + invoiceId);
+    try { await db.runTransaction(async (tx) => { const s = await tx.get(ref); const from = s.exists ? s.data().state : '';
+      if (from === to && to !== 'failed') return; if (!commerce.activationMove(from, to)) return;
+      tx.set(ref, { schoolId, invoiceId, state: to, attempts: (s.exists ? Number(s.data().attempts) || 0 : 0) + (to === 'failed' || to === 'active' ? 1 : 0), updatedAtMs: Date.now(),
+        history: [...(s.exists ? s.data().history || [] : []), { state: to, atMs: Date.now(), ...extra }].slice(-20), ...(extra.error ? { lastError: String(extra.error).slice(0, 300) } : {}) }); }); }
+    catch (error) { logger.warn('activation record not written', { schoolId, invoiceId }); }
+  }
+  // LC-025/026: the server's quote for one payment, in paise, with the plan version and a 30-minute expiry. Never changed afterwards.
+  async function makeQuote(schoolId, invoiceId, inv, orderId) {
+    let plan = null; let version = '';
+    try { const pr = await school(schoolId).collection('billing').doc('price').get(); const pid = pr.exists ? pr.data().planId : '';
+      if (pid) { const ps = await db.doc('plans/' + pid).get(); if (ps.exists) { plan = { id: pid }; version = String(ps.data().version || (ps.updateTime && ps.updateTime.toMillis ? ps.updateTime.toMillis() : '') || ''); } } }
+    catch (error) { logger.warn('plan version not read', { schoolId }); }
+    const q = commerce.buildQuote({ schoolId, invoiceId, invoice: inv, plan, priceVersion: version, nowMs: Date.now(), orderId, id: 'Q-' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(3).toString('hex').toUpperCase() });
+    await quotes().doc(q.id).set(q); return q; // written once here; nothing updates a quote
+  }
 
   // The owner, even of a school that is read-only for an unpaid bill: paying is how it gets out of that.
   async function payingOwner(request) {
@@ -124,8 +144,8 @@ function makePlanPayApi(deps) {
     try {
       const pend = await school(sid).collection('billing').doc('pendingUpgrade').get();
       const inv = await school(sid).collection('invoices').doc(order.invoiceId).get();
-      if (pend.exists && pend.data().status === 'waiting' && pend.data().invoiceId === order.invoiceId && inv.exists && inv.data().status === 'paid') await afterStart(sid);
-    } catch (error) { logger.error('Plan start after payment failed for ' + sid, error); }
+      if (pend.exists && pend.data().status === 'waiting' && pend.data().invoiceId === order.invoiceId && inv.exists && inv.data().status === 'paid') { await afterStart(sid); await activation(sid, order.invoiceId, 'active', { paymentId }); }
+    } catch (error) { logger.error('Plan start after payment failed for ' + sid, error); await activation(sid, order.invoiceId, 'failed', { error: String(error && error.message || error) }); }
     try {
       const billRef = school(sid).collection('billing').doc('main');
       const b = await billRef.get(); const bill = b.exists ? b.data() : {};
@@ -213,18 +233,24 @@ function makePlanPayApi(deps) {
           if (hit) { const r = await verifyAndApply(o, hit.id); if (r.ok) return { alreadyPaid: true, invoiceId }; }
         } catch (error) { logger.warn('Open order check failed', { orderId: o.orderId }); }
       }
-      const fresh = open.docs.map((d) => d.data()).find((o) => o.amountInr === owing && o.createdAt && o.createdAt.toMillis && Date.now() - o.createdAt.toMillis() < 12 * 3600000);
+      let fresh = null;
+      for (const od of open.docs) { const o = od.data(); if (o.amountInr !== owing || !o.quoteId) continue;
+        const qs = await quotes().doc(o.quoteId).get(); if (!commerce.quoteCheck(qs.exists ? qs.data() : null, { totalPaise: owing * 100, orderId: o.orderId, nowMs: Date.now(), forCheckout: true })) { fresh = { ...o, quote: qs.data() }; break; } }
       if (fresh) {
         const s0 = await school(schoolId).get();
         return { keyId: keyId(), orderId: fresh.orderId, amountInr: owing, invoiceId, schoolName: String((s0.exists && s0.data().name) || schoolId), email: String(request.auth.token.email || ''),
-          description: String(inv.data().note || ('Invoice ' + invoiceId)).slice(0, 200), reused: true };
+          description: String(inv.data().note || ('Invoice ' + invoiceId)).slice(0, 200), reused: true, quoteId: fresh.quoteId, totalPaise: fresh.quote.totalPaise, expiresAtMs: fresh.quote.expiresAtMs, lines: fresh.quote.lines };
       }
       const order = await rzp('POST', '/orders', orderBody(schoolId, invoiceId, owing));
       if (!order || !ORDER_ID.test(String(order.id))) throw new HttpsError('unavailable', 'Razorpay did not answer. Try again in a minute.');
-      await orders().doc(order.id).set({ orderId: order.id, schoolId, invoiceId, amountInr: owing, status: 'created', by: request.auth.uid, createdAt: Timestamp.now() });
+      const quote = await makeQuote(schoolId, invoiceId, inv.data(), order.id);
+      if (quote.totalPaise !== owing * 100 || (order.amount !== undefined && Number(order.amount) !== quote.totalPaise)) throw new HttpsError('failed-precondition', 'The amount changed. Reload and try again.');
+      // LC-021: every AZIZ order says it is AZIZ's own merchant account, test or live, and for which school.
+      await orders().doc(order.id).set({ orderId: order.id, schoolId, invoiceId, amountInr: owing, amountPaise: owing * 100, quoteId: quote.id, ...commerce.scopeFields('aziz', keyId(), 'school:' + schoolId), notesKind: 'aziz-invoice', status: 'created', by: request.auth.uid, createdAt: Timestamp.now() });
+      if (d.start === true) await activation(schoolId, invoiceId, 'pending');
       const s = await school(schoolId).get();
       return { keyId: keyId(), orderId: order.id, amountInr: owing, invoiceId, schoolName: String((s.exists && s.data().name) || schoolId), email: String(request.auth.token.email || ''),
-        description: String(inv.data().note || ('Invoice ' + invoiceId)).slice(0, 200) };
+        description: String(inv.data().note || ('Invoice ' + invoiceId)).slice(0, 200), quoteId: quote.id, totalPaise: quote.totalPaise, expiresAtMs: quote.expiresAtMs, lines: quote.lines };
     },
 
     // Called by the page after Razorpay Checkout. Checks the signature, then asks Razorpay before recording anything.
@@ -234,6 +260,9 @@ function makePlanPayApi(deps) {
       if (!checkoutSignatureOk(d.orderId, d.paymentId, d.signature, keySecret())) throw new HttpsError('permission-denied', 'The payment could not be confirmed. If money was taken, it will be recorded within 30 minutes.');
       const o = await orders().doc(d.orderId).get();
       if (!o.exists || o.data().schoolId !== schoolId) throw new HttpsError('not-found', 'Unknown payment.');
+      // LC-026: a quote that was changed or belongs to another order is refused. Money Razorpay already took is still recorded by the webhook.
+      if (o.data().quoteId) { const qs = await quotes().doc(o.data().quoteId).get(); const bad = commerce.quoteCheck(qs.exists ? qs.data() : null, { totalPaise: o.data().amountInr * 100, orderId: o.data().orderId, nowMs: Date.now(), forCheckout: false });
+        if (bad) throw new HttpsError('failed-precondition', bad); }
       const r = await verifyAndApply(o.data(), d.paymentId);
       if (!r.ok) throw new HttpsError('failed-precondition', 'Razorpay has not confirmed this payment yet. It will be recorded within 30 minutes if it goes through.');
       return { ok: true, invoiceId: o.data().invoiceId };
@@ -266,6 +295,16 @@ function makePlanPayApi(deps) {
       }
       return { checked: open.size, paid, expired };
     },
+
+    // LC-031: the Super Admin retries a failed activation. It runs only for a start invoice that is paid and still waiting.
+    async retryActivation(schoolId, invoiceId) {
+      const [pend, inv] = await Promise.all([school(schoolId).collection('billing').doc('pendingUpgrade').get(), school(schoolId).collection('invoices').doc(invoiceId).get()]);
+      if (!inv.exists || inv.data().status !== 'paid') return { ok: false, why: 'The invoice is not paid, so nothing is started.' };
+      if (!pend.exists || pend.data().status !== 'waiting' || pend.data().invoiceId !== invoiceId) { await activation(schoolId, invoiceId, 'active', { note: 'already started' }); return { ok: true, already: true }; }
+      try { await afterStart(schoolId); await activation(schoolId, invoiceId, 'active', { note: 'retried' }); return { ok: true }; }
+      catch (error) { await activation(schoolId, invoiceId, 'failed', { error: String(error && error.message || error) }); return { ok: false, why: String(error && error.message || 'failed').slice(0, 200) }; }
+    },
+    markManual: (schoolId, invoiceId, note) => activation(schoolId, invoiceId, 'manual', { note: String(note || '').slice(0, 200) }),
 
     // The owner's copy of an invoice (and receipt, once paid) as a PDF.
     async pdf(request) {
