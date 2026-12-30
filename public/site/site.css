@@ -194,3 +194,9 @@ nav.pol-toc{border:1px solid var(--line);border-radius:14px;padding:1rem 1.2rem;
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 @media print{header,footer.site,#bg3d,.pol-tools,.pol-top,.skip{display:none!important}body{background:#fff!important;color:#000!important}.page-hero{padding:0!important}.prose a{color:#000;text-decoration:underline}nav.pol-toc ol{columns:1}h2{break-after:avoid}}
 footer.site .cols5 .logo{display:inline-flex;align-items:center;gap:.7rem;white-space:nowrap}footer.site .cols5 .logo i{flex:0 0 auto}.pol-related a{color:var(--gold2,#f1d89b)}
+/* LC-047: footer columns may shrink (no sideways scrolling at 1024 px); long words wrap; every focusable item shows a ring; links inside text are underlined */
+footer.site .cols.cols5{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr)) minmax(0,1.2fr)}@media(max-width:960px){footer.site .cols.cols5{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){footer.site .cols.cols5{grid-template-columns:minmax(0,1fr)}}
+footer.site .cols5>div{min-width:0;overflow-wrap:anywhere}main p,main li{overflow-wrap:break-word}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--gold2,#f1d89b);outline-offset:2px}
+main p a,main li a,.note a{text-decoration:underline;text-underline-offset:2px}.scroll:focus-visible{outline:2px solid var(--gold2,#f1d89b)}
+form.contact input:focus-visible,form.contact textarea:focus-visible,form.contact select:focus-visible{outline:2px solid var(--gold2,#f1d89b);outline-offset:1px}

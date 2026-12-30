@@ -135,7 +135,7 @@ const tabs = document.querySelector('.tabs');
 if (tabs) {
   const panels = $$('.role-panel');
   const show = (id) => {
-    $$('button', tabs).forEach((b) => b.classList.toggle('on', b.dataset.role === id));
+    $$('button', tabs).forEach((b) => { b.classList.toggle('on', b.dataset.role === id); b.setAttribute('aria-pressed', String(b.dataset.role === id)); });
     panels.forEach((p) => { p.hidden = p.id !== 'role-' + id; });
   };
   tabs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { show(b.dataset.role); history.replaceState(null, '', '#role-' + b.dataset.role); } });
