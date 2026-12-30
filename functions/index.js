@@ -2761,6 +2761,7 @@ exports.quoteSubscription = onCall({ memory: '256MiB', timeoutSeconds: 60 }, asy
 
 // What the owner sees when signing in: whether the terms and privacy agreement still need their acceptance.
 exports.getConsentStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   const schoolId = await requireOwner(request);
   const reg = await db.doc('schools/' + schoolId + '/registration/main').get();
   if (!reg.exists || !reg.data().consent) return { applies: false };
@@ -2771,6 +2772,7 @@ exports.getConsentStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, asyn
 
 // Only the school's own owner, signed in with a verified email, can accept. A platform administrator cannot do this for them.
 exports.acceptSchoolConsent = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   const schoolId = await requireOwner(request);
   if (request.auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email address first.');
   const d = request.data || {};
@@ -2786,6 +2788,9 @@ exports.acceptSchoolConsent = onCall({ memory: '256MiB', timeoutSeconds: 30 }, a
   batch.set(db.doc('platformAudit/' + auditId), { actor: request.auth.uid, actorEmail: String(request.auth.token.email || ''), action: 'owner-consent', schoolId, reason: 'Owner accepted the terms and privacy agreement',
     detail: JSON.stringify({ terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy }), at: now });
   await batch.commit();
+  // LC-018: the same acceptance in the one ledger (contract accepted for the institution, privacy notice read).
+  const ledgerBase = { uid: request.auth.uid, email: String(request.auth.token.email || ''), workspaceId: 'school:' + schoolId, workspaceName: String((reg.exists && reg.data().schoolName) || schoolId), capacity: 'institution', role: 'owner' };
+  await policyApi.ledgerAdd([{ ...ledgerBase, policyType: 'terms', action: 'accept', acceptanceKey: LEGAL_VERSIONS.terms }, { ...ledgerBase, policyType: 'privacy', action: 'acknowledge', acceptanceKey: LEGAL_VERSIONS.privacy }]).catch((e) => logger.warn('ledger not written', e));
   return { ok: true };
 });
 
@@ -2822,6 +2827,7 @@ async function queueWelcome(schoolId, { draftId = '', manual = false } = {}) {
 // Creates the institution after the email address is verified. Safe to repeat: the id comes from the account, so a retry returns the
 // original record. One institution per account at launch.
 exports.registerInstitution = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (request.auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email address first.');
   const data = request.data || {};
@@ -8239,6 +8245,7 @@ exports.adminPrivacyInventory = onCall({ memory: '256MiB', timeoutSeconds: 60 },
 });
 
 exports.adminConsentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   await requirePlatformAdmin(request);
   const d = request.data || {}; const family = text(d.family, 10);
   if (!['school', 'tuition', 'coaching'].includes(family)) throw new HttpsError('invalid-argument', 'Choose schools, tuition teachers or coaching centres.');
@@ -8661,6 +8668,7 @@ exports.expireOwnerInvitations = onSchedule({ schedule: '10 * * * *', timeZone: 
 exports.expireOwnerInvitationsNow = onCall({ memory: '256MiB', timeoutSeconds: 120 }, async (request) => { await requirePlatformAdmin(request); return { expired: await expireInvitations() }; });
 
 exports.getConfirmationPdf = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   const { uid, email } = await requirePlatformAdmin(request);
   const schoolId = text((request.data || {}).schoolId, 40);
   if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -8692,6 +8700,7 @@ exports.listRegistrationAudit = onCall({ memory: '256MiB', timeoutSeconds: 30 },
 
 // What the admin sees about a registered school's commercial and verification state. These records are never readable from the browser directly.
 exports.getRegistrationStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   await requirePlatformAdmin(request);
   const schoolId = text((request.data || {}).schoolId, 40);
   if (!NEW_SCHOOL_ID.test(schoolId)) throw new HttpsError('invalid-argument', 'Unknown school.');
@@ -8712,6 +8721,7 @@ exports.getRegistrationStatus = onCall({ memory: '256MiB', timeoutSeconds: 30 },
 
 // Activation is a recorded status. It needs the owner's consent and a verified school, and it is audited. Only a platform administrator can do it.
 exports.activateSchool = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
   const d = request.data || {};
   const schoolId = text(d.schoolId, 40);
@@ -8943,6 +8953,7 @@ async function provisionAcademic(schoolId, v) {
 }
 
 exports.registerSchool = onCall({ memory: '256MiB', timeoutSeconds: 180 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   await refreshTrial09();
   const { uid, email } = await requirePlatformAdmin(request);
   const d = request.data || {};
@@ -11692,9 +11703,11 @@ const accountDataApi = require('./account-data').makeAccountData({ db, Timestamp
     if (!dates.length) return null; const date = dates[dates.length - 1]; return read ? { date, ...(await readBackup(schoolId, date)) } : { date };
   },
   legalHoldOn: async (schoolId) => { const h = await db.doc('platformHolds/' + schoolId).get(); return h.exists && h.data().active === true; },
-  businessConfig: async () => { const b = await db.doc('platformConfig/business').get(); return b.exists ? b.data() : {}; } });
-const ACD_WRITES = ['acceptPolicies', 'exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
+  businessConfig: async () => { const b = await db.doc('platformConfig/business').get(); return b.exists ? b.data() : {}; },
+  policies: { ledgerAdd: (e) => policyApi.ledgerAdd(e), statusFor: (u, w) => policyApi.statusFor(u, w), personalNeeds: (ws) => policyApi.personalNeeds(ws), accept: (r) => policyApi.accept(r) } });
+const ACD_WRITES = ['acceptPolicies', 'policyAccept', 'exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
 exports.accountData = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => {
+  await syncLegal(); // LC-020: the versions in force come from the published policies
   if (request.auth && ACD_WRITES.includes(String((request.data || {}).action || ''))) {
     let r; try { r = await gate.takeRate('user:' + request.auth.uid, 'account-centre'); } catch { r = { ok: true }; }
     if (!r.ok) throw new HttpsError('resource-exhausted', 'Too many requests in a short time. Try again in a few minutes.');
@@ -11930,3 +11943,17 @@ exports.adminRetentionJob = onCall({ memory: '512MiB', timeoutSeconds: 540 }, as
   }
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });
+
+// ---- Legal & Compliance Mark 02 Phases 05 and 06 (LC-014 to LC-020): policy drafts, immutable versions, rollback, acceptance ledger. See policies.js. ----
+const policyApi = require('./policies').makePolicies({ db, Timestamp, HttpsError, requirePlatformAdmin,
+  audit: (tx, who, action, detail) => accessAudit(tx, who.uid, who.email, action, '', '', detail),
+  workspacesOf: (uid) => accountCentreApi.workspaces(uid), business: () => businessApi.publicGet() });
+// Keeps LEGAL_VERSIONS (used by registration, the owner agreement and the activation checks) on the versions in force.
+async function syncLegal() { try { const k = await policyApi.currentKeys(); if (k.terms) LEGAL_VERSIONS.terms = k.terms; if (k.privacy) LEGAL_VERSIONS.privacy = k.privacy; } catch (e) { logger.warn('policy keys not read', e); } }
+exports.adminPolicy = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => policyApi.adminHandle(request));
+exports.publicPolicy = require('firebase-functions/v2/https').onRequest({ memory: '256MiB', timeoutSeconds: 20, cors: true }, async (req, res) => {
+  if (req.method !== 'GET') { res.status(405).set('Allow', 'GET').send('GET only'); return; }
+  try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await policyApi.publicGet(String(req.query.type || ''))); }
+  catch (error) { logger.error('publicPolicy failed', error); res.status(503).json({ error: 'unavailable' }); }
+});
+Object.defineProperty(exports, '__policyApiForTests', { value: policyApi, enumerable: false }); // for the emulator tests only; not a deployed function

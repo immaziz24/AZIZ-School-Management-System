@@ -20,13 +20,13 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 02 | 04 | LC-011 | Legal review with official citations (DPDP, IT, consumer rules) | partial | `phase04-legal-review.md` (30 Dec 2026): DPDP Rules commencement (May 2027), 90-day rights limit, 48 h / 1 month consumer grievance rule (in force), children and Fourth Schedule, logs 1 year, erasure notice. Needs a lawyer's confirmation before publishing. |
 | 02 | 04 | LC-012 | Rights workflow: access, correction, export, deletion, grievance | partial | Built (Phase 04): parents ask for their child (parent link checked by AZIZ), school-record requests marked 'with the school' and the school told in its inbox, 48 h acknowledgement + 30-day target + 90-day legal limit on every request. Emulator 3/3. Verified after the live check. |
 | 02 | 04 | LC-013 | Retention matrix, legal holds, deletion jobs with dry-run/audit | partial | Built (Phase 04): `phase04-retention-matrix.md` (draft for approval), nightly job (dry run by default; 'on' only after the owner ticks matrix approval), legal holds skipped, 48 h notice to the school, 30-day restore bin and Restore button, every run saved; fees/invoices/audit never touched. Waiting: owner approval of the matrix. |
-| 02 | 05 | LC-014 | Role-specific terms draft | partial | Draft terms page (15 sections) awaiting approval. |
-| 02 | 05 | LC-015 | Owner approval matrix (refund, renewal, grace, onboarding, tax, disputes) | partial | 12 terms approved by the owner 24 Dec 2026 (`owner-decisions.md`). Open: grace-period length. |
-| 02 | 05 | LC-016 | Institution data-processing schedule | not started | — |
-| 02 | 06 | LC-017 | Immutable policy versions, hash, rollback | not started | — |
-| 02 | 06 | LC-018 | Acceptance records (notice vs contract vs optional consent) | partial | School/institution acceptance exists with fixed versions. |
-| 02 | 06 | LC-019 | Role handling: adults accept, guardians authorise, marketing separate | not started | — |
-| 02 | 06 | LC-020 | Migration of acceptance records; stale tabs, concurrency, offline Android | not started | — |
+| 02 | 05 | LC-014 | Role-specific terms draft | partial | Built (Phase 05): 33-section role-tagged draft covering all 63 topics (`policy-drafts.js`), students never see billing, statutory rights kept. Draft until a lawyer reviews and the owner publishes. |
+| 02 | 05 | LC-015 | Owner approval matrix (refund, renewal, grace, onboarding, tax, disputes) | partial | Matrix in Policies & versions: 11 approved (24 Dec), 2 open (grace days; free tuition/coaching plans). Open items block publishing. |
+| 02 | 05 | LC-016 | Institution data-processing schedule | partial | Draft DPS (11 sections): institution fiduciary / AZIZ processor, children, sub-processors (asia-south1 confirmed), breach, exit. Blocked from publishing until a lawyer reviews it. |
+| 02 | 06 | LC-017 | Immutable policy versions, hash, rollback | partial | `adminPolicy`: create-once versions, SHA-256, effective date, publisher, rollback as new version, revision and concurrency checks; public pages read `publicPolicy`. Emulator 4/4. Live check pending. |
+| 02 | 06 | LC-018 | Acceptance records (notice vs contract vs optional consent) | partial | One create-once ledger (`policyAcceptances`) for contract, notice, optional and guardian records with server time; Acceptance records screen. Live check pending. |
+| 02 | 06 | LC-019 | Role handling: adults accept, guardians authorise, marketing separate | partial | Owners accept for the institution (+DPS), staff only for themselves, parents authorise per child (link checked), students asked nothing; marketing consent/withdraw separate. |
+| 02 | 06 | LC-020 | Migration of acceptance records; stale tabs, concurrency, offline Android | partial | Old records kept and copied once (dry run first); new acceptance only for important versions from their date; stale tab and retry handled. Offline Android blocked (no Android project, ACC158). |
 | 03 | 07 | LC-021 | Merchant separation of AZIZ and institution ledgers | partial | Separate Razorpay accounts and collections exist; scope fields to audit. |
 | 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | partial | `functions/refunds.js` exists; audit against LC-022. |
 | 03 | 07 | LC-023 | Disputes and chargebacks | not started | — |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 5 verified of 52 = 10%.** (Partial: 28 · Not started: 19 · Blocked: 0.) Phase 04 built 30 Dec 2026 (Batch 109); its four tasks become verified after the live checks in `phase04-evidence.md`.
+**Completion: 5 verified of 52 = 10%.** (Partial: 32 · Not started: 15 · Blocked: 0.) Phase 04 built 30 Dec 2026 (Batch 109); Phases 05 and 06 built 30 Dec 2026 (Batch 111). They become verified after the live checks in `phase04-evidence.md` and `phase05-06-evidence.md`.
 
 ## Release blockers and decisions
 

@@ -51,6 +51,8 @@ function makeAccountData(deps) {
   const { db, Timestamp, HttpsError, getAuth, workspacesOf, requireRecentSignIn, revokeAll, record, accessAudit, newPrivacyId, privacyDueMs,
     privacyAckMs = (ms) => ms + 48 * 3600000, privacyLegalMs = (ms) => ms + 90 * 86400000, privacyRoute = (f) => (f === 'person' ? 'aziz' : 'with-school'),
     legalVersions, retention, latestBackup, legalHoldOn, businessConfig, nowMs = () => Date.now() } = deps;
+  // LC-018 to LC-020 (policies.js): the acceptance ledger. Without it (older tests) nothing extra is written.
+  const policies = deps.policies || null; const ledger = async (entries) => { if (policies) { try { await policies.ledgerAdd(entries); } catch (e) { /* the main record is already saved */ } } };
   const bad = (m) => new HttpsError('invalid-argument', m);
   const no = (m) => new HttpsError('failed-precondition', m);
   const need = (request) => { if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.'); return request.auth.uid; };
@@ -178,14 +180,15 @@ function makeAccountData(deps) {
   }
   // ACC108 and ACC109: optional choices kept apart from contract acceptances, each with the wording version and a history.
   async function consentSave(request) {
-    const uid = need(request); const next = cleanConsents((request.data || {}).consents);
+    const uid = need(request); const next = cleanConsents((request.data || {}).consents); const changesOf = { list: [] };
     await db.runTransaction(async (tx) => {
       const ref = db.doc('accountConsents/' + uid); const nref = db.doc('notifyPrefs/' + uid); const [s, n] = [await tx.get(ref), await tx.get(nref)]; const old = s.exists ? s.data() : {};
-      const changes = ['marketing', 'earlyAccess'].filter((k) => (old[k] === true) !== next[k]).map((k) => ({ what: k, on: next[k], atMs: nowMs(), version: CONSENT_VERSION }));
+      const changes = ['marketing', 'earlyAccess'].filter((k) => (old[k] === true) !== next[k]).map((k) => ({ what: k, on: next[k], atMs: nowMs(), version: CONSENT_VERSION })); changesOf.list = changes;
       tx.set(ref, { ...next, version: CONSENT_VERSION, at: Timestamp.fromMillis(nowMs()), history: [...(Array.isArray(old.history) ? old.history : []), ...changes].slice(-50) });
       // Saying no to AZIZ news switches it off on every channel at once (opting in is done in Notifications, channel by channel).
       if (!next.marketing) { const p = n.exists ? n.data() : { cats: {} }; const cats = { ...(p.cats || {}), announcements: { inapp: false, push: false, email: false } }; tx.set(nref, { ...p, cats, rev: (Number(p.rev) || 0) + 1, at: Timestamp.fromMillis(nowMs()) }); }
     });
+    const old2 = changesOf.list; await ledger(old2.map((c) => ({ uid, email: emailOf(request), workspaceId: 'self', workspaceName: 'Own account', policyType: c.what === 'marketing' ? 'marketing' : 'early-access', action: c.on ? 'consent' : 'withdraw', acceptanceKey: CONSENT_VERSION, capacity: 'personal', atMs: c.atMs })));
     return { ok: true, consents: { ...next, version: CONSENT_VERSION } };
   }
   async function orgExportInfo(request) {
@@ -225,7 +228,12 @@ function makeAccountData(deps) {
     accepted.unshift(mine ? { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: mine.termsVersion || '', privacy: mine.privacyVersion || '', atMs: msOf(mine.at), current: mine.termsVersion === v.terms && mine.privacyVersion === v.privacy, personal: true }
       : { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: '', privacy: '', atMs: 0, current: false, pending: true, personal: true });
     const biz = await businessConfig();
-    return { versions: v, accepted, policies: [
+    // LC-019: a student-only account is not asked to accept anything; owners and parents see what their workspace needs.
+    const student = policies ? !policies.personalNeeds(ws).length : false;
+    if (student) accepted.splice(0, 1, { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: '', privacy: '', atMs: 0, current: true, personal: true, student: true, note: 'Students are not asked to accept terms. Your school and your parent or guardian take care of this.' });
+    const needs = [];
+    if (policies) for (const w of ws.filter((x) => x.kind !== 'admin').slice(0, 12)) { const items = await policies.statusFor(uid, w).catch(() => []); if (items.length) needs.push({ key: w.key, name: w.name, kind: w.kind, items }); }
+    return { versions: v, accepted, student, needs, policies: [
       { id: 'privacy', name: 'Privacy Policy', url: '/privacy-policy', version: v.privacy, updated: '24 December 2026' },
       { id: 'terms', name: 'Terms and Conditions', url: '/terms', version: v.terms, updated: '24 December 2026' },
       { id: 'refund', name: 'Refund and Cancellation Policy', url: '/refund-policy', updated: '24 December 2026', note: 'Covers what a school, tuition or coaching centre pays AZIZ. Fees that parents pay to a school follow that school\'s own rules.' },
@@ -235,11 +243,14 @@ function makeAccountData(deps) {
   // ACC116: the person accepts the current Terms and Privacy Policy for their own account. Recorded with the versions and time, never filled in for them.
   async function acceptPolicies(request) {
     const uid = need(request); const d = request.data || {}; const v = legalVersions();
+    if (policies && !policies.personalNeeds(await workspacesOf(uid)).length) throw no('A student does not need to accept the Terms. Your school and your parent or guardian take care of it.');
     if (d.terms !== true || d.privacy !== true) throw bad('Tick both boxes to accept.');
     if (d.termsVersion !== v.terms || d.privacyVersion !== v.privacy) throw no('The documents were updated. Reload and read them again.');
     await db.runTransaction(async (tx) => { const ref = db.doc('accountLegal/' + uid); const s = await tx.get(ref); const old = s.exists ? s.data() : {};
       tx.set(ref, { termsVersion: v.terms, privacyVersion: v.privacy, at: Timestamp.fromMillis(nowMs()), email: emailOf(request), history: [...(Array.isArray(old.history) ? old.history : []), { termsVersion: v.terms, privacyVersion: v.privacy, atMs: nowMs() }].slice(-20) });
       accessAudit(tx, uid, emailOf(request), 'account-policies-accepted', '', 'Accepted terms ' + v.terms + ' and privacy ' + v.privacy, {}); });
+    await ledger([{ uid, email: emailOf(request), workspaceId: 'self', workspaceName: 'Own account', policyType: 'terms', action: 'accept', acceptanceKey: v.terms, capacity: 'personal', source: d.source },
+      { uid, email: emailOf(request), workspaceId: 'self', workspaceName: 'Own account', policyType: 'privacy', action: 'acknowledge', acceptanceKey: v.privacy, capacity: 'personal', source: d.source }]);
     return { ok: true };
   }
   // ACC118: a privacy complaint goes to the same restricted list as other privacy requests.
@@ -263,7 +274,7 @@ function makeAccountData(deps) {
     return { name: biz.appName || 'AZIZ One', status, launchMs, serverNowMs: nowMs(), url, mobiles, admin };
   }
 
-  const ACTIONS = { overview, childRequest, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, acceptPolicies, grievance, app };
+  const ACTIONS = { overview, childRequest, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, acceptPolicies, grievance, app, policyAccept: (request) => { if (!policies) throw no('Not available yet.'); return policies.accept(request); } };
   async function handle(request) {
     const a = String((request.data || {}).action || ''); if (!Object.prototype.hasOwnProperty.call(ACTIONS, a)) throw bad('Unknown action.');
     return ACTIONS[a](request);

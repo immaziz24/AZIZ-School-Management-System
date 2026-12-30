@@ -253,3 +253,34 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
     if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(b.supportEmail)) $$('[data-biz-mail]').forEach((a) => { a.href = 'mailto:' + b.supportEmail; a.textContent = b.supportEmail; });
   } catch { /* keep the printed details */ }
 })();
+
+// Legal & Compliance LC-017: once the owner publishes a version of a policy in Super Admin, that version replaces the fixed text on
+// its page, with its number, date and fingerprint. With nothing published the page stays exactly as written. Plain text only.
+(async () => {
+  const box = document.querySelector('[data-policy]'); if (!box) return; const type = box.dataset.policy; if (!/^(terms|privacy|refund|delivery)$/.test(type)) return;
+  const get = async (t) => { try { const r = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicPolicy?type=' + t, { credentials: 'omit' }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const p = await get(type); if (!p || (!p.current && !p.upcoming)) return;
+  const now = Date.now(); let cur = p.current; const up = p.upcoming && p.upcoming.effectiveAtMs <= now ? null : p.upcoming; if (p.upcoming && p.upcoming.effectiveAtMs <= now) cur = p.upcoming;
+  const wantNext = new URLSearchParams(location.search).get('version') === 'next' && up; const show = wantNext ? up : cur;
+  const mk = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); for (const c of kids) if (c) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
+  const day = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  const FOR = { institution: 'every owner', 'school-owner': 'school owners', 'coaching-owner': 'coaching centre owners', 'tuition-teacher': 'tuition teachers', staff: 'staff', parent: 'parents and guardians', student: 'students' };
+  const bodyOf = (text) => { const out = []; for (const block of String(text || '').split(/\n\s*\n/)) { const lines = block.split('\n').map((l) => l.trim()).filter(Boolean); let list = null; let para = [];
+    const flush = () => { if (para.length) { out.push(mk('p', {}, para.join(' '))); para = []; } };
+    for (const l of lines) { if (/^- /.test(l)) { flush(); if (!list) { list = mk('ul', {}); out.push(list); } list.append(mk('li', {}, l.slice(2))); } else { list = null; para.push(l); } } flush(); } return out; };
+  const doc = (v, prefix) => { const nodes = []; const toc = mk('ol', { class: 'toc' });
+    v.sections.forEach((x, i) => { const id = prefix + x.id; toc.append(mk('li', {}, mk('a', { href: '#' + id }, x.title)));
+      const who = x.audiences.includes('all') ? '' : 'For ' + x.audiences.map((a) => FOR[a] || a).join(', ') + '.';
+      nodes.push(mk('h2', { id }, (i + 1) + '. ' + x.title)); if (who) nodes.push(mk('p', { class: 'note' }, who)); nodes.push(...bodyOf(x.body)); });
+    return { toc, nodes }; };
+  if (!show) { if (up) box.insertBefore(mk('p', { class: 'note' }, 'A new version takes effect on ' + day(up.effectiveAtMs) + '. ', mk('a', { href: '?version=next' }, 'Read it now')), box.querySelector('h1').nextSibling); return; }
+  const keep = [box.querySelector('.eyebrow'), box.querySelector('h1')].filter(Boolean); const d = doc(show, '');
+  const head = mk('p', { class: 'note' }, (wantNext ? 'Next version ' + show.version + ', in force from ' : 'Version ' + show.version + ', in force from ') + day(show.effectiveAtMs) + '. Fingerprint ' + show.contentHash.slice(0, 12) + '.');
+  const extra = [];
+  if (up && !wantNext) extra.push(mk('p', { class: 'note' }, 'Version ' + up.version + ' takes effect on ' + day(up.effectiveAtMs) + '. ', mk('a', { href: '?version=next' }, 'Read it now')));
+  if (wantNext) extra.push(mk('p', { class: 'note' }, mk('a', { href: location.pathname }, 'Back to the version in force')));
+  const dpsNodes = [];
+  if (type === 'terms') { const s = await get('dps'); const dv = s && s.current; if (dv) { const x = doc(dv, 'dps-'); dpsNodes.push(mk('h2', { id: 'dps' }, 'Institution data-processing schedule'), mk('p', { class: 'note' }, 'Version ' + dv.version + ', in force from ' + day(dv.effectiveAtMs) + '. Fingerprint ' + dv.contentHash.slice(0, 12) + '. For schools, coaching centres and tuition teachers.'), ...x.nodes.map((n) => { if (n.tagName === 'H2') { const h3 = mk('h3', { id: n.id }, n.textContent); return h3; } return n; })); } }
+  box.replaceChildren(...keep, head, ...extra, mk('nav', { 'aria-label': 'Contents' }, mk('h2', {}, 'Contents'), d.toc), ...d.nodes, ...dpsNodes);
+  if (location.hash) { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t) t.scrollIntoView(); }
+})();

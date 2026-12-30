@@ -780,8 +780,23 @@ async function privacyView() {
   };
   out.push(el('div', { class: 'card' }, el('h3', {}, 'What you accepted'), el('div', { class: 'list' }, ...l.accepted.map((a) => el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, a.place + ' · ' + a.scope), el('span', { class: 'chip ' + (a.current ? 'ok' : 'off') }, a.pending ? 'Not accepted yet' : a.current ? 'Accepted' : 'A newer version is out')),
     a.pending ? null : el('div', { class: 'hint', style: 'margin:2px 0 0' }, 'Terms ' + (a.terms || '—') + ' · Privacy ' + (a.privacy || '—') + (a.atMs ? ' · accepted ' + when(a.atMs) : '')),
-    a.current ? null : (a.personal || a.canAccept ? acceptRow(a) : null)))),
+    a.student ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, a.note) : a.current ? null : (a.personal || a.canAccept ? acceptRow(a) : null)))),
     el('p', { class: 'hint' }, 'Only acceptances AZIZ recorded are shown, with the version and time. Current versions: terms ' + l.versions.terms + ', privacy ' + l.versions.privacy + '. When AZIZ updates them, you are asked to accept again here.')));
+  // LC-018 and LC-019: what each place still needs from this person. Nothing is ticked for them; a student sees nothing here.
+  const needRow = (w, it) => {
+    const tick = el('input', { type: 'checkbox' }); const nm = msg();
+    const label = it.type === 'guardian' ? 'I am this child\'s parent or legal guardian, and I authorise ' + w.name + ' to give my child an AZIZ account and use it for school work.'
+      : 'I have read and accept the ' + it.name + ' for ' + w.name + ' (version ' + it.acceptanceKey + ').';
+    const btn = el('button', { type: 'button', class: 'gold', disabled: true, onclick: async () => { btn.disabled = true;
+      try { const r = await acd({ action: 'policyAccept', key: w.key, type: it.type, ticked: true, acceptanceKey: it.acceptanceKey, source: 'web' }); ok(nm, r.already ? 'This was already recorded.' : 'Recorded. Thank you.'); setTimeout(render, 1000); }
+      catch (e) { btn.disabled = false; fail(nm, say(e)); } } }, it.type === 'guardian' ? 'Authorise' : 'Accept');
+    tick.addEventListener('change', () => { btn.disabled = !tick.checked; });
+    return el('div', { class: 'li', style: 'display:block' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, w.name + ' · ' + it.name), el('span', { class: 'chip ' + (it.done ? 'ok' : 'off') }, it.done ? (it.type === 'guardian' ? 'Authorised' : 'Accepted') + (it.atMs ? ' ' + when(it.atMs) : '') : 'Needed')),
+      it.done ? null : el('div', { style: 'margin-top:8px' }, it.url ? el('p', { class: 'hint', style: 'margin:2px 0' }, el('a', { href: it.url, target: '_blank', rel: 'noopener' }, 'Read the ' + it.name)) : null,
+        el('label', { style: 'display:flex;gap:8px;align-items:flex-start;margin:4px 0' }, tick, el('span', {}, label)), btn, nm));
+  };
+  if ((l.needs || []).length) out.push(el('div', { class: 'card' }, el('h3', {}, 'For your places'), el('p', { class: 'hint' }, 'An owner accepts for the institution; a parent authorises for their child. Each is recorded with the version and the time.'),
+    el('div', { class: 'list' }, ...l.needs.flatMap((w) => w.items.map((it) => needRow(w, it))))));
   // ACC118
   const gm = msg(); const gsel = placeSelect(o.workspaces, true); const gtext = el('textarea', { rows: '4', maxlength: '500', 'aria-label': 'The problem' }); const gok = el('input', { type: 'checkbox', id: 'g-ok' });
   const student = (o.workspaces || []).some((w) => w.kind === 'family' && w.role === 'student');
