@@ -134,7 +134,7 @@ function reconcile(orders, payments, recon) {
     if (!r) issues.push({ kind: 'not-in-settlement', paymentId: o.paymentId, detail: 'Not in Razorpay\'s settlement report for this month yet (it may settle later).' });
     rows.push({ orderId: o.orderId, paymentId: o.paymentId, schoolId: o.schoolId, gross, fee, tax, refunded, net, settled, settlementId: r ? String(r.settlement_id || '') : '', utr: r ? String(r.settlement_utr || '') : '' });
   }
-  for (const r of recon || []) if (r.type === 'payment' && r.entity_id && !seen.has(r.entity_id)) issues.push({ kind: 'not-in-books', paymentId: r.entity_id, detail: 'Razorpay settled this payment, but AZIZ has no paid order for it. Check by hand.' });
+  for (const r of recon || []) if (r.type === 'payment' && r.entity_id && !seen.has(r.entity_id)) issues.push({ kind: 'not-in-books', paymentId: r.entity_id, detail: 'Razorpay settled this payment, but AZIZ has no paid order for it. If the Razorpay account is shared with another business (such as plextome.com) or an institution uses AZIZ\'s key, it is probably theirs; otherwise check by hand.' });
   return { rows, issues, totals: t, note: 'Gross is what customers paid. Net is gross minus Razorpay fees and refunds. Only rows in Razorpay\'s settlement report count as settled.' };
 }
 

@@ -9389,7 +9389,16 @@ const RZP_KEY_ID = defineSecret('RAZORPAY_KEY_ID');
 const RZP_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET');
 const RZP_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET');
 
+// Live payments switch (LC-050): with a live key, AZIZ makes no new order, plan or subscription until the owner switches live payments on.
+// Reads, captures of payments already made and refunds are never blocked, so money can always go back to a customer.
+async function rzpLiveGuard(method, path) {
+  if (method === 'GET' || !/^\/(orders|plans|subscriptions)(\/|$|\?)/.test(path)) return;
+  if (commerceX.modeOfKey(RZP_KEY_ID.value()) !== 'live') return;
+  const s = await db.doc('platformConfig/payments').get();
+  if (!(s.exists && s.data().liveApproved === true)) throw new HttpsError('failed-precondition', 'Live payments are not switched on yet. Pay by bank transfer, or ask AZIZ support.');
+}
 async function rzpCall(method, path, body) {
+  await rzpLiveGuard(method, path);
   const auth = 'Basic ' + Buffer.from(RZP_KEY_ID.value() + ':' + RZP_KEY_SECRET.value()).toString('base64');
   const res = await fetch('https://api.razorpay.com/v1' + path, { method, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text(); let json = {}; try { json = JSON.parse(text); } catch { json = {}; }
@@ -11989,6 +11998,7 @@ async function commerceWebhook(event) {
   let schoolId = ''; let scope = 'unknown';
   if (d.paymentId) { const o = await db.collection('platformPayOrders').where('paymentId', '==', d.paymentId).limit(1).get(); if (!o.empty) { schoolId = o.docs[0].data().schoolId; scope = 'aziz'; }
     else { const f = await db.collection('feeOrders').where('paymentId', '==', d.paymentId).limit(1).get(); if (!f.empty) { schoolId = String(f.docs[0].data().schoolId || f.docs[0].data().tenant || ''); scope = 'institution'; } } }
+  if (scope === 'unknown') { logger.info('dispute for a payment AZIZ does not know (another business on the account?)', { disputeId: d.id }); return true; }
   await db.runTransaction(async (tx) => {
     const ref = db.doc('platformDisputes/' + d.id); const s = await tx.get(ref); const next = commerceX.disputeNext(s.exists ? s.data() : null, { ...d, schoolId, merchantScope: scope, updatedAtMs: Date.now() });
     if (!next) return; tx.set(ref, { ...next, history: [...(s.exists ? s.data().history || [] : []), { status: d.status, atMs: Date.now(), eventAtMs: d.eventAtMs }].slice(-30) });
@@ -12004,7 +12014,7 @@ exports.invoiceSnapshot = onDocumentWritten({ document: 'schools/{schoolId}/invo
 });
 const cmLiveApproved = async () => { const s = await db.doc('platformConfig/payments').get(); return s.exists && s.data().liveApproved === true; };
 const cmAudit = (who, action, schoolId, detail) => db.runTransaction(async (tx) => { accessAudit(tx, who.uid, who.email, action, schoolId || '', '', detail || {}); });
-const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet', 'invoiceBackfill'];
+const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet', 'invoiceBackfill', 'liveSet'];
 exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
   const d = request.data || {}; const a = String(d.action || '');
   const who = await requirePlatformAdmin(request, { sensitive: CM_SENSITIVE.includes(a) }); const nowMs = Date.now();
@@ -12063,6 +12073,23 @@ exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets:
   if (a === 'onboardingGet') { const s = sid(); const [m, act] = await Promise.all([db.doc('schools/' + s + '/onboarding/milestones').get(), db.collection('platformActivations').where('schoolId', '==', s).limit(5).get()]);
     const v = m.exists ? m.data() : {}; return { schoolId: s, milestones: commerceX.milestonesClean(v.milestones || {}, {}).value, names: commerceX.MILESTONES, states: commerceX.MILESTONE_STATES, paidOn: v.paidOn || '', activation: act.docs.map((x) => ({ invoiceId: x.data().invoiceId, state: x.data().state })),
       approved: 'Onboarding starts within 2 working days of payment and usually takes 3 to 10 working days.' }; }
+  if (a === 'liveGet') { // LC-050: what the owner checks before switching live payments on
+    let keyId = ''; try { keyId = RZP_KEY_ID.value(); } catch { keyId = ''; }
+    const [cfg, g, hooks, pol, me] = await Promise.all([db.doc('platformConfig/payments').get(), db.collection('payGateways').limit(500).get(),
+      db.collection('platformWebhookEvents').orderBy('receivedAtMs', 'desc').limit(1).get(), policyApi.ADMIN.list(), db.doc('platformAdmins/' + who.uid).get()]);
+    const c = cfg.exists ? cfg.data() : {}; const shared = g.docs.filter((x) => keyId && String(x.data().keyId || '') === keyId).map((x) => x.id);
+    const published = pol.types.filter((x) => x.current).map((x) => x.type);
+    return { keyMode: commerceX.modeOfKey(keyId), liveApproved: c.liveApproved === true, approvedBy: c.approvedBy || '', approvedAtMs: c.approvedAtMs || 0, switchedOffBy: c.switchedOffBy || '', switchedOffAtMs: c.switchedOffAtMs || 0,
+      sharedKeyInstitutions: shared, lastWebhookAtMs: hooks.empty ? 0 : hooks.docs[0].data().receivedAtMs || 0, publishedPolicies: published, owner: complianceX.isOwnerAdmin(me.exists ? me.data() : null) };
+  }
+  if (a === 'liveSet') {
+    const me = await db.doc('platformAdmins/' + who.uid).get(); if (!complianceX.isOwnerAdmin(me.exists ? me.data() : null)) throw new HttpsError('permission-denied', 'Only the owner switches live payments on or off.');
+    const on = d.on === true; if (on && d.confirm !== true) throw new HttpsError('invalid-argument', 'Tick that you approve live payments first.');
+    const ref = db.doc('platformConfig/payments');
+    return db.runTransaction(async (tx) => { const cur = await tx.get(ref); const old = cur.exists ? cur.data() : {};
+      tx.set(ref, on ? { liveApproved: true, approvedBy: who.email, approvedAtMs: nowMs } : { liveApproved: false, switchedOffBy: who.email, switchedOffAtMs: nowMs }, { merge: true });
+      accessAudit(tx, who.uid, who.email, on ? 'live-payments-on' : 'live-payments-off', '', '', { before: old.liveApproved === true }); return { ok: true, liveApproved: on }; });
+  }
   if (a === 'onboardingSet') { const s = sid(); const ref = db.doc('schools/' + s + '/onboarding/milestones');
     return db.runTransaction(async (tx) => { const cur = await tx.get(ref); const old = cur.exists ? cur.data() : {}; const c = commerceX.milestonesClean(d.milestones, old.milestones); if (c.error) throw new HttpsError('invalid-argument', c.error);
       const paidOn = /^\d{4}-\d{2}-\d{2}$/.test(String(d.paidOn || '')) ? String(d.paidOn) : old.paidOn || '';
