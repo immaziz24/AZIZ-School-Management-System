@@ -2280,7 +2280,7 @@ async function route() {
   if (!(name === 'schools' && parts[1] === 'register')) closeOnboarding();
   for (const a of document.querySelectorAll('nav.side a.item[data-r]')) a.classList.toggle('on', a.dataset.r === (name === 'school' ? 'schools' : ['tenant', 'compare', 'duplicates'].includes(name) ? 'directory' : name) && (!a.dataset.tab || a.dataset.tab === (parts[1] === 'bank' ? 'bank' : 'schedule')));
   // Page titles for the newer screens, set before they load so the title never shows the previous screen.
-  const NEW_TITLES = { legal: 'Legal & Compliance', supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', planregistry: 'Plan registry (draft)', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
+  const NEW_TITLES = { legal: 'Legal & Compliance', commerce: 'Payments and delivery checks', supportaccess: 'Support access', automation: 'Automation and review', globalx: 'Global explorer', directory: 'Directory', explorer: 'Data explorer', privacy: 'Privacy', alerts: 'Security alerts', statements: 'Statements and notes', expenses: 'Business expenses', reconcile: 'Recurring invoices and bank reconciliation', sales: 'Sales CRM', accountmoney: 'Account money and growth', activity: 'User activity', costattr: 'Cost per account', featurechecks: 'Feature checks', domainhealth: 'Domain health', themetools: 'Theme tools', storagetools: 'Storage tools', notifytools: 'Reminders and delivery', usage: 'Product usage', executive: 'Executive view', growth: 'Growth', messaging: 'Messaging', behaviour: 'User behaviour', featureuse: 'Feature usage', comms: 'Templates and scheduling', marketing: 'Marketing and referrals', monitor: 'Site monitoring', quality: 'Quality and releases', governance: 'Data governance', backuptools: 'Backup tools', plantools: 'Plan tools', planregistry: 'Plan registry (draft)', insights: 'Tuition and coaching insights', tenant: 'Account 360', compare: 'Compare accounts', duplicates: 'Duplicate finder' };
   if (NEW_TITLES[name]) setCrumbs(NEW_TITLES[name]);
   await guarded(async () => {
     if (name === 'schools' && parts[1] === 'register') await openRegister();
@@ -2323,6 +2323,7 @@ async function route() {
     else if (name === 'access') { const m = await import('./entitlement-admin.mjs?v=acc-1'); await m.viewAccess({ h, show, toast }); }
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
     else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
+    else if (name === 'commerce') { const m = await import('./commerce-admin.mjs?v=cm1'); await m.viewCommerce({ h, show, toast, parts }); } // LC-021 to LC-033
     else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-6'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'acccatalogue') { const m = await import('./acc-catalogue-admin.mjs?v=sa09-2'); await m.viewAccCatalogue({ h, show, toast }); } // Access Control PDF 05 SA-02 (ACC125)
@@ -2378,7 +2379,7 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./admin-nav.mjs?v=nav1-3').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
+  import('./admin-nav.mjs?v=nav1-4').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
   import('./plan-hub-admin.mjs?v=fp4-6').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 
