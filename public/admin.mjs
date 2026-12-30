@@ -2323,7 +2323,7 @@ async function route() {
     else if (name === 'access') { const m = await import('./entitlement-admin.mjs?v=acc-1'); await m.viewAccess({ h, show, toast }); }
     else if (name === 'pricetools') { const m = await import('./price-tools-admin.mjs?v=pt-1'); await m.viewPriceTools({ h, show, toast }); }
     else if (name === 'refunds') { const m = await import('./refunds-admin.mjs?v=rf-1'); await m.viewRefunds({ h, show, toast }); }
-    else if (name === 'commerce') { const m = await import('./commerce-admin.mjs?v=cm3'); await m.viewCommerce({ h, show, toast, parts }); } // LC-021 to LC-033
+    else if (name === 'commerce') { const m = await import('./commerce-admin.mjs?v=cm4'); await m.viewCommerce({ h, show, toast, parts }); } // LC-021 to LC-033
     else if (name === 'setuptools') { const m = await import('./setup-tools-admin.mjs?v=st-1'); await m.viewSetupTools({ h, show, toast }); }
     else if (name === 'planhub') { const m = await import('./plan-hub-admin.mjs?v=fp4-6'); await m.viewPlanHub({ h, show, toast }); }
     else if (name === 'acccatalogue') { const m = await import('./acc-catalogue-admin.mjs?v=sa09-2'); await m.viewAccCatalogue({ h, show, toast }); } // Access Control PDF 05 SA-02 (ACC125)

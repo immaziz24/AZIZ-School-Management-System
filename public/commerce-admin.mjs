@@ -10,7 +10,7 @@ const rs = (paise) => 'Rs ' + (Math.round(Number(paise) || 0) / 100).toLocaleStr
 const STYLE = '.cm-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}.cm-card{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}'
   + '.cm-wrap{overflow-x:auto}.cm-wrap table{width:100%;border-collapse:collapse}.cm-wrap th,.cm-wrap td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}'
   + '.cm-ok{color:var(--green,#1b6b3a)}.cm-bad{color:var(--red,#b3261e)}.cm-warn{color:var(--gold,#8a5a00)}.cm-mono{font-family:ui-monospace,monospace;font-size:.82rem}.cm-row textarea{width:100%;min-height:80px;font:inherit}';
-const TABS = [['merchant', 'Merchant separation'], ['disputes', 'Disputes'], ['refunds', 'Refunds at Razorpay'], ['webhooks', 'Webhook events'], ['reconcile', 'Reconciliation'],
+const TABS = [['live', 'Live payments'], ['merchant', 'Merchant separation'], ['disputes', 'Disputes'], ['refunds', 'Refunds at Razorpay'], ['webhooks', 'Webhook events'], ['reconcile', 'Reconciliation'],
   ['recurring', 'Automatic renewals'], ['activations', 'Activations'], ['onboarding', 'Onboarding'], ['invoices', 'Invoice records']];
 const table = (h, head, rows) => h('div', { class: 'cm-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
   h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : [h('tr', {}, h('td', { colspan: String(head.length), class: 'muted' }, 'Nothing to show.'))])));
@@ -19,13 +19,40 @@ const ACT = { pending: ['cm-warn', 'Waiting'], active: ['cm-ok', 'Active'], fail
 const pill = (h, map, k) => h('span', { class: (map[k] || ['muted', k])[0] }, (map[k] || ['muted', k])[1]);
 
 export async function viewCommerce({ h, show, toast, parts = [] }) {
-  const tab = TABS.some(([k]) => k === parts[1]) ? parts[1] : 'merchant'; const box = h('div', {});
+  const tab = TABS.some(([k]) => k === parts[1]) ? parts[1] : 'live'; const box = h('div', {});
   show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Payments and delivery checks'),
     h('p', { class: 'muted' }, 'Checks on AZIZ\'s own payments and on what is delivered after payment. This screen never takes, refunds or moves money and never changes an automatic-renewal mandate. Institution fee money is never AZIZ\'s.'),
     h('div', { class: 'cm-row' }, ...TABS.map(([k, l]) => h('a', { class: 'btn' + (k === tab ? ' gold' : ''), href: '#/commerce/' + k, 'aria-current': k === tab ? 'page' : null }, l))), box));
   box.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
-  try { await ({ merchant, disputes, refunds, webhooks, reconcile, recurring, activations, onboarding, invoices })[tab]({ h, box, toast }); }
+  try { await ({ live, merchant, disputes, refunds, webhooks, reconcile, recurring, activations, onboarding, invoices })[tab]({ h, box, toast }); }
   catch (e) { box.replaceChildren(h('div', { class: 'cm-bad' }, failText(e))); }
+}
+
+// LC-050: the owner's own switch for live payments. With a live key and the switch off, AZIZ makes no new payment order or autopay mandate.
+async function live({ h, box }) {
+  const r = await call({ action: 'liveGet' }); const msg = h('div', { role: 'status' });
+  const POL = { terms: 'Terms', privacy: 'Privacy', refund: 'Refund', delivery: 'Delivery', dps: 'Data agreement' };
+  const row = (ok, text, detail) => h('li', {}, h('span', { class: ok ? 'cm-ok' : 'cm-warn' }, ok ? 'Ready: ' : 'Check: '), text, detail ? h('div', { class: 'muted' }, detail) : '');
+  const list = h('ul', {},
+    row(r.keyMode === 'live', 'AZIZ\'s own Razorpay key is ' + (r.keyMode === 'live' ? 'a live key.' : r.keyMode === 'test' ? 'a test key.' : 'not set.'),
+      r.keyMode === 'live' ? '' : 'Set the live Key ID and Key Secret in Firebase yourself (the steps are in docs/legal-compliance/RELEASE.md). Until then everything stays in test mode.'),
+    row(!!r.lastWebhookAtMs, r.lastWebhookAtMs ? 'Razorpay\'s webhook last reached AZIZ on ' + when(r.lastWebhookAtMs) + '.' : 'No webhook call from Razorpay has been logged yet.',
+      'Add the AZIZ webhook in Razorpay\'s Live Mode too, with the same secret as Test Mode.'),
+    row(!r.sharedKeyInstitutions.length, r.sharedKeyInstitutions.length ? r.sharedKeyInstitutions.length + ' institution(s) use AZIZ\'s key: ' + r.sharedKeyInstitutions.join(', ') : 'No institution uses AZIZ\'s key.',
+      r.sharedKeyInstitutions.length ? 'Each institution must connect its own Razorpay account, so fee money never reaches AZIZ.' : ''),
+    row(r.publishedPolicies.length >= 4, 'Policies published here: ' + (r.publishedPolicies.map((x) => POL[x] || x).join(', ') || 'none yet') + '.', 'The fixed policy pages on the website stay until a version is published.'));
+  const state = h('p', {}, h('b', {}, 'Now: '), r.liveApproved ? h('span', { class: 'cm-ok' }, 'Live payments ON (approved by ' + r.approvedBy + ' on ' + when(r.approvedAtMs) + ')')
+    : h('span', { class: 'cm-warn' }, 'Live payments OFF' + (r.switchedOffAtMs ? ' (switched off by ' + r.switchedOffBy + ' on ' + when(r.switchedOffAtMs) + ')' : '')));
+  const tick = h('input', { type: 'checkbox', id: 'cm-live-ok' });
+  const go = (on) => async () => { msg.className = 'muted'; msg.textContent = 'Saving...';
+    try { await call({ action: 'liveSet', on, confirm: tick.checked }); msg.className = 'cm-ok'; msg.textContent = on ? 'Live payments are on.' : 'Live payments are off.'; setTimeout(() => live({ h, box }), 700); }
+    catch (e) { msg.className = 'cm-bad'; msg.textContent = failText(e); } };
+  box.replaceChildren(h('p', { class: 'muted' }, 'With a live key and this switch off, AZIZ makes no new payment order or automatic-renewal mandate, so no real money can be taken by mistake. Refunds and payments already made are never blocked. Only the owner can change this.'),
+    state, h('div', { class: 'cm-card' }, h('h3', {}, 'Before you switch on'), list),
+    r.owner ? h('div', { class: 'cm-card' },
+      r.liveApproved ? '' : h('label', { class: 'cm-row', for: 'cm-live-ok' }, tick, 'I, the owner, approve taking real payments for AZIZ plans through Razorpay.'),
+      h('div', { class: 'cm-row' }, r.liveApproved ? h('button', { class: 'btn', type: 'button', onclick: go(false) }, 'Switch live payments off') : h('button', { class: 'btn gold', type: 'button', onclick: go(true) }, 'Switch live payments on')), msg)
+      : h('p', { class: 'muted' }, 'Only the owner can switch live payments on or off.'));
 }
 
 async function merchant({ h, box }) {
