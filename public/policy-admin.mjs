@@ -49,15 +49,25 @@ export async function policiesTab({ h, box, toast, parts = [] }) {
     table(h, ['Decision', 'Status', 'What was decided'], data.approvals.map((a) => [a.what, h('span', { class: a.status === 'approved' ? 'pl-ok' : 'pl-bad' }, a.status === 'approved' ? 'Approved ' + a.decided : 'Open'), a.value])));
   const cards = h('div', {}, ...data.types.map((t) => h('div', { class: 'pl-card' }, h('div', { class: 'pl-row', style: 'justify-content:space-between' }, h('b', {}, t.name),
     h('a', { class: 'btn' + (t.type === type ? ' gold' : ''), href: '#/legal/policies/' + t.type }, t.type === type ? 'Open now' : 'Open')), ...status(t))));
-  box.replaceChildren(h('style', {}, STYLE), h('p', { class: 'muted' }, 'Each policy is published as a numbered version with a fingerprint (SHA-256) of its exact wording. A published version is never edited or removed. Going back publishes the old wording again as a new version.'), approvals, cards, sub);
+  // LC-035: how people hear about an important change (shown in the Account Centre until it takes effect).
+  const nf = h('div', { class: 'pl-card' }, h('div', { class: 'muted' }, 'Loading notice settings...'));
+  call({ action: 'notifyGet' }).then((s) => { const inApp = h('input', { type: 'checkbox' }); inApp.checked = s.inApp; const nm = h('div', { role: 'status' });
+    nf.replaceChildren(h('b', {}, 'Change notices'), h('label', { style: 'display:flex;gap:.4rem;align-items:center' }, inApp, 'Show an important change in the Account Centre until it takes effect'),
+      h('p', { class: 'muted' }, 'Emailing owners about a change is not set up yet; the notice in the Account Centre is what people see.'),
+      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await call({ action: 'notifySet', inApp: inApp.checked }); nm.className = 'pl-ok'; nm.textContent = 'Saved.'; } catch (e) { nm.className = 'pl-bad'; nm.textContent = failText(e); } } }, 'Save notice settings'), nm); }).catch((e) => nf.replaceChildren(h('div', { class: 'pl-bad' }, failText(e))));
+  box.replaceChildren(h('style', {}, STYLE), h('p', { class: 'muted' }, 'Each policy is published as a numbered version with a fingerprint (SHA-256) of its exact wording. A published version is never edited or removed. Going back publishes the old wording again as a new version.'), approvals, nf, cards, sub);
   if (type) await openType({ h, sub, toast, t: data.types.find((x) => x.type === type), mode: parts[3] || 'edit' });
 }
 
+// LC-040: which language is being worked on. English first; Bengali and Hindi only as checked translations.
+let LOC = 'en'; const LOC_NAME = { en: 'English', bn: 'Bengali (বাংলা)', hi: 'Hindi (हिन्दी)' };
+const withLoc = (data) => ({ ...data, locale: LOC });
 async function openType({ h, sub, toast, t, mode }) {
   const MODES = [['edit', 'Edit draft'], ['preview', 'Preview by role'], ['changes', 'Changes'], ['publish', 'Publish'], ['versions', 'Versions']];
   if (!MODES.some(([k]) => k === mode)) mode = 'edit';
   const body = h('div', {});
-  sub.replaceChildren(h('div', { class: 'pl-card' }, h('h3', {}, t.name), h('div', { class: 'pl-row' }, ...MODES.map(([k, l]) => h('a', { class: 'btn' + (k === mode ? ' gold' : ''), href: '#/legal/policies/' + t.type + '/' + k, 'aria-current': k === mode ? 'page' : null }, l))), body));
+  const locSel = h('select', { 'aria-label': 'Language', onchange: () => { LOC = locSel.value; openType({ h, sub, toast, t, mode }); } }, ...Object.entries(LOC_NAME).map(([k, l]) => h('option', { value: k }, l))); locSel.value = LOC;
+  sub.replaceChildren(h('div', { class: 'pl-card' }, h('h3', {}, t.name), h('div', { class: 'pl-row' }, h('label', {}, 'Language ', locSel), LOC === 'en' ? '' : h('span', { class: 'pl-warn' }, 'A translation is published only after you tick that a qualified person checked it. It never asks anyone to accept again by itself.')), h('div', { class: 'pl-row' }, ...MODES.map(([k, l]) => h('a', { class: 'btn' + (k === mode ? ' gold' : ''), href: '#/legal/policies/' + t.type + '/' + k, 'aria-current': k === mode ? 'page' : null }, l))), body));
   body.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
   try { await ({ edit: editMode, preview: previewMode, changes: changesMode, publish: publishMode, versions: versionsMode })[mode]({ h, body, toast, t }); }
   catch (e) { body.replaceChildren(h('div', { class: 'pl-bad' }, failText(e))); }
@@ -66,7 +76,7 @@ async function openType({ h, sub, toast, t, mode }) {
 const openBox = (h, open) => (open.length ? h('div', { class: 'pl-open' }, h('b', {}, open.length + ' open item' + (open.length === 1 ? '' : 's') + ' for the owner: '), h('ul', {}, ...open.map((o) => h('li', {}, o.title + ': ' + o.text)))) : h('div', { class: 'pl-ok' }, 'No open items.'));
 
 async function editMode({ h, body, toast, t }) {
-  const g = await call({ action: 'get', type: t.type }); let rev = g.draft.rev || 0; const secs = g.draft.sections.map((x) => ({ ...x, audiences: [...x.audiences] }));
+  const g = await call(withLoc({ action: 'get', type: t.type })); let rev = g.draft.rev || 0; const secs = g.draft.sections.map((x) => ({ ...x, audiences: [...x.audiences] }));
   const list = h('div', {}); const msg = h('div', { role: 'status' }); const openArea = h('div', {}, openBox(h, g.open));
   const draw = () => list.replaceChildren(...secs.map((x, i) => {
     const id = h('input', { type: 'text', value: x.id, 'aria-label': 'Section id', oninput: (e) => { x.id = e.target.value; } });
@@ -81,15 +91,19 @@ async function editMode({ h, body, toast, t }) {
   draw();
   const save = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
     save.disabled = true; msg.textContent = 'Saving...';
-    try { const r = await call({ action: 'saveDraft', type: t.type, sections: secs, baseRev: rev }); rev = r.rev; msg.className = 'pl-ok'; msg.textContent = 'Saved as revision ' + r.rev + '. Fingerprint ' + r.hash.slice(0, 12) + '. Nothing is published.'; openArea.replaceChildren(openBox(h, r.open)); if (toast) toast('Draft saved'); }
+    try { const r = await call(withLoc({ action: 'saveDraft', type: t.type, sections: secs, baseRev: rev })); rev = r.rev; msg.className = 'pl-ok'; msg.textContent = 'Saved as revision ' + r.rev + '. Fingerprint ' + r.hash.slice(0, 12) + '. Nothing is published.'; openArea.replaceChildren(openBox(h, r.open)); if (toast) toast('Draft saved'); }
     catch (e) { msg.className = 'pl-bad'; msg.textContent = failText(e); } finally { save.disabled = false; } } }, 'Save draft');
+  if (LOC !== 'en' && !secs.length) { const cm = h('div', { role: 'status' });
+    body.replaceChildren(h('p', {}, 'No ' + LOC_NAME[LOC] + ' translation yet. Start from the English version in force, then translate each section and save.'),
+      h('button', { class: 'btn gold', type: 'button', onclick: async () => { cm.className = 'muted'; cm.textContent = 'Copying...'; try { await call(withLoc({ action: 'copyEnglish', type: t.type, baseRev: rev })); openType({ h, sub: body.closest('.pl-card').parentElement, toast, t, mode: 'edit' }); } catch (e) { cm.className = 'pl-bad'; cm.textContent = failText(e); } } }, 'Start from the English version'), cm);
+    return; }
   body.replaceChildren(h('p', { class: 'muted' }, (g.draft.builtIn ? 'This is AZIZ\'s first draft. It is saved only when you press Save draft. ' : 'Revision ' + rev + ', saved ' + when(g.draft.savedAtMs) + ' by ' + (g.draft.savedBy || '-') + '. ')
     + 'Write plain text: a blank line starts a new paragraph and a line starting with "- " is a list item. {{proprietor}}, {{addressText}}, {{supportEmail}}, {{phoneDisplay}}, {{displayName}} and {{website}} are filled in from the business identity.'),
   openArea, list, h('div', { class: 'pl-row' }, h('button', { class: 'btn', type: 'button', onclick: () => { secs.push({ id: 'section-' + (secs.length + 1), title: 'New section', audiences: ['all'], body: 'Write here.' }); draw(); } }, 'Add section'), save), msg);
 }
 
 async function previewMode({ h, body, t }) {
-  const g = await call({ action: 'get', type: t.type }); const out = h('div', { class: 'pl-doc' });
+  const g = await call(withLoc({ action: 'get', type: t.type })); const out = h('div', { class: 'pl-doc' });
   const sel = h('select', { 'aria-label': 'Show as', onchange: () => draw() }, ...AUD.filter(([k]) => k !== 'all' && k !== 'institution').map(([k, l]) => h('option', { value: k }, l)));
   const draw = () => { const list = sectionsFor(g.draft.sections, sel.value);
     out.replaceChildren(h('p', { class: 'muted' }, list.length + ' of ' + g.draft.sections.length + ' sections show when read as: ' + AUD_NAME[sel.value] + '. This is the draft, not the published page.'),
@@ -98,7 +112,7 @@ async function previewMode({ h, body, t }) {
 }
 
 async function changesMode({ h, body, t }) {
-  const d = await call({ action: 'diff', type: t.type });
+  const d = await call(withLoc({ action: 'diff', type: t.type }));
   body.replaceChildren(h('p', {}, d.against ? 'Draft compared with published version ' + d.against + '.' : 'Nothing is published yet, so every section is new.'),
     table(h, ['Change', 'Sections'], [['Added', d.added.join(', ') || '-'], ['Changed', d.changed.join(', ') || '-'], ['Removed', d.removed.join(', ') || '-'], ['Unchanged', String(d.unchanged)]]), openBox(h, d.open));
 }
@@ -107,15 +121,15 @@ async function changesMode({ h, body, t }) {
 function publishForm(h, t, { label, extra, onGo }) {
   const name = 'pl-chg-' + Math.random().toString(36).slice(2, 7);
   const minor = h('input', { type: 'radio', name, value: 'minor' }); const material = h('input', { type: 'radio', name, value: 'material' });
-  const date = h('input', { type: 'date', 'aria-label': 'Takes effect on' }); const ok = h('input', { type: 'checkbox' }); const msg = h('div', { role: 'status' });
+  const date = h('input', { type: 'date', 'aria-label': 'Takes effect on' }); const ok = h('input', { type: 'checkbox' }); const tr = h('input', { type: 'checkbox' }); const msg = h('div', { role: 'status' });
   const go = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
     const change = minor.checked ? 'minor' : material.checked ? 'material' : '';
     const effectiveAtMs = date.value ? new Date(date.value + 'T00:00:00+05:30').getTime() : 0;
     // Said here first, in the same order as the server checks; the server checks again anyway. Never sends an empty date as a number.
-    const missing = !ok.checked ? 'Tick the owner approval box first.' : !change ? 'Choose whether this is a small correction or an important change.' : !effectiveAtMs ? 'Choose the date it takes effect.' : '';
+    const missing = !ok.checked ? 'Tick the owner approval box first.' : LOC !== 'en' && !tr.checked ? 'Tick that a qualified person checked the translation.' : LOC !== 'en' ? (!effectiveAtMs ? 'Choose the date it takes effect.' : '') : !change ? 'Choose whether this is a small correction or an important change.' : !effectiveAtMs ? 'Choose the date it takes effect.' : '';
     if (missing) { msg.className = 'pl-bad'; msg.textContent = missing; return; }
     go.disabled = true; msg.className = 'muted'; msg.textContent = 'Publishing...';
-    try { const r = await onGo({ change, effectiveAtMs: Math.max(effectiveAtMs, Date.now()), approve: ok.checked });
+    try { const r = await onGo({ change: LOC === 'en' ? change : 'minor', effectiveAtMs: Math.max(effectiveAtMs, Date.now()), approve: ok.checked, translationApproved: tr.checked });
       msg.className = 'pl-ok'; msg.textContent = 'Published version ' + r.version + ', taking effect ' + day(r.effectiveAtMs) + '. Fingerprint ' + r.contentHash.slice(0, 12) + '. ' + (r.asksAgain ? 'People will be asked to accept it (key ' + r.acceptanceKey + ').' : 'Nobody is asked to accept again.'); }
     catch (e) { msg.className = 'pl-bad'; msg.textContent = failText(e); } finally { go.disabled = false; } } }, label);
   return h('div', { class: 'pl-card' }, extra || '', h('fieldset', { style: 'border:0;padding:0;margin:.4rem 0' }, h('legend', {}, 'What kind of change is it?'),
@@ -123,24 +137,25 @@ function publishForm(h, t, { label, extra, onGo }) {
     h('label', { style: 'display:flex;gap:.4rem;align-items:center' }, material, 'Important change to rights or duties. People are asked to accept again' + (t.kind === 'contract' && t.type !== 'privacy' ? ' and it needs at least 30 days\' notice.' : '.'))),
   h('div', { class: 'pl-row' }, h('label', {}, 'Takes effect on ', date)),
   h('label', { style: 'display:flex;gap:.4rem;align-items:center;margin:.4rem 0' }, ok, 'I, the owner, have read this version and approve publishing it.'),
+  LOC === 'en' ? '' : h('label', { style: 'display:flex;gap:.4rem;align-items:center;margin:.4rem 0' }, tr, 'A qualified person checked this ' + LOC_NAME[LOC] + ' translation against the English version. It is not a machine translation published as it is.'),
   h('div', { class: 'pl-row' }, go), msg);
 }
 
 async function publishMode({ h, body, t }) {
-  const [g, d, list] = await Promise.all([call({ action: 'get', type: t.type }), call({ action: 'diff', type: t.type }), call({ action: 'list' })]);
-  const latest = (list.types.find((x) => x.type === t.type) || {}).latest || 0;
+  const [g, d, list] = await Promise.all([call(withLoc({ action: 'get', type: t.type })), call(withLoc({ action: 'diff', type: t.type })), call({ action: 'list' })]);
+  const latest = LOC === 'en' ? (list.types.find((x) => x.type === t.type) || {}).latest || 0 : ((list.translations || {})[t.type + '__' + LOC] || {}).latest || 0;
   body.replaceChildren(h('p', {}, 'You are publishing draft revision ' + (g.draft.rev || 0) + ' (fingerprint ' + (g.hash || '').slice(0, 12) + ') as version ' + (latest + 1) + '. Added ' + d.added.length + ', changed ' + d.changed.length + ', removed ' + d.removed.length + ' sections.'),
     openBox(h, g.open), g.draft.builtIn ? h('p', { class: 'pl-warn' }, 'Save the draft first (Edit draft › Save draft).') : '',
     h('p', { class: 'muted' }, 'A lawyer should review a policy before it is published. Publishing changes the website page for ' + t.name + ' on the date you choose. A version published later replaces any version that is still waiting for its date.'),
-    publishForm(h, t, { label: 'Publish version ' + (latest + 1), onGo: (x) => call({ action: 'publish', type: t.type, draftRev: g.draft.rev || 0, hash: g.hash, expectedLatest: latest, ...x }) }));
+    publishForm(h, t, { label: 'Publish version ' + (latest + 1), onGo: (x) => call(withLoc({ action: 'publish', type: t.type, draftRev: g.draft.rev || 0, hash: g.hash, expectedLatest: latest, ...x })) }));
 }
 
 async function versionsMode({ h, body, t }) {
-  const r = await call({ action: 'versions', type: t.type }); const latest = r.versions.length ? r.versions[0].n : 0; const back = h('div', {});
+  const r = await call(withLoc({ action: 'versions', type: t.type })); const latest = r.versions.length ? r.versions[0].n : 0; const back = h('div', {});
   body.replaceChildren(table(h, ['Version', 'Takes effect', 'Published', 'By', 'Change', 'Acceptance key', 'Fingerprint', ''], r.versions.map((v) => [String(v.n) + (v.rollbackOf ? ' (wording of ' + v.rollbackOf + ')' : ''), day(v.effectiveAtMs), when(v.publishedAtMs), v.publishedBy,
     v.material ? 'Important' : 'Small correction', v.acceptanceKey, h('span', {}, h('span', { class: 'pl-mono' }, v.contentHash.slice(0, 16)), ' ', h('span', { class: v.hashOk ? 'pl-ok' : 'pl-bad' }, v.hashOk ? 'matches' : 'does not match')),
     v.n === latest ? '' : h('button', { class: 'btn', type: 'button', onclick: () => back.replaceChildren(publishForm(h, t, { label: 'Publish the wording of version ' + v.n + ' as version ' + (latest + 1), extra: h('p', {}, 'Going back to version ' + v.n + '. Its wording is published again as a new version; version ' + latest + ' stays in the history.'),
-      onGo: (x) => call({ action: 'rollback', type: t.type, to: v.n, expectedLatest: latest, ...x }) })) }, 'Go back to this wording')])), back);
+      onGo: (x) => call(withLoc({ action: 'rollback', type: t.type, to: v.n, expectedLatest: latest, ...x })) })) }, 'Go back to this wording')])), back);
 }
 
 export async function acceptanceTab({ h, box }) {

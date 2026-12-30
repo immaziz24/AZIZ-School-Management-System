@@ -578,6 +578,8 @@ async function payBill(schoolId, invoiceId, m) {
       handler: async (resp) => { m.textContent = 'Payment done. Confirming with Razorpay.'; try { await plain('planPayConfirm')({ schoolId, orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature }); ok(m, 'Paid. Thank you. The receipt is below.'); } catch (e) { fail(m, 'The payment was made but is not confirmed yet. It shows as paid within 30 minutes.'); } setTimeout(render, 1500); },
       modal: { ondismiss: () => { if (/Opening/.test(m.textContent)) m.textContent = 'Payment window closed. Nothing was charged.'; } } });
     box.on && box.on('payment.failed', (resp) => fail(m, 'The payment failed: ' + ((resp && resp.error && resp.error.description) || 'try another way') + '. Nothing was charged. You can try again.'));
+    // LC-026 and LC-039: the final amount from AZIZ's server, how long it holds, and the policies that apply, before Razorpay opens.
+    m.textContent = 'You are paying Rs ' + Number(r.amountInr).toLocaleString('en-IN') + (r.expiresAtMs ? ', the amount AZIZ\'s server fixed until ' + new Date(r.expiresAtMs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '') + '. The Terms (azizschoolmanagementsystem.com/terms) and the Refund and Cancellation Policy (/refund-policy) apply. AZIZ never asks for your OTP, CVV or UPI PIN.';
     box.open();
   } catch (e) { fail(m, say(e)); }
 }
@@ -782,6 +784,9 @@ async function privacyView() {
     a.pending ? null : el('div', { class: 'hint', style: 'margin:2px 0 0' }, 'Terms ' + (a.terms || '—') + ' · Privacy ' + (a.privacy || '—') + (a.atMs ? ' · accepted ' + when(a.atMs) : '')),
     a.student ? el('div', { class: 'hint', style: 'margin:2px 0 0' }, a.note) : a.current ? null : (a.personal || a.canAccept ? acceptRow(a) : null)))),
     el('p', { class: 'hint' }, 'Only acceptances AZIZ recorded are shown, with the version and time. Current versions: terms ' + l.versions.terms + ', privacy ' + l.versions.privacy + '. When AZIZ updates them, you are asked to accept again here.')));
+  // LC-035: an important change that is coming is announced here until it takes effect.
+  for (const n of (l.notices || [])) out.splice(1, 0, el('div', { class: 'card', style: 'border-color:var(--gold,#c9a24a)' }, el('h3', {}, 'Coming on ' + new Date(n.effectiveAtMs).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) + ': a new ' + n.name),
+    el('p', {}, 'Version ' + n.version + ' changes rights or duties, so you will be asked to accept it from that date. '), el('a', { href: n.type === 'terms' ? '/terms?version=next' : '/' + (n.type === 'refund' ? 'refund-policy' : n.type === 'delivery' ? 'delivery-policy' : 'privacy-policy') + '?version=next', target: '_blank', rel: 'noopener' }, 'Read it now')));
   // LC-018 and LC-019: what each place still needs from this person. Nothing is ticked for them; a student sees nothing here.
   const needRow = (w, it) => {
     const tick = el('input', { type: 'checkbox' }); const nm = msg();

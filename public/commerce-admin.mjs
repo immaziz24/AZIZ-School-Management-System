@@ -30,10 +30,11 @@ export async function viewCommerce({ h, show, toast, parts = [] }) {
 
 async function merchant({ h, box }) {
   const r = await call({ action: 'merchantCheck' }); const obj = (o) => Object.entries(o || {}).map(([k, v]) => k + ': ' + v).join(' · ') || 'none';
-  box.replaceChildren(h('div', { class: 'cm-card' }, h('h3', {}, r.ok ? 'No pooling found' : r.issues.length + ' thing(s) to look at'),
+  box.replaceChildren(h('div', { class: 'cm-card' }, h('h3', {}, r.ok ? 'No pooling found' + ((r.notes || []).length ? ' (' + r.notes.length + ' note for testing)' : '') : r.issues.length + ' thing(s) to look at'),
     h('p', {}, 'AZIZ\'s own account is in ' + (r.azizMode === 'live' ? 'live' : r.azizMode === 'test' ? 'test' : 'no') + ' mode. AZIZ plan orders: ' + obj(r.azizOrders) + '. Institution fee orders: ' + obj(r.feeOrders) + '. Institution accounts connected: ' + r.gateways + '.'),
     h('p', { class: 'muted' }, 'AZIZ plan payments go to AZIZ\'s Razorpay account. Each institution\'s student fees go to that institution\'s own account. Orders made before 30 Dec 2026 show "not recorded" for the mode.')),
-  table(h, ['What', 'Where', 'Detail'], r.issues.map((x) => [h('span', { class: 'cm-bad' }, x.kind), h('span', { class: 'cm-mono' }, x.where), x.detail])));
+  table(h, ['What', 'Where', 'Detail'], [...r.issues.map((x) => [h('span', { class: 'cm-bad' }, x.kind), h('span', { class: 'cm-mono' }, x.where), x.detail]),
+    ...(r.notes || []).map((x) => [h('span', { class: 'cm-warn' }, 'note: ' + x.kind), h('span', { class: 'cm-mono' }, x.where), x.detail])]));
 }
 
 async function disputes({ h, box }) {
