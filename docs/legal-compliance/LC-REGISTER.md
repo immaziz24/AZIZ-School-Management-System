@@ -28,7 +28,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 02 | 06 | LC-019 | Role handling: adults accept, guardians authorise, marketing separate | partial | Owners accept for the institution (+DPS), staff only for themselves, parents authorise per child (link checked), students asked nothing; marketing consent/withdraw separate. |
 | 02 | 06 | LC-020 | Migration of acceptance records; stale tabs, concurrency, offline Android | partial | Old records kept and copied once (dry run first); new acceptance only for important versions from their date; stale tab and retry handled. Offline Android blocked (no Android project, ACC158). |
 | 03 | 07 | LC-021 | Merchant separation of AZIZ and institution ledgers | partial | Orders now record merchant side, test/live mode and workspace; Merchant separation check (pooling, wrong side, live key). Live check pending. |
-| 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | partial | Razorpay cap and duplicate check before a card refund; pending kept until processed (webhook or sync). Emulator test. Live check pending. |
+| 03 | 07 | LC-022 | Refund workflow with caps, idempotency, provider reconciliation | verified | Live Test Mode 30 Dec 2026 on pay_UIC6aYPdHWUnJV (Rs 4,999): partial Rs 1,000 (rfnd_UICPQ6Duipm9Pa) and partial Rs 3,800 (rfnd_UICjbRXEhivjCs) completed; bill shows Rs 4,800 refunded, hold 0; a Rs 3,999 refund larger than the Razorpay balance was refused by Razorpay, cancelled cleanly, hold released. Batch 118c fills the payment id from the bill; 118e keeps such a refusal approved with a plain explanation. |
 | 03 | 07 | LC-023 | Disputes and chargebacks | partial | Disputes from webhooks with deadlines, outcomes never undone, admin-only notes that refuse OTP/CVV/PIN/card numbers. Needs dispute events added in Razorpay. |
 | 03 | 07 | LC-024 | Refund policy content | partial | Draft with Section A (AZIZ) and Section B (institution fees), approved figures only. Lawyer review, then owner publishes. |
 | 03 | 08 | LC-025 | Versioned prices in integer paise from Super Admin config | verified | Live Test Mode 30 Dec 2026, ABCD School inv-2026-10 (Rs 4,999), payment pay_UIC6aYPdHWUnJV, order order_UIC6B7edPQdLB8: order amount held in paise (499900) and matched to the bill. |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | blocked | No staging project exists; deploy goes straight to production with the owner's approval. `RELEASE.md` has the smoke test and rollback. |
 | 05 | 15 | LC-052 | Handover pack | partial | `HANDOVER.md` written; complete once the owner has read it. |
 
-**Completion: 27 verified of 52 = 52%.** (Partial: 24 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
+**Completion: 28 verified of 52 = 54%.** (Partial: 23 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
 
 ## Release blockers and decisions
 

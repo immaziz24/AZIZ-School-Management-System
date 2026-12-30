@@ -97,3 +97,17 @@ test('Batch 118c: a card refund with no payment id takes the bill\'s own Razorpa
   await api.process(r({ id: 'RF-OLDEMPTY01' })); assert.equal((await db.doc('platformRefunds/RF-OLDEMPTY01').get()).data().paymentRef, 'pay_TESTE00001');
 });
 
+
+test('Batch 118e: a bare Razorpay refusal (balance too low) keeps the refund approved with a plain explanation, and it can be pressed again', { skip }, async () => {
+  await db.doc('schools/abcd-school/invoices/INV-G').set({ period: '2026-12', amount: 3000, amountPaid: 3000, dueOn: '2026-12-01', status: 'paid', kind: 'subscription' });
+  await db.doc('schools/abcd-school/invoices/INV-G/payments/PAY-pay-TESTG00001').set({ kind: 'payment', amount: 3000, method: 'gateway', status: 'verified', reference: 'pay_TESTG00001', by: 'razorpay', at: T.now(), auditId: 'online' });
+  let balanceLow = true; const pay = { status: 'captured', amount: 300000, amount_refunded: 0 };
+  const api = rf.makeRefundApi({ db, Timestamp: T, requirePlatformAdmin: async () => ({ uid: 'admin1', email: 'admin1@example.com' }), accessAudit: () => {}, today: () => '2026-12-30', newId: (p) => p + '-' + Math.random().toString(36).slice(2, 8).toUpperCase(), HttpsError: class extends Error { constructor(c, m) { super(m); this.code = c; } },
+    rzpRefund: async (paymentId, paise, refundId) => { if (balanceLow) throw new Error('The card service refused this: invalid request sent'); return { id: 'rfnd_TESTG0000001', status: 'processed', amount: paise, notes: { refundId } }; },
+    rzpPayment: async () => pay, rzpRefundsOf: async () => ({ items: [] }) });
+  const r = (data) => ({ data, auth: { uid: 'admin1' } });
+  const a = await api.create(r({ schoolId: 'abcd-school', invoiceId: 'INV-G', type: 'full', mode: 'api', key: 'BALANCE001' })); await api.approve(r({ id: a.id }));
+  await assert.rejects(api.process(r({ id: a.id })), /Razorpay balance is lower than the refund/);
+  assert.equal((await db.doc('platformRefunds/' + a.id).get()).data().status, 'approved', 'stays approved, nothing was sent');
+  balanceLow = false; assert.equal((await api.process(r({ id: a.id }))).status, 'completed');
+});

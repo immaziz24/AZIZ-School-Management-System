@@ -123,7 +123,10 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
         if (!result && rzpPayment) { const pay = await rzpPayment(r.paymentRef); const room = commerce.providerRoom(pay);
           if (r.amountPaise > room) { const e = new HttpsError('failed-precondition', 'Razorpay shows only Rs ' + rupees(room) + ' left to refund on this payment.'); e.keepApproved = true; throw e; } }
         if (!result) result = await rzpRefund(r.paymentRef, r.amountPaise, id);
-      } catch (error) {
+      } catch (caught) { let error = caught;
+        // Razorpay pays refunds from the account balance; a refund bigger than the balance (a new payment counts only once it settles)
+        // comes back as a bare "invalid request sent". Nothing was sent, so the refund stays approved to try again later.
+        if (error && /invalid request sent/i.test(String(error.message || ''))) { const e = new HttpsError('failed-precondition', 'Razorpay did not take this refund. This usually means the Razorpay balance is lower than the refund: refunds are paid from the balance, and a new payment counts only after it settles. Check the balance in the Razorpay dashboard and press Process again later, or refund a smaller amount.'); e.keepApproved = true; error = e; }
         if (error && error.keepApproved) { await refundRef(id).set({ ...r, status: 'approved', history: trail(r, email, 'refused by the Razorpay check') }); throw error; }
         await refundRef(id).set({ ...r, status: 'failed', error: String(error && error.message || 'failed').slice(0, 200), history: trail(r, email, 'failed') }); throw error;
       }
