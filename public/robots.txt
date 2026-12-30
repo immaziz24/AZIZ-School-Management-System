@@ -1,4 +1,12 @@
 User-agent: *
 Allow: /
 Disallow: /app
+Disallow: /admin
+Disallow: /account
+Disallow: /institution
+Disallow: /teacher
+Disallow: /pay
+Disallow: /verify
+Disallow: /track
+Disallow: /timetable
 Sitemap: https://azizschoolmanagementsystem.com/sitemap.xml
