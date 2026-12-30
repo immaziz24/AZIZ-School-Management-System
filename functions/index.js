@@ -6887,8 +6887,44 @@ exports.adminRetentionReport = onCall({ memory: '512MiB', timeoutSeconds: 120 },
     const [visitors, selfies, messages] = await Promise.all([count(db.collection('schools/' + only + '/visitors').where('date', '<=', rtOlderDay(nowMs, policy.visitorDays))), count(db.collection('schools/' + only + '/staffSelfies').where('date', '<=', rtOlderDay(nowMs, policy.selfieDays))), count(db.collection('schools/' + only + '/messages').where('createdAt', '<=', Timestamp.fromMillis(nowMs - policy.messageDays * 86400000)))]);
     school = { schoolId: only, name: String(s.data().name || ''), visitors, selfies, messages };
   }
-  return { policy, archived: archived.slice(0, 200), eligible: archived.filter((a) => a.eligible).length, school, truncated: sch.size > 500, enforced: false };
+  const jc = await db.doc('platformConfig/retentionJob').get(); return { policy, archived: archived.slice(0, 200), eligible: archived.filter((a) => a.eligible).length, school, truncated: sch.size > 500, enforced: jc.exists && jc.data().mode === 'on' };
 });
+
+// --- retention job rules begin ---
+// LC-013 (Legal & Compliance, Mark 02 Phase 04): the automatic deletion job. Pure rules here; the job below uses them.
+// Modes: 'off' (nothing runs), 'dry-run' (counts only, the default once set), 'on' (the owner approved the matrix: real deletion).
+// Only three kinds are ever deleted, each older than its retention setting: staff selfies, visitor logs and messages. Fees, invoices, payroll,
+// audit trails, sign-in logs and school records are never touched. A school under a legal hold is skipped. Selfies and visitor logs are kept
+// at least 365 days (DPDP Rules: logs at least one year). Each school is told 48 hours before anything is removed, then records go to a
+// restore bin for 30 days before they are gone.
+const RJ_MODES = ['off', 'dry-run', 'on'];
+const RJ_NOTICE_MS = 48 * 3600000; const RJ_BIN_DAYS = 30; const RJ_BATCH = 200;
+const RJ_KINDS = [
+  { key: 'selfies', collection: 'staffSelfies', policy: 'selfieDays', field: 'date', type: 'day', min: 365, label: 'Staff attendance selfies' },
+  { key: 'visitors', collection: 'visitors', policy: 'visitorDays', field: 'date', type: 'day', min: 365, label: 'Visitor logs' },
+  { key: 'messages', collection: 'messages', policy: 'messageDays', field: 'createdAt', type: 'time', min: 30, label: 'Messages' },
+];
+// The days each kind is kept, after the minimums.
+function rjDays(policy) { const out = {}; for (const k of RJ_KINDS) out[k.key] = Math.max(k.min, Number(policy && policy[k.policy]) || 0); return out; }
+// What one school should do on this run. pending: the notice record ({ deleteAfterMs, counts }) or null. counts: { selfies, visitors, messages }.
+function rjStep({ mode, held, counts, pending, nowMs }) {
+  const total = Object.values(counts || {}).reduce((t, n) => t + (Number(n) || 0), 0);
+  if (mode !== 'on') return { step: 'count', total };
+  if (held) return { step: pending ? 'cancel' : 'skip-held', total };
+  if (!total) return { step: pending ? 'cancel' : 'nothing', total };
+  if (!pending) return { step: 'notice', total, deleteAfterMs: nowMs + RJ_NOTICE_MS };
+  if (nowMs < Number(pending.deleteAfterMs)) return { step: 'wait', total, deleteAfterMs: Number(pending.deleteAfterMs) };
+  return { step: 'delete', total };
+}
+// Bin entries older than 30 days are removed for good; younger ones can be restored.
+const rjPurgeable = (binnedAtMs, nowMs) => Number(binnedAtMs) > 0 && nowMs - Number(binnedAtMs) >= RJ_BIN_DAYS * 86400000;
+// Turning the job on needs the owner's approval of the matrix, recorded with who and when.
+function rjModeCheck(d) {
+  const mode = String((d && d.mode) || ''); if (!RJ_MODES.includes(mode)) return { ok: false, error: 'Choose off, dry run or on.' };
+  if (mode === 'on' && d.approveMatrix !== true) return { ok: false, error: 'Tick that you approve the retention matrix before switching deletion on.' };
+  return { ok: true, mode };
+}
+// --- retention job rules end ---
 
 // --- backup health rules begin ---
 // Mark 4 batch B1 (SA-089 to SA-094, SA-103 to SA-108): pure rules for judging backups, the retention they keep, restore drills and the monitoring figures.
@@ -8108,10 +8144,18 @@ function privacyTransition(kind, from, to, { note = '', retentionChecked = false
   return { ok: true };
 }
 const privacyDueMs = (createdMs) => createdMs + PRIVACY_DAYS * 86400000;
+// LC-011/LC-012: a request is acknowledged within 48 hours (E-Commerce Rules 4(5), in force) and AZIZ aims to finish in 30 days (owner decision 11);
+// the DPDP Rules (Rule 14(3), from about May 2027) allow at most 90 days. All three are kept on each request.
+const PRIVACY_ACK_HOURS = 48; const PRIVACY_LEGAL_DAYS = 90;
+const privacyAckMs = (createdMs) => createdMs + PRIVACY_ACK_HOURS * 3600000; const privacyLegalMs = (createdMs) => createdMs + PRIVACY_LEGAL_DAYS * 86400000;
+// Who acts on a request: a request about records a school keeps is done together with that school (the school is the Data Fiduciary).
+const privacyRoute = (family) => (family === 'school' || family === 'tuition' || family === 'coaching' ? 'with-school' : 'aziz');
 function privacyRow(id, d, nowMs) {
   const created = d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : 0; const due = d.dueAtMs || privacyDueMs(created); const open = PRIVACY_OPEN.includes(d.status);
   return { id, kind: d.kind, family: d.family, tenantId: d.tenantId, status: d.status, requesterType: d.requesterType, subjectRef: d.subjectRef, summary: d.summary, createdAtMs: created, dueAtMs: due,
     overdue: open && nowMs > due, daysLeft: open ? Math.ceil((due - nowMs) / 86400000) : null,
+    ackDueAtMs: privacyAckMs(created), ackLate: d.status === 'received' && nowMs > privacyAckMs(created), legalDueAtMs: privacyLegalMs(created), legalOverdue: open && nowMs > privacyLegalMs(created),
+    route: d.route || privacyRoute(d.family), onBehalfOf: d.onBehalfOf === 'child' ? 'child' : '', guardianVerified: d.guardianVerified === true, schoolTold: d.schoolToldAtMs ? Number(d.schoolToldAtMs) : 0,
     events: (Array.isArray(d.events) ? d.events : []).slice(-40).map((e) => ({ status: e.status, atMs: e.atMs, by: e.by, note: String(e.note || '') })) };
 }
 // A school owner must accept the current terms and privacy agreement; schools registered before that rule existed are not asked.
@@ -8133,6 +8177,45 @@ const PRIVACY_INVENTORY = [
   { key: 'consent', label: 'Consent records', sensitivity: 'personal', family: ['school', 'institution'], school: ['consentForms', 'consentResponses', 'consents'], institution: [], holds: 'Owner acceptance of the terms and privacy agreement, and consent forms sent to families.', platformView: 'Consent console in this screen' },
   { key: 'school-audit', label: 'School audit trail', sensitivity: 'operational', family: ['school'], school: ['auditLog'], institution: [], holds: 'Who changed what inside the school.', platformView: 'Not shown to the platform' },
 ];
+// LC-010 (Legal & Compliance, Mark 02 Phase 04): for every kind of data, why it is kept, where it comes from, who receives it, how long it
+// is kept, which roles can see it and how it is deleted. minors: true when it can be about a child. owner: who decides (the school is the
+// Data Fiduciary for school records; AZIZ for its own account, sign-in and billing data).
+const PRIVACY_DETAILS = {
+  'student-identity': { purpose: 'Run admissions and the class list for the school', source: 'Entered by the school office; some fields by the parent at admission', recipients: 'The school; AZIZ only as its processor (masked)', retention: 'While the school uses AZIZ; export 30 days after the plan ends; deleted 365 days after archive', access: 'Owner, principal, office; class teachers for their class; the parent for their own child', deletion: 'With the school archive; a parent asks through the Account Centre (handled with the school)', minors: true, owner: 'school' },
+  'family-links': { purpose: 'Let a parent or student sign in to see only their own child', source: 'The school links the account', recipients: 'The school', retention: 'While the link is active; removed when the school switches it off', access: 'Owner, principal, office', deletion: 'The school switches the link off', minors: true, owner: 'school' },
+  'staff-profiles': { purpose: 'Staff list, roles and payroll set-up', source: 'Entered by the school; the teacher\'s own AZIZ profile when linked', recipients: 'The school', retention: 'While employed and the school uses AZIZ', access: 'Owner, principal, office; the person themselves', deletion: 'With the school archive; the person can delete their own AZIZ account', minors: false, owner: 'school' },
+  'staff-documents': { purpose: 'Employment and identity documents the school asks for', source: 'Uploaded by the school or the staff member', recipients: 'The school', retention: 'While employed and the school uses AZIZ', access: 'Owner and principal', deletion: 'The school deletes the file; with the school archive', minors: false, owner: 'school' },
+  health: { purpose: 'Care of the student at school (allergies, conditions the family tells the school)', source: 'The school or the parent', recipients: 'The school', retention: 'While the student is at the school', access: 'Owner, principal and nurse roles only', deletion: 'The school deletes it; with the school archive', minors: true, owner: 'school' },
+  attendance: { purpose: 'Daily presence for the school\'s educational activities (exempt tracking under the Fourth Schedule)', source: 'Marked by teachers', recipients: 'The school; the parent sees their own child', retention: 'While the school uses AZIZ', access: 'Owner, principal, teachers for their class, the parent for their own child', deletion: 'With the school archive', minors: true, owner: 'school' },
+  academic: { purpose: 'Marks, results and report cards', source: 'Entered by teachers', recipients: 'The school; the parent and student see published results', retention: 'While the school uses AZIZ', access: 'Owner, principal, subject teachers, the family for their own child', deletion: 'With the school archive', minors: true, owner: 'school' },
+  fees: { purpose: 'Fee collection, receipts and accounts', source: 'The school office and online payments (Razorpay: no card or bank numbers kept)', recipients: 'The school; Razorpay for online payments', retention: '8 years (accounts law, owner decision 7)', access: 'Owner, principal, accountant; the parent for their own child', deletion: 'Not deleted while the law needs it', minors: true, owner: 'school' },
+  payroll: { purpose: 'Staff pay and payslips', source: 'The school', recipients: 'The school; the staff member sees their own payslips', retention: '8 years (accounts law)', access: 'Owner and accountant; the person for their own', deletion: 'Not deleted while the law needs it', minors: false, owner: 'school' },
+  messages: { purpose: 'Messages and notices between the school and families', source: 'The school and families', recipients: 'The people in the conversation', retention: 'Retention setting (default 730 days)', access: 'The people in the conversation; owner and principal', deletion: 'Automatic deletion job (when switched on), 48 hours notice and 30-day restore bin', minors: true, owner: 'school' },
+  consent: { purpose: 'Proof of what was accepted and when', source: 'The person accepting', recipients: 'AZIZ and the school', retention: 'While the account exists, then with billing records', access: 'Super Admin; the school owner for their school', deletion: 'Kept as evidence', minors: false, owner: 'aziz' },
+  'school-audit': { purpose: 'Who changed what, for security and disputes', source: 'Recorded automatically', recipients: 'The school owner', retention: 'At least 1 year (DPDP Rules logs); never removed by the deletion job', access: 'Owner and principal', deletion: 'Not deleted by the job', minors: false, owner: 'school' },
+};
+PRIVACY_INVENTORY.push(
+  { key: 'account', platformOnly: true, label: 'AZIZ account and sign-in', sensitivity: 'personal', family: ['school', 'institution'], school: [], institution: [], holds: 'Email or mobile, name, password (only a hash at Firebase), passkey public keys, sign-in history and devices.', platformView: 'Super Admin user tools (masked)',
+    purpose: 'Sign in and keep the account safe', source: 'The person', recipients: 'Google Firebase Authentication (AZIZ\'s processor)', retention: 'Until the person deletes the account; sign-in history at least 1 year', access: 'The person; Super Admin for support', deletion: 'Account Centre deletion request', minors: true, owner: 'aziz' },
+  { key: 'device-auth', platformOnly: true, label: 'Fingerprint or face unlock (device sign-in)', sensitivity: 'sensitive', family: ['school', 'institution'], school: [], institution: [], holds: 'Nothing biometric reaches AZIZ: the phone checks the fingerprint or face and AZIZ keeps only a passkey public key.', platformView: 'Device list only',
+    purpose: 'Quicker, safer sign-in', source: 'The person\'s own device', recipients: 'None (stays on the device)', retention: 'Until the person removes the passkey', access: 'The person', deletion: 'Remove the device in the Account Centre', minors: true, owner: 'aziz' },
+  { key: 'staff-selfies', label: 'Staff attendance selfies', sensitivity: 'sensitive', family: ['school'], school: ['staffSelfies'], institution: [], holds: 'A small photo taken at check-in, with the staff member\'s agreement.', platformView: 'Never shown to the platform',
+    purpose: 'Check that the right person checked in', source: 'The staff member\'s camera, with consent', recipients: 'The school owner and principal', retention: 'Retention setting (default and minimum 365 days)', access: 'Owner and principal', deletion: 'Automatic deletion job (when switched on), 48 hours notice and 30-day restore bin', minors: false, owner: 'school' },
+  { key: 'location', label: 'Check-in location', sensitivity: 'personal', family: ['school'], school: ['staffCheckins', 'settings'], institution: [], holds: 'Where a staff member was at check-in (latitude, longitude, accuracy) and the school\'s own location circle.', platformView: 'Never shown to the platform',
+    purpose: 'Check that staff check in at the school', source: 'The staff member\'s phone, only at check-in', recipients: 'The school owner and principal', retention: 'While the school uses AZIZ', access: 'Owner and principal', deletion: 'With the school archive', minors: false, owner: 'school' },
+  { key: 'visitors', label: 'Visitor logs', sensitivity: 'personal', family: ['school'], school: ['visitors'], institution: [], holds: 'Name, phone, purpose and time of visitors at the gate.', platformView: 'Not shown to the platform',
+    purpose: 'Safety of enrolled children (exempt under the Fourth Schedule)', source: 'The school gate staff', recipients: 'The school', retention: 'Retention setting (default and minimum 365 days)', access: 'Owner, principal, front office', deletion: 'Automatic deletion job (when switched on), 48 hours notice and 30-day restore bin', minors: false, owner: 'school' },
+  { key: 'push', label: 'App notification addresses', sensitivity: 'operational', family: ['school'], school: ['pushTokens'], institution: [], holds: 'A device address for notifications; no message content.', platformView: 'Not shown to the platform',
+    purpose: 'Send notices to the phone', source: 'The person\'s device when they allow notifications', recipients: 'Google Firebase Cloud Messaging', retention: 'Until the device signs out or the address stops working', access: 'System only', deletion: 'Sign out or switch notifications off', minors: true, owner: 'school' },
+  { key: 'support', platformOnly: true, label: 'Support enquiries', sensitivity: 'personal', family: ['school', 'institution'], school: [], institution: [], holds: 'Contact form messages: name, email, mobile, institution, the message and attachments.', platformView: 'Super Admin › Enquiries',
+    purpose: 'Answer questions and complaints', source: 'The person writing in', recipients: 'AZIZ support; email by Resend (AZIZ\'s processor)', retention: '3 years (proposed, owner to approve)', access: 'Super Admin and support staff', deletion: 'Owner decision pending', minors: false, owner: 'aziz' },
+  { key: 'aziz-billing', label: 'AZIZ subscription billing', sensitivity: 'financial', family: ['school', 'institution'], school: ['billing', 'invoices'], institution: [], holds: 'The plan, AZIZ invoices and payment references (no card or bank numbers).', platformView: 'Super Admin › Billing',
+    purpose: 'Bill the AZIZ subscription', source: 'Checkout and Razorpay', recipients: 'Razorpay (payments)', retention: '8 years (owner decision 7)', access: 'School owner; Super Admin billing', deletion: 'Not deleted while the law needs it', minors: false, owner: 'aziz' },
+);
+for (const x of PRIVACY_INVENTORY) Object.assign(x, PRIVACY_DETAILS[x.key] || {});
+// School collections in the list that the nightly backup does not copy on purpose (private photos, check-ins, device addresses, AZIZ billing).
+const PRIVACY_UNBACKED = ['staffSelfies', 'staffCheckins', 'pushTokens', 'billing', 'invoices'];
+const PRIVACY_FIELDS = ['purpose', 'source', 'recipients', 'retention', 'access', 'deletion', 'minors', 'owner'];
 // --- privacy rules end ---
 
 // Mark 1 batch B7 (SA-261 to SA-265): privacy workflows. Requests live in platformPrivacyRequests, which browsers cannot read or write (no rules), so only
@@ -8147,12 +8230,12 @@ exports.adminPrivacyInventory = onCall({ memory: '256MiB', timeoutSeconds: 60 },
   if ((family || id) && !scoped) throw new HttpsError('invalid-argument', 'Unknown account.');
   if (scoped && !(await tenantExists(family, id))) throw new HttpsError('not-found', 'Unknown account.');
   const side = family === 'school' ? 'school' : 'institution';
-  const items = PRIVACY_INVENTORY.filter((x) => !scoped || x.family.includes(side)).map((x) => ({ key: x.key, label: x.label, sensitivity: x.sensitivity, holds: x.holds, platformView: x.platformView, collections: scoped ? x[side] : [...new Set([...x.school, ...x.institution])] }));
+  const items = PRIVACY_INVENTORY.filter((x) => !scoped || x.family.includes(side)).map((x) => ({ key: x.key, label: x.label, sensitivity: x.sensitivity, holds: x.holds, platformView: x.platformView, collections: scoped ? x[side] : [...new Set([...x.school, ...x.institution])], ...Object.fromEntries(PRIVACY_FIELDS.map((f) => [f, x[f] === undefined ? '' : x[f]])) }));
   if (scoped) {
     const base = (family === 'school' ? 'schools/' : 'institutions/') + id + '/';
     await Promise.all(items.map(async (x) => { x.counts = await Promise.all(x.collections.map(async (c) => { try { return { collection: c, count: (await db.collection(base + c).count().get()).data().count }; } catch (error) { logger.warn('privacy count failed', c); return { collection: c, count: null }; } })); }));
   }
-  return { scope: scoped ? { family, id } : null, items, note: 'Counts show how many records exist, never their content. No automatic retention rule is set yet.' };
+  return { scope: scoped ? { family, id } : null, items, note: 'Counts show how many records exist, never their content. Purpose, source, who receives it, how long it is kept, who can see it and how it is deleted are recorded for every kind (LC-010).', reviewedOn: '2026-12-30' };
 });
 
 exports.adminConsentList = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -8189,7 +8272,7 @@ exports.adminPrivacyRequestCreate = onCall({ memory: '256MiB', timeoutSeconds: 6
   if (!(await tenantExists(family, tenantId))) throw new HttpsError('not-found', 'Unknown account.');
   const id = privacyNewId(); const now = Timestamp.now(); const dueAtMs = privacyDueMs(now.toMillis());
   const batch = db.batch();
-  batch.set(db.doc('platformPrivacyRequests/' + id), { kind, family, tenantId, requesterType, subjectRef, summary, status: 'received', createdAt: now, createdBy: uid, dueAtMs, events: [{ status: 'received', atMs: now.toMillis(), by: email, note: '' }] });
+  batch.set(db.doc('platformPrivacyRequests/' + id), { kind, family, tenantId, requesterType, subjectRef, summary, status: 'received', createdAt: now, createdBy: uid, dueAtMs, ackDueAtMs: privacyAckMs(now.toMillis()), legalDueAtMs: privacyLegalMs(now.toMillis()), route: privacyRoute(family), events: [{ status: 'received', atMs: now.toMillis(), by: email, note: '' }] });
   accessAudit(batch, uid, email, 'privacy-request-' + kind, family === 'school' ? tenantId : '', 'Privacy ' + kind + ' request logged', { requestId: id, family, tenantId });
   await batch.commit();
   return { ok: true, id, dueAtMs };
@@ -8206,7 +8289,7 @@ exports.adminPrivacyRequestList = onCall({ memory: '256MiB', timeoutSeconds: 60 
   q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); q = q.limit(size + 1);
   const docs = (await q.get()).docs; const page = docs.slice(0, size); const nowMs = Date.now();
   const counts = {}; await Promise.all(Object.keys(PRIVACY_FLOW).map(async (s) => { counts[s] = (await db.collection('platformPrivacyRequests').where('status', '==', s).count().get()).data().count; }));
-  return { items: page.map((x) => privacyRow(x.id, x.data(), nowMs)), nextCursor: docs.length > size ? page[page.length - 1].id : '', counts, dueDays: PRIVACY_DAYS };
+  return { items: page.map((x) => privacyRow(x.id, x.data(), nowMs)), nextCursor: docs.length > size ? page[page.length - 1].id : '', counts, dueDays: PRIVACY_DAYS, ackHours: PRIVACY_ACK_HOURS, legalDays: PRIVACY_LEGAL_DAYS };
 });
 
 exports.adminPrivacyRequestUpdate = onCall({ memory: '256MiB', timeoutSeconds: 60 }, async (request) => {
@@ -11597,7 +11680,7 @@ const accountBillingApi = require('./account-billing').makeAccountBilling({ db, 
 const accountDataApi = require('./account-data').makeAccountData({ db, Timestamp, HttpsError, getAuth, accessAudit,
   workspacesOf: (uid) => accountCentreApi.workspaces(uid), requireRecentSignIn: (request) => requireRecentSignIn(request),
   revokeAll: (uid) => authSessions02.everywhere({ auth: { uid } }), record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false),
-  newPrivacyId: () => privacyNewId(), privacyDueMs: (ms) => privacyDueMs(ms), legalVersions: () => ({ ...LEGAL_VERSIONS }),
+  newPrivacyId: () => privacyNewId(), privacyDueMs: (ms) => privacyDueMs(ms), privacyAckMs: (ms) => privacyAckMs(ms), privacyLegalMs: (ms) => privacyLegalMs(ms), privacyRoute: (f) => privacyRoute(f), legalVersions: () => ({ ...LEGAL_VERSIONS }),
   retention: async () => {
     const [r, b] = await Promise.all([db.doc('platformConfig/retention').get(), db.doc('platformConfig/backupPolicy').get()]); const p = rtPolicy(r.exists ? r.data() : null);
     const keep = b.exists && Number.isInteger(b.data().keepDays) ? b.data().keepDays : 30;
@@ -11786,4 +11869,64 @@ exports.scheduleDaily = onSchedule({ schedule: '10 0 * * *', timeZone: 'Asia/Kol
   for (const d of q.docs) { const x = d.data(); if (x.effectiveFrom > today || seen.has(x.path)) continue; seen.add(x.path); try { const r = await scopeFor(x.path); if (r) await r.api.activateDue(r.sc); } catch (e) { console.error('scheduleDaily publish', { path: x.path, message: String(e && e.message).slice(0, 200) }); } }
   const places = await db.collection('schedPlaces').limit(500).get(); const tomorrow = new Date(Date.now() + 29.5 * 3600000).toISOString().slice(0, 10);
   for (const d of places.docs) { try { const r = await scopeFor(d.data().path); if (r) await r.api.absences(r.sc, { from: tomorrow, days: 1 }); } catch (e) { console.error('scheduleDaily cover', { path: d.data().path, message: String(e && e.message).slice(0, 200) }); } }
+});
+
+// LC-013: one run of the retention job for every school. Returns the run summary; every run is saved in platformRetentionRuns.
+async function retentionJobRun({ nowMs = Date.now(), by = 'schedule', forceMode = '' } = {}) {
+  const [cfgSnap, polSnap, holdSnap, sch] = await Promise.all([db.doc('platformConfig/retentionJob').get(), db.doc('platformConfig/retention').get(), db.collection('platformHolds').where('active', '==', true).limit(500).get(), db.collection('schools').select('name', 'archived').limit(501).get()]);
+  const cfg = cfgSnap.exists ? cfgSnap.data() : {}; const mode = forceMode || (RJ_MODES.includes(cfg.mode) ? cfg.mode : 'dry-run'); if (mode === 'off') return { mode, ran: false };
+  const days = rjDays(rtPolicy(polSnap.exists ? polSnap.data() : null)); const held = new Set(holdSnap.docs.map((x) => x.id));
+  const runId = 'R-' + smDay(nowMs) + '-' + nodeCrypto.randomBytes(3).toString('hex'); const rows = []; const totals = { selfies: 0, visitors: 0, messages: 0, deleted: 0, purged: 0, noticed: 0 };
+  const cutoffQ = (sid, k) => { const c = db.collection('schools/' + sid + '/' + k.collection); return k.type === 'day' ? c.where(k.field, '<=', rtOlderDay(nowMs, days[k.key])) : c.where(k.field, '<=', Timestamp.fromMillis(nowMs - days[k.key] * 86400000)); };
+  for (const s of sch.docs.slice(0, 500)) {
+    const sid = s.id; if (!NEW_SCHOOL_ID.test(sid)) continue; const counts = {};
+    try { for (const k of RJ_KINDS) counts[k.key] = (await cutoffQ(sid, k).count().get()).data().count; } catch (error) { logger.warn('retention count failed', sid); continue; }
+    const pendRef = db.doc('schools/' + sid + '/retentionJob/main'); const pendSnap = await pendRef.get(); const pending = pendSnap.exists && pendSnap.data().deleteAfterMs ? pendSnap.data() : null;
+    const plan = rjStep({ mode, held: held.has(sid), counts, pending, nowMs }); const row = { schoolId: sid, name: String(s.data().name || sid).slice(0, 80), held: held.has(sid), counts, step: plan.step };
+    for (const k of RJ_KINDS) totals[k.key] += counts[k.key] || 0;
+    if (plan.step === 'cancel') await pendRef.delete();
+    if (plan.step === 'notice') {
+      const when = new Date(plan.deleteAfterMs + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ');
+      const what = RJ_KINDS.filter((k) => counts[k.key]).map((k) => counts[k.key] + ' ' + k.label.toLowerCase() + ' older than ' + days[k.key] + ' days').join(', ');
+      const batch = db.batch(); batch.set(pendRef, { deleteAfterMs: plan.deleteAfterMs, counts, noticeAtMs: nowMs, runId });
+      batch.set(db.doc('schools/' + sid + '/platformInbox/retention-' + runId), { kind: 'retention', title: 'Old records will be removed after ' + when + ' (India time)', body: 'Under the AZIZ retention schedule, ' + what + ' will be moved to a restore bin after ' + when + ' and removed for good 30 days later. Fees, invoices, attendance, marks and audit records are never removed. Write to AZIZ support before then if you need any of them kept.', at: Timestamp.fromMillis(nowMs) });
+      await batch.commit(); totals.noticed += 1; row.deleteAfterMs = plan.deleteAfterMs;
+    }
+    if (plan.step === 'delete') {
+      let moved = 0;
+      for (const k of RJ_KINDS) { if (!counts[k.key]) continue; const snap = await cutoffQ(sid, k).limit(RJ_BATCH).get(); const batch = db.batch();
+        for (const d of snap.docs) { batch.set(db.doc('schools/' + sid + '/retentionBin/' + k.key + '__' + d.id), { kind: k.key, collection: k.collection, docId: d.id, data: d.data(), binnedAtMs: nowMs, runId }); batch.delete(d.ref); moved += 1; }
+        if (snap.size) await batch.commit(); }
+      const left = await Promise.all(RJ_KINDS.map(async (k) => (await cutoffQ(sid, k).count().get()).data().count)); if (left.every((n) => !n)) await pendRef.delete();
+      totals.deleted += moved; row.moved = moved;
+    }
+    if (mode === 'on') { const old = await db.collection('schools/' + sid + '/retentionBin').where('binnedAtMs', '<=', nowMs - RJ_BIN_DAYS * 86400000).limit(RJ_BATCH).get();
+      if (old.size) { const batch = db.batch(); old.docs.forEach((d) => { if (rjPurgeable(d.data().binnedAtMs, nowMs)) batch.delete(d.ref); }); await batch.commit(); totals.purged += old.size; row.purged = old.size; } }
+    if (Object.values(counts).some((n) => n) || row.moved || row.purged || row.step === 'cancel') rows.push(row);
+  }
+  const run = { runId, mode, by, atMs: nowMs, days, totals, rows: rows.slice(0, 300), schools: Math.min(sch.size, 500), truncated: sch.size > 500, heldSchools: held.size };
+  await db.doc('platformRetentionRuns/' + runId).set({ ...run, at: Timestamp.fromMillis(nowMs) });
+  return run;
+}
+// For the emulator tests only: not enumerable, so the deploy tool never sees it as a function.
+Object.defineProperty(exports, '__retentionJobRunForTests', { value: (o) => retentionJobRun(o), enumerable: false });
+exports.retentionJob = onSchedule({ schedule: '40 3 * * *', timeZone: 'Asia/Kolkata', memory: '512MiB', timeoutSeconds: 540 }, async () => { const r = await retentionJobRun({ by: 'schedule' }); logger.info('retention job', { mode: r.mode, totals: r.totals }); });
+// Super Admin: the job's mode, the last runs, a dry run now, and restoring a run from the 30-day bin.
+exports.adminRetentionJob = onCall({ memory: '512MiB', timeoutSeconds: 540 }, async (request) => {
+  const d = request.data || {}; const action = text(d.action, 12);
+  if (action === 'get') { await requirePlatformAdmin(request); const [c, runs] = await Promise.all([db.doc('platformConfig/retentionJob').get(), db.collection('platformRetentionRuns').orderBy('atMs', 'desc').limit(10).get()]); const pol = await db.doc('platformConfig/retention').get();
+    return { mode: c.exists && RJ_MODES.includes(c.data().mode) ? c.data().mode : 'dry-run', approvedBy: c.exists ? c.data().approvedBy || '' : '', approvedAtMs: c.exists ? c.data().approvedAtMs || 0 : 0, days: rjDays(rtPolicy(pol.exists ? pol.data() : null)),
+      kinds: RJ_KINDS.map((k) => ({ key: k.key, label: k.label, min: k.min })), noticeHours: RJ_NOTICE_MS / 3600000, binDays: RJ_BIN_DAYS, runs: runs.docs.map((x) => { const v = x.data(); return { runId: v.runId, mode: v.mode, by: v.by, atMs: v.atMs, totals: v.totals, rows: (v.rows || []).slice(0, 50) }; }) }; }
+  const { uid, email } = await requirePlatformAdmin(request, { sensitive: true });
+  if (action === 'set') { const c = rjModeCheck(d); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
+    const batch = db.batch(); batch.set(db.doc('platformConfig/retentionJob'), { mode: c.mode, changedBy: email, changedAtMs: Date.now(), ...(c.mode === 'on' ? { approvedBy: email, approvedAtMs: Date.now(), matrix: 'phase04-retention-matrix v1' } : {}) }, { merge: true });
+    accessAudit(batch, uid, email, 'retention-job-' + c.mode, '', 'Retention job set to ' + c.mode, { mode: c.mode }); await batch.commit(); return { ok: true, mode: c.mode }; }
+  if (action === 'dryrun') { const r = await retentionJobRun({ by: email, forceMode: 'dry-run' }); const batch = db.batch(); accessAudit(batch, uid, email, 'retention-dry-run', '', 'Retention dry run', { runId: r.runId }); await batch.commit(); return r; }
+  if (action === 'restore') {
+    const schoolId = text(d.schoolId, 40); const runId = text(d.runId, 40); if (!NEW_SCHOOL_ID.test(schoolId) || !/^R-\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$/.test(runId)) throw new HttpsError('invalid-argument', 'Choose a school and a run.');
+    const snap = await db.collection('schools/' + schoolId + '/retentionBin').where('runId', '==', runId).limit(RJ_BATCH).get(); if (!snap.size) throw new HttpsError('not-found', 'Nothing from that run is in the restore bin (it may be older than ' + RJ_BIN_DAYS + ' days).');
+    const batch = db.batch(); for (const b of snap.docs) { const v = b.data(); if (!RJ_KINDS.some((k) => k.collection === v.collection) || typeof v.docId !== 'string' || !v.docId) continue; batch.set(db.doc('schools/' + schoolId + '/' + v.collection + '/' + v.docId), v.data || {}); batch.delete(b.ref); }
+    accessAudit(batch, uid, email, 'retention-restore', schoolId, 'Restored ' + snap.size + ' records from retention run ' + runId, { runId, count: snap.size }); await batch.commit(); return { ok: true, restored: snap.size, more: snap.size === RJ_BATCH };
+  }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
 });

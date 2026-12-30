@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, ''); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
 const G = new Function(pure('governance rules') + '\nreturn { gvDay, gvDayNum, gvRetentionCheck, gvExportCheck, gvExportState, gvCanDecide, gvReviewRows, gvSla, gvSlaSummary, gvSlaFindings, GV_AREAS };')();
 const DAY = 86400000; const NOW = Date.parse('2026-12-03T06:00:00Z'); const TODAY = G.gvDay(NOW); const ago = (n) => G.gvDay(NOW - n * DAY);

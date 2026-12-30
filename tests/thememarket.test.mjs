@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import nodeCrypto from 'node:crypto';
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); const schoolPage = readFileSync(new URL('../public/school.mjs', import.meta.url), 'utf8'); const signIn = readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, ''); const schoolPage = readFileSync(new URL('../public/school.mjs', import.meta.url), 'utf8'); const signIn = readFileSync(new URL('../public/sign-in.mjs', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
 const themeKeysLine = src.match(/const THEME_KEYS = \[[^\]]*\];/)[0];
 const T = new Function(themeKeysLine + '\n' + pure('theme market rules') + '\nreturn { TM_MAX, tmLum, tmContrast, tmDim, tmClean, tmCheck, tmClash, tmChanges, tmNextVersion, tmPremiumOk, tmUse, tmProblems, tmAssign, THEME_KEYS };')();

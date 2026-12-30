@@ -6,7 +6,7 @@ import nodeCrypto from 'node:crypto';
 
 const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, '');
 const pure = src.match(/\/\/ --- privacy rules begin[\s\S]*?\/\/ --- privacy rules end ---/)[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
-const P = new Function(pure + '\nreturn { PRIVACY_KINDS, PRIVACY_FLOW, PRIVACY_DAYS, PRIVACY_ID, privacyTransition, privacyDueMs, privacyRow, consentStatus, PRIVACY_INVENTORY };')();
+const P = new Function(pure + '\nreturn { PRIVACY_UNBACKED, PRIVACY_FIELDS, PRIVACY_KINDS, PRIVACY_FLOW, PRIVACY_DAYS, PRIVACY_ID, privacyTransition, privacyDueMs, privacyRow, consentStatus, PRIVACY_INVENTORY };')();
 
 test('the request flow only moves forward, one step at a time', () => {
   const ok = (k, a, b, o) => P.privacyTransition(k, a, b, o).ok;
@@ -34,9 +34,13 @@ test('request ids and consent states', () => {
 });
 test('the inventory names only real parts, and sensitive records are not exposed to the platform', () => {
   const keys = P.PRIVACY_INVENTORY.map((x) => x.key); assert.equal(new Set(keys).size, keys.length);
-  for (const x of P.PRIVACY_INVENTORY) { assert.ok(x.label && x.holds && x.platformView && ['personal', 'sensitive', 'financial', 'operational'].includes(x.sensitivity), x.key); assert.ok(x.school.length + x.institution.length > 0, x.key); }
+  for (const x of P.PRIVACY_INVENTORY) { assert.ok(x.label && x.holds && x.platformView && ['personal', 'sensitive', 'financial', 'operational'].includes(x.sensitivity), x.key); assert.ok(x.platformOnly === true || x.school.length + x.institution.length > 0, x.key); }
   const backup = src.match(/const BACKUP_COLLECTIONS = \[([^\]]*)\]/)[1];
-  for (const x of P.PRIVACY_INVENTORY) for (const c of x.school) if (c !== 'consents') assert.ok(backup.includes('"' + c + '"'), 'school collection ' + c + ' is not one the app really has');
+  for (const x of P.PRIVACY_INVENTORY) for (const c of x.school) if (c !== 'consents' && !P.PRIVACY_UNBACKED.includes(c)) assert.ok(backup.includes('"' + c + '"'), 'school collection ' + c + ' is not one the app really has');
+  // LC-010: every kind of data records why, where from, who receives it, how long, who sees it and how it is deleted.
+  for (const x of P.PRIVACY_INVENTORY) for (const f of P.PRIVACY_FIELDS) assert.ok(x[f] !== undefined && x[f] !== '', x.key + ' has no ' + f);
+  for (const k of ['student-identity', 'attendance', 'staff-selfies', 'location', 'device-auth']) assert.ok(P.PRIVACY_INVENTORY.some((x) => x.key === k), k);
+  assert.equal(P.PRIVACY_INVENTORY.find((x) => x.key === 'student-identity').minors, true); assert.match(P.PRIVACY_INVENTORY.find((x) => x.key === 'device-auth').holds, /Nothing biometric reaches AZIZ/);
   assert.match(P.PRIVACY_INVENTORY.find((x) => x.key === 'health').platformView, /Never shown/);
 });
 

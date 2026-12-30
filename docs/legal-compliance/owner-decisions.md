@@ -25,5 +25,7 @@ These were also decided earlier: plan fees are not refunded and a plan runs to t
 - Test call confirmed 12:37: "All checks passed".
 
 ## Still to decide
+- Approve the retention matrix (`phase04-retention-matrix.md`) and switch the deletion job on (Super Admin › Data governance › Retention). Until then it only does dry runs.
+- Support enquiries: keep for 3 years? (proposed in the matrix)
 - How many days the grace period after an unpaid renewal lasts (the terms say "a grace period" without a number).
 - Live payments: **not approved**; Test Mode stays.

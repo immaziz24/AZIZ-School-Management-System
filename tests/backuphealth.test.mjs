@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, ''); const rulesText = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
 const B = new Function(pure('backup health rules') + '\nreturn { bkDay, bkDayNum, bkPolicy, bkLimitDays, bkSchool, bkSort, bkSummarise, bkRuns, bkFindings, bkRetention, bkDrillCheck, infStatus };')();
 const DAY = 86400000; const NOW = Date.parse('2026-12-03T06:00:00Z'); const TODAY = B.bkDay(NOW); const ago = (n) => B.bkDay(NOW - n * DAY);

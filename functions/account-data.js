@@ -49,6 +49,7 @@ function cleanConsents(d) {
 
 function makeAccountData(deps) {
   const { db, Timestamp, HttpsError, getAuth, workspacesOf, requireRecentSignIn, revokeAll, record, accessAudit, newPrivacyId, privacyDueMs,
+    privacyAckMs = (ms) => ms + 48 * 3600000, privacyLegalMs = (ms) => ms + 90 * 86400000, privacyRoute = (f) => (f === 'person' ? 'aziz' : 'with-school'),
     legalVersions, retention, latestBackup, legalHoldOn, businessConfig, nowMs = () => Date.now() } = deps;
   const bad = (m) => new HttpsError('invalid-argument', m);
   const no = (m) => new HttpsError('failed-precondition', m);
@@ -62,9 +63,34 @@ function makeAccountData(deps) {
     const uid = need(request); const id = newPrivacyId(); const now = Timestamp.fromMillis(nowMs());
     const rec = { kind, family: fields.family || 'person', tenantId: fields.tenantId || uid, requesterType: fields.requesterType || 'other', subjectRef: line(fields.subjectRef || ('account ' + uid.slice(0, 8)), 120),
       summary: line(fields.summary, 500), status: fields.status || 'received', createdAt: now, createdBy: uid, createdByUid: uid, createdByEmail: emailOf(request), source: 'account-centre', dueAtMs: privacyDueMs(now.toMillis()),
+      ackDueAtMs: privacyAckMs(now.toMillis()), legalDueAtMs: privacyLegalMs(now.toMillis()), route: privacyRoute(fields.family || 'person'), ...(fields.extra || {}),
       events: [{ status: fields.status || 'received', atMs: now.toMillis(), by: emailOf(request) || 'the person', note: fields.note || 'Sent from the Account Centre' }] };
-    await db.runTransaction(async (tx) => { tx.set(db.doc('platformPrivacyRequests/' + id), rec); accessAudit(tx, uid, emailOf(request), 'privacy-request-' + kind, rec.family === 'school' ? rec.tenantId : '', 'Privacy ' + kind + ' request from the Account Centre', { requestId: id, family: rec.family }); });
-    return { id, dueAtMs: rec.dueAtMs };
+    // LC-012: a request about a school's records is done together with the school, so the school owner is told in the AZIZ inbox
+    // (kind, request number and due date only: never the child's or the parent's name).
+    const tellSchool = rec.family === 'school' && rec.status !== 'completed' && /^[a-z][a-z0-9-]{2,29}$/.test(String(rec.tenantId)) ? 'schools/' + rec.tenantId + '/platformInbox/privacy-' + id : '';
+    if (tellSchool) rec.schoolToldAtMs = now.toMillis();
+    await db.runTransaction(async (tx) => { tx.set(db.doc('platformPrivacyRequests/' + id), rec); accessAudit(tx, uid, emailOf(request), 'privacy-request-' + kind, rec.family === 'school' ? rec.tenantId : '', 'Privacy ' + kind + ' request from the Account Centre', { requestId: id, family: rec.family });
+      if (tellSchool) tx.set(db.doc(tellSchool), { kind: 'privacy', title: 'Privacy request ' + id + ' (' + (KIND_WORD[kind] || kind) + ')', body: (rec.onBehalfOf === 'child' ? 'A parent or guardian of a student' : 'A member of your school') + ' sent a ' + (KIND_WORD[kind] || kind) + ' request about records your school keeps. AZIZ will contact you to handle it together; it must be answered by ' + new Date(rec.dueAtMs + 330 * 60000).toISOString().slice(0, 10).split('-').reverse().join('-') + '. Please do not delete the records in question until then.', at: now, requestId: id }); });
+    return { id, dueAtMs: rec.dueAtMs, ackDueAtMs: rec.ackDueAtMs, route: rec.route };
+  }
+  const KIND_WORD = { access: 'copy of data', correction: 'correction', deletion: 'deletion', grievance: 'privacy complaint', deactivation: 'account switch-off' };
+  // LC-012: a parent or guardian asks for their child. Accepted only when the school's family link for this account is active and is a parent
+  // link (not the student's own), so the guardian authority is checked by AZIZ, not taken on trust. The request is handled with the school.
+  async function childRequest(request) {
+    const uid = need(request); const d = request.data || {}; const kind = String(d.kind || '');
+    if (!['access', 'correction', 'deletion', 'grievance'].includes(kind)) throw bad('Choose what you need: a copy, a correction, deletion or a complaint.');
+    const ws = await workspacesOf(uid); const w = ws.find((x) => x.key === String(d.key || ''));
+    if (!w || w.kind !== 'family') throw new HttpsError('permission-denied', 'Choose your child\'s school.');
+    if (w.relation === 'student') throw no('A student asks through a parent or the school office.');
+    const link = await one('schools/' + w.id + '/familyAccess/' + uid);
+    if (!link || link.active === false || link.relation === 'student' || !link.studentId) throw no('Your parent access to this school is not active. Ask the school office.');
+    if (d.guardianConfirm !== true) throw no('Confirm that you are this child\'s parent or legal guardian.');
+    const details = line(d.details, 400); if (details.length < 10) throw bad('Describe what you need (at least 10 characters).');
+    const open = await db.collection('platformPrivacyRequests').where('createdByUid', '==', uid).where('kind', '==', kind).limit(20).get();
+    if (open.docs.some((x) => x.data().onBehalfOf === 'child' && x.data().tenantId === w.id && ['received', 'verified', 'in-progress'].includes(x.data().status))) throw no('You already have an open request of this kind for your child at this school. Its progress is shown below.');
+    return addRequest(request, kind, { family: 'school', tenantId: w.id, requesterType: 'guardian', subjectRef: 'student ' + String(link.studentId).slice(0, 60),
+      summary: 'For my child at ' + w.name + ' (' + (KIND_WORD[kind] || kind) + '): ' + details, note: 'Parent link checked by AZIZ: active parent access to this student',
+      extra: { onBehalfOf: 'child', guardianVerified: true, studentId: String(link.studentId).slice(0, 60) } });
   }
   const requesterOf = (w) => (!w ? 'other' : w.kind === 'family' ? (w.relation === 'student' ? 'student' : 'guardian') : w.role === 'owner' ? 'owner' : 'staff');
 
@@ -75,7 +101,7 @@ function makeAccountData(deps) {
     const now = nowMs();
     const requests = reqs.docs.map((x) => ({ id: x.id, ...x.data() })).sort((a, z) => msOf(z.createdAt) - msOf(a.createdAt)).map((r) => {
       const open = ['received', 'verified', 'in-progress'].includes(r.status);
-      return { id: r.id, kind: r.kind, status: r.status, summary: r.summary || '', createdAtMs: msOf(r.createdAt), dueAtMs: r.dueAtMs || 0, overdue: open && now > (r.dueAtMs || 0), canWithdraw: r.status === 'received' && r.kind !== 'deactivation',
+      return { id: r.id, kind: r.kind, status: r.status, summary: r.summary || '', createdAtMs: msOf(r.createdAt), dueAtMs: r.dueAtMs || 0, overdue: open && now > (r.dueAtMs || 0), route: r.route || privacyRoute(r.family || 'person'), forChild: r.onBehalfOf === 'child', legalDueAtMs: r.legalDueAtMs || 0, canWithdraw: r.status === 'received' && r.kind !== 'deactivation',
         events: (Array.isArray(r.events) ? r.events : []).slice(-10).map((e) => ({ status: e.status, atMs: e.atMs, note: line(e.note, 300) })) };
     });
     const c = cons || {};
@@ -237,7 +263,7 @@ function makeAccountData(deps) {
     return { name: biz.appName || 'AZIZ One', status, launchMs, serverNowMs: nowMs(), url, mobiles, admin };
   }
 
-  const ACTIONS = { overview, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, acceptPolicies, grievance, app };
+  const ACTIONS = { overview, childRequest, exportMine, activityCsv, correction, deletionRequest, deactivate, withdraw, consentSave, orgExportInfo, orgExport, legal, acceptPolicies, grievance, app };
   async function handle(request) {
     const a = String((request.data || {}).action || ''); if (!Object.prototype.hasOwnProperty.call(ACTIONS, a)) throw bad('Unknown action.');
     return ACTIONS[a](request);

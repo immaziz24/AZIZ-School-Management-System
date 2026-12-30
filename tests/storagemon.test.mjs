@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); const admin = readFileSync(new URL('../public/admin.mjs', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, ''); const admin = readFileSync(new URL('../public/admin.mjs', import.meta.url), 'utf8');
 const pure = (name) => src.match(new RegExp('\\/\\/ --- ' + name + ' begin[\\s\\S]*?\\/\\/ --- ' + name + ' end ---'))[0].replace(/\/\/ --- [a-z ]+ (begin|end)[^\n]*/g, '');
 const S = new Function(pure('storage rules') + '\nreturn { SM_MB, SM_STALE_MS, smDay, smMb, smMbText, smSummarise, smLevel, smReconcile, smRow, smTotals, smSort, rtDefaults, rtPolicy, rtOlderDay, rtArchived };')();
 const DAY = 86400000;
@@ -226,7 +226,7 @@ test('SA-084: a school reaching 80, 90 or 100 percent is told once per level in 
 });
 
 test('SA-085: the count copies the real use into the school record the Storage rules read, and never deletes files', () => {
-  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8').replace(/\r/g, '');
   const i = src.indexOf('async function smMeasureOne'); const body = src.slice(i, src.indexOf('const smLoadSchools', i));
   assert.ok(/usage\/main'\)\.set\(\{ storageMb: realMb \}, \{ merge: true \}\)/.test(body));
   assert.ok(!/\.delete\(/.test(body));

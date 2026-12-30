@@ -16,10 +16,10 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 01 | 03 | LC-007 | About page: seven roles, schools, tuition, coaching (verified capabilities) | partial | Rebuilt (Phase 03): all 24 required topics, seven role cards, table of contents, demo and contact calls to action. Goes live with the seven pages after owner approval. |
 | 01 | 03 | LC-008 | AZIZ One status from one source | verified | Pages read `appStatus` from the published record; store link only for a Google Play address when available (5/5 simulated cases). |
 | 01 | 03 | LC-009 | Verified claims only; anonymous access, canonical URLs, links | partial | Automated claim scan on all 11 pages, security page softened, canonical + route + link checks pass. Live check after publication. |
-| 02 | 04 | LC-010 | Data inventory incl. minors, photos, location, device auth | partial | `adminPrivacyInventory` exists; needs the LC-010 fields. |
-| 02 | 04 | LC-011 | Legal review with official citations (DPDP, IT, consumer rules) | not started | — |
-| 02 | 04 | LC-012 | Rights workflow: access, correction, export, deletion, grievance | partial | `platformPrivacyRequests` workflow exists (admin-logged only). |
-| 02 | 04 | LC-013 | Retention matrix, legal holds, deletion jobs with dry-run/audit | partial | Retention settings + legal holds exist; no deletion job. |
+| 02 | 04 | LC-010 | Data inventory incl. minors, photos, location, device auth | partial | Built (Phase 04): 20 kinds of data, each with purpose, source, recipients, retention, access roles, deletion path, child-data flag and who decides; selfies, check-in location, visitor logs, device sign-in, support, AZIZ billing added; CSV download (`phase04-evidence.md`). Verified after the live check. |
+| 02 | 04 | LC-011 | Legal review with official citations (DPDP, IT, consumer rules) | partial | `phase04-legal-review.md` (30 Dec 2026): DPDP Rules commencement (May 2027), 90-day rights limit, 48 h / 1 month consumer grievance rule (in force), children and Fourth Schedule, logs 1 year, erasure notice. Needs a lawyer's confirmation before publishing. |
+| 02 | 04 | LC-012 | Rights workflow: access, correction, export, deletion, grievance | partial | Built (Phase 04): parents ask for their child (parent link checked by AZIZ), school-record requests marked 'with the school' and the school told in its inbox, 48 h acknowledgement + 30-day target + 90-day legal limit on every request. Emulator 3/3. Verified after the live check. |
+| 02 | 04 | LC-013 | Retention matrix, legal holds, deletion jobs with dry-run/audit | partial | Built (Phase 04): `phase04-retention-matrix.md` (draft for approval), nightly job (dry run by default; 'on' only after the owner ticks matrix approval), legal holds skipped, 48 h notice to the school, 30-day restore bin and Restore button, every run saved; fees/invoices/audit never touched. Waiting: owner approval of the matrix. |
 | 02 | 05 | LC-014 | Role-specific terms draft | partial | Draft terms page (15 sections) awaiting approval. |
 | 02 | 05 | LC-015 | Owner approval matrix (refund, renewal, grace, onboarding, tax, disputes) | partial | 12 terms approved by the owner 24 Dec 2026 (`owner-decisions.md`). Open: grace-period length. |
 | 02 | 05 | LC-016 | Institution data-processing schedule | not started | — |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 5 verified of 52 = 10%.** (Partial: 27 · Not started: 20 · Blocked: 0.)
+**Completion: 5 verified of 52 = 10%.** (Partial: 28 · Not started: 19 · Blocked: 0.) Phase 04 built 30 Dec 2026 (Batch 109); its four tasks become verified after the live checks in `phase04-evidence.md`.
 
 ## Release blockers and decisions
 

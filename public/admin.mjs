@@ -2311,7 +2311,7 @@ async function route() {
     else if (name === 'featureuse') { const m = await import('./features-use-admin.mjs?v=m5c5-1'); await m.viewFeatureUse({ h, show, toast, parts }); }
     else if (name === 'notifytools') { const m = await import('./notify-admin.mjs?v=m4b9-1'); await m.viewNotifyTools({ h, show, toast, parts }); }
     else if (name === 'quality') { const m = await import('./quality-admin.mjs?v=m4b9-1'); await m.viewQualityTools({ h, show, toast, parts }); }
-    else if (name === 'governance') { const m = await import('./governance-admin.mjs?v=m4b9-1'); await m.viewGovernanceTools({ h, show, toast, parts }); }
+    else if (name === 'governance') { const m = await import('./governance-admin.mjs?v=lc04-1'); await m.viewGovernanceTools({ h, show, toast, parts }); }
     else if (name === 'backuptools') { const m = await import('./backup-admin.mjs?v=m4b9-1'); await m.viewBackupTools({ h, show, toast, parts }); }
     else if (name === 'storagetools') { const m = await import('./storage-admin.mjs?v=gf4-1'); await m.viewStorageTools({ h, show, toast, parts }); }
     else if (name === 'themetools') { const m = await import('./themes-admin.mjs?v=m4b9-1'); await m.viewThemeTools({ h, show, toast, parts }); }
@@ -2329,7 +2329,7 @@ async function route() {
     else if (name === 'expenses') { const m = await import('./expenses-admin.mjs?v=m4b9-1'); await m.viewExpenses({ h, show, toast, parts }); }
     else if (name === 'statements') { const m = await import('./billing2-admin.mjs?v=m4b9-2'); await m.viewBilling2({ h, show, toast, parts }); }
     else if (name === 'people') { const m = await import('./accounts-admin.mjs?v=pa-1'); await m.viewAccounts({ h, show, toast, parts }); }
-    else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=b7-2'); await m.viewPrivacy({ h, show, toast, parts }); }
+    else if (name === 'privacy') { const m = await import('./privacy-admin.mjs?v=lc04-1'); await m.viewPrivacy({ h, show, toast, parts }); }
     else if (name === 'legal') { const m = await import('./legal-admin.mjs?v=lc3-5'); await m.viewLegal({ h, show, toast, parts }); }
     else if (name === 'alerts') { const m = await import('./security-admin.mjs?v=b8-1'); await m.viewAlerts({ h, show, toast, parts }); }
     else if (name === 'tenant') { const m = await import('./tenant360-admin.mjs?v=b5-1'); await m.viewTenant360({ h, show, toast, parts }); }
