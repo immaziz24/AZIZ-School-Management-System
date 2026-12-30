@@ -97,7 +97,8 @@ async function activations({ h, box }) {
 
 async function schoolPicker(h, label, run) {
   const id = h('input', { type: 'text', placeholder: 'School ID, for example abcd-school', 'aria-label': 'School ID', maxlength: '30' });
-  return h('div', { class: 'cm-row' }, id, h('button', { class: 'btn gold', type: 'button', onclick: () => run(id.value.trim()) }, label));
+  const hint = h('span', { class: 'muted', role: 'status' });
+  return h('div', { class: 'cm-row' }, id, h('button', { class: 'btn gold', type: 'button', onclick: () => { const v = id.value.trim(); if (!v) { hint.textContent = 'Type a school ID first, for example abcd-school.'; id.focus(); return; } hint.textContent = ''; run(v); } }, label), hint);
 }
 
 async function onboarding({ h, box }) {

@@ -87,7 +87,7 @@ test('LC-031 to LC-033: activation moves, milestones, working days, snapshots; n
 
 test('screen: Payments and delivery checks is under Money, plain text only, and never moves money', () => {
   const ui = rd('public/commerce-admin.mjs'); assert.doesNotMatch(ui, /innerHTML/); for (const a of ['merchantCheck', 'disputes', 'disputeNote', 'refundSync', 'webhooks', 'reconcile', 'recurring', 'activations', 'activationRetry', 'onboardingSet', 'invoiceCheck']) assert.match(ui, new RegExp("'" + a + "'"), a);
-  assert.match(rd('public/admin-nav.mjs'), /\['Payments and delivery checks', '#\/commerce'\]/); assert.match(rd('public/admin.mjs'), /name === 'commerce'[^\n]*commerce-admin\.mjs\?v=cm2/); assert.match(rd('.htaccess'), /commerce-admin\\\.mjs/);
+  assert.match(rd('public/admin-nav.mjs'), /\['Payments and delivery checks', '#\/commerce'\]/); assert.match(rd('public/admin.mjs'), /name === 'commerce'[^\n]*commerce-admin\.mjs\?v=cm3/); assert.match(rd('.htaccess'), /commerce-admin\\\.mjs/);
   const idx = rd('functions/index.js'); assert.match(idx, /exports\.adminCommerce = onCall/); assert.match(idx, /const CM_SENSITIVE = \['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet', 'invoiceBackfill'\];/);
   const body = idx.slice(idx.indexOf('exports.adminCommerce')); assert.doesNotMatch(body.slice(0, body.indexOf('const msOfAny')), /\/refund'|\/capture|\/subscriptions\/[^']*\/cancel|'POST'/, 'no money is moved from this screen');
 });

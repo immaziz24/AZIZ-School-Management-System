@@ -268,5 +268,46 @@ AZIZ sends sign-in links and one-time codes, never a password. Nobody at AZIZ wi
 If onboarding is delayed because of AZIZ, you are told the new date. Delays caused by internet, payment or hosting outages beyond our control are fixed as soon as the service is back. Complaints: {{supportEmail}}, acknowledged within 48 hours and resolved within 30 days.`),
 ];
 
-const DRAFTS = { terms: TERMS, dps: DPS, refund: REFUND, delivery: DELIVERY };
+const PRIVACY = [
+  s('intro', 'About this policy', ['all'], `
+This policy explains how {{displayName}} ("AZIZ", "we", "us"), a proprietorship of {{proprietor}}, {{addressText}}, collects, uses, stores and protects personal data when you use our website, the AZIZ school app, the parent portal and AZIZ One (the teacher ID and profile). It is written in line with the Digital Personal Data Protection Act, 2023 (DPDP Act), the Information Technology Act, 2000 and the rules under them.`),
+  s('role', 'Our role', ['all'], `
+For the school, coaching centre or tuition teacher who signs up (the "institution"), and for its staff and their accounts, AZIZ decides how account data is used and is the data fiduciary. For the records an institution keeps about its students, parents and staff, the institution is the data fiduciary and AZIZ processes those records only on its behalf and on its instructions. Requests about those records are best sent to the institution; we will help it answer them.`),
+  s('collect', 'What we collect', ['all'], `
+- Account details: name, mobile number and email address, used to sign you in and recover your account.
+- Institution records: students, staff, attendance, marks, fees, payments and messages that an institution chooses to store.
+- Teacher ID and profile: name, AZIZ ID, verification status and the places where you teach. Workplaces are shown only with your consent.
+- Attendance check-ins: the time, and your location only at the moment of check-in when your institution uses QR or selfie check-in with location. A selfie is kept only if your institution uses selfie check-in.
+- Earnings statements: private to you and the workplace that pays you.
+- Notification token: a code from your phone or browser so we can send you notices.
+- Billing records: the plan, invoices and payment references of an institution's subscription. We never see or store full card numbers, UPI PINs or bank passwords.
+- Device and usage data: sign-in records and basic usage counts that help us keep the service working. We use no advertising cookies or trackers; the browser stores only what is needed to keep you signed in.
+- Messages to us: what you send through the contact form, email or a support ticket.`),
+  s('use', 'How we use it', ['all'], `
+Only to run the service: to sign you in, show records to the people allowed to see them, take attendance, issue receipts, invoices and statements, send notices and fee reminders the institution has switched on, keep the service secure, handle billing, and give support. We do not sell personal data and do not use it for advertising.`),
+  s('share', 'Who can see it', ['all'], `
+- Inside an institution: each person sees only what their role allows. Parents see only their own child.
+- AZIZ staff: our support can open an institution's data only through time-limited access that is recorded in an audit log.
+- Service providers who run parts of the service for us under contract: Google Firebase and Google Cloud (hosting and database, Mumbai, India), Razorpay (payments), Resend (sending email; it may process email addresses outside India), and, where an institution or our support uses it, an AI service (Anthropic) that receives only the text of a support ticket, or the notes an owner types to draft website text. Nothing else is sent to it.
+- Public sharing: only your name, AZIZ ID and verification status, through a link or QR code you create. That link expires and you can cancel it at any time. A fee receipt's QR code shows only the school, receipt number, date, amount and a shortened name.
+- The law: when an Indian authority lawfully requires it.`),
+  s('payments', 'Payments', ['all'], `
+Subscription payments to AZIZ are processed by Razorpay. When an institution collects fees online, the payment is processed by Razorpay into that institution's own Razorpay account; the institution is the merchant for those payments. Razorpay handles card, UPI and bank details under its own privacy policy and the rules of the Reserve Bank of India; AZIZ receives only the payment status, amount and reference.`),
+  s('retention', 'How long we keep it', ['all'], `
+We keep data while the account is active. Retention limits: attendance selfies 365 days, visitor logs 365 days, messages 730 days, and the data of a closed institution 365 days after it is archived, after which it is deleted. Billing and payment records are kept for 8 years where tax and accounting laws require it. You can ask us to remove a record sooner where the law allows.`),
+  s('security', 'Security', ['all'], `
+Data is encrypted in transit and at rest and stored with Google Firebase in Mumbai, India. Access is checked on our servers for every request, payment keys are stored encrypted, and every sensitive action by our staff and every money action is recorded in an audit log. If a personal data breach happens, we will inform the affected institutions, people and the Data Protection Board of India as the law requires.`),
+  s('rights', 'Your rights', ['all'], `
+Under the DPDP Act you can ask to see a summary of your personal data, correct or complete it, erase it, withdraw consent, nominate someone to act for you, and raise a grievance. You can make most of these requests yourself in My account › Data controls and Privacy and legal. Parents can switch fee reminders by email or app off in the parent portal. Or write to {{supportEmail}}; we reply within 30 days. If you are not satisfied, you can complain to the Data Protection Board of India.`),
+  s('children', 'Children', ['all'], `
+Student records are added by institutions, which are responsible for having the consent of a parent or guardian as the law requires. We do not use children's data for tracking, profiling or advertising. Parents can ask the institution, or us, to correct or delete their child's records.`),
+  s('grievance', 'Grievance officer', ['all'], `
+In line with the Consumer Protection (E-Commerce) Rules, 2020, the Information Technology Act, 2000 and the Digital Personal Data Protection Act, 2023, our grievance officer is {{proprietor}}, Proprietor, {{displayName}}, {{addressText}}. Phone: {{phoneDisplay}} · Email: {{supportEmail}}.
+
+We acknowledge every complaint within 48 hours and aim to resolve it within 30 days of receiving it.`),
+  s('changes', 'Changes to this policy', ['all'], `
+Each version of this policy has a number and a date. For an important change we show a notice in My account before it takes effect. Earlier versions are kept and can be shown on request.`),
+];
+
+const DRAFTS = { terms: TERMS, privacy: PRIVACY, dps: DPS, refund: REFUND, delivery: DELIVERY };
 module.exports = { DRAFTS, APPROVALS };
