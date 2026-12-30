@@ -120,8 +120,12 @@ async function invoices({ h, box }) {
   const out = h('div', {});
   const load = async (schoolId) => { out.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
     try { const r = await call({ action: 'invoiceCheck', schoolId });
+      const missing = r.items.filter((x) => !x.issued || (x.status === 'paid' && !x.receipt)).length; const bm = h('div', { role: 'status' });
+      const fill = h('button', { class: 'btn gold', type: 'button', onclick: async () => { fill.disabled = true; bm.className = 'muted'; bm.textContent = 'Making copies...';
+        try { const o = await call({ action: 'invoiceBackfill', schoolId }); bm.className = 'cm-ok'; bm.textContent = 'Made ' + o.made + ' copies.'; setTimeout(() => load(schoolId), 900); } catch (e) { bm.className = 'cm-bad'; bm.textContent = failText(e); fill.disabled = false; } } }, 'Make copies of the older invoices');
       out.replaceChildren(h('p', { class: r.changed ? 'cm-bad' : 'cm-ok' }, r.changed ? r.changed + ' invoice(s) differ from how they were issued. Put mistakes right with a credit or debit note.' : 'Every invoice matches how it was issued.'),
-        table(h, ['Invoice', 'Amount', 'Status', 'Issued copy', 'Receipt copy', 'Changed since issued'], r.items.map((x) => [h('span', { class: 'cm-mono' }, x.invoiceId), 'Rs ' + x.amount, x.status, x.issued ? 'kept' : 'not yet', x.receipt ? 'kept' : x.status === 'paid' ? 'not yet' : '-', h('span', { class: x.changed ? 'cm-bad' : 'cm-ok' }, x.changed ? 'yes' : 'no')]))); }
+        missing ? h('div', { class: 'cm-card' }, h('p', {}, missing + ' invoice(s) were made before 30 Dec 2026 and have no copy yet. A copy made now is marked "copied later", because the original wording cannot be known.'), fill, bm) : '',
+        table(h, ['Invoice', 'Amount', 'Status', 'Issued copy', 'Receipt copy', 'Changed since issued'], r.items.map((x) => [h('span', { class: 'cm-mono' }, x.invoiceId), 'Rs ' + x.amount, x.status, x.issued ? (x.backfilled ? 'kept (copied later)' : 'kept') : 'not yet', x.receipt ? 'kept' : x.status === 'paid' ? 'not yet' : '-', h('span', { class: x.changed ? 'cm-bad' : 'cm-ok' }, x.changed ? 'yes' : 'no')]))); }
     catch (e) { out.replaceChildren(h('div', { class: 'cm-bad' }, failText(e))); } };
   box.replaceChildren(h('p', { class: 'muted' }, 'Each invoice keeps a copy as it was issued and, once paid, a receipt copy. Neither is ever changed. An issued invoice\'s amount, month and type can no longer be edited, and a paid one cannot be deleted; corrections are credit or debit notes. AZIZ emails sign-in links and codes, never passwords.'), await schoolPicker(h, 'Check', load), out);
 }
