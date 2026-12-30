@@ -21,3 +21,6 @@ test('Data requests list shows every status by default (a moved request arrives 
   const t = readFileSync(new URL('../public/privacy-admin.mjs', import.meta.url), 'utf8'); assert.match(t, /let status = '';/); assert.doesNotMatch(t, /let status = 'received'/);
   assert.match(readFileSync(new URL('../public/admin.mjs', import.meta.url), 'utf8'), /privacy-admin\.mjs\?v=lc117-1/);
 });
+test('Delivery draft does not claim the AZIZ One app works before it is released', () => {
+  const body = DRAFTS.delivery.map((x) => x.body).join('\n'); assert.match(body, /AZIZ One Android app once it is released/); assert.doesNotMatch(body, /in a web browser and in the AZIZ One app\./);
+});

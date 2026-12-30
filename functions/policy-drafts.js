@@ -245,7 +245,7 @@ Complaints are acknowledged within 48 hours and resolved within 30 days. Grievan
 // LC-032: the Digital Service Delivery Policy. Only the delivery times the owner approved (24 Dec 2026). Activation and onboarding are separate.
 const DELIVERY = [
   s('what', 'What AZIZ delivers', ['all'], `
-{{displayName}} sells online software services only. Nothing physical is shipped and there are no shipping charges. The service works anywhere in India with an internet connection, in a web browser and in the AZIZ One app.`),
+{{displayName}} sells online software services only. Nothing physical is shipped and there are no shipping charges. The service works anywhere in India with an internet connection, in a web browser, and in the AZIZ One Android app once it is released.`),
   s('activation', 'Activation of a paid plan', ['institution'], `
 - A paid plan is switched on right after Razorpay confirms the payment, and at the latest within 24 hours.
 - The invoice and the receipt are in the app and, where an email address is on file, sent by email.
