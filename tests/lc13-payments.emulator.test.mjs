@@ -77,3 +77,23 @@ test('LC-045 refunds: partial pending then processed; full refund of the rest; R
   pay.amount_refunded = 0; made.push({ id: 'rfnd_TESTRETRY01', status: 'processed', amount: 50000, notes: { refundId: c.id } }); const before = made.length;
   const p3 = await api.process(r({ id: c.id })); assert.equal(p3.status, 'completed'); assert.equal(made.length, before, 'no second refund sent');
 });
+
+test('Batch 118c: a card refund with no payment id takes the bill\'s own Razorpay payment; a bill without one is refused at the start', { skip }, async () => {
+  await db.doc('schools/abcd-school/invoices/INV-E').set({ period: '2026-12', amount: 2000, amountPaid: 2000, dueOn: '2026-12-01', status: 'paid', kind: 'subscription' });
+  await db.doc('schools/abcd-school/invoices/INV-E/payments/PAY-pay-TESTE00001').set({ kind: 'payment', amount: 2000, method: 'gateway', status: 'verified', reference: 'pay_TESTE00001', by: 'razorpay', at: T.now(), auditId: 'online' });
+  await db.doc('schools/abcd-school/invoices/INV-F').set({ period: '2026-12', amount: 1000, amountPaid: 1000, dueOn: '2026-12-01', status: 'paid', kind: 'subscription' });
+  await db.doc('platformConfig/refundSettings').set({ enabled: true, manual: true, apiRefund: true, dualApproval: false });
+  const pay = { status: 'captured', amount: 200000, amount_refunded: 0 }; const asked = [];
+  const api = rf.makeRefundApi({ db, Timestamp: T, requirePlatformAdmin: async () => ({ uid: 'admin1', email: 'admin1@example.com' }), accessAudit: () => {}, today: () => '2026-12-30', newId: (p) => p + '-' + Math.random().toString(36).slice(2, 8).toUpperCase(), HttpsError: class extends Error { constructor(c, m) { super(m); this.code = c; } },
+    rzpRefund: async (paymentId, paise, refundId) => { asked.push(paymentId); pay.amount_refunded += paise; return { id: 'rfnd_TESTE0000001', status: 'processed', amount: paise, notes: { refundId } }; },
+    rzpPayment: async () => pay, rzpRefundsOf: async () => ({ items: [] }) });
+  const r = (data) => ({ data, auth: { uid: 'admin1' } });
+  const a = await api.create(r({ schoolId: 'abcd-school', invoiceId: 'INV-E', type: 'partial', amount: 500, mode: 'api', key: 'NOPAYID001' }));
+  assert.equal((await db.doc('platformRefunds/' + a.id).get()).data().paymentRef, 'pay_TESTE00001');
+  await api.approve(r({ id: a.id })); assert.equal((await api.process(r({ id: a.id }))).status, 'completed'); assert.deepEqual(asked, ['pay_TESTE00001']);
+  await assert.rejects(api.create(r({ schoolId: 'abcd-school', invoiceId: 'INV-F', type: 'full', mode: 'api', key: 'NOPAYID002' })), /no online \(Razorpay\) payment/);
+  // a refund saved earlier with an empty payment id is filled in when it is processed
+  await db.doc('platformRefunds/RF-OLDEMPTY01').set({ schoolId: 'abcd-school', invoiceId: 'INV-E', type: 'partial', status: 'approved', mode: 'api', amountPaise: 10000, paymentRef: '', history: [] });
+  await api.process(r({ id: 'RF-OLDEMPTY01' })); assert.equal((await db.doc('platformRefunds/RF-OLDEMPTY01').get()).data().paymentRef, 'pay_TESTE00001');
+});
+

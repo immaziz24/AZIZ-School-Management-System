@@ -37,6 +37,12 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
   const invRef = (s, i) => db.doc('schools/' + s + '/invoices/' + i);
   const getSettings = async (get) => { const s = await get(settingsRef()); return { ...DEFAULTS, ...(s.exists ? cleanSettings(s.data()) : {}) }; };
   const idOf = (v) => { const id = String(v || ''); if (!/^RF-[A-Za-z0-9-]{4,40}$/.test(id)) throw new HttpsError('invalid-argument', 'Unknown refund.'); return id; };
+  // The Razorpay payment a card refund goes back to: the one typed in, else the bill's own online payment (the latest verified one).
+  const paymentOf = async (tx, schoolId, invoiceId, typed) => { const t = String(typed || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40); if (t) return t;
+    const q = await tx.get(invRef(schoolId, invoiceId).collection('payments').where('method', '==', 'gateway'));
+    const ok = q.docs.map((x) => x.data()).filter((v) => v.status === 'verified' && /^pay_[A-Za-z0-9]{6,30}$/.test(String(v.reference || '')))
+      .sort((a, b) => (Number(b.at && b.at.toMillis ? b.at.toMillis() : 0) - Number(a.at && a.at.toMillis ? a.at.toMillis() : 0)));
+    return ok.length ? String(ok[0].reference) : ''; };
   const trail = (r, by, what, extra = {}) => [...(r.history || []), { at: today(), by, what, ...extra }].slice(-30);
   const view = (id, r) => ({ id, schoolId: r.schoolId, invoiceId: r.invoiceId, type: r.type, status: r.status, mode: r.mode, amount: rupees(r.amountPaise), tax: rupees(r.taxPaise || 0), reason: r.reason || '', reference: r.reference || '', createdOn: r.createdOn || '', completedOn: r.completedOn || '', createdBy: r.createdByEmail || '', approvedBy: r.approvedByEmail || '', creditNote: r.creditNote || '', error: r.error || '', history: r.history || [] });
   return {
@@ -54,7 +60,9 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
         if (old.exists) return view(id, old.data()); // the same request sent twice
         const invSnap = SCHOOL.test(String(d.schoolId || '')) && INVOICE.test(String(d.invoiceId || '')) ? await tx.get(invRef(d.schoolId, d.invoiceId)) : null;
         const inv = invSnap && invSnap.exists ? invSnap.data() : null; const c = check(d, inv, settings); if (!c.ok) throw new HttpsError('failed-precondition', c.error);
-        const rec = { schoolId: d.schoolId, invoiceId: d.invoiceId, type: d.type, status: 'requested', mode: c.mode, amountPaise: c.amount, taxPaise: c.taxPaise, reason: String(d.reason || '').slice(0, 300), paymentRef: String(d.paymentRef || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40), createdBy: uid, createdByEmail: email, createdOn: today(), at: Timestamp.now(), history: [{ at: today(), by: email, what: 'requested' }] };
+        const payRef = c.mode === 'api' ? await paymentOf(tx, d.schoolId, d.invoiceId, d.paymentRef) : String(d.paymentRef || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40);
+        if (c.mode === 'api' && !payRef) throw new HttpsError('failed-precondition', 'This bill has no online (Razorpay) payment to refund. Use a manual refund, or type the payment id (pay_...).');
+        const rec = { schoolId: d.schoolId, invoiceId: d.invoiceId, type: d.type, status: 'requested', mode: c.mode, amountPaise: c.amount, taxPaise: c.taxPaise, reason: String(d.reason || '').slice(0, 300), paymentRef: payRef, createdBy: uid, createdByEmail: email, createdOn: today(), at: Timestamp.now(), history: [{ at: today(), by: email, what: 'requested' }] };
         tx.set(refundRef(id), rec); tx.set(invRef(d.schoolId, d.invoiceId), { refundHold: rupees(paise(inv.refundHold || 0) + c.amount) }, { merge: true });
         accessAudit(tx, uid, email, 'refund-requested', d.schoolId, '', { id, amount: rupees(c.amount), type: d.type, mode: c.mode, correlationId: newId('C') });
         return view(id, rec);
@@ -104,8 +112,9 @@ function makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today
         const [settings, s] = [await getSettings((x) => tx.get(x)), await tx.get(refundRef(id))]; if (!s.exists) throw new HttpsError('not-found', 'Unknown refund.'); const x = s.data();
         if (!settings.apiRefund) throw new HttpsError('failed-precondition', 'Card-service refunds are switched off in the settings.');
         if (x.status !== 'approved' || x.mode !== 'api') throw new HttpsError('failed-precondition', 'Only an approved card-service refund can be processed.');
-        if (!x.paymentRef) throw new HttpsError('failed-precondition', 'This refund has no payment id to refund against.');
-        tx.set(refundRef(id), { ...x, status: 'processing', history: trail(x, email, 'processing') }); return x;
+        const payRef = await paymentOf(tx, x.schoolId, x.invoiceId, x.paymentRef); // a refund made before the id was filled in by itself
+        if (!payRef) throw new HttpsError('failed-precondition', 'This refund has no payment id to refund against.');
+        tx.set(refundRef(id), { ...x, paymentRef: payRef, status: 'processing', history: trail(x, email, 'processing') }); return { ...x, paymentRef: payRef };
       });
       let result; try {
         // LC-022: Razorpay's own figures cap the refund (captured amount minus what was already refunded there), and a refund
