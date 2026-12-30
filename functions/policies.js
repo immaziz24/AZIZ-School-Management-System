@@ -15,7 +15,8 @@
 const nodeCrypto = require('crypto');
 const { DRAFTS, APPROVALS } = require('./policy-drafts');
 
-const LOCALES = ['en'];
+const LOCALES = ['en', 'bn', 'hi']; // LC-040: Bengali and Hindi only as checked translations of a published English version
+const compliance = require('./compliance');
 const TYPES = {
   terms: { name: 'Terms and Conditions', kind: 'contract', url: '/terms', noticeDays: 30 },
   privacy: { name: 'Privacy Policy', kind: 'notice', url: '/privacy-policy', noticeDays: 0 },
@@ -115,9 +116,9 @@ function makePolicies(deps) {
   const draftRef = (t, l) => db.doc('policyDrafts/' + keyOf(t, l)); const ptrRef = (t, l) => db.doc('policyPointers/' + keyOf(t, l));
   const verRef = (t, l, n) => db.doc('policyVersions/' + keyOf(t, l) + '__v' + n);
   const typeOf = (d) => { const t = String(d.type || ''); if (!TYPES[t]) throw bad('Unknown policy.'); return t; };
-  const localeOf = (d) => { const l = String(d.locale || 'en'); if (!LOCALES.includes(l)) throw bad('Only English is set up. Translations come later and are never published without approval.'); return l; };
+  const localeOf = (d) => { const l = String(d.locale || 'en'); if (!LOCALES.includes(l)) throw bad('Choose English, Bengali or Hindi.'); return l; };
   const getDraft = async (t, l) => { const s = await draftRef(t, l).get(); if (s.exists) return { ...s.data(), builtIn: false };
-    return { sections: DRAFTS[t] ? DRAFTS[t].map((x) => ({ ...x, audiences: [...x.audiences] })) : [], rev: 0, savedAtMs: 0, savedBy: '', builtIn: true }; };
+    return { sections: l === 'en' && DRAFTS[t] ? DRAFTS[t].map((x) => ({ ...x, audiences: [...x.audiences] })) : [], rev: 0, savedAtMs: 0, savedBy: '', builtIn: true }; };
   const versionOut = (x, full) => { const out = { n: x.version, versionId: x.versionId, effectiveAtMs: x.effectiveAtMs, publishedAtMs: x.publishedAtMs, publishedBy: x.publishedByEmail || '', material: x.material === true,
     acceptanceKey: x.acceptanceKey, rollbackOf: x.rollbackOf || 0, contentHash: x.contentHash, hashOk: contentHash(x.type, x.locale, x.sections || []) === x.contentHash, sections: (x.sections || []).length };
     if (full) out.content = x.sections; return out; };
@@ -141,7 +142,8 @@ function makePolicies(deps) {
       out.push({ type: t, name: TYPES[t].name, kind: TYPES[t].kind, url: TYPES[t].url, current: r.current, upcoming: r.upcoming, latest: r.latest, draftRev: dr.rev || 0, draftSections: (dr.sections || []).length,
         draftOpen: openItems(dr.sections).length, draftBuiltIn: !d.exists, legacyKey: LEGACY_KEYS[t] || '' });
     }
-    return { types: out, approvals: APPROVALS, audiences: AUDIENCES };
+    const tr = {}; for (const ty of Object.keys(TYPES)) for (const lo of ['bn', 'hi']) { const p = await ptrRef(ty, lo).get(); const r = resolve(p.exists ? p.data() : null, nowMs()); if (r.latest) tr[ty + '__' + lo] = { latest: r.latest, current: r.current }; }
+    return { types: out, approvals: APPROVALS, audiences: AUDIENCES, locales: compliance.LOCALES, translations: tr };
   }
   async function get(request) {
     const d = request.data || {}; const t = typeOf(d); const l = localeOf(d); const dr = await getDraft(t, l);
@@ -166,6 +168,10 @@ function makePolicies(deps) {
   }
   // Publishing makes a new version that never changes again. Two Super Admins publishing at once: the second is refused.
   async function publishSections(who, t, l, sections, d, rollbackOf) {
+    let enLatest = null;
+    if (l !== 'en') { const ep = await ptrRef(t, 'en').get(); const er = resolve(ep.exists ? ep.data() : null, nowMs()); enLatest = er.current || er.upcoming;
+      const tErr = compliance.translationCheck({ locale: l, translationApproved: d.translationApproved, englishLatest: enLatest }); if (tErr) throw no(tErr);
+      d = { ...d, change: 'minor' }; } // a translation never asks anyone to accept again by itself; the English version decides that
     const err = publishCheck({ type: t, sections, approve: d.approve, change: d.change, effectiveAtMs: Number(d.effectiveAtMs), nowMs: nowMs() }); if (err) throw no(err);
     const expected = Number(d.expectedLatest); if (!Number.isInteger(expected) || expected < 0) throw bad('Reload first.');
     const res = await db.runTransaction(async (tx) => {
@@ -174,10 +180,13 @@ function makePolicies(deps) {
       const n = r.latest + 1; const versions = (ptr.versions || []).slice().sort((x, y) => x.n - y.n);
       // A small correction keeps the key of the version in force on its date (a version still waiting for its date does not count).
       const atThen = resolve(ptr, Math.max(Number(d.effectiveAtMs), nowMs())).current; const prevKey = atThen ? atThen.acceptanceKey : '';
-      const material = d.change === 'material'; const key = nextKey(t, prevKey, material, n); const hash = contentHash(t, l, sections);
+      const material = d.change === 'material'; const key = l !== 'en' && enLatest ? enLatest.acceptanceKey : nextKey(t, prevKey, material, n); const hash = contentHash(t, l, sections);
       const effectiveAtMs = Math.max(Number(d.effectiveAtMs), nowMs()); const versionId = keyOf(t, l) + '__v' + n;
       tx.create(verRef(t, l, n), { type: t, locale: l, version: n, versionId, sections, contentHash: hash, effectiveAtMs, publishedAtMs: nowMs(), publishedAt: Timestamp.fromMillis(nowMs()),
-        publishedBy: who.uid, publishedByEmail: who.email, material, acceptanceKey: key, rollbackOf: rollbackOf || 0, approvalRef: 'owner-approved-in-super-admin', status: 'published' });
+        publishedBy: who.uid, publishedByEmail: who.email, material, acceptanceKey: key, rollbackOf: rollbackOf || 0, approvalRef: 'owner-approved-in-super-admin', status: 'published',
+        ...(l !== 'en' ? { translatesVersion: enLatest.n, translationApproved: true } : {}) });
+      // LC-035: an important change is announced in the Account Centre until it takes effect (and the chosen notice settings apply).
+      if (material && l === 'en') tx.set(db.doc('policyNotices/' + keyOf(t, l) + '__v' + n), { type: t, name: TYPES[t].name, version: n, effectiveAtMs, acceptanceKey: key, createdAtMs: nowMs() });
       tx.set(pref, { type: t, locale: l, versions: [...versions, { n, effectiveAtMs, acceptanceKey: key, material, contentHash: hash, rollbackOf: rollbackOf || 0 }].slice(-200), updatedAtMs: nowMs() });
       audit(tx, who, rollbackOf ? 'policy-rollback' : 'policy-publish', { type: t, locale: l, version: n, contentHash: hash, material, acceptanceKey: key, effectiveAtMs, rollbackOf: rollbackOf || 0 });
       return { ok: true, version: n, versionId, contentHash: hash, acceptanceKey: key, effectiveAtMs, asksAgain: material };
@@ -234,11 +243,27 @@ function makePolicies(deps) {
     if (run) await db.runTransaction(async (tx) => { audit(tx, who, 'policy-acceptance-migrate', { found: found.length, copied, already }); });
     return { ok: true, run, found: found.length, already, toCopy: run ? 0 : found.length - already, copied };
   }
-  const ADMIN = { list, get, saveDraft, diff, publish, rollback, versions, acceptance, migrate };
-  const SENSITIVE = ['saveDraft', 'publish', 'rollback', 'migrate'];
+  // LC-040: a translation starts from the English version in force, section by section, for a person to translate and check.
+  async function copyEnglish(request, who) {
+    const d = request.data || {}; const t = typeOf(d); const l = localeOf(d); if (l === 'en') throw bad('Choose Bengali or Hindi.');
+    const ep = await ptrRef(t, 'en').get(); const er = resolve(ep.exists ? ep.data() : null, nowMs()); const v = er.current || er.upcoming;
+    if (!v) throw no('Publish the English version first.'); const s = await verRef(t, 'en', v.n).get();
+    return db.runTransaction(async (tx) => { const ref = draftRef(t, l); const cur = await tx.get(ref); const rev = cur.exists ? Number(cur.data().rev) || 0 : 0;
+      if (rev !== Number(d.baseRev || 0)) throw no('Someone saved this translation in another tab. Reload it first.');
+      tx.set(ref, { type: t, locale: l, sections: s.data().sections, rev: rev + 1, savedAtMs: nowMs(), savedBy: who.email, fromEnglishVersion: v.n }); audit(tx, who, 'policy-translation-start', { type: t, locale: l, fromVersion: v.n });
+      return { ok: true, rev: rev + 1, fromEnglishVersion: v.n }; });
+  }
+  // LC-035: how people hear about an important change.
+  async function notifyGet() { const s = await db.doc('platformConfig/policyNotify').get(); return { inApp: true, email: false, ...(s.exists ? s.data() : {}) }; }
+  async function notifySet(request, who) { const d = request.data || {}; const v = { inApp: d.inApp !== false, email: false, updatedAtMs: nowMs(), updatedBy: who.email };
+    await db.runTransaction(async (tx) => { tx.set(db.doc('platformConfig/policyNotify'), v); audit(tx, who, 'policy-notify-settings', { inApp: v.inApp, email: v.email }); }); return v; }
+  const ADMIN = { list, get, saveDraft, diff, publish, rollback, versions, acceptance, migrate, copyEnglish, notifyGet, notifySet };
+  const SENSITIVE = ['saveDraft', 'publish', 'rollback', 'migrate', 'copyEnglish', 'notifySet'];
+  // LC-036: who may do what. Reading is open to every platform administrator.
+  const ROLE_FOR = { saveDraft: 'legal-editor', copyEnglish: 'legal-editor', publish: 'legal-publisher', rollback: 'legal-publisher', migrate: 'legal-publisher', notifySet: 'legal-publisher' };
   async function adminHandle(request) {
     const a = String((request.data || {}).action || 'list'); if (!Object.prototype.hasOwnProperty.call(ADMIN, a)) throw bad('Unknown action.');
-    const who = await requirePlatformAdmin(request, { sensitive: SENSITIVE.includes(a) });
+    const who = deps.roleGate ? await deps.roleGate(request, ROLE_FOR[a] || '', { sensitive: SENSITIVE.includes(a) }) : await requirePlatformAdmin(request, { sensitive: SENSITIVE.includes(a) });
     return ADMIN[a](request, who);
   }
 
@@ -286,20 +311,25 @@ function makePolicies(deps) {
     if (type === 'dps') { const p = await ptrRef('dps', 'en').get(); if (!resolve(p.exists ? p.data() : null, nowMs()).current) throw no('The data-processing schedule is not published yet.'); }
     if (String(d.acceptanceKey || '') !== key) throw no('This was updated since you opened the page. Reload and read it again.');
     const [r] = await ledgerAdd([{ uid, email: String(request.auth.token.email || ''), workspaceId: w.kind + ':' + w.id, workspaceName: w.name, role: w.role || w.relation || '', policyType: type, action: nd.action,
-      acceptanceKey: key, capacity: nd.capacity, studentId: studentId || undefined, source: d.source }]);
+      acceptanceKey: key, capacity: nd.capacity, studentId: studentId || undefined, source: d.source, locale: ['bn', 'hi'].includes(d.locale) ? d.locale : 'en' }]);
     return { ok: true, id: r.id, already: !r.created };
   }
 
   // Public page: what is in force and what is coming, with the business identity filled in. No drafts, ever.
-  async function publicGet(type) {
+  async function publicGet(type, wantLocale) {
     if (!TYPES[type]) return { error: 'unknown' };
-    const p = await ptrRef(type, 'en').get(); const r = resolve(p.exists ? p.data() : null, nowMs()); const biz = await business().catch(() => ({}));
-    const view = async (v) => { if (!v) return null; const s = await verRef(type, 'en', v.n).get(); if (!s.exists) return null; const x = s.data();
+    // LC-040: a checked Bengali or Hindi version is shown when asked for; otherwise the English one, saying so.
+    let locale = 'en'; if (['bn', 'hi'].includes(wantLocale)) { const lp = await ptrRef(type, wantLocale).get(); if (resolve(lp.exists ? lp.data() : null, nowMs()).current) locale = wantLocale; }
+    const p = await ptrRef(type, locale).get(); const r = resolve(p.exists ? p.data() : null, nowMs()); const biz = await business().catch(() => ({}));
+    const view = async (v) => { if (!v) return null; const s = await verRef(type, locale, v.n).get(); if (!s.exists) return null; const x = s.data();
       return { version: x.version, effectiveAtMs: x.effectiveAtMs, contentHash: x.contentHash, sections: x.sections.map((y) => ({ id: y.id, title: y.title, audiences: y.audiences, body: fill(y.body, biz) })) }; };
-    return { type, name: TYPES[type].name, current: await view(r.current), upcoming: await view(r.upcoming) };
+    const avail = []; for (const lo of ['bn', 'hi']) { const lp = await ptrRef(type, lo).get(); if (resolve(lp.exists ? lp.data() : null, nowMs()).current) avail.push(lo); }
+    return { type, name: TYPES[type].name, locale, asked: wantLocale || 'en', fallback: !!wantLocale && wantLocale !== 'en' && locale === 'en', available: ['en', ...avail], current: await view(r.current), upcoming: await view(r.upcoming) };
   }
 
-  return { adminHandle, accept, statusFor, personalNeeds, ledgerAdd, currentKeys, forget, publicGet, ADMIN };
+  // Account Centre: important changes still waiting for their date.
+  async function notices() { const cfg = await db.doc('platformConfig/policyNotify').get(); if (cfg.exists && cfg.data().inApp === false) return []; const q = await db.collection('policyNotices').where('effectiveAtMs', '>', nowMs()).limit(10).get(); return q.docs.map((x) => x.data()).sort((a, b) => a.effectiveAtMs - b.effectiveAtMs); }
+  return { notices, adminHandle, accept, statusFor, personalNeeds, ledgerAdd, currentKeys, forget, publicGet, ADMIN };
 }
 
 module.exports = { makePolicies, TYPES, AUDIENCES, LEGACY_KEYS, OWNER_AUDIENCE, ACTIONS, cleanSections, contentHash, openItems, diffSections, resolve, nextKey, publishCheck, needsFor, personalNeeds, actionFor, kindFor, ledgerId, sectionsFor, fill };

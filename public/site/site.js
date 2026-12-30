@@ -256,10 +256,10 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
 
 // Legal & Compliance LC-017: once the owner publishes a version of a policy in Super Admin, that version replaces the fixed text on
 // its page, with its number, date and fingerprint. With nothing published the page stays exactly as written. Plain text only.
-(async () => {
-  const box = document.querySelector('[data-policy]'); if (!box) return; const type = box.dataset.policy; if (!/^(terms|privacy|refund|delivery)$/.test(type)) return;
-  const get = async (t) => { try { const r = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicPolicy?type=' + t, { credentials: 'omit' }); return r.ok ? await r.json() : null; } catch { return null; } };
-  const p = await get(type); if (!p || (!p.current && !p.upcoming)) return;
+async function renderPolicy(lang) {
+  const box = document.querySelector('[data-policy]'); if (!box) return null; const type = box.dataset.policy; if (!/^(terms|privacy|refund|delivery)$/.test(type)) return null;
+  const get = async (t) => { try { const r = await fetch('https://asia-south1-aziz-school-management-system.cloudfunctions.net/publicPolicy?type=' + t + (lang ? '&lang=' + lang : ''), { credentials: 'omit' }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const p = await get(type); if (!p || (!p.current && !p.upcoming)) return p;
   const now = Date.now(); let cur = p.current; const up = p.upcoming && p.upcoming.effectiveAtMs <= now ? null : p.upcoming; if (p.upcoming && p.upcoming.effectiveAtMs <= now) cur = p.upcoming;
   const wantNext = new URLSearchParams(location.search).get('version') === 'next' && up; const show = wantNext ? up : cur;
   const mk = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); for (const c of kids) if (c) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
@@ -273,7 +273,7 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
       const who = x.audiences.includes('all') ? '' : 'For ' + x.audiences.map((a) => FOR[a] || a).join(', ') + '.';
       nodes.push(mk('h2', { id }, (i + 1) + '. ' + x.title)); if (who) nodes.push(mk('p', { class: 'note' }, who)); nodes.push(...bodyOf(x.body)); });
     return { toc, nodes }; };
-  if (!show) { if (up) box.insertBefore(mk('p', { class: 'note' }, 'A new version takes effect on ' + day(up.effectiveAtMs) + '. ', mk('a', { href: '?version=next' }, 'Read it now')), box.querySelector('h1').nextSibling); return; }
+  if (!show) { if (up) box.insertBefore(mk('p', { class: 'note' }, 'A new version takes effect on ' + day(up.effectiveAtMs) + '. ', mk('a', { href: '?version=next' }, 'Read it now')), box.querySelector('h1').nextSibling); return p; }
   const keep = [box.querySelector('.eyebrow'), box.querySelector('h1')].filter(Boolean); const d = doc(show, '');
   const head = mk('p', { class: 'note' }, (wantNext ? 'Next version ' + show.version + ', in force from ' : 'Version ' + show.version + ', in force from ') + day(show.effectiveAtMs) + '. Fingerprint ' + show.contentHash.slice(0, 12) + '.');
   const extra = [];
@@ -283,4 +283,40 @@ $$('.deck,.deckwrap,.orb').forEach((el) => pauser.observe(el));
   if (type === 'terms') { const s = await get('dps'); const dv = s && s.current; if (dv) { const x = doc(dv, 'dps-'); dpsNodes.push(mk('h2', { id: 'dps' }, 'Institution data-processing schedule'), mk('p', { class: 'note' }, 'Version ' + dv.version + ', in force from ' + day(dv.effectiveAtMs) + '. Fingerprint ' + dv.contentHash.slice(0, 12) + '. For schools, coaching centres and tuition teachers.'), ...x.nodes.map((n) => { if (n.tagName === 'H2') { const h3 = mk('h3', { id: n.id }, n.textContent); return h3; } return n; })); } }
   box.replaceChildren(...keep, head, ...extra, mk('nav', { 'aria-label': 'Contents' }, mk('h2', {}, 'Contents'), d.toc), ...d.nodes, ...dpsNodes);
   if (location.hash) { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t) t.scrollIntoView(); }
+  return p;
+}
+
+// Legal & Compliance LC-039 and LC-040 (Batch 116): every policy page gets a contents list, a search inside the policy, print or save as PDF,
+// the language versions that were checked and published, related policies, a support box and a back-to-top button. Plain text only.
+(async () => {
+  $$('[data-year]').forEach((el) => { el.textContent = String(new Date().getFullYear()); });
+  const box = document.querySelector('[data-policy]'); if (!box) return;
+  const lang = new URLSearchParams(location.search).get('lang'); const p = await renderPolicy(/^(bn|hi)$/.test(lang || '') ? lang : '').catch(() => null);
+  const mk = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); } for (const c of kids) if (c) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
+  if (p && p.fallback) box.insertBefore(mk('p', { class: 'note', lang: 'en' }, 'This policy is not yet available in the language you chose. The English version below is the one in force.'), box.querySelector('h1').nextSibling);
+  const heads = [...box.querySelectorAll('h2')].filter((h) => !h.closest('nav'));
+  heads.forEach((h, i) => { if (!h.id) h.id = 'section-' + (i + 1); });
+  if (!box.querySelector('nav[aria-label="Contents"]') && heads.length > 3) { const ol = mk('ol'); heads.forEach((h) => ol.append(mk('li', {}, mk('a', { href: '#' + h.id }, h.textContent)))); heads[0].before(mk('nav', { class: 'pol-toc', 'aria-label': 'Contents' }, mk('b', {}, 'Contents'), ol)); }
+  // Search: highlights the words in the text (never changes the text itself), shows how many, and jumps to the next.
+  const q = mk('input', { type: 'search', placeholder: 'Search this policy', 'aria-label': 'Search this policy' }); const found = mk('span', { role: 'status', class: 'note' }); let hits = []; let at = -1;
+  const clear = () => { box.querySelectorAll('mark.pol-hit').forEach((m) => m.replaceWith(document.createTextNode(m.textContent))); box.normalize(); hits = []; at = -1; };
+  const run = () => { clear(); const w = q.value.trim(); if (w.length < 2) { found.textContent = ''; return; } const low = w.toLowerCase();
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.pol-tools,nav.pol-toc,script,style') || !n.nodeValue.toLowerCase().includes(low) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+    for (const n of nodes) { let s = n.nodeValue; const frag = document.createDocumentFragment(); let k;
+      while ((k = s.toLowerCase().indexOf(low)) >= 0) { frag.append(document.createTextNode(s.slice(0, k))); const m = mk('mark', { class: 'pol-hit' }, s.slice(k, k + w.length)); hits.push(m); frag.append(m); s = s.slice(k + w.length); }
+      frag.append(document.createTextNode(s)); n.replaceWith(frag); }
+    found.textContent = hits.length ? hits.length + ' found' : 'Not found'; if (hits.length) { at = 0; hits[0].scrollIntoView({ block: 'center' }); } };
+  let tm = 0; q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 300); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hits.length) { e.preventDefault(); at = (at + 1) % hits.length; hits[at].scrollIntoView({ block: 'center' }); } });
+  const tools = mk('div', { class: 'pol-tools' }, q, found, mk('button', { type: 'button', onclick: () => window.print() }, 'Print or save as PDF'));
+  const NAMES = { en: 'English', bn: 'বাংলা', hi: 'हिन्दी' };
+  if (p && Array.isArray(p.available) && p.available.length > 1) for (const l of p.available) if (l !== (p.locale || 'en')) tools.append(mk('a', { class: 'pt', href: location.pathname + (l === 'en' ? '' : '?lang=' + l), hreflang: l, lang: l }, NAMES[l] || l));
+  (box.querySelector('nav.pol-toc') || heads[0] || box.lastChild).before(tools);
+  const type = box.dataset.policy; const REL = [['/privacy', 'Privacy policy', 'privacy'], ['/terms', 'Terms & conditions', 'terms'], ['/refund-policy', 'Refund & cancellation', 'refund'], ['/delivery-policy', 'Service delivery policy', 'delivery']];
+  const rel = mk('div', { class: 'pol-related' }, mk('b', {}, 'Related policies: '), ...REL.filter((r) => r[2] !== type).map((r) => mk('a', { href: r[0] }, r[1])));
+  const help = mk('p', { class: 'note' }, 'Questions about this policy? ', mk('a', { href: '/contact?topic=existing-customer' }, 'Contact support'), ' · complaints are acknowledged within 48 hours.');
+  box.append(rel, help);
+  const top = mk('button', { type: 'button', class: 'pol-top', 'aria-label': 'Back to top', onclick: () => { window.scrollTo({ top: 0 }); (box.querySelector('h1') || box).focus?.(); } }, '↑ Top'); document.body.append(top);
+  addEventListener('scroll', () => { top.classList.toggle('show', scrollY > 900); }, { passive: true });
 })();

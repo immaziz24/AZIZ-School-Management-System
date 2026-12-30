@@ -21,6 +21,7 @@ const ROLES = [['school-owner', 'School owner'], ['principal', 'Principal'], ['t
 const CAT = new Set(CATEGORIES.map((c) => c[0])); const ROLE = new Set(ROLES.map((r) => r[0]));
 const STATUS = ['open', 'assigned', 'waiting', 'resolved', 'closed'];
 const NEXT = { open: ['assigned', 'waiting', 'resolved', 'closed'], assigned: ['open', 'waiting', 'resolved', 'closed'], waiting: ['assigned', 'resolved', 'closed'], resolved: ['closed', 'open'], closed: ['open'] };
+const compliance = require('./compliance'); // LC-036, LC-042, LC-043
 const RESTRICTED = new Set(['privacy']); // privacy requests: only the Super Admin or staff with the privacy permission (LC-042)
 const ATTACH = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' };
 const ATTACH_MAX = 2 * 1024 * 1024;
@@ -87,7 +88,8 @@ function cleanSla(d) {
   return out;
 }
 
-function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, nowMs = () => Date.now(), randomBytes = (n) => crypto.randomBytes(n), privacyVersion = '' }) {
+function makeSupport(deps) {
+  const { db, getBucket, HttpsError, Timestamp, sendEmail, logger, nowMs = () => Date.now(), randomBytes = (n) => crypto.randomBytes(n), privacyVersion = '' } = deps;
   const enq = (ref) => db.doc('supportEnquiries/' + ref);
   const msOf = (t) => (t && t.toMillis ? t.toMillis() : Number(t) || 0);
   const catLabel = (k) => (CATEGORIES.find((c) => c[0] === k) || [k, k])[1];
@@ -175,11 +177,12 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
     const uid = request.auth.uid; const email = String(request.auth.token?.email || '');
     const [a, s] = await Promise.all([db.doc('platformAdmins/' + uid).get(), db.doc('platformStaff/' + uid).get()]);
-    if (a.exists) return { uid, email, admin: true, privacy: true };
-    if (s.exists && s.data().status === 'active' && s.data().perms && s.data().perms.support === true) return { uid, email, admin: false, privacy: s.data().perms.privacy === true };
+    // LC-036 and LC-042: the owner sees everything; others see only what their roles allow (privacy tickets, payment tickets).
+    const acc = compliance.deskAccess({ admin: a.exists ? a.data() : null, staff: s.exists ? s.data() : null });
+    if (acc.ok) return { uid, email, admin: a.exists && acc.owner, privacy: acc.privacy, payments: acc.payments };
     throw new HttpsError('permission-denied', 'Only the Super Admin or support staff can open enquiries.');
   }
-  const allowed = (me, e) => !RESTRICTED.has(e.category) || me.privacy;
+  const allowed = (me, e) => compliance.deskAllowed({ privacy: me.privacy, payments: me.payments !== false }, e.category);
   async function load(me, ref) {
     if (!/^AZ-[0-9]{6}-[A-Z0-9]{5}$/.test(String(ref || ''))) throw new HttpsError('invalid-argument', 'Unknown reference.');
     const s = await enq(ref).get(); if (!s.exists || !allowed(me, s.data())) throw new HttpsError('not-found', 'Unknown reference.'); return s.data();
@@ -201,7 +204,7 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
     async get(me, d) {
       const e = await load(me, d.ref); const ev = await db.collection('supportEnquiries/' + e.ref + '/events').orderBy('atMs').limit(200).get();
       return { ...row(e, nowMs()), email: e.email, mobile: e.mobile || '', role: e.role, message: e.message, attachment: e.attachment && e.attachment.path ? { name: e.attachment.name, type: e.attachment.type, size: e.attachment.size, screen: e.attachment.screen } : null,
-        dueFirstAtMs: e.dueFirstAtMs, dueResolveAtMs: e.dueResolveAtMs, resolvedAtMs: e.resolvedAtMs || 0, next: NEXT[e.status] || [], source: e.source || 'website', reference: e.reference || '', diagnostics: e.diagnostics || null,
+        dueFirstAtMs: e.dueFirstAtMs, dueResolveAtMs: e.dueResolveAtMs, resolvedAtMs: e.resolvedAtMs || 0, verifiedAtMs: e.verifiedAtMs || 0, verifiedBy: e.verifiedBy || '', privacyRequestId: e.privacyRequestId || '', next: NEXT[e.status] || [], source: e.source || 'website', reference: e.reference || '', diagnostics: e.diagnostics || null,
         events: ev.docs.map((x) => { const v = x.data(); return { type: v.type, internal: !!v.internal, text: v.text, by: v.by, atMs: v.atMs }; }) };
     },
     async attachment(me, d) {
@@ -245,6 +248,34 @@ function makeSupport({ db, getBucket, HttpsError, Timestamp, sendEmail, logger, 
       const support = await supportAddress();
       const sent = await mail(e.ref, 'reply', e.email, 'Re: [' + e.ref + '] ' + e.subject, 'Hello ' + e.name + ',\n\n' + body + '\n\nReference: ' + e.ref + '\nAZIZ School Management System · ' + support + ' · +91 9242298694');
       return { ...(await actions.get(me, d)), mailStatus: sent };
+    },
+    // LC-042: who is asking is checked before a privacy ticket is acted on, and the check is kept in the timeline.
+    async verify(me, d) {
+      const e = await load(me, d.ref); if (e.category !== 'privacy') throw new HttpsError('failed-precondition', 'Only privacy tickets need an identity check.');
+      const m = compliance.VERIFY_METHODS.find((x) => x[0] === d.method); if (!m) throw new HttpsError('invalid-argument', 'Choose how the identity was checked.');
+      const t = nowMs(); await enq(e.ref).update({ verifiedAtMs: t, verifiedBy: me.email, verifiedHow: m[0], updatedAtMs: t });
+      await event(e.ref, { type: 'note', internal: true, text: 'Identity checked: ' + m[1] + (d.note ? ' · ' + text(d.note, 200) : ''), by: me.email });
+      if (deps.audit) await deps.audit(me, 'privacy-identity-checked', { ref: e.ref, method: m[0] });
+      return actions.get(me, d);
+    },
+    // LC-042: a privacy ticket becomes a tracked data request (with its 48-hour, 30-day and 90-day dates), apart from the payment desk.
+    async toPrivacy(me, d) {
+      const e = await load(me, d.ref); if (e.category !== 'privacy') throw new HttpsError('failed-precondition', 'Only privacy tickets move to data requests.');
+      if (!e.verifiedAtMs) throw new HttpsError('failed-precondition', 'Check who is asking first (Identity check).');
+      if (e.privacyRequestId) return { ...(await actions.get(me, d)), privacyRequestId: e.privacyRequestId };
+      if (!['access', 'correction', 'deletion', 'grievance'].includes(d.kind)) throw new HttpsError('invalid-argument', 'Choose the kind of request.');
+      if (!deps.privacyCreate) throw new HttpsError('unavailable', 'Data requests are not available here.');
+      const id = await deps.privacyCreate({ kind: d.kind, enquiryRef: e.ref, by: me, summary: 'From website enquiry ' + e.ref + ': ' + String(e.subject || '').slice(0, 200) });
+      await enq(e.ref).update({ privacyRequestId: id, updatedAtMs: nowMs() });
+      await event(e.ref, { type: 'note', internal: true, text: 'Moved to data request ' + id + ' (' + d.kind + ')', by: me.email });
+      return { ...(await actions.get(me, d)), privacyRequestId: id };
+    },
+    // LC-043: counts, reply and resolution times and backlog for a date range in India time. No names, emails or messages.
+    async report(me, d) {
+      const rg = compliance.rangeOf(d.from, d.to, nowMs()); if (rg.error) throw new HttpsError('invalid-argument', rg.error);
+      const snap = await db.collection('supportEnquiries').orderBy('createdAtMs', 'desc').limit(5000).get();
+      const tickets = snap.docs.map((x) => x.data()).filter((x) => allowed(me, x)).map((x) => ({ category: x.category, status: x.status, createdAtMs: x.createdAtMs, firstResponseAtMs: x.firstResponseAtMs || 0, resolvedAtMs: x.resolvedAtMs || 0 }));
+      const r = compliance.supportReport(tickets, rg, nowMs()); return { ...r, csv: compliance.reportCsv(r, catLabel), limited: snap.size >= 5000, seesPrivacy: !!me.privacy, seesPayments: me.payments !== false };
     },
     async slaGet() { const c = await slaCfg(); return { ...DEFAULT_SLA, ...c, byCategory: c.byCategory || {}, categories: CATEGORIES }; },
     async slaSave(me, d) {

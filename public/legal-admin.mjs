@@ -23,9 +23,9 @@ export const FORM = [
 ];
 const APP = [['coming-soon', 'Coming soon'], ['beta', 'Beta testing'], ['available', 'Available on Play Store']];
 
-const TABS = [['identity', 'Business identity'], ['enquiries', 'Enquiries'], ['targets', 'Response targets'], ['policies', 'Policies & versions'], ['acceptance', 'Acceptance records']];
+const TABS = [['overview', 'Command centre'], ['identity', 'Business identity'], ['enquiries', 'Enquiries'], ['targets', 'Response targets'], ['policies', 'Policies & versions'], ['acceptance', 'Acceptance records'], ['permissions', 'Permissions']];
 export async function viewLegal({ h, show, toast, parts = [] }) {
-  const tab = TABS.some((t) => t[0] === parts[1]) ? parts[1] : 'identity';
+  const tab = TABS.some((t) => t[0] === parts[1]) ? parts[1] : 'overview';
   const box = h('div', {});
   show(h('div', {}, h('style', {}, STYLE), h('h2', {}, 'Legal & Compliance'),
     h('p', { class: 'muted' }, 'Business details, website enquiries and policies in one place. Every change is recorded.'),
@@ -33,8 +33,11 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
   if (tab === 'enquiries') return enquiriesTab({ h, box, toast });
   if (tab === 'targets') return targetsTab({ h, box, toast });
   // Mark 02 Phases 05 and 06 (LC-014 to LC-020): drafts, numbered versions, rollback and the acceptance ledger.
-  if (tab === 'policies') { const m = await import('./policy-admin.mjs?v=pl2'); return m.policiesTab({ h, box, toast, parts }); }
-  if (tab === 'acceptance') { const m = await import('./policy-admin.mjs?v=pl2'); return m.acceptanceTab({ h, box, toast }); }
+  // Mark 04 (LC-034, LC-036, LC-037): the command centre and the separate permissions.
+  if (tab === 'overview') { const m = await import('./compliance-admin.mjs?v=cc1'); return m.overviewTab({ h, box }); }
+  if (tab === 'permissions') { const m = await import('./compliance-admin.mjs?v=cc1'); return m.permissionsTab({ h, box }); }
+  if (tab === 'policies') { const m = await import('./policy-admin.mjs?v=pl3'); return m.policiesTab({ h, box, toast, parts }); }
+  if (tab === 'acceptance') { const m = await import('./policy-admin.mjs?v=pl3'); return m.acceptanceTab({ h, box, toast }); }
   let s;
   try { box.replaceChildren(h('div', { class: 'muted' }, 'Loading...')); s = await call({ action: 'get' }); } catch (e) { box.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); return; }
   draw();
@@ -97,6 +100,7 @@ export async function viewLegal({ h, show, toast, parts = [] }) {
   }
 }
 
+const VERIFY = [['signed-in', 'Asked while signed in to the matching account'], ['email-match', 'Replied from the email on the account'], ['phone-call', 'Called back on the phone on the account'], ['school-confirmed', 'The school confirmed the person']];
 const STATUS_LABEL = { open: 'Open', assigned: 'Assigned', waiting: 'Waiting for customer', resolved: 'Resolved', closed: 'Closed' };
 const MOVE_LABEL = { open: 'Reopen', assigned: 'Mark assigned', waiting: 'Waiting for customer', resolved: 'Mark resolved', closed: 'Close' };
 
@@ -112,8 +116,19 @@ async function enquiriesTab({ h, box, toast }) {
       toast(r.count + ' enquiries exported without messages or full emails.'); } catch (e) { toast(failText(e)); } } }, 'Download redacted CSV');
   let timer = 0; search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { words = search.value.trim(); load(); }, 350); });
   catSel.addEventListener('change', () => { category = catSel.value; load(); });
+  // LC-043: counts, reply and resolution times and backlog for the dates chosen (India time). No names, emails or messages.
+  const rep = h('div', {}); const repBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    rep.replaceChildren(h('div', { class: 'muted' }, 'Counting...'));
+    try { const r = await desk({ action: 'report', from: from.value, to: to.value }); const hrs = (x) => (x === null || x === undefined ? '-' : x + ' h');
+      const dl = h('button', { class: 'btn', type: 'button', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + r.csv], { type: 'text/csv' })); a.download = 'aziz-support-report-' + r.from + '-to-' + r.to + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); } }, 'Download report CSV');
+      rep.replaceChildren(h('div', { class: 'lc-card' }, h('h4', {}, 'Support report ' + r.from + ' to ' + r.to + ' (' + r.timezone + ')'),
+        h('div', {}, r.received + ' received · first reply median ' + hrs(r.firstReplyHours.median) + ', average ' + hrs(r.firstReplyHours.average) + ' · resolved median ' + hrs(r.resolveHours.median) + ', average ' + hrs(r.resolveHours.average)),
+        h('div', {}, 'By topic: ' + (Object.entries(r.byCategory).map(([k, v]) => k + ' ' + v).join(' · ') || 'none')),
+        h('div', {}, 'Open now by age: ' + Object.entries(r.backlog).map(([k, v]) => k + ' ' + v).join(' · ') + ' (' + r.openNow + ' open)'),
+        h('div', { class: 'muted' }, 'Counts only, from the tickets you are allowed to see' + (r.seesPrivacy ? '' : ' (privacy tickets not included)') + (r.seesPayments ? '' : ' (payment tickets not included)') + '.'), dl)); }
+    catch (e) { rep.replaceChildren(h('div', { class: 'lc-bad' }, failText(e))); } } }, 'Show report');
   box.replaceChildren(h('div', { class: 'lc-card' }, h('h3', {}, 'Website enquiries'), counts, h('div', { class: 'lc-row' }, catSel, search),
-    h('div', { class: 'lc-row' }, h('span', { class: 'muted' }, 'Export from'), from, h('span', { class: 'muted' }, 'to'), to, exportBtn), list), detail);
+    h('div', { class: 'lc-row' }, h('span', { class: 'muted' }, 'From'), from, h('span', { class: 'muted' }, 'to'), to, exportBtn, repBtn), rep, list), detail);
   try { people = (await desk({ action: 'staff' })).people; } catch { people = []; }
   async function load() {
     list.replaceChildren(h('div', { class: 'muted' }, 'Loading...'));
@@ -146,6 +161,13 @@ async function enquiriesTab({ h, box, toast }) {
       h('div', { class: 'lc-msg' }, e.message), ...(e.reference ? [h('div', { class: 'muted' }, 'Bill or payment reference: ' + e.reference)] : []), ...(e.diagnostics ? [h('div', { class: 'muted' }, 'Device (shared by the person): ' + [e.diagnostics.browser, e.diagnostics.screen, e.diagnostics.language, e.diagnostics.timeZone, e.diagnostics.page].filter(Boolean).join(' · '))] : []), ...(e.source === 'account' ? [h('div', { class: 'muted' }, 'Sent from the Account Centre by a signed-in person; the reply also shows in their account.')] : []), ...(fileBtn ? [h('div', { class: 'lc-row' }, fileBtn, h('span', { class: 'muted' }, e.attachment.screen))] : []),
       h('div', { class: 'lc-row' }, h('span', {}, 'Assigned to'), who, h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'assign', to: who.value }, 'Assignment saved.') }, 'Save')),
       h('div', { class: 'lc-row' }, ...e.next.map((n) => h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'status', to: n }, STATUS_LABEL[n] + '.') }, MOVE_LABEL[n]))),
+      ...(e.category === 'privacy' ? (() => { // LC-042: identity check first, then the ticket becomes a tracked data request
+        const how = h('select', { 'aria-label': 'How the identity was checked' }, h('option', { value: '' }, 'How was the identity checked?'), ...VERIFY.map(([k, l]) => h('option', { value: k }, l)));
+        const vnote = h('input', { type: 'text', maxlength: '200', placeholder: 'Short note (optional)', 'aria-label': 'Identity check note' });
+        const kind = h('select', { 'aria-label': 'Kind of data request' }, h('option', { value: '' }, 'Kind of request'), h('option', { value: 'access' }, 'A copy of their data'), h('option', { value: 'correction' }, 'A correction'), h('option', { value: 'deletion' }, 'Deletion'), h('option', { value: 'grievance' }, 'A privacy complaint'));
+        return [h('h4', {}, 'Privacy ticket'), h('div', { class: 'muted' }, e.verifiedAtMs ? 'Identity checked ' + when(e.verifiedAtMs) + ' by ' + e.verifiedBy : 'Identity not checked yet. Never ask for an OTP, PIN or password to check it.'),
+          e.verifiedAtMs ? '' : h('div', { class: 'lc-row' }, how, vnote, h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'verify', method: how.value, note: vnote.value }, 'Identity check recorded.') }, 'Record identity check')),
+          e.privacyRequestId ? h('div', {}, 'Data request ', h('a', { href: '#/privacy/requests' }, e.privacyRequestId), ' tracks this, with its deadlines.') : h('div', { class: 'lc-row' }, kind, h('button', { class: 'btn gold', type: 'button', onclick: () => act({ action: 'toPrivacy', kind: kind.value }, 'Moved to data requests.') }, 'Move to data requests'))]; })() : []),
       h('h4', {}, 'Reply to the customer'), reply, h('div', { class: 'lc-row' }, then, h('button', { class: 'btn gold', type: 'button', onclick: async () => {
         const r = await act({ action: 'reply', text: reply.value, then: then.value }, 'Reply saved.'); if (r && r.mailStatus && r.mailStatus !== 'sent') toast('Reply saved, but the email did not go yet. It will be retried automatically.'); } }, 'Send reply')),
       h('h4', {}, 'Internal note'), note, h('div', { class: 'lc-row' }, h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'note', text: note.value }, 'Note added.') }, 'Add note')),

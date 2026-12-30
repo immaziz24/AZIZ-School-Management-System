@@ -18,16 +18,18 @@ const scopeFields = (scope, keyId, workspaceId) => ({ merchantScope: scope === '
 // Finds anything that would pool money: an institution account using AZIZ's key, an order on the wrong side, a live key while
 // live payments are not approved.
 function merchantCheck({ azizKeyId, gateways, payOrders, feeOrders, liveApproved }) {
-  const issues = []; const azizKey = String(azizKeyId || '');
+  const issues = []; const notes = []; const azizKey = String(azizKeyId || '');
   for (const g of gateways || []) {
-    if (g.keyId && azizKey && g.keyId === azizKey) issues.push({ kind: 'pooled-key', where: g.id, detail: 'This institution is set up with AZIZ\'s own Razorpay key, so its fees would go to AZIZ. Each institution must use its own account.' });
+    // A shared TEST key moves no real money, so it is a note while testing; a shared live key is a real problem.
+    if (g.keyId && azizKey && g.keyId === azizKey) { if (modeOfKey(g.keyId) === 'test') notes.push({ kind: 'shared-test-key', where: g.id, detail: 'Uses AZIZ\'s test key. Fine for testing (no real money moves). Before live payments, this institution must connect its own Razorpay account.' });
+      else issues.push({ kind: 'pooled-key', where: g.id, detail: 'This institution is set up with AZIZ\'s own Razorpay key, so its fees would go to AZIZ. Each institution must use its own account.' }); }
     if (modeOfKey(g.keyId) === 'live' && !liveApproved) issues.push({ kind: 'live-key', where: g.id, detail: 'A live key is saved for this institution. That is the institution\'s own choice; AZIZ\'s own live payments stay off until the owner approves them.' });
   }
   for (const o of payOrders || []) if (o.notesKind && o.notesKind !== 'aziz-invoice') issues.push({ kind: 'wrong-side', where: o.id, detail: 'An AZIZ plan order is marked as an institution fee.' });
   for (const o of feeOrders || []) if (o.notesKind && o.notesKind !== 'aziz-fee') issues.push({ kind: 'wrong-side', where: o.id, detail: 'An institution fee order is marked as an AZIZ plan payment.' });
   if (modeOfKey(azizKey) === 'live' && !liveApproved) issues.push({ kind: 'live-key', where: 'AZIZ', detail: 'AZIZ\'s own key is a live key, but live payments are not approved by the owner.' });
   const count = (list, f) => (list || []).reduce((m, o) => { const k = f(o); m[k] = (m[k] || 0) + 1; return m; }, {});
-  return { ok: !issues.length, issues, azizMode: modeOfKey(azizKey), azizOrders: count(payOrders, (o) => o.mode || 'not recorded'), feeOrders: count(feeOrders, (o) => o.mode || 'not recorded'), gateways: (gateways || []).length };
+  return { ok: !issues.length, issues, notes, azizMode: modeOfKey(azizKey), azizOrders: count(payOrders, (o) => o.mode || 'not recorded'), feeOrders: count(feeOrders, (o) => o.mode || 'not recorded'), gateways: (gateways || []).length };
 }
 
 // ---------- LC-022: refunds ----------

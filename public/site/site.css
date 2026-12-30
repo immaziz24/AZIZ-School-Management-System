@@ -179,3 +179,18 @@ nav.top .wrap{height:var(--hh)}
   .hero .copy{max-width:62%}
   .orb{width:min(300px,28vw);right:3%;top:3.5rem;transform:none}
 }
+/* Legal & Compliance LC-038/039 (Batch 116): five-column footer, payment note, policy page tools. Same black and gold; no badges. */
+footer.site .cols.cols5{grid-template-columns:1.6fr 1fr 1fr 1fr 1.2fr}footer.site .foot-note{color:var(--mut);font-size:.85rem;line-height:1.6;margin:.4rem 0 0}
+footer.site .foot-pay{color:var(--mut);font-size:.82rem;line-height:1.6;margin:2rem 0 0;border-top:1px solid var(--line);padding-top:1rem}
+@media(max-width:960px){footer.site .cols.cols5{grid-template-columns:1fr 1fr}}@media(max-width:560px){footer.site .cols.cols5{grid-template-columns:1fr}}
+.pol-tools{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:1.2rem 0}.pol-tools input[type=search]{flex:1;min-width:200px;padding:.6rem .8rem;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:inherit}
+.pol-tools button,.pol-tools a.pt{border:1px solid var(--gold,#d7b66c);color:var(--gold2,#f1d89b);background:transparent;border-radius:999px;padding:.45rem .95rem;font:inherit;font-size:.9rem;cursor:pointer;text-decoration:none}
+.pol-tools button:focus-visible,.pol-tools a.pt:focus-visible,.pol-top:focus-visible{outline:2px solid var(--gold2,#f1d89b);outline-offset:2px}
+nav.pol-toc{border:1px solid var(--line);border-radius:14px;padding:1rem 1.2rem;margin:1rem 0 1.5rem}nav.pol-toc ol{margin:.4rem 0 0;padding-left:1.3rem;columns:2;column-gap:2rem}nav.pol-toc li{margin:.2rem 0;break-inside:avoid}
+@media(max-width:700px){nav.pol-toc ol{columns:1}}mark.pol-hit{background:rgba(215,182,108,.35);color:inherit;border-radius:3px}
+.pol-related{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1.2rem}.pol-related a{margin-right:1rem}
+.pol-top{position:fixed;right:1.2rem;bottom:1.2rem;border:1px solid var(--gold,#d7b66c);background:rgba(6,10,20,.9);color:var(--gold2,#f1d89b);border-radius:999px;padding:.55rem .9rem;font:inherit;cursor:pointer;display:none;z-index:20}
+.pol-top.show{display:block}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+@media print{header,footer.site,#bg3d,.pol-tools,.pol-top,.skip{display:none!important}body{background:#fff!important;color:#000!important}.page-hero{padding:0!important}.prose a{color:#000;text-decoration:underline}nav.pol-toc ol{columns:1}h2{break-after:avoid}}
+footer.site .cols5 .logo{display:inline-flex;align-items:center;gap:.7rem;white-space:nowrap}footer.site .cols5 .logo i{flex:0 0 auto}.pol-related a{color:var(--gold2,#f1d89b)}

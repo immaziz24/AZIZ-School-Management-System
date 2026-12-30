@@ -40,16 +40,16 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 03 | 09 | LC-031 | Activation from verified capture | partial | Activation states pending/active/failed/manual with retry; only after verified capture. |
 | 03 | 09 | LC-032 | Onboarding milestones separate from activation | partial | Milestones per school (workspace, domain, data import, training); delivery policy draft with approved times. |
 | 03 | 09 | LC-033 | Immutable invoices/receipts, credit notes, secure links | partial | Issued and receipt snapshots; rules stop amount/month/type edits and deleting paid invoices; no passwords emailed. |
-| 04 | 10 | LC-034 | Compliance dashboard | partial | Legal & Compliance menu created (identity screen only). |
-| 04 | 10 | LC-035 | Policy editor: preview, diff, draft, approve, publish, schedule, rollback | not started | — |
-| 04 | 10 | LC-036 | Separate permissions, reauthentication, logs | partial | Identity publish uses the recent-sign-in check and audit log. |
-| 04 | 10 | LC-037 | Aggregate analytics | not started | — |
-| 04 | 11 | LC-038 | Design system reuse | partial | Draft pages use the site palette. |
-| 04 | 11 | LC-039 | Footer/navigation, TOC, print, version and date | partial | Shared footer and routes done; TOC/print/version per page pending. |
-| 04 | 11 | LC-040 | English/Bengali/Hindi with exact locale binding | not started | — |
-| 04 | 12 | LC-041 | Support inbox | not started | — |
-| 04 | 12 | LC-042 | Privacy requests separated from payment tickets | not started | — |
-| 04 | 12 | LC-043 | Redacted support reporting | not started | — |
+| 04 | 10 | LC-034 | Compliance dashboard | partial | Command centre with approvals, coverage, grievances, refund queue and exceptions. Live check pending. |
+| 04 | 10 | LC-035 | Policy editor: preview, diff, draft, approve, publish, schedule, rollback | partial | Editor (Batch 111) plus change notices and markup tests; owner email notices not built. |
+| 04 | 10 | LC-036 | Separate permissions, reauthentication, logs | partial | Five separate roles, owner keeps full access, editor cannot publish, finance actions gated, refusals logged. Live check pending. |
+| 04 | 10 | LC-037 | Aggregate analytics | partial | Counts by month (IST) and per institution, no personal details. |
+| 04 | 11 | LC-038 | Design system reuse | partial | Footer and policy tools in the site style; reduced motion; print style; accessibility clean. |
+| 04 | 11 | LC-039 | Footer/navigation, TOC, print, version and date | partial | Four-group footer on 11 pages; contents, search, print/PDF, related, support, back-to-top on policy pages. Live check pending. |
+| 04 | 11 | LC-040 | English/Bengali/Hindi with exact locale binding | partial | Checked-translation workflow and language switch built; no Bengali or Hindi translation exists yet. |
+| 04 | 12 | LC-041 | Support inbox | partial | Inbox filters, search, assignment, timeline, private notes, customer emails (from LC-006). |
+| 04 | 12 | LC-042 | Privacy requests separated from payment tickets | partial | Privacy and payment tickets restricted by permission; identity check, then a data request once; audited. |
+| 04 | 12 | LC-043 | Redacted support reporting | partial | Redacted report by IST dates: counts, median/average times, backlog, CSV, permission-aware. |
 | 05 | 13 | LC-044 | Isolation and secret-leak tests | partial | Rules tests deny identity records to browsers. |
 | 05 | 13 | LC-045 | Test-mode payment matrix | not started | — |
 | 05 | 13 | LC-046 | Recovery: webhook outage, replay, restore, rollback | not started | — |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | not started | — |
 | 05 | 15 | LC-052 | Handover pack | not started | — |
 
-**Completion: 5 verified of 52 = 10%.** (Partial: 34 · Not started: 13 · Blocked: 0.) Phases 04 to 09 built 30 Dec 2026 (Batches 109 to 114); they become verified after their live checks (`phase04-evidence.md`, `phase05-06-evidence.md`, `phase07-09-evidence.md`).
+**Completion: 5 verified of 52 = 10%.** (Partial: 40 · Not started: 7 · Blocked: 0.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
 
 ## Release blockers and decisions
 

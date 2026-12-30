@@ -233,7 +233,8 @@ function makeAccountData(deps) {
     if (student) accepted.splice(0, 1, { place: 'Your own AZIZ account', scope: 'Terms and Privacy Policy', terms: '', privacy: '', atMs: 0, current: true, personal: true, student: true, note: 'Students are not asked to accept terms. Your school and your parent or guardian take care of this.' });
     const needs = [];
     if (policies) for (const w of ws.filter((x) => x.kind !== 'admin').slice(0, 12)) { const items = await policies.statusFor(uid, w).catch(() => []); if (items.length) needs.push({ key: w.key, name: w.name, kind: w.kind, items }); }
-    return { versions: v, accepted, student, needs, policies: [
+    const notices = policies && policies.notices ? await policies.notices().catch(() => []) : []; // LC-035: important changes still to come
+    return { versions: v, accepted, student, needs, notices, policies: [
       { id: 'privacy', name: 'Privacy Policy', url: '/privacy-policy', version: v.privacy, updated: '24 December 2026' },
       { id: 'terms', name: 'Terms and Conditions', url: '/terms', version: v.terms, updated: '24 December 2026' },
       { id: 'refund', name: 'Refund and Cancellation Policy', url: '/refund-policy', updated: '24 December 2026', note: 'Covers what a school, tuition or coaching centre pays AZIZ. Fees that parents pay to a school follow that school\'s own rules.' },

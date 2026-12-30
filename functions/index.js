@@ -9104,7 +9104,13 @@ exports.confirmOwnerEmail = require('firebase-functions/v2/https').onRequest({ m
   } catch (error) { logger.error('confirmOwnerEmail failed', error); res.status(500).type('html').send(page({ state: 'bad' }, '', '')); }
 });
 // Legal & Compliance Phase 02: website enquiries (support reference, throttling, private attachment) and the platform team's ticket work.
-const supportApi = require('./support-enquiry').makeSupport({ db, getBucket: () => getStorage().bucket(), HttpsError, Timestamp, sendEmail, logger, privacyVersion: LEGAL_VERSIONS.privacy });
+const supportApi = require('./support-enquiry').makeSupport({ db, getBucket: () => getStorage().bucket(), HttpsError, Timestamp, sendEmail, logger, privacyVersion: LEGAL_VERSIONS.privacy,
+  audit: (me, action, detail) => db.runTransaction(async (tx) => { accessAudit(tx, me.uid, me.email, action, '', '', detail || {}); }),
+  // LC-042: a verified privacy ticket becomes a data request in the same restricted list as the others, with its deadlines.
+  privacyCreate: async ({ kind, enquiryRef, by, summary }) => { const id = privacyNewId(); const nowT = Timestamp.now(); const ms = nowT.toMillis(); const batch = db.batch();
+    batch.set(db.doc('platformPrivacyRequests/' + id), { kind, family: 'person', tenantId: 'enquiry:' + enquiryRef, requesterType: 'other', subjectRef: enquiryRef, summary: String(summary).slice(0, 500), status: 'verified', createdAt: nowT, createdBy: by.uid,
+      dueAtMs: privacyDueMs(ms), ackDueAtMs: privacyAckMs(ms), legalDueAtMs: privacyLegalMs(ms), route: 'aziz', enquiryRef, events: [{ status: 'received', atMs: ms, by: by.email, note: 'From website enquiry ' + enquiryRef }, { status: 'verified', atMs: ms, by: by.email, note: 'Identity checked on the enquiry' }] });
+    accessAudit(batch, by.uid, by.email, 'privacy-request-' + kind, '', 'Privacy ' + kind + ' request from enquiry ' + enquiryRef, { requestId: id, enquiryRef }); await batch.commit(); return id; } });
 const ENQUIRY_ORIGINS = ['https://azizschoolmanagementsystem.com', 'https://www.azizschoolmanagementsystem.com'];
 exports.publicEnquiry = require('firebase-functions/v2/https').onRequest({ memory: '512MiB', timeoutSeconds: 60, cors: ENQUIRY_ORIGINS }, async (req, res) => {
   if (req.method !== 'POST') { res.status(405).set('Allow', 'POST').json({ error: 'POST only' }); return; }
@@ -9586,7 +9592,8 @@ exports.adminEntitlementAlertClose = onCall({ memory: '256MiB', timeoutSeconds: 
 
 // ---- Phase 09: refund management and cancellation management (phase09-refunds) ----
 // Server-only collections: platformRefunds, platformCancellations, platformReactivations (no browser rules). Nothing here refunds or cancels by itself.
-const refundApi = require('./refunds').makeRefundApi({ db, Timestamp, requirePlatformAdmin, accessAudit, today: () => billIstDay(Date.now()), newId: newEventId, HttpsError,
+// LC-036: refunds are the finance approver's (the owner keeps full access).
+const refundApi = require('./refunds').makeRefundApi({ db, Timestamp, requirePlatformAdmin: (request, opt) => legalRoleGate(request, 'finance-approver', opt), accessAudit, today: () => billIstDay(Date.now()), newId: newEventId, HttpsError,
   rzpRefund: (paymentId, paise, refundId) => rzpCall('POST', '/payments/' + encodeURIComponent(paymentId) + '/refund', { amount: paise, receipt: refundId, notes: { refundId } }),
   // LC-022: Razorpay's own figures are read before a refund is sent, and its refunds for the payment are checked so a retry never refunds twice.
   rzpPayment: (paymentId) => rzpCall('GET', '/payments/' + encodeURIComponent(paymentId)), rzpRefundsOf: (paymentId) => rzpCall('GET', '/payments/' + encodeURIComponent(paymentId) + '/refunds'),
@@ -11713,7 +11720,7 @@ const accountDataApi = require('./account-data').makeAccountData({ db, Timestamp
   },
   legalHoldOn: async (schoolId) => { const h = await db.doc('platformHolds/' + schoolId).get(); return h.exists && h.data().active === true; },
   businessConfig: async () => { const b = await db.doc('platformConfig/business').get(); return b.exists ? b.data() : {}; },
-  policies: { ledgerAdd: (e) => policyApi.ledgerAdd(e), statusFor: (u, w) => policyApi.statusFor(u, w), personalNeeds: (ws) => policyApi.personalNeeds(ws), accept: (r) => policyApi.accept(r) } });
+  policies: { ledgerAdd: (e) => policyApi.ledgerAdd(e), statusFor: (u, w) => policyApi.statusFor(u, w), personalNeeds: (ws) => policyApi.personalNeeds(ws), accept: (r) => policyApi.accept(r), notices: () => policyApi.notices() } });
 const ACD_WRITES = ['acceptPolicies', 'policyAccept', 'exportMine', 'activityCsv', 'correction', 'deletionRequest', 'deactivate', 'withdraw', 'consentSave', 'orgExport', 'grievance'];
 exports.accountData = onCall({ memory: '1GiB', timeoutSeconds: 120 }, async (request) => {
   await syncLegal(); // LC-020: the versions in force come from the published policies
@@ -11956,13 +11963,13 @@ exports.adminRetentionJob = onCall({ memory: '512MiB', timeoutSeconds: 540 }, as
 // ---- Legal & Compliance Mark 02 Phases 05 and 06 (LC-014 to LC-020): policy drafts, immutable versions, rollback, acceptance ledger. See policies.js. ----
 const policyApi = require('./policies').makePolicies({ db, Timestamp, HttpsError, requirePlatformAdmin,
   audit: (tx, who, action, detail) => accessAudit(tx, who.uid, who.email, action, '', '', detail),
-  workspacesOf: (uid) => accountCentreApi.workspaces(uid), business: () => businessApi.publicGet() });
+  workspacesOf: (uid) => accountCentreApi.workspaces(uid), business: () => businessApi.publicGet(), roleGate: (request, role, opt) => legalRoleGate(request, role, opt) });
 // Keeps LEGAL_VERSIONS (used by registration, the owner agreement and the activation checks) on the versions in force.
 async function syncLegal() { try { const k = await policyApi.currentKeys(); if (k.terms) LEGAL_VERSIONS.terms = k.terms; if (k.privacy) LEGAL_VERSIONS.privacy = k.privacy; } catch (e) { logger.warn('policy keys not read', e); } }
 exports.adminPolicy = onCall({ memory: '512MiB', timeoutSeconds: 120 }, (request) => policyApi.adminHandle(request));
 exports.publicPolicy = require('firebase-functions/v2/https').onRequest({ memory: '256MiB', timeoutSeconds: 20, cors: true }, async (req, res) => {
   if (req.method !== 'GET') { res.status(405).set('Allow', 'GET').send('GET only'); return; }
-  try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await policyApi.publicGet(String(req.query.type || ''))); }
+  try { res.set('Cache-Control', 'public, max-age=300, s-maxage=600').json(await policyApi.publicGet(String(req.query.type || ''), String(req.query.lang || ''))); }
   catch (error) { logger.error('publicPolicy failed', error); res.status(503).json({ error: 'unavailable' }); }
 });
 Object.defineProperty(exports, '__policyApiForTests', { value: policyApi, enumerable: false }); // for the emulator tests only; not a deployed function
@@ -12001,6 +12008,7 @@ const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onb
 exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
   const d = request.data || {}; const a = String(d.action || '');
   const who = await requirePlatformAdmin(request, { sensitive: CM_SENSITIVE.includes(a) }); const nowMs = Date.now();
+  if (['disputeNote', 'disputeGet', 'activationRetry', 'activationManual', 'refundSync', 'reconcile'].includes(a)) await legalRoleGate(request, 'finance-approver'); // LC-036
   const sid = () => { const s = String(d.schoolId || ''); if (!NEW_SCHOOL_ID.test(s)) throw new HttpsError('invalid-argument', 'Unknown school.'); return s; };
   if (a === 'merchantCheck') {
     const [g, po, fo] = await Promise.all([db.collection('payGateways').limit(500).get(), db.collection('platformPayOrders').orderBy('createdAt', 'desc').limit(300).get(), db.collection('feeOrders').orderBy('createdAt', 'desc').limit(300).get()]);
@@ -12077,3 +12085,74 @@ exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets:
 });
 const msOfAny = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : Number(t) || 0);
 Object.defineProperty(exports, '__commerceForTests', { value: { commerceWebhook, refundApi }, enumerable: false }); // emulator tests only; not a deployed function
+
+// ---- Legal & Compliance Mark 04 Phases 10 to 12 (LC-034 to LC-043): command centre, separate permissions, support reports. See compliance.js. ----
+const complianceX = require('./compliance');
+// LC-036: a platform administrator with no legalRoles list is the owner and keeps full access; others need the named role.
+async function legalRoleGate(request, role, opt = {}) {
+  const who = await requirePlatformAdmin(request, opt);
+  if (!role) return who;
+  const a = await db.doc('platformAdmins/' + who.uid).get();
+  if (!complianceX.hasRole(a.exists ? a.data() : null, role)) {
+    await db.runTransaction(async (tx) => { accessAudit(tx, who.uid, who.email, 'denied-role', '', '', { role }); }).catch(() => {});
+    throw new HttpsError('permission-denied', 'This needs the ' + role.replace('-', ' ') + ' role. Ask the owner to give it to you in Legal & Compliance › Permissions.');
+  }
+  return who;
+}
+exports.adminCompliance = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async (request) => {
+  const d = request.data || {}; const a = String(d.action || 'overview'); const nowMs = Date.now();
+  const who = await requirePlatformAdmin(request, { sensitive: a === 'rolesSet' });
+  if (a === 'overview') {
+    const [pol, keys, priv, enq, refunds, disputes, hooks, acts, schools, inst] = await Promise.all([policyApi.ADMIN.list(), policyApi.currentKeys(),
+      db.collection('platformPrivacyRequests').limit(1000).get(), db.collection('supportEnquiries').orderBy('createdAtMs', 'desc').limit(2000).get(), db.collection('platformRefunds').limit(500).get(),
+      db.collection('platformDisputes').limit(300).get(), db.collection('platformWebhookEvents').where('processingStatus', '==', 'failed').limit(100).get(), db.collection('platformActivations').where('state', '==', 'failed').limit(100).get(),
+      db.collection('schools').limit(1000).get(), db.collection('institutions').limit(2000).get()]);
+    const policies = pol.types.map((x) => ({ type: x.type, name: x.name, published: x.current ? x.current.n : 0, upcoming: x.upcoming ? x.upcoming.n : 0, draftOpen: x.draftOpen, draftSaved: !x.draftBuiltIn }));
+    const open = (s) => !['completed', 'rejected', 'closed', 'resolved'].includes(s);
+    const owners = []; for (const s of schools.docs) { const c = await db.doc('schools/' + s.id + '/registration/consent').get(); owners.push({ kind: 'school', terms: c.exists ? c.data().termsVersion : '', privacy: c.exists ? c.data().privacyVersion : '' }); }
+    for (const i of inst.docs) { const c = i.data().consent || {}; owners.push({ kind: i.data().type === 'coaching' ? 'coaching' : 'tuition', terms: typeof c.terms === 'string' ? c.terms : c.terms === true ? '2026-11-1' : '', privacy: typeof c.privacy === 'string' ? c.privacy : c.privacy === true ? '2026-11-1' : '' }); }
+    const cov = {}; for (const k of ['school', 'coaching', 'tuition']) cov[k] = complianceX.coverage(owners.filter((o) => o.kind === k), keys);
+    const led = await db.collection('policyAcceptances').orderBy('atMs', 'desc').limit(3000).get(); const byCap = {}; for (const x of led.docs) { const v = x.data(); const k = v.capacity + ' · ' + v.action; byCap[k] = (byCap[k] || 0) + 1; }
+    const live = (await db.doc('platformConfig/payments').get()).data() || {}; const ret = (await db.doc('platformConfig/retentionJob').get()).data() || {};
+    const approvals = [
+      ...pol.approvals.filter((x) => x.status !== 'approved').map((x) => ({ what: x.what, where: 'Policies & versions' })),
+      ...policies.filter((x) => x.draftSaved && !x.published && !x.draftOpen).map((x) => ({ what: x.name + ': draft ready, waiting for a lawyer\'s review and your publish', where: 'Policies & versions' })),
+      ...policies.filter((x) => x.draftOpen).map((x) => ({ what: x.name + ': ' + x.draftOpen + ' open item(s) in the draft', where: 'Policies & versions' })),
+      ...(ret.mode === 'on' ? [] : [{ what: 'Retention schedule: approve it to switch automatic deletion on (now: ' + (ret.mode || 'dry-run') + ')', where: 'Data governance › Retention' }]),
+      ...(live.liveApproved === true ? [] : [{ what: 'Live payments: not approved (Test Mode)', where: 'Owner decision' }])];
+    const pv = priv.docs.map((x) => x.data()); const en = enq.docs.map((x) => x.data()); const rf = refunds.docs.map((x) => x.data()); const dp = disputes.docs.map((x) => x.data());
+    return { policies, approvals, coverage: cov, ledger: byCap, keys,
+      grievances: { privacyOpen: pv.filter((x) => open(x.status)).length, privacyLate: pv.filter((x) => open(x.status) && x.dueAtMs && x.dueAtMs < nowMs).length, grievanceOpen: pv.filter((x) => x.kind === 'grievance' && open(x.status)).length,
+        enquiriesOpen: en.filter((x) => open(x.status)).length, enquiriesOverdue: en.filter((x) => open(x.status) && ((!x.firstResponseAtMs && nowMs > x.dueFirstAtMs) || nowMs > x.dueResolveAtMs)).length },
+      refunds: { requested: rf.filter((x) => x.status === 'requested').length, approved: rf.filter((x) => x.status === 'approved').length, pending: rf.filter((x) => ['pending', 'processing'].includes(x.status)).length, failed: rf.filter((x) => x.status === 'failed').length },
+      exceptions: { disputesOpen: dp.filter((x) => !['won', 'lost', 'closed'].includes(x.status)).length, webhookFailed: hooks.size, activationsFailed: acts.size }, atMs: nowMs };
+  }
+  if (a === 'analytics') {
+    // LC-037: counts by month (India time); per institution only counts, never names of students or parents.
+    const [led, priv, enq, refunds] = await Promise.all([db.collection('policyAcceptances').orderBy('atMs', 'desc').limit(5000).get(), db.collection('platformPrivacyRequests').limit(2000).get(),
+      db.collection('supportEnquiries').orderBy('createdAtMs', 'desc').limit(5000).get(), db.collection('platformRefunds').limit(1000).get()]);
+    const months = Math.min(12, Math.max(3, Number(d.months) || 6)); const ms = (v) => (v && v.toMillis ? v.toMillis() : Number(v) || 0);
+    const rows = [...led.docs.map((x) => ({ atMs: x.data().atMs, key: 'Acceptances recorded' })), ...priv.docs.map((x) => ({ atMs: ms(x.data().createdAt), key: 'Data requests' })),
+      ...enq.docs.map((x) => ({ atMs: x.data().createdAtMs, key: 'Website enquiries' })), ...refunds.docs.filter((x) => x.data().completedOn).map((x) => ({ atMs: Date.parse(x.data().completedOn + 'T12:00:00+05:30'), key: 'Refunds completed' }))];
+    const per = {}; for (const x of led.docs) { const w = String(x.data().workspaceId || ''); if (!/^(school|coaching|tuition):/.test(w)) continue; per[w] = per[w] || { workspace: w, name: String(x.data().workspaceName || w), records: 0 }; per[w].records++; }
+    return { ...complianceX.byMonth(rows, nowMs, months), institutions: Object.values(per).sort((x, y) => y.records - x.records).slice(0, 50), note: 'Counts only. Student and parent details are never shown here.' };
+  }
+  if (a === 'roles') {
+    const [admins, staff] = await Promise.all([db.collection('platformAdmins').limit(50).get(), db.collection('platformStaff').limit(200).get()]); const me = admins.docs.find((x) => x.id === who.uid);
+    return { canEdit: complianceX.isOwnerAdmin(me ? me.data() : null), roles: complianceX.LEGAL_ROLES,
+      admins: admins.docs.map((x) => ({ uid: x.id, email: String(x.data().email || ''), owner: complianceX.isOwnerAdmin(x.data()), roles: Array.isArray(x.data().legalRoles) ? x.data().legalRoles : complianceX.ROLE_IDS, me: x.id === who.uid })),
+      staff: staff.docs.map((x) => ({ uid: x.id, email: String(x.data().email || ''), status: x.data().status || '', perms: { support: !!(x.data().perms && x.data().perms.support), privacy: !!(x.data().perms && x.data().perms.privacy), payments: !(x.data().perms && x.data().perms.payments === false) } })) };
+  }
+  if (a === 'rolesSet') {
+    const meDoc = await db.doc('platformAdmins/' + who.uid).get(); if (!complianceX.isOwnerAdmin(meDoc.data())) throw new HttpsError('permission-denied', 'Only the owner gives roles.');
+    const target = String(d.uid || ''); if (!/^[A-Za-z0-9]{6,40}$/.test(target)) throw new HttpsError('invalid-argument', 'Unknown person.');
+    if (target === who.uid) throw new HttpsError('failed-precondition', 'You cannot change your own roles, so AZIZ is never left without an owner.');
+    return db.runTransaction(async (tx) => {
+      const [ad, st] = [await tx.get(db.doc('platformAdmins/' + target)), await tx.get(db.doc('platformStaff/' + target))];
+      if (ad.exists) { const roles = complianceX.cleanRoles(d.roles); tx.update(ad.ref, { legalRoles: roles }); accessAudit(tx, who.uid, who.email, 'legal-roles-set', '', '', { uid: target, roles }); return { ok: true, roles }; }
+      if (st.exists) { const p = st.data().perms || {}; const perms = { ...p, privacy: d.privacy === true, payments: d.payments !== false }; tx.update(st.ref, { perms }); accessAudit(tx, who.uid, who.email, 'support-perms-set', '', '', { uid: target, privacy: perms.privacy, payments: perms.payments }); return { ok: true, perms }; }
+      throw new HttpsError('not-found', 'Unknown person.');
+    });
+  }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
