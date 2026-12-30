@@ -64,6 +64,11 @@ test('LC-033: invoices get an issued and a receipt snapshot once; the rules keep
   let c = await cm({ action: 'invoiceCheck', schoolId: 'abcd-school' }); assert.equal(c.changed, 0);
   await db.doc('schools/abcd-school/invoices/INV-2').update({ amount: 1500 }); c = await cm({ action: 'invoiceCheck', schoolId: 'abcd-school' }); assert.equal(c.changed, 1, 'a server-side rewrite is caught');
   await db.doc('schools/abcd-school/invoices/INV-2').update({ amount: 999 });
+  // Older invoices get their copies once, marked as copied later.
+  await db.doc('schools/abcd-school/invoices/OLD-1').set({ period: '2026-06', amount: 4999, amountPaid: 4999, dueOn: '2026-06-01', status: 'paid', paidOn: '2026-06-02' });
+  await db.doc('invoiceSnapshots/abcd-school__OLD-1__issued').delete().catch(() => {}); await db.doc('invoiceSnapshots/abcd-school__OLD-1__receipt').delete().catch(() => {});
+  const b1 = await cm({ action: 'invoiceBackfill', schoolId: 'abcd-school' }); const b2 = await cm({ action: 'invoiceBackfill', schoolId: 'abcd-school' });
+  assert.ok(b1.made >= 2); assert.equal(b2.made, 0, 'run twice, copies once'); assert.equal((await db.doc('invoiceSnapshots/abcd-school__OLD-1__issued').get()).data().backfilled, true);
   // Rules: a platform admin in the browser may record a payment but not rewrite the amount, and may not delete a paid invoice.
   assert.equal(await rest('PATCH', 'founder', 'schools/abcd-school/invoices/INV-2', { period: '2026-12', amount: 999, dueOn: '2026-12-20', status: 'due', kind: 'subscription', amountPaid: 500 }), 200);
   assert.equal(await rest('PATCH', 'founder', 'schools/abcd-school/invoices/INV-2', { period: '2026-12', amount: 1500, dueOn: '2026-12-20', status: 'due', kind: 'subscription', amountPaid: 500 }), 403);

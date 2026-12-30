@@ -67,9 +67,9 @@ test('LC-027 to LC-029: checkout signature and capture checks stay; mandates are
 test('LC-030: reconciliation never calls gross collections settled money', () => {
   const orders = [{ orderId: 'o1', paymentId: 'pay_1', schoolId: 's', amountPaise: 100000 }, { orderId: 'o2', paymentId: 'pay_2', schoolId: 's', amountPaise: 50000 }];
   const payments = { pay_1: { amount: 100000, fee: 2360, tax: 360, amount_refunded: 0 }, pay_2: { amount: 50000, fee: 1180, tax: 180, amount_refunded: 10000 } };
-  const recon = [{ entity_id: 'pay_1', type: 'payment', settled: true, amount: 97640, settlement_id: 'setl_1', settlement_utr: 'UTR1' }, { entity_id: 'pay_9', type: 'payment', settled: true, amount: 1 }];
+  const recon = [{ entity_id: 'pay_1', type: 'payment', settled: true, amount: 100000, credit: 97640, settlement_id: 'setl_1', settlement_utr: 'UTR1' }, { entity_id: 'pay_9', type: 'payment', settled: true, amount: 1 }];
   const r = C.reconcile(orders, payments, recon);
-  assert.equal(r.totals.gross, 150000); assert.equal(r.totals.settled, 97640); assert.equal(r.totals.unsettled, 50000 - 1180 - 10000); assert.notEqual(r.totals.gross, r.totals.settled);
+  assert.equal(r.totals.gross, 150000); assert.equal(r.totals.settled, 97640); assert.equal(r.totals.unsettled, 50000 - 1180 - 10000); assert.notEqual(r.totals.gross, r.totals.settled, 'settled is what reached the bank (credit), not what the customer paid');
   assert.deepEqual(r.issues.map((x) => x.kind).sort(), ['not-in-books', 'not-in-settlement']);
   assert.deepEqual(C.reconcile([{ orderId: 'o', paymentId: 'pay_3', amountPaise: 1 }], {}, []).issues[0].kind, 'no-provider-record');
 });
@@ -87,7 +87,7 @@ test('LC-031 to LC-033: activation moves, milestones, working days, snapshots; n
 
 test('screen: Payments and delivery checks is under Money, plain text only, and never moves money', () => {
   const ui = rd('public/commerce-admin.mjs'); assert.doesNotMatch(ui, /innerHTML/); for (const a of ['merchantCheck', 'disputes', 'disputeNote', 'refundSync', 'webhooks', 'reconcile', 'recurring', 'activations', 'activationRetry', 'onboardingSet', 'invoiceCheck']) assert.match(ui, new RegExp("'" + a + "'"), a);
-  assert.match(rd('public/admin-nav.mjs'), /\['Payments and delivery checks', '#\/commerce'\]/); assert.match(rd('public/admin.mjs'), /name === 'commerce'[^\n]*commerce-admin\.mjs\?v=cm1/); assert.match(rd('.htaccess'), /commerce-admin\\\.mjs/);
-  const idx = rd('functions/index.js'); assert.match(idx, /exports\.adminCommerce = onCall/); assert.match(idx, /const CM_SENSITIVE = \['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet'\];/);
+  assert.match(rd('public/admin-nav.mjs'), /\['Payments and delivery checks', '#\/commerce'\]/); assert.match(rd('public/admin.mjs'), /name === 'commerce'[^\n]*commerce-admin\.mjs\?v=cm2/); assert.match(rd('.htaccess'), /commerce-admin\\\.mjs/);
+  const idx = rd('functions/index.js'); assert.match(idx, /exports\.adminCommerce = onCall/); assert.match(idx, /const CM_SENSITIVE = \['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet', 'invoiceBackfill'\];/);
   const body = idx.slice(idx.indexOf('exports.adminCommerce')); assert.doesNotMatch(body.slice(0, body.indexOf('const msOfAny')), /\/refund'|\/capture|\/subscriptions\/[^']*\/cancel|'POST'/, 'no money is moved from this screen');
 });

@@ -30,3 +30,11 @@ Super Admin › Money › **Payments and delivery checks** (`public/commerce-adm
 - Refund and Delivery policy drafts: lawyer review, then the owner publishes them in Policies & versions.
 - Razorpay dashboard: add the events `refund.processed`, `refund.failed` and `payment.dispute.*` to AZIZ's webhook (the owner does this; Claude never sees the webhook secret).
 - Existing records keep rupee amounts; paise is used for new quotes and orders only.
+
+## Live checks, 30 Dec 2026 11:17–11:25 IST (Claude in the Super Admin panel, Test Mode)
+1. Merchant separation: AZIZ key in test mode. **Finding:** ABCD School's fee gateway (`payGateways/S_abcd-school`) uses AZIZ's own Razorpay key, so its student fees would land in AZIZ's account. Owner to connect ABCD's own Razorpay account (Test Mode today, so no real money moved). Orders made before Batch 114 show "not recorded" for mode, as expected.
+2. Disputes, Webhook events, Automatic renewals, Activations: load without errors; nothing recorded yet (no events since the deploy).
+3. Reconciliation, December 2026: one AZIZ payment (pay_UFXGdhsfVQ9kwA, ABCD School, Rs 4,999; fee Rs 117.98 incl. Rs 18 tax; settlement setl_UHKrWeCjJrvqKv). **Bug found:** "settled" showed gross Rs 4,999 instead of the Rs 4,881.02 credited → fixed in Batch 115 (uses Razorpay's `credit`). One settled payment (pay_UFjrm8B0iTQ7j7) has no AZIZ order: most likely an ABCD fee payment that went to AZIZ's account because of the shared key (finding 1); to check in the Razorpay dashboard.
+4. Refunds at Razorpay: "Checked 0 pending refund(s); 0 updated." Pass.
+5. Onboarding (abcd-school): opens with approved times; no milestones saved (left for the owner).
+6. Invoice records (abcd-school): 6 invoices, none changed; the older ones had no copies → Batch 115 adds "Make copies of the older invoices" (marked "copied later").

@@ -11997,7 +11997,7 @@ exports.invoiceSnapshot = onDocumentWritten({ document: 'schools/{schoolId}/invo
 });
 const cmLiveApproved = async () => { const s = await db.doc('platformConfig/payments').get(); return s.exists && s.data().liveApproved === true; };
 const cmAudit = (who, action, schoolId, detail) => db.runTransaction(async (tx) => { accessAudit(tx, who.uid, who.email, action, schoolId || '', '', detail || {}); });
-const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet'];
+const CM_SENSITIVE = ['disputeNote', 'activationRetry', 'activationManual', 'onboardingSet', 'invoiceBackfill'];
 exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets: [RZP_KEY_ID, RZP_KEY_SECRET] }, async (request) => {
   const d = request.data || {}; const a = String(d.action || '');
   const who = await requirePlatformAdmin(request, { sensitive: CM_SENSITIVE.includes(a) }); const nowMs = Date.now();
@@ -12062,8 +12062,15 @@ exports.adminCommerce = onCall({ memory: '512MiB', timeoutSeconds: 300, secrets:
   if (a === 'invoiceCheck') {
     const s = sid(); const invs = await db.collection('schools/' + s + '/invoices').limit(300).get(); const out = [];
     for (const i of invs.docs) { const iss = await db.doc('invoiceSnapshots/' + s + '__' + i.id + '__issued').get(); const rec = await db.doc('invoiceSnapshots/' + s + '__' + i.id + '__receipt').get();
-      out.push({ invoiceId: i.id, amount: Number(i.data().amount) || 0, status: i.data().status, issued: iss.exists, receipt: rec.exists, changed: iss.exists && commerceX.snapshotDiffers(iss.data(), i.data()) }); }
+      out.push({ invoiceId: i.id, amount: Number(i.data().amount) || 0, status: i.data().status, issued: iss.exists, receipt: rec.exists, backfilled: iss.exists && iss.data().backfilled === true, changed: iss.exists && commerceX.snapshotDiffers(iss.data(), i.data()) }); }
     return { schoolId: s, items: out, changed: out.filter((x) => x.changed).length };
+  }
+  // LC-033: invoices made before the snapshots existed get their copies now, marked as copied later (the original wording is not known).
+  if (a === 'invoiceBackfill') {
+    const s = sid(); const invs = await db.collection('schools/' + s + '/invoices').limit(500).get(); let made = 0;
+    for (const i of invs.docs) for (const kind of ['issued', 'receipt']) { if (kind === 'receipt' && i.data().status !== 'paid') continue;
+      const snap = commerceX.snapshotOf(kind, s, i.id, i.data()); try { await db.doc('invoiceSnapshots/' + s + '__' + i.id + '__' + kind).create({ ...snap, at: Timestamp.now(), backfilled: true }); made++; } catch (e) { /* already there */ } }
+    await cmAudit(who, 'invoice-snapshot-backfill', s, { made }); return { ok: true, made };
   }
   if (a === 'refundSync') return refundApi.sync(request);
   throw new HttpsError('invalid-argument', 'Unknown action.');

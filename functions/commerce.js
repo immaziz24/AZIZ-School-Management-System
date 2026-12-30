@@ -127,7 +127,8 @@ function reconcile(orders, payments, recon) {
     const gross = Math.round(Number(p.amount) || 0); const fee = Math.round(Number(p.fee) || 0); const tax = Math.round(Number(p.tax) || 0); const refunded = Math.round(Number(p.amount_refunded) || 0);
     if (gross !== o.amountPaise) issues.push({ kind: 'amount-differs', paymentId: o.paymentId, detail: 'Books ' + o.amountPaise / 100 + ', Razorpay ' + gross / 100 + ' rupees.' });
     const settled = !!(r && r.settled); const net = gross - fee - refunded;
-    t.gross += gross; t.fee += fee; t.tax += tax; t.refunded += refunded; if (settled) t.settled += Math.round(Number(r.amount) || net); else t.unsettled += net;
+    t.gross += gross; t.fee += fee; t.tax += tax; t.refunded += refunded; // Razorpay's recon row: amount = what the customer paid, credit = what reached AZIZ's bank (after fee and tax).
+    if (settled) t.settled += Number.isFinite(Number(r.credit)) && r.credit !== null && r.credit !== undefined ? Math.round(Number(r.credit)) : net; else t.unsettled += net;
     if (!r) issues.push({ kind: 'not-in-settlement', paymentId: o.paymentId, detail: 'Not in Razorpay\'s settlement report for this month yet (it may settle later).' });
     rows.push({ orderId: o.orderId, paymentId: o.paymentId, schoolId: o.schoolId, gross, fee, tax, refunded, net, settled, settlementId: r ? String(r.settlement_id || '') : '', utr: r ? String(r.settlement_utr || '') : '' });
   }
