@@ -37,7 +37,7 @@ export async function viewPrivacy({ h, show, toast, parts }) {
 }
 
 function requestsTab({ h, body, toast }) {
-  let status = 'received'; let kind = ''; let cursor = ''; const list = h('div', {}); const note = h('div', { class: 'muted' }); const more = h('div', { class: 'pv-row' }); const counts = h('div', { class: 'pv-row' });
+  let status = ''; /* every status: a request moved from Enquiries is already identity-checked */ let kind = ''; let cursor = ''; const list = h('div', {}); const note = h('div', { class: 'muted' }); const more = h('div', { class: 'pv-row' }); const counts = h('div', { class: 'pv-row' });
   const statusSel = h('select', { 'aria-label': 'Status' }, ...[['', 'All statuses'], ...Object.entries(STATUS)].map(([k, l]) => h('option', { value: k }, l))); statusSel.value = status;
   const kindSel = h('select', { 'aria-label': 'Request type' }, ...[['', 'All types'], ...Object.entries(KIND)].map(([k, l]) => h('option', { value: k }, l)));
   statusSel.addEventListener('change', () => { status = statusSel.value; load(true); }); kindSel.addEventListener('change', () => { kind = kindSel.value; load(true); });

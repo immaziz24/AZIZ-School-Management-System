@@ -17,3 +17,7 @@ test('Payment checks: an empty school box gives a plain hint, not a server error
   const t = readFileSync(new URL('../public/commerce-admin.mjs', import.meta.url), 'utf8'); assert.match(t, /Type a school ID first/);
 });
 test('About page: no stray punctuation', () => { assert.doesNotMatch(readFileSync(new URL('../public/site/about.html', import.meta.url), 'utf8').replace(/<style[\s\S]*?<\/style>/g, ''), /,\./); });
+test('Data requests list shows every status by default (a moved request arrives already identity-checked)', () => {
+  const t = readFileSync(new URL('../public/privacy-admin.mjs', import.meta.url), 'utf8'); assert.match(t, /let status = '';/); assert.doesNotMatch(t, /let status = 'received'/);
+  assert.match(readFileSync(new URL('../public/admin.mjs', import.meta.url), 'utf8'), /privacy-admin\.mjs\?v=lc117-1/);
+});

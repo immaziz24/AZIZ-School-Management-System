@@ -11,7 +11,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 01 | 01 | LC-002 | Versioned public business identity + KYC/mailbox/phone checks | verified | v1 live 24 Dec 12:10; KYC match, mailbox code and test call confirmed ("All checks passed", 12:37). |
 | 01 | 01 | LC-003 | Baseline: tag, commit SHA, backup, test failures before changes | verified | Tag `lc-baseline-2026-12-24` pushed; Backup tools: 3 of 3 schools backed up nightly, 0 failed (24 Dec); test baseline 158 old failures. |
 | 01 | 02 | LC-004 | Contact page with approved email/phone, categories, verified hours, accessible form | verified | Live 30 Dec 2026: Contact page shows the approved email and phone, Mon to Sat 10:00 to 18:00 IST, 9 "I am a" choices and 13 topics, privacy tick; an empty send is refused field by field. |
-| 01 | 02 | LC-005 | Server ticket intake: IDs, validation, throttling, dedupe, private attachments | partial | `publicEnquiry` built and tested (emulator 7/7, browser 16/16). Gap: attachment check is type/size/active-content screening, not an antivirus scan. Live check after deploy. |
+| 01 | 02 | LC-005 | Server ticket intake: IDs, validation, throttling, dedupe, private attachments | verified | Live 30 Dec 2026: test enquiry AZ-261230-E6P4P from the website: reference in the right form, acknowledgement and staff emails sent, due times set; an empty send is refused by the server. |
 | 01 | 02 | LC-006 | Ticket states, assignment, notes, replies, SLA, redacted export | verified | `adminEnquiries`: 5 states, assignment, internal notes, emailed replies, targets, redacted CSV, mail retry every 30 min; emulator + browser tests. |
 | 01 | 03 | LC-007 | About page: seven roles, schools, tuition, coaching (verified capabilities) | verified | Live 30 Dec 2026: About page covers the seven roles, schools, tuition and coaching; every claim matches the product (data in Mumbai, free portal for tuition and coaching, fee money to the school's own account). One typo fixed in Batch 117c. |
 | 01 | 03 | LC-008 | AZIZ One status from one source | verified | Pages read `appStatus` from the published record; store link only for a Google Play address when available (5/5 simulated cases). |
@@ -48,7 +48,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 04 | 11 | LC-039 | Footer/navigation, TOC, print, version and date | verified | Live 30 Dec 2026: footer, 16-item contents, search, Print or save as PDF, version and date on Terms. |
 | 04 | 11 | LC-040 | English/Bengali/Hindi with exact locale binding | partial | Checked-translation workflow and language switch built; no Bengali or Hindi translation exists yet. |
 | 04 | 12 | LC-041 | Support inbox | verified | Live 30 Dec 2026: Enquiries inbox with status and topic filters, overdue marks and redacted CSV. |
-| 04 | 12 | LC-042 | Privacy requests separated from payment tickets | partial | Privacy and payment tickets restricted by permission; identity check, then a data request once; audited. |
+| 04 | 12 | LC-042 | Privacy requests separated from payment tickets | verified | Live 30 Dec 2026: privacy ticket box shown only on the privacy topic; moving it before the identity check is refused; after the check it became data request P-274VJH2PQC536 (30-day and 90-day limits) and was closed as a test. Fixed in Batch 117d: the data-request list now shows every status by default. |
 | 04 | 12 | LC-043 | Redacted support reporting | verified | Live 30 Dec 2026: Show report: received, first-reply median and average, by topic, open by age, counts only. |
 | 05 | 13 | LC-044 | Isolation and secret-leak tests | partial | `lc13-security.emulator` (5 tests: 21 server-only records denied to every browser role, cross-school, privilege escalation, audit log, private config) and `lc13-secrets` pass. Live owner/teacher/parent sign-ins still to run. |
 | 05 | 13 | LC-045 | Test-mode payment matrix | partial | `lc13-payments.emulator` passes: success, replay, same payment twice, failed, wrong amount, wrong merchant, forged signature, authorized+sweep, out of order, partial/full refund, cap, retry. Real Test Mode card payments by the owner still to run. |
@@ -60,7 +60,7 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | blocked | No staging project exists; deploy goes straight to production with the owner's approval. `RELEASE.md` has the smoke test and rollback. |
 | 05 | 15 | LC-052 | Handover pack | partial | `HANDOVER.md` written; complete once the owner has read it. |
 
-**Completion: 17 verified of 52 = 33%.** (Partial: 34 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
+**Completion: 19 verified of 52 = 37%.** (Partial: 32 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
 
 ## Release blockers and decisions
 
