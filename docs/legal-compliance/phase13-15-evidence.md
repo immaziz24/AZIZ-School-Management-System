@@ -37,3 +37,10 @@ LC-049: non-emulator suite 1,955 pass, 156 old failures, none new; emulator suit
 - LC-050: `APPROVAL-PACK.md`. Every decision has an owner tick box; Claude ticked none.
 - LC-051: blocked: there is no staging project, so every deploy goes to production after the owner's OK. `RELEASE.md` has the deploy order, the smoke test (`node scripts/lc15-smoke.mjs`) and the rollback.
 - LC-052: `HANDOVER.md`.
+
+## Live check, 30 Dec 2026 (after the Batch 116 and 117 deploy)
+1. `node scripts/lc15-smoke.mjs` on the owner's computer: all checks passed.
+2. Super Admin → Legal → Command centre: opens; 12 count tiles; "Waiting for you" lists 4 items (Terms waiting for a lawyer and your publish, 1 open item in the data agreement, retention approval, live payments not approved).
+3. Permissions: the owner is shown with every role; no support staff yet.
+4. Enquiries → Show report: 2 received, 2 open (3 to 7 days old), counts only.
+5. Public pages: all 11 at 360 and 1024 px with no sideways scrolling; Terms has 16 contents links, search for "refund" finds 7, Print or save as PDF is present; footer year 2026; Features role buttons report which one is pressed; the comparison table can be reached by keyboard.

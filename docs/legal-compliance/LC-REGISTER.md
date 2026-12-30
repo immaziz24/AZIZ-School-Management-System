@@ -53,14 +53,14 @@ Owner approval gates (from the owner): no unresolved legal policy published, no 
 | 05 | 13 | LC-044 | Isolation and secret-leak tests | partial | `lc13-security.emulator` (5 tests: 21 server-only records denied to every browser role, cross-school, privilege escalation, audit log, private config) and `lc13-secrets` pass. Live owner/teacher/parent sign-ins still to run. |
 | 05 | 13 | LC-045 | Test-mode payment matrix | partial | `lc13-payments.emulator` passes: success, replay, same payment twice, failed, wrong amount, wrong merchant, forged signature, authorized+sweep, out of order, partial/full refund, cap, retry. Real Test Mode card payments by the owner still to run. |
 | 05 | 13 | LC-046 | Recovery: webhook outage, replay, restore, rollback | partial | Sweep after a missed webhook and replays tested; restore covered by `backup.test` SA-107; rollback steps in `RELEASE.md`. Not yet rehearsed on live. |
-| 05 | 14 | LC-047 | Device widths, keyboard, contrast, reduced motion | partial | `scripts/lc14-site-check.mjs`: 11 pages × 5 widths, 0 problems after fixes (footer overflow at 1024 px, focus rings, contrast, role buttons, table scroll). Live check after deploy. |
-| 05 | 14 | LC-048 | Seven pages anonymous 200, links, SEO, sitemap | partial | Local: links, titles, descriptions, canonical, sitemap and robots (private areas now disallowed, sign-in page noindex) tested. Live check after deploy. |
+| 05 | 14 | LC-047 | Device widths, keyboard, contrast, reduced motion | verified | Local: 11 pages × 5 widths, 0 problems. Live 30 Dec 2026 after deploy: all 11 pages at 360 and 1024 px, no sideways scrolling; role buttons and table region work. |
+| 05 | 14 | LC-048 | Seven pages anonymous 200, links, SEO, sitemap | verified | Live 30 Dec 2026: `lc15-smoke` all checks passed (11 pages 200 with title, description, canonical; robots; sitemap; private areas noindex; server files not served; publicPolicy answers). |
 | 05 | 14 | LC-049 | Regression of seven roles, registration, pricing, login, finance, Android | partial | Full suites: 1,955 pass (156 old failures, none new); emulator 2,689 pass (only the known old finance-b2 failure). Live role sign-ins need the owner; Android blocked (no Android project). |
 | 05 | 15 | LC-050 | Approval pack and explicit publication / live payment approval | partial | `APPROVAL-PACK.md` lists every decision with its owner tick box. Nothing is ticked by Claude. |
 | 05 | 15 | LC-051 | Deploy via existing pipeline, smoke test | blocked | No staging project exists; deploy goes straight to production with the owner's approval. `RELEASE.md` has the smoke test and rollback. |
 | 05 | 15 | LC-052 | Handover pack | partial | `HANDOVER.md` written; complete once the owner has read it. |
 
-**Completion: 5 verified of 52 = 10%.** (Partial: 46 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
+**Completion: 7 verified of 52 = 13%.** (Partial: 44 · Not started: 0 · Blocked: 1.) Phases 04 to 12 built 30 Dec 2026 (Batches 109 to 116); they become verified after their live checks (`phase04-evidence.md` to `phase10-12-evidence.md`).
 
 ## Release blockers and decisions
 
