@@ -82,3 +82,8 @@ Super Admin › Legal & Compliance › Policies & versions, after a lawyer's rev
 6. Public /terms: still the fixed page (16 headings); `publicPolicy?type=terms` returns current null, upcoming null (no draft leaks). **Pass.**
 7. Account Centre (Super Admin account): own-account acceptance on the old key 2026-11-1; no "For your places" card while the DPS is unpublished. **Pass.**
 Still open: a parent's guardian authorisation on the live site (needs a parent sign-in; covered by the emulator test).
+
+## 30 Dec 2026, 10:50 IST: owner decisions written in
+- Grace period 7 days; tuition and coaching plans free (everything the account shows, within its limits).
+- Live Terms draft saved as revision 2 (fingerprint 9a48ae622987) through the editor: Publish screen shows "No open items". Not published.
+- The data-processing schedule still has one open item: the lawyer's review.

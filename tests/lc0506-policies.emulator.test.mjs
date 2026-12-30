@@ -37,9 +37,11 @@ const clean = (sections) => sections.map((x) => ({ ...x, body: x.body.replace(/\
 
 test('LC-014/015: the built-in terms draft covers every role, has the owner\'s open items, and cannot be published while they are open', { skip }, async () => {
   const l = await admin({ action: 'list' }); const t = l.types.find((x) => x.type === 'terms');
-  assert.equal(t.current, null); assert.equal(t.draftBuiltIn, true); assert.ok(t.draftOpen >= 3, 'grace period and free plans are open');
-  assert.ok(l.approvals.some((a) => a.id === 'grace-period' && a.status === 'open'));
-  const g = await admin({ action: 'get', type: 'terms' });
+  assert.equal(t.current, null); assert.equal(t.draftBuiltIn, true); assert.equal(t.draftOpen, 0, 'the owner decided every item');
+  assert.ok(l.approvals.every((a) => a.status === 'approved'));
+  const g0 = await admin({ action: 'get', type: 'terms' });
+  // An open item added to the draft still blocks publishing.
+  const g = { draft: { ...g0.draft, sections: g0.draft.sections.map((x) => (x.id === 'failed-payments' ? { ...x, body: x.body + ' [OPEN: test item]' } : x)) } };
   for (const a of ['school-owner', 'coaching-owner', 'tuition-teacher', 'staff', 'parent', 'student']) assert.ok(P.sectionsFor(g.draft.sections, a).length > 5, a);
   assert.ok(!P.sectionsFor(g.draft.sections, 'student').some((x) => x.id === 'billing' || x.id === 'renewals'), 'students never see billing terms');
   // Saving the draft as it is works; publishing it is refused because of the open items.

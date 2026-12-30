@@ -54,9 +54,17 @@ The owner confirms they may accept these terms for the institution. The owner ma
 - Questions about a child's records, fees or marks go to the institution first. Privacy requests can also be sent from the Account Centre.
 - Students do not accept billing terms and are not charged by AZIZ.`),
   s('tuition', 'Tuition teacher accounts', ['tuition-teacher'], `
-A tuition teacher registers as their own institution and is its owner. The owner sections of these terms apply. [OPEN: confirm which tuition plans are free and what limits a free tuition account has, as the product is configured.]`),
+A tuition teacher registers as their own institution and is its owner. The owner sections of these terms apply.
+
+- The tuition plan is free. Every feature a tuition account shows is free of charge; no card is needed and the plan has no end date.
+- It works within the limits shown in the account, such as the number of active students, batches, teachers and storage.
+- Features that are not part of the free plan (for example the student and parent portal, online fee payments, payroll, a custom website or domain) are not shown and are not charged.`),
   s('coaching', 'Coaching centre accounts', ['coaching-owner'], `
-A coaching centre registers as its own institution through its owner. The owner sections of these terms apply, including the duties listed for a school owner, for the centre's students, parents and staff. [OPEN: confirm which coaching plans are free and what limits a free coaching account has, as the product is configured.]`),
+A coaching centre registers as its own institution through its owner. The owner sections of these terms apply, including the duties listed for a school owner, for the centre's students, parents and staff.
+
+- The coaching plan is free. Every feature a coaching account shows is free of charge; no card is needed and the plan has no end date.
+- It works within the limits shown in the account, such as the number of active students, batches, teachers and storage.
+- Features that are not part of the free plan (for example the student and parent portal, online fee payments, payroll, a custom website or domain) are not shown and are not charged.`),
   s('registration', 'Account registration', ['all'], `
 Give true and complete details when registering, and keep them current. AZIZ may ask for proof that a person is authorised to act for an institution before switching on payments, domains or ownership changes.`),
   s('security', 'Account security, passwords and sign-in', ['all'], `
@@ -82,7 +90,7 @@ Each person sees only what their role in a workspace allows. The owner sets staf
 - An upgrade is charged as shown at checkout. A downgrade applies from the next renewal.
 - When a plan expires and is not renewed, the account becomes read-only. Your data is not deleted because a plan expired, within the retention periods in the Privacy Policy.`),
   s('failed-payments', 'Failed payments and grace period', ['institution'], `
-If a renewal payment fails or is not made, AZIZ tells the owner. A grace period of [OPEN: number of days of grace after an unpaid renewal] days follows, during which the service continues. After that the account becomes read-only until payment, and may be suspended as described below.`),
+If a renewal payment fails or is not made, AZIZ tells the owner. A grace period of 7 days follows (or a longer period if AZIZ has agreed it in writing for your institution), during which the service continues. After that the account becomes read-only until payment, and may be suspended as described below.`),
   s('suspension', 'Suspension and termination', ['all'], `
 - AZIZ may suspend an account for a serious breach of these terms (for example misuse, attacks on the service or unlawful content), or for non-payment after the grace period, after notice where reasonable. Suspension keeps the data.
 - AZIZ may end the agreement for a serious breach that is not put right after notice.
@@ -183,7 +191,7 @@ const APPROVALS = [
   { id: 'refund-eligibility', what: 'Refund eligibility (plan fees and setup fee)', status: 'approved', decided: '24 Dec 2026', value: 'Plan fees not refunded, except where AZIZ stops the service without your fault (unused part) or the law requires it; setup fee refunded in full within 7 days if unused.' },
   { id: 'refund-timing', what: 'Refund timing', status: 'approved', decided: '24 Dec 2026', value: 'Decision within 2 working days; refund started within 5-7 working days to the original method; bank may take 5-10 more.' },
   { id: 'renewal-notice', what: 'Renewal and price change notice', status: 'approved', decided: '24 Dec 2026', value: 'At least 30 days before a price increase, from the next renewal.' },
-  { id: 'grace-period', what: 'Grace period after an unpaid renewal', status: 'open', decided: '', value: 'Number of days not decided yet.' },
+  { id: 'grace-period', what: 'Grace period after an unpaid renewal', status: 'approved', decided: '30 Dec 2026', value: '7 days (the system default for school plans), or longer if AZIZ agrees it in writing for one institution.' },
   { id: 'onboarding', what: 'Activation and onboarding commitments', status: 'approved', decided: '24 Dec 2026', value: 'Activation right after payment or within 24 hours; onboarding starts within 2 working days and takes 3-10 working days.' },
   { id: 'tax', what: 'Tax treatment', status: 'approved', decided: '24 Dec 2026', value: 'Not GST-registered, so no GST charged; added by law if that changes.' },
   { id: 'disputes', what: 'Disputes, law and courts', status: 'approved', decided: '24 Dec 2026', value: 'Laws of India; courts at Malda, West Bengal; consumer commission rights kept.' },
@@ -192,7 +200,7 @@ const APPROVALS = [
   { id: 'upgrade-downgrade', what: 'Upgrades and downgrades', status: 'approved', decided: '24 Dec 2026', value: 'Upgrade charged as shown at checkout; downgrade from the next renewal.' },
   { id: 'complaints', what: 'Complaint times and grievance officer', status: 'approved', decided: '24 Dec 2026', value: 'Acknowledged within 48 hours, resolved within 30 days; grievance officer Munna Aziz.' },
   { id: 'support-hours', what: 'Support hours', status: 'approved', decided: '24 Dec 2026', value: 'Monday to Saturday, 10:00 AM to 6:00 PM IST, except public holidays.' },
-  { id: 'free-plans', what: 'Free tuition and coaching plans and their limits', status: 'open', decided: '', value: 'Which tuition and coaching plans are free, and their limits, to be confirmed from the product setup.' },
+  { id: 'free-plans', what: 'Free tuition and coaching plans and their limits', status: 'approved', decided: '30 Dec 2026', value: 'Everything a tuition or coaching account shows is free, no card, no end date; within the limits shown in the account (set in Super Admin).' },
 ];
 
 const DRAFTS = { terms: TERMS, dps: DPS };

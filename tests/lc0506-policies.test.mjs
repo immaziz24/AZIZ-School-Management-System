@@ -23,10 +23,12 @@ test('LC-014: the terms draft covers the PDF topics, for every role, and keeps s
 });
 
 test('LC-015: open owner decisions stay open; no no-refund rule is chosen silently; the figures are the approved ones', () => {
-  const open = P.openItems(DRAFTS.terms).map((x) => x.section).sort(); assert.deepEqual(open, ['coaching', 'failed-payments', 'tuition']);
-  assert.ok(APPROVALS.find((a) => a.id === 'grace-period').status === 'open'); assert.ok(APPROVALS.find((a) => a.id === 'refund-eligibility').status === 'approved');
+  // The owner decided the last two on 30 Dec 2026, so the terms draft has no open item left; every decision in the list is approved.
+  assert.deepEqual(P.openItems(DRAFTS.terms), []); assert.ok(APPROVALS.every((a) => a.status === 'approved' && a.decided));
+  assert.match(DRAFTS.terms.find((x) => x.id === 'failed-payments').body, /grace period of 7 days/);
+  for (const id of ['tuition', 'coaching']) assert.match(DRAFTS.terms.find((x) => x.id === id).body, /is free\. Every feature/);
   const t = DRAFTS.terms.map((x) => x.body).join('\n');
-  for (const f of ['7 days', '2 working days', '5 to 7 working days', '30 days', '24 hours', '12 months', '365 days', '8 years', '48 hours', 'Malda', '10:00 AM to 6:00 PM']) assert.ok(t.includes(f), f);
+  for (const f of ['7 days', '2 working days', '5 to 7 working days', '30 days', '24 hours', '12 months', '365 days', '8 years', '48 hours', 'Malda', '10:00 AM to 6:00 PM', '7 days follows']) assert.ok(t.includes(f), f);
   assert.doesNotMatch(t, /no refunds? (at all|whatsoever|under any)/i);
 });
 
@@ -44,7 +46,7 @@ test('LC-017: fingerprints, publishing refusals, keys and the version in force',
   const ok = s.map((x) => ({ ...x, body: x.body.replace(/\[OPEN:[^\]]*\]/g, 'x') }));
   const chk = (o) => P.publishCheck({ type: 'terms', sections: ok, approve: true, change: 'minor', effectiveAtMs: now, nowMs: now, ...o });
   assert.equal(chk({}), ''); assert.match(chk({ approve: false }), /approval/); assert.match(chk({ change: '' }), /small correction/);
-  assert.match(chk({ sections: s }), /open item/); assert.match(chk({ effectiveAtMs: now - DAY }), /past/); assert.match(chk({ effectiveAtMs: now + 200 * DAY }), /120 days/);
+  assert.match(chk({ sections: [...ok, { id: 'x1', title: 'X', audiences: ['all'], body: 'Days: [OPEN: decide]' }] }), /open item/); assert.match(chk({ effectiveAtMs: now - DAY }), /past/); assert.match(chk({ effectiveAtMs: now + 200 * DAY }), /120 days/);
   assert.match(chk({ change: 'material', effectiveAtMs: now + 10 * DAY }), /30 days/); assert.equal(chk({ change: 'material', effectiveAtMs: now + 30 * DAY }), '');
   assert.equal(P.publishCheck({ type: 'privacy', sections: ok, approve: true, change: 'material', effectiveAtMs: now, nowMs: now }), '');
   assert.equal(P.nextKey('terms', '', false, 1), '2026-11-1'); assert.equal(P.nextKey('terms', 'terms-v2', false, 3), 'terms-v2'); assert.equal(P.nextKey('terms', '2026-11-1', true, 4), 'terms-v4');

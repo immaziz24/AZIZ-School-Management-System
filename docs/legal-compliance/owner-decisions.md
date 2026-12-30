@@ -24,11 +24,13 @@ These were also decided earlier: plan fees are not refunded and a plan runs to t
 - KYC match confirmed 12:32.
 - Test call confirmed 12:37: "All checks passed".
 
+## Decided 30 December 2026 (in chat)
+13. Grace period after an unpaid renewal: **7 days** (Claude's suggestion, matching the system default for school plans; the owner asked for a suggestion). A longer period only if AZIZ agrees it in writing for one institution.
+14. Tuition and coaching: **everything a tuition or coaching account shows is free**, no card, no end date, within the limits shown in the account (set in Super Admin › institution plans; on 30 Dec: tuition 25 students, 10 batches, 10 MB; coaching 150 students, 20 batches, 5 extra teachers, 50 MB).
+
 ## Still to decide
 - Approve the retention matrix (`phase04-retention-matrix.md`) and switch the deletion job on (Super Admin › Data governance › Retention). Until then it only does dry runs.
 - Support enquiries: keep for 3 years? (proposed in the matrix)
-- How many days the grace period after an unpaid renewal lasts (the terms say "a grace period" without a number).
-- Which tuition and coaching plans are free, and their limits (the new terms draft has an [OPEN] item for each).
 - A lawyer's review of the new Terms draft and the Institution data-processing schedule before either is published (Super Admin › Legal & Compliance › Policies & versions).
 - Whether the new Terms are published as an "important change" (everyone accepts again, 30 days' notice) or a "small correction".
 - Live payments: **not approved**; Test Mode stays.
