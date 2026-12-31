@@ -98,3 +98,9 @@ test('the page: one setup form for the ten modes, the pool and real maximum befo
   assert.doesNotMatch(m, /startAttempt/, 'the page cannot create attempts yet');
   assert.match(read('functions/index.js'), /if \(action === 'startAttempt'\) return examHubApi\.startAttempt\(request, d\);/);
 });
+
+test('live check 31 Dec 2026: hidden optional fields never print "null"; a subject without chapters says so', () => {
+  const m = read('public/exam-app.mjs');
+  assert.match(m, /box\.replaceChildren\(\.\.\.fields\(\)\.filter\(Boolean\), out,/);
+  assert.match(m, /'No chapter of ' \+ subjOf\(f\.subject\)\.name \+ ' has published questions yet\. Try another subject\.'/);
+});

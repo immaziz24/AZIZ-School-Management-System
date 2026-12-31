@@ -313,7 +313,9 @@ function setupPanel(mode, title, intro) {
       ...((r.reasons || []).length ? [h('ul', { style: 'margin:.5rem 0 0' }, r.reasons.map((x) => h('li', {}, x)))] : [])]); return; }
     out.replaceChildren(...[r.message || 'Not available.', ...(r.code === 'shortfall' && r.offer ? [' ', h('button', { type: 'button', class: 'btn', onclick: () => { f.count = r.offer; paint(); preview(); } }, 'Use ' + r.offer)] : [])]);
   };
-  const preview = () => { clearTimeout(timer); out.textContent = 'Checking…'; const mine = (seq += 1);
+  const preview = () => { clearTimeout(timer); const mine = (seq += 1);
+    if (mode === 'chapter' && !subjOf(f.subject).chapters.length) { out.textContent = 'No chapter of ' + subjOf(f.subject).name + ' has published questions yet. Try another subject.'; return; }
+    out.textContent = 'Checking…';
     timer = setTimeout(async () => { try { const r = await hub('modePreview', { examId: S.d.examId, mode: pickMode(mode, f), input: inputOf(mode, f) }); if (mine === seq) show(r); } catch (e) { if (mine === seq) out.textContent = 'Could not check: ' + (e.message || ''); } }, 250); };
   const changed = () => { paint(); preview(); };
   const sel = (k, label, opts, onpick) => h('label', { for: 'mf-' + mode + '-' + k }, label, h('select', { id: 'mf-' + mode + '-' + k, onchange: (e) => { f[k] = e.target.value; if (onpick) onpick(); changed(); } },
@@ -349,7 +351,7 @@ function setupPanel(mode, title, intro) {
     return [];
   }
   function paint() { const keep = document.activeElement && document.activeElement.id;
-    box.replaceChildren(...fields(), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', disabled: true, 'aria-describedby': 'st-' + mode }, 'Start')),
+    box.replaceChildren(...fields().filter(Boolean), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', disabled: true, 'aria-describedby': 'st-' + mode }, 'Start')),
       h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, 'The test screen is being built. Start will work once it is ready and papers are published.'));
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
   paint();
