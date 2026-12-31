@@ -105,6 +105,7 @@ async function route() {
   const u = auth.currentUser; if (!u) { S.view = 'signin'; draw(); return; }
   try {
     const home = await call('accountHome', { next: NEXT }); if (auth.currentUser !== u) return; S.home = home;
+    for (const a of document.querySelectorAll('header a[href="/register"]')) a.style.display = 'none'; // signed in: no Registration button in the bar
     if (!home.verified) { S.view = 'verify'; draw(); sendCode(); return; }
     if (!home.items.length && !home.adds.length) { S.view = 'none'; draw(); return; }
     if (CHOOSE || (!home.home && home.items.length)) { S.view = 'choose'; draw(); return; }
@@ -118,7 +119,7 @@ function drawChoose() {
   root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'Choose where to go'),
     h('p', { class: 'help' }, 'Signed in as ', h('b', {}, auth.currentUser?.email || ''), '. Switch between your places here without signing in again.'),
     h('ul', { class: 'ws-list', style: 'list-style:none;padding:0;margin:1rem 0' }, H.items.map((w) => h('li', { style: 'margin:.5rem 0' },
-      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url }, h('span', {}, w.name), h('small', { style: 'opacity:.75' }, (KIND[w.kind] || '') + (w.role ? ' · ' + w.role : '')))))),
+      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url }, h('span', {}, w.name), h('small', { style: 'opacity:.75' }, [KIND[w.kind] || '', w.role && w.role !== KIND[w.kind] ? w.role : ''].filter(Boolean).join(' · ')))))),
     H.adds.length ? [h('h3', {}, 'Add workspace'), h('p', { class: 'help' }, 'Your account started with Tuition, so you can add these to the same login:'),
       h('div', { class: 'actions' }, H.adds.map((a) => a.url ? h('a', { class: 'btn gold-bg', href: a.url }, a.name)
         : h('button', { type: 'button', class: 'btn gold-bg', onclick: (e) => addExam(e.target) }, a.name))), h('p', { class: 'err', id: 'li-add', role: 'alert' })] : null,
@@ -147,7 +148,7 @@ function drawNone() {
     h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/register' }, 'Exam Hub registration'), h('a', { class: 'btn', href: '/tuition-teacher' }, 'Tuition Teacher'), h('a', { class: 'btn', href: '/coaching-centre' }, 'Coaching Centre'), h('button', { type: 'button', class: 'btn', onclick: out }, 'Sign out'))));
 }
 
-async function out() { forgetWorkspace(); S.home = null; S.view = 'signin'; S.err = ''; await signOut(auth).catch(() => {}); draw(); }
+async function out() { for (const a of document.querySelectorAll('header a[href="/register"]')) a.style.display = ''; forgetWorkspace(); S.home = null; S.view = 'signin'; S.err = ''; await signOut(auth).catch(() => {}); draw(); }
 
 onAuthStateChanged(auth, (user) => { ready = true; if (user) route(); else { S.view = 'signin'; draw(); } });
 draw();

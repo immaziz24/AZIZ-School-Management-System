@@ -32,7 +32,7 @@ test('W009: the return address after sign-in is internal and one of this login\'
 
 test('W009/W010: /login signs in with email or Google, offers recovery and verification, and says nothing about an email before sign-in', () => {
   const m = read('public/login.mjs'); const page = read('public/site/login.html');
-  assert.match(page, /<script type="module" src="\/login\.mjs\?v=lg-1"><\/script>/); assert.match(page, /<meta name="robots" content="noindex">/);
+  assert.match(page, /<script type="module" src="\/login\.mjs\?v=lg-2"><\/script>/); assert.match(page, /<meta name="robots" content="noindex">/);
   assert.match(m, /signInWithEmailAndPassword/); assert.match(m, /googleButton\(auth, say\)/); assert.match(m, /sendPasswordResetEmail/); assert.match(m, /verifyInstitutionOtp/);
   assert.match(m, /If this email has an AZIZ login, a reset link is on its way/); assert.match(m, /'Email or password is not right\.'/);
   assert.match(m, /linkWithPopup\(auth\.currentUser, new GoogleAuthProvider\(\)\)/, 'a second method is linked only while signed in');

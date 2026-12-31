@@ -68,7 +68,7 @@ const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase() || '?';
 const MODE_NAME = { fullMock: 'Full mock test', subject: 'Subject test', chapter: 'Chapter test', topic: 'Topic test', previousYear: 'Previous year paper', daily: 'Daily practice', live: 'Live examination', custom: 'Custom test' };
 
-let S = fresh(); let ready = false; // nothing is drawn as signed out until Firebase has said who is signed in
+let S = fresh(); let ready = false; let checking = false; // checking: a sign-in on this page is being tested for an Exam Hub profile // nothing is drawn as signed out until Firebase has said who is signed in
 function fresh() { return { user: null, d: null, loading: false, error: '', last: 8, menuOpen: false, drawer: false, notes: null, edit: null, saveErr: '', saving: false, wrongFilter: 'all' }; }
 
 async function load() {
@@ -309,11 +309,19 @@ function drawSignIn() {
   root.append(h('main', { class: 'center', id: 'page' }, h('div', { class: 'card form' },
     h('h1', { style: 'margin-top:0;font-size:1.6rem' }, 'Sign in to Exam Hub'),
     h('form', { onsubmit: async (e) => { e.preventDefault(); const err = root.querySelector('#si-err'); err.textContent = '';
-      try { await signInWithEmailAndPassword(auth, f.email.trim(), f.pw); } catch (x) { err.textContent = /invalid|wrong|not-found/.test(String(x.code)) ? 'Email or password is not right.' : /too-many/.test(String(x.code)) ? 'Too many tries. Wait a few minutes.' : 'Could not sign in. Check the internet and try again.'; } } },
+      // This page signs in Exam Hub logins only. A school, tuition or coaching login is signed straight out again and gets the same
+      // answer as a wrong password, so the page never opens another dashboard and never says which other accounts an email has.
+      const btn = root.querySelector('#si-go'); btn.disabled = true; checking = true; S.siErr = '';
+      try {
+        const cred = await signInWithEmailAndPassword(auth, f.email.trim(), f.pw);
+        let me = null; try { me = await hub('me'); } catch { me = null; }
+        if (!me || !me.profile) { S.siErr = 'Incorrect email or password.'; await signOut(auth).catch(() => {}); checking = false; err.textContent = S.siErr; btn.disabled = false; return; }
+        checking = false; S = fresh(); S.user = cred.user; load();
+      } catch (x) { checking = false; btn.disabled = false; err.textContent = /invalid|wrong|not-found/.test(String(x.code)) ? 'Incorrect email or password.' : /too-many/.test(String(x.code)) ? 'Too many tries. Wait a few minutes.' : 'Could not sign in. Check the internet and try again.'; } } },
       h('label', { for: 'si-email' }, 'Email', h('input', { id: 'si-email', type: 'email', autocomplete: 'email', required: true, oninput: (e) => { f.email = e.target.value; } })),
       h('label', { for: 'si-pw' }, 'Password', h('input', { id: 'si-pw', type: 'password', autocomplete: 'current-password', required: true, oninput: (e) => { f.pw = e.target.value; } })),
-      h('p', { class: 'err', id: 'si-err', role: 'alert' }),
-      h('button', { class: 'btn primary', type: 'submit', style: 'width:100%' }, 'Sign in')),
+      h('p', { class: 'err', id: 'si-err', role: 'alert' }, S.siErr || ''),
+      h('button', { class: 'btn primary', type: 'submit', id: 'si-go', style: 'width:100%' }, 'Sign in')),
     h('p', {}, h('button', { class: 'btn', type: 'button', style: 'width:100%', onclick: async () => { const m = root.querySelector('#si-err'); if (!f.email.trim()) { m.textContent = 'Type your email first.'; return; } try { await sendPasswordResetEmail(auth, f.email.trim()); } catch { /* same answer either way */ } m.textContent = 'If this email has an AZIZ login, a reset link is on its way.'; } }, 'Forgot password?')),
     h('p', {}, 'New here? ', h('a', { href: '/register' }, 'Create a free Exam Hub profile'), '. School, tuition or coaching login? ', h('a', { href: '/login' }, 'Sign in here'), '.'))));
 }
@@ -328,7 +336,8 @@ async function doSignOut() { S = fresh(); draw(); forgetWorkspace(); await signO
 // Switching or signing out clears everything that belonged to the previous login (no name, score or answer survives).
 onAuthStateChanged(auth, (user) => {
   ready = true;
-  if (!user) { S = fresh(); draw(); return; }
+  if (checking) return; // the sign-in form decides first
+  if (!user) { const keep = S.siErr; S = fresh(); S.siErr = keep; draw(); return; }
   if (!S.user || S.user.uid !== user.uid) { S = fresh(); S.user = user; load(); }
 });
 addEventListener('hashchange', () => { S.menuOpen = false; S.drawer = false; if (parseRoute(location.hash).tab !== 'notifications') S.notes = null; if (S.user && !S.error) { draw(); document.getElementById('page')?.focus({ preventScroll: true }); } });

@@ -68,7 +68,7 @@ test('the page: 21 destinations with stable routes, light theme only on /exam-hu
 test('routes: /exam-hub is served, kept out of search, and the registration done page leads there', () => {
   const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^exam-hub\/\?\$ public\/exam-app\.html \[L\]/); assert.match(ht, /exam-app\\\.mjs\|/);
   assert.match(read('public/robots.txt'), /Disallow: \/exam-hub/); assert.match(read('public/exam-register.mjs'), /href: '\/exam-hub' \}, 'Open my Exam Hub dashboard'/);
-  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-4/);
+  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-5/);
 });
 
 test('after sign-in the header "Open dashboard" leads an exam aspirant to /exam-hub (same login, no second sign-in)', async () => {
@@ -76,4 +76,10 @@ test('after sign-in the header "Open dashboard" leads an exam aspirant to /exam-
   assert.ok(L.PORTALS.includes('/exam-hub')); assert.equal(L.workspaceTarget({ p: '/exam-hub', h: '#/profile/settings', at: Date.now() }), '/exam-hub#/profile/settings');
   assert.match(read('public/exam-app.mjs'), /confirmWorkspace\(uid, '\/exam-hub'\)/); assert.match(read('public/exam-app.mjs'), /forgetWorkspace\(\); await signOut/);
   for (const f of ['public/auth-bridge.mjs', 'public/session-core.mjs']) assert.match(read(f), /session-logic\.mjs\?v=ws4/, f);
+});
+
+test('the Exam Hub sign-in page lets in Exam Hub logins only: any other login is signed straight out with "Incorrect email or password."', () => {
+  const m = read('public/exam-app.mjs');
+  assert.match(m, /if \(!me \|\| !me\.profile\) \{ S\.siErr = 'Incorrect email or password\.'; await signOut\(auth\)\.catch\(\(\) => \{\}\); checking = false;/);
+  assert.match(m, /if \(checking\) return; \/\/ the sign-in form decides first/, 'no dashboard or "Open my dashboard" screen opens meanwhile');
 });
