@@ -44,6 +44,22 @@ function safeNext(next, items) {
   return items.some((w) => String(w.url || '').split(/[?#]/)[0] === path) ? s : '';
 }
 
+// Mark 03 (W018): what to do with a return link (for example a mock-test invitation opened from WhatsApp).
+//   ok       → one of this login's own places: go there
+//   activate → a product this login may add (a tuition-first login and an Exam Hub link): ask to confirm, then go
+//   blocked  → a product this login cannot have: say why and offer its own home
+const PRODUCT_OF = { '/exam-hub': 'exam', '/tuition': 'tuition', '/coaching': 'coaching', '/app': 'school' };
+function nextCheck(next, items, origin, adds) {
+  const s = String(next || ''); if (!s) return null;
+  const ok = safeNext(s, items); if (ok) return { status: 'ok', url: ok };
+  if (!NEXT.test(s)) return { status: 'ignored' };
+  const path = s.split(/[?#]/)[0].replace(/\/$/, '') || '/'; const product = PRODUCT_OF[path];
+  if (!product) return { status: 'ignored' };
+  if (product === 'exam' && (adds || []).some((a) => a.product === 'exam')) return { status: 'activate', product, url: s };
+  const why = product === 'school' ? 'This link is for a school this login does not belong to. Ask the school to invite this email.' : (decide(origin, product).message || 'This link is for ' + NAME[product] + ', which this login does not have.');
+  return { status: 'blocked', product, message: why };
+}
+
 function makeAccountPolicy({ db, HttpsError, Timestamp, baseTenantId }) {
   const originRef = (uid) => db.doc('accountOrigins/' + uid);
   // Accounts made before Mark 02 have no origin record: it is worked out once from what they registered.
@@ -71,4 +87,4 @@ function makeAccountPolicy({ db, HttpsError, Timestamp, baseTenantId }) {
   return { originOf, legacyOrigin, check, error, decide };
 }
 
-module.exports = { decide, addOptions, safeNext, makeAccountPolicy, PRODUCTS, NAME };
+module.exports = { decide, addOptions, safeNext, nextCheck, makeAccountPolicy, PRODUCTS, NAME };

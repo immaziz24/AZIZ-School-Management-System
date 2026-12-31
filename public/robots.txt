@@ -11,4 +11,6 @@ Disallow: /track
 Disallow: /timetable
 Disallow: /exam-hub
 Disallow: /login
+Disallow: /workspaces
+Disallow: /admin-origins
 Sitemap: https://azizschoolmanagementsystem.com/sitemap.xml

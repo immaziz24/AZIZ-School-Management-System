@@ -27,7 +27,7 @@ test('acceptance: two first registrations for different products at the same mom
     const o = await origin(uid); assert.ok(['tuition', 'exam'].includes(o), 'one origin: ' + o);
     const inst = (await db.collection('institutions').where('ownerUid', '==', uid).get()).size || (await db.collection('memberships').where('uid', '==', uid).get()).size;
     const prof = (await db.doc('examProfiles/' + uid).get()).exists;
-    if (o === 'tuition') { assert.equal(a, 'ok'); assert.match(b, /started with Tuition/, 'the loser is resolved by the policy'); assert.equal(prof, false); }
+    if (o === 'tuition') { assert.equal(a, 'ok'); assert.match(b, /started with Tuition|already has an AZIZ/, 'the loser is refused (policy or the older account check)'); assert.equal(prof, false); }
     else { assert.equal(b, 'ok'); assert.match(a, /Exam Hub only/); assert.equal(inst, 0); }
     assert.equal((await db.collection('accountOrigins').where('uid', '==', uid).get()).size, 1);
   }
@@ -43,7 +43,7 @@ test('W013 (owner 31 Dec 2026): tuition first adds Exam Hub by explicit activati
   assert.equal(await origin(uid), 'tuition', 'the origin never changes');
   const home = await fn.accountHome.run(req(uid, { next: '/exam-hub#/profile/settings' }));
   assert.deepEqual(home.items.map((x) => x.url).sort(), ['/exam-hub', '/tuition']); assert.deepEqual(home.adds, []); assert.equal(home.home, '/exam-hub#/profile/settings');
-  assert.equal((await fn.accountHome.run(req(uid, { next: 'https://evil.example' }))).home, '/tuition', 'unsafe return address ignored; tuition first goes home to tuition');
+  assert.equal((await fn.accountHome.run(req(uid, { next: 'https://evil.example' }))).home, '', 'unsafe return address ignored; two places, so the chooser (Mark 03 W019)');
 });
 
 test('W014: coaching first — Coaching Centre only; tuition and Exam Hub refused even by direct request; nothing to add', { skip }, async () => {

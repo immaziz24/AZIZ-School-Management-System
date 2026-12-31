@@ -12224,13 +12224,46 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
 // Nothing here is shown before sign-in (W010: no memberships on an unauthenticated form). The list is this UID's own places only.
 exports.accountHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
-  const uid = request.auth.uid; const AP = require('./account-policy');
-  const [ws, exam, origin, ownCoaching] = await Promise.all([accountCentreApi.workspaces(uid), db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid), db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get()]);
-  const items = ws.filter((w) => w.url).map((w) => ({ kind: w.kind, name: String(w.name || '').slice(0, 120), role: String(w.roleName || w.role || '').slice(0, 40), url: w.url }));
-  if (exam.exists && origin !== 'coaching') items.push({ kind: 'exam', name: 'Exam Hub', role: 'Aspirant ' + exam.data().aspirantId, url: '/exam-hub' });
+  const uid = request.auth.uid; const AP = require('./account-policy'); const d = request.data || {};
+  const [ws, exam, origin, ownCoaching, prefDoc] = await Promise.all([accountCentreApi.workspaces(uid), db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid),
+    db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get(), db.doc('userPrefs/' + uid).get()]);
+  // Mark 03 (W024): a suspended or closed tuition or coaching workspace is not a destination (its records stay as they are).
+  const live = [];
+  for (const w of ws) {
+    if ((w.kind === 'tuition' || w.kind === 'coaching') && TENANT_ID.test(String(w.id || ''))) { const i = await db.doc('institutions/' + w.id).get(); if (!i.exists || (i.data().status && i.data().status !== 'active')) continue; }
+    live.push(w);
+  }
+  const items = live.filter((w) => w.url).map((w) => ({ key: String(w.key || w.kind), kind: w.kind, name: String(w.name || '').slice(0, 120), role: String(w.roleName || w.role || '').slice(0, 40), url: w.url }));
+  if (exam.exists && origin !== 'coaching') items.push({ key: 'exam', kind: 'exam', name: 'Exam Hub', role: 'Aspirant ' + exam.data().aspirantId, url: '/exam-hub' });
+  // W019 "Remember choice": stored with the account's other settings (userPrefs.defaultWorkspace), and only for one of its own places.
+  if (d.remember !== undefined) {
+    const k = String(d.remember || ''); if (k && !items.some((x) => x.key === k)) throw new HttpsError('invalid-argument', 'You can only remember one of your own places.');
+    await db.doc('userPrefs/' + uid).set({ prefs: { defaultWorkspace: k }, updatedAt: Timestamp.now() }, { merge: true });
+  }
+  const remembered = d.remember !== undefined ? String(d.remember || '') : String(((prefDoc.exists && prefDoc.data().prefs) || {}).defaultWorkspace || '');
   const adds = AP.addOptions(origin, { coaching: ownCoaching.exists || (origin === 'coaching'), exam: exam.exists });
-  const prefer = { exam: '/exam-hub', tuition: '/tuition', coaching: '/coaching' }[origin];
-  const next = AP.safeNext((request.data || {}).next, items);
-  const home = next || ((items.find((w) => w.url === prefer) || items[0] || {}).url || '');
-  return { origin: origin || null, items: items.slice(0, 30), adds, home, verified: request.auth.token.email_verified === true };
+  const nextInfo = AP.nextCheck(d.next, items, origin, adds); // W018
+  const pref = items.find((x) => x.key === remembered);
+  // W019: one place → straight there; several → the remembered one, otherwise the chooser (home empty).
+  const home = (nextInfo && nextInfo.status === 'ok' ? nextInfo.url : '') || (items.length === 1 ? items[0].url : pref ? pref.url : '');
+  return { origin: origin || null, items: items.slice(0, 30), adds, home, next: nextInfo, remembered: pref ? pref.key : '', verified: request.auth.token.email_verified === true };
+});
+
+// ---- Mark 03 Phase 06 (W021-W023): origins for existing customers — inventory, dry run, apply, compare, undo (origin-migration.js) ----
+// Super Admin can look; only the owner can apply, undo or settle a quarantined login.
+const originMigration = require('./origin-migration').makeOriginMigration({ db, getAuth, Timestamp, baseTenantId: (uid) => tenantIdFor(uid), newId: (p) => newEventId(p) });
+exports.adminAccountOrigins = onCall({ memory: '1GiB', timeoutSeconds: 540 }, async (request) => {
+  const who = await requirePlatformAdmin(request); const d = request.data || {}; const action = String(d.action || '');
+  const adminDoc = (await db.doc('platformAdmins/' + who.uid).get()).data();
+  const owner = require('./compliance').isOwnerAdmin(adminDoc);
+  if (action === 'inventory') return originMigration.inventory();
+  if (action === 'plan') { const p = await originMigration.plan(); return { summary: p.summary, rows: p.rows.slice(0, 300) }; }
+  if (action === 'runs') return originMigration.runs();
+  if (action === 'quarantine') return originMigration.quarantine();
+  if (action === 'compare') return originMigration.compare(String(d.runId || ''));
+  if (!owner) throw new HttpsError('permission-denied', 'Only the owner can change account origins.');
+  if (action === 'apply') return originMigration.apply({ by: who.email, backupConfirmed: d.backupConfirmed === true, limit: Number.isInteger(d.limit) ? d.limit : 0, uids: Array.isArray(d.uids) ? d.uids.map(String).slice(0, 500) : [] });
+  if (action === 'rollback') return originMigration.rollback(String(d.runId || ''));
+  if (action === 'resolve') return originMigration.resolve(String(d.uid || ''), String(d.origin || ''), who.email);
+  throw new HttpsError('invalid-argument', 'Unknown action.');
 });
