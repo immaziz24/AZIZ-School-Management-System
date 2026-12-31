@@ -3,7 +3,7 @@ import { confirmWorkspace } from './session-core.mjs?v=ws3';
 // the restricted screen for a suspended account. The records themselves are read through server functions only.
 import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { googleButton } from './google-signin.mjs?v=gs-1';
+import { googleButton } from './google-signin.mjs?v=gs-2';
 import { rememberBox, reasonText } from './session-policy.mjs?v=sp-4';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { mountTuition } from './tuition-ui.mjs?v=tc-46-b44';
