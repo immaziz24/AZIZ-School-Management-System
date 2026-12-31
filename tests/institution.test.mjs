@@ -94,7 +94,7 @@ test('the rules file did not grow (except for the billing cycle field added in M
 test('Registration is in the navigation of all eight marketing pages, between Sign in and Book a demo (school signup closed 24 Dec 2026)', () => {
   for (const p of ['index', 'features', 'pricing', 'about', 'contact', 'security', 'privacy', 'terms', 'register', 'tuition-teacher', 'coaching-centre', 'exams', 'exam-wb-anm-gnm']) {
     const html = read('public/site/' + p + '.html');
-    assert.match(html, /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
+    assert.match(html, /href="\/login">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
   }
 });
 
@@ -109,7 +109,7 @@ test('routing: /register, /tuition and /coaching are mapped and the new modules 
 
 test('the school sign-in and trial links are unchanged', () => {
   const home = read('public/site/index.html');
-  assert.match(home, /href="\/app">Sign in</); assert.match(home, /Book a demo/);
+  assert.match(home, /href="\/login">Sign in</); assert.match(home, /Book a demo/);
   const signIn = read('public/sign-in.mjs');
   assert.ok(signIn.length > 600000, 'the school app file is untouched');
 });
@@ -180,7 +180,7 @@ test('the tuition sign-up page is one short form; the coaching steps are unchang
   for (const k of ['locality', 'subjects', 'classes', 'teachingMode']) assert.doesNotMatch(tuitionForm, new RegExp("'" + k + "'"), k);
   assert.match(page, /\['\+91', 'India'\]/); assert.match(page, /passwordStrength/);
   for (const t of ["'Centre profile'", "'Academic setup'", "key: 'centreName'", "key: 'pin'", "key: 'teachingMode'"]) assert.ok(page.includes(t), 'coaching keeps ' + t);
-  for (const p of ['tuition-teacher', 'coaching-centre']) assert.match(read('public/site/' + p + '.html'), /register\.mjs\?v=tc-10/);
+  for (const p of ['tuition-teacher', 'coaching-centre']) assert.match(read('public/site/' + p + '.html'), /register\.mjs\?v=tc-11/);
 });
 
 test('the registration page shows the live free plan numbers (25 tuition, 150 coaching by default), never fixed text', () => {

@@ -54,12 +54,12 @@ test('the contact form uses the real support address and the dashboard preview i
 });
 
 test('the navigation buttons the other tests rely on are unchanged on every page', () => {
-  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /href="\/app">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
+  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /href="\/login">Sign in<\/a><a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p);
 });
 
 test('tablets and desktop mode keep Features, Pricing and Sign in in the bar; normal phone view keeps them in the menu', () => {
   // Exam Hub Mark 01 (W002): Registration also stays in the bar on phones (the other quick links hide under 700px).
-  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /<div class="quick"><a href="\/features"( class=on)?>Features<\/a><a href="\/pricing"( class=on)?>Pricing<\/a><a class="btn" href="\/app">Sign in<\/a><a class="btn quick-reg" href="\/register">Registration<\/a><\/div>\r?\n<button class="burger"/, p);
+  for (const p of pages) assert.match(read('public/site/' + p + '.html'), /<div class="quick"><a href="\/features"( class=on)?>Features<\/a><a href="\/pricing"( class=on)?>Pricing<\/a><a class="btn" href="\/login">Sign in<\/a><a class="btn quick-reg" href="\/register">Registration<\/a><\/div>\r?\n<button class="burger"/, p);
   assert.match(css, /@media\(max-width:699px\)\{\r?\n  \.quick\{display:flex;[^}]*\}\r?\n  \.quick a:not\(\.quick-reg\)\{display:none\}/);
   assert.match(css, /\.quick\{display:none\}/);
   assert.match(css, /@media\(min-width:700px\) and \(max-width:1180px\)\{\r?\n  \.quick\{display:flex;/);

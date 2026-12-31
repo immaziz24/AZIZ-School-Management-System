@@ -5,8 +5,8 @@ import { app } from './firebase-client.mjs';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const call = async (name, data) => (await httpsCallable(getFunctions(app, 'asia-south1'), name, { timeout: 30000 })(data || {})).data;
-const ICON = { teacher: '🧑‍🏫', tuition: '📘', coaching: '🏫', school: '🎓' };
-const KIND = { teacher: 'Teacher panel', tuition: 'Tuition', coaching: 'Coaching', school: 'School' };
+const ICON = { teacher: '🧑‍🏫', tuition: '📘', coaching: '🏫', school: '🎓', exam: '📝', add: '➕' };
+const KIND = { teacher: 'Teacher panel', tuition: 'Tuition', coaching: 'Coaching', school: 'School', exam: 'Exam Hub', add: 'Coaching Centre or Exam Hub' }; // Mark 02 (W013)
 const STYLE = '#ws-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px 14px;border:1px solid #c9a227;border-radius:14px;background:rgba(201,162,39,.1);color:#f3e2a8;position:relative}'
   + '#ws-bar b{color:#e8c766}#ws-bar .ws-btn{width:auto;margin-left:auto}#ws-menu{position:absolute;right:10px;top:calc(100% + 6px);z-index:60;min-width:280px;max-width:92vw;background:#0d1426;border:1px solid #c9a227;border-radius:14px;padding:8px;box-shadow:0 14px 40px rgba(0,0,0,.5)}'
   + '#ws-menu button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-radius:10px;padding:10px;color:#e9e4d6;cursor:pointer}#ws-menu button:hover,#ws-menu button:focus{background:rgba(201,162,39,.15)}'

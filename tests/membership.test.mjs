@@ -84,7 +84,7 @@ test('ECO096 one independent tuition workspace', async () => {
   const r = await w.limits.check('teach1', { type: 'tuition', role: 'owner' }); assert.equal(r.ok, false); assert.match(r.reason, /tuition workspace/);
   assert.deepEqual(await w.limits.usage('teach1'), { schoolTeaching: 0, coaching: 0, tuition: 1 }); own('ins-t1', { active: false, status: 'revoked' }); assert.equal((await w.limits.check('teach1', { type: 'tuition', role: 'owner' })).ok, true, 'a closed workspace frees the place');
   own('ins-t1'); const c = await coachInvite(w, 'ownA', 'A'); assert.equal((await accept(w, 'teach1', c.id)).status, 'accepted', 'tuition does not use a coaching place');
-  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); assert.ok(/const tenantId = tenantIdFor\(uid\);/.test(src) && /already has a ' \+ outcome\.type/.test(src), 'registration already gives one account per login, one tuition or coaching');
+  const src = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8'); assert.ok(/const tenantId = pol\.mode === 'activate' && type === 'coaching' \? tenantIdForProduct\(uid, 'coaching'\) : tenantIdFor\(uid\);/.test(src) && /already has a ' \+ outcome\.type/.test(src), 'one account per login; Mark 02: a tuition-first login may add one Coaching Centre (its own id)');
 });
 
 test('ECO097 and ECO099 limits come from the database and a change applies at once, with no new app', async () => {

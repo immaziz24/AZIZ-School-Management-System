@@ -1526,6 +1526,8 @@ function institutionEntitlements(type, override) {
     manualFeesAndAttendance: true, brandingRequired: true, subscriptionInr: 0, trialExpiry: false, excluded: INSTITUTION_EXCLUDED };
 }
 function tenantIdFor(uid) { return 'ins-' + nodeCrypto.createHash('sha256').update('institution:' + String(uid)).digest('hex').slice(0, 20); }
+// Mark 02 (W013): the second product of a tuition-first login (its one Coaching Centre) has its own id.
+function tenantIdForProduct(uid, product) { return 'ins-' + nodeCrypto.createHash('sha256').update('institution:' + String(uid) + ':' + product).digest('hex').slice(0, 20); }
 const TENANT_ID = /^ins-[0-9a-f]{20}$/;
 const listOf = (value, max, each) => (Array.isArray(value) ? value : String(value ?? '').split(','))
   .map((x) => String(x).trim().slice(0, each)).filter(Boolean).filter((x, i, all) => all.indexOf(x) === i).slice(0, max);
@@ -2837,23 +2839,27 @@ exports.registerInstitution = onCall({ memory: '256MiB', timeoutSeconds: 60 }, a
   const email = String(request.auth.token.email || '').toLowerCase();
   const checked = checkInstitution(type, { ...(data.values || {}), email });
   if (!checked.ok) throw new HttpsError('invalid-argument', Object.values(checked.errors)[0], { errors: checked.errors });
-  const tenantId = tenantIdFor(uid);
-  const instRef = db.doc('institutions/' + tenantId);
-  const memRef = db.doc('memberships/' + uid + '_' + tenantId);
   const now = Timestamp.now();
   const planDoc = await db.doc('platformConfig/institutionPlans').get();
-  const recs = buildInstitutionRecords(type, checked.clean, { uid, tenantId, terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy, now, override: planDoc.exists ? planDoc.data()[type] : null });
+  const legacy = await accountPolicy.legacyOrigin(uid); // accounts made before Mark 02
+  // Mark 02 (W011, W013-W016): the origin is read and, for a first registration, claimed in the same transaction as the institution.
   const outcome = await db.runTransaction(async (tx) => {
+    const pol = await accountPolicy.check(tx, uid, type, { activate: data.activate === true, legacy });
+    // A tuition-first owner's own Coaching Centre (W013) gets its own id; everyone else keeps the one id per login.
+    const tenantId = pol.mode === 'activate' && type === 'coaching' ? tenantIdForProduct(uid, 'coaching') : tenantIdFor(uid);
+    const instRef = db.doc('institutions/' + tenantId);
     const found = await tx.get(instRef);
-    if (found.exists) return { created: false, type: found.data().type };
+    if (found.exists) { if (pol.claim) pol.claim(); return { created: false, type: found.data().type, tenantId }; }
+    const recs = buildInstitutionRecords(type, checked.clean, { uid, tenantId, terms: LEGAL_VERSIONS.terms, privacy: LEGAL_VERSIONS.privacy, now, override: planDoc.exists ? planDoc.data()[type] : null });
+    if (pol.claim) pol.claim();
     tx.create(instRef, recs.institution);
-    tx.create(memRef, recs.membership);
+    tx.create(db.doc('memberships/' + uid + '_' + tenantId), recs.membership);
     tx.create(db.doc('institutions/' + tenantId + '/config/entitlements'), recs.entitlements);
-    tx.create(db.doc('institutions/' + tenantId + '/audit/' + newEventId('A')), { actor: uid, action: 'institution-registered', type, planId: recs.institution.planId, at: now });
-    return { created: true, type };
+    tx.create(db.doc('institutions/' + tenantId + '/audit/' + newEventId('A')), { actor: uid, action: pol.mode === 'activate' ? 'institution-activated' : 'institution-registered', type, origin: pol.origin, planId: recs.institution.planId, at: now });
+    return { created: true, type, tenantId };
   });
   if (outcome.type !== type) throw new HttpsError('already-exists', 'This account already has a ' + outcome.type + ' account. Use that one.');
-  return { tenantId, type, created: outcome.created };
+  return { tenantId: outcome.tenantId, type, created: outcome.created };
 });
 
 // The institutions this account may open. Suspended ones are returned with their status so the page can show the restricted screen.
@@ -2895,6 +2901,12 @@ exports.myWorkspaces = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (r
   // Schools where this login is a member some other way (owner, principal, staff).
   const schools = await db.collection('schools').select('name').limit(1000).get(); const refs = schools.docs.map((x) => db.doc('schools/' + x.id + '/members/' + uid));
   for (let i = 0; i < refs.length; i += 100) { const got = await db.getAll(...refs.slice(i, i + 100)); for (const g of got) if (g.exists && g.data().active === true) { const sid = g.ref.parent.parent.id; if (!out.some((o) => o.kind === 'school' && o.id === sid)) out.push({ kind: 'school', id: sid, name: String(schools.docs.find((x) => x.id === sid).get('name') || sid).slice(0, 120), role: String(g.data().role || ''), url: '/app?school=' + encodeURIComponent(sid) }); } }
+  // Mark 02 (W013): Exam Hub and, for a tuition-first login only, "Add workspace" join the same switch list (coaching and exam first get no add).
+  try {
+    const [exam, origin, ownCoaching] = await Promise.all([db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid), db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get()]);
+    if (exam.exists && origin !== 'coaching') out.push({ kind: 'exam', id: 'exam', name: 'Exam Hub', url: '/exam-hub' });
+    if (require('./account-policy').addOptions(origin, { coaching: ownCoaching.exists, exam: exam.exists }).length) out.push({ kind: 'add', id: 'add', name: 'Add workspace', url: '/login?choose=1' });
+  } catch { /* the list still works without these */ }
   return { items: out.slice(0, 30) };
 });
 exports.resolveMyInstitutions = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
@@ -12186,8 +12198,11 @@ exports.adminCompliance = onCall({ memory: '512MiB', timeoutSeconds: 120 }, asyn
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });
 
+// ---- Mark 02 (W011, W013-W016): the one origin per login and the Option A policy (account-policy.js). Used only when a call runs. ----
+const accountPolicy = require('./account-policy').makeAccountPolicy({ db, HttpsError, Timestamp, baseTenantId: (uid) => tenantIdFor(uid) });
+
 // ---- AZIZ Exam Hub Volume 01 Mark 01 (W005-W008): public catalogue counts and Exam Hub-only registration (exam-hub.js) ----
-const examHubApi = require('./exam-hub').makeExamHub({ db, HttpsError, Timestamp, workspacesOf: (uid) => accountCentreApi.workspaces(uid), randomInt: (n) => nodeCrypto.randomInt(n) });
+const examHubApi = require('./exam-hub').makeExamHub({ db, HttpsError, Timestamp, workspacesOf: (uid) => accountCentreApi.workspaces(uid), randomInt: (n) => nodeCrypto.randomInt(n), policy: accountPolicy });
 exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const action = String((request.data && request.data.action) || '');
   if (action === 'catalogue') return examHubApi.catalogue();
@@ -12195,6 +12210,7 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'me') return examHubApi.me(request);
   if (action === 'register') return examHubApi.register({ ...request, data: (request.data && request.data.form) || {} });
   const d = (request.data && request.data.args) || {};
+  if (action === 'activateExam') return examHubApi.activateExam(request, d);
   if (action === 'dashboard') return examHubApi.dashboard(request, d);
   if (action === 'profileSave') return examHubApi.profileSave(request, d);
   if (action === 'setExam') return examHubApi.setExam(request, d);
@@ -12202,4 +12218,19 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'notificationsRead') return examHubApi.notificationsRead(request, d);
   if (action === 'syllabusSet') return examHubApi.syllabusSet(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+
+// ---- Mark 02 (W009, W013-W016): where a signed-in login may go, for the shared /login page ----
+// Nothing here is shown before sign-in (W010: no memberships on an unauthenticated form). The list is this UID's own places only.
+exports.accountHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = request.auth.uid; const AP = require('./account-policy');
+  const [ws, exam, origin, ownCoaching] = await Promise.all([accountCentreApi.workspaces(uid), db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid), db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get()]);
+  const items = ws.filter((w) => w.url).map((w) => ({ kind: w.kind, name: String(w.name || '').slice(0, 120), role: String(w.roleName || w.role || '').slice(0, 40), url: w.url }));
+  if (exam.exists && origin !== 'coaching') items.push({ kind: 'exam', name: 'Exam Hub', role: 'Aspirant ' + exam.data().aspirantId, url: '/exam-hub' });
+  const adds = AP.addOptions(origin, { coaching: ownCoaching.exists || (origin === 'coaching'), exam: exam.exists });
+  const prefer = { exam: '/exam-hub', tuition: '/tuition', coaching: '/coaching' }[origin];
+  const next = AP.safeNext((request.data || {}).next, items);
+  const home = next || ((items.find((w) => w.url === prefer) || items[0] || {}).url || '');
+  return { origin: origin || null, items: items.slice(0, 30), adds, home, verified: request.auth.token.email_verified === true };
 });

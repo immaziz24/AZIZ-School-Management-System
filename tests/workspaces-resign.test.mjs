@@ -21,7 +21,7 @@ test('WR-03: tuition and coaching show one "Switch account" button in the header
   const g = rd('public/session-guard.mjs'); assert.match(g, /if \(\/\^\\\/\(tuition\|coaching\)\\\/\?\$\/\.test\(location\.pathname\)\) return;/); assert.doesNotMatch(g, /fillSwitch|⇄ Switch/);
   assert.match(g, /go\('Passkeys'/, 'the admin details still keep Passkeys');
   const w = rd('public/workspace-switch.mjs'); assert.match(w, /dock = ''/); assert.match(w, /class: 'ws-dock'/); assert.match(w, /'Switch account ▾'/); assert.match(w, /you are here/);
-  assert.match(rd('public/institution.mjs'), /workspace-switch\.mjs\?v=ws1-3'\)\.then\(\(w\) => w\.mountWorkspaceSwitch\(\{[^}]+\}, anchor: root, dock: '\.bar-actions' \}\)\)/);
+  assert.match(rd('public/institution.mjs'), /workspace-switch\.mjs\?v=ws1-4'\)\.then\(\(w\) => w\.mountWorkspaceSwitch\(\{[^}]+\}, anchor: root, dock: '\.bar-actions' \}\)\)/);
 });
 test('WR-04: a coaching centre joined as a teacher is listed as a workspace', () => {
   const c = rd('functions/account-centre.js');

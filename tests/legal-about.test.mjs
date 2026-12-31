@@ -42,7 +42,7 @@ test('LC-009 every public page is reachable without login at its canonical addre
   const ht = rd('.htaccess');
   const routes = new Set(['/']);
   for (const m of ht.matchAll(/RewriteRule \^\(([a-z|-]+)\)\/\?\$ public\/site\//g)) m[1].split('|').forEach((r) => routes.add('/' + r));
-  for (const r of ['/app', '/admin', '/school', '/tuition', '/coaching', '/teacher', '/verify', '/pay', '/track', '/exam-hub']) routes.add(r);
+  for (const r of ['/app', '/admin', '/school', '/tuition', '/coaching', '/teacher', '/verify', '/pay', '/track', '/exam-hub', '/login']) routes.add(r);
   for (const p of PAGES) {
     const s = rd('public/site/' + p + '.html'); const path = p === 'index' ? '/' : '/' + p;
     assert.ok(routes.has(path), p + ' has a public route');

@@ -65,7 +65,7 @@ run('on the emulator: free teachers next to a clash, a private batch link, one p
 
 // Batch 29: Switch account is only for teachers (own tuition, and as a teacher at a coaching centre or school). Coaching owners and school owners/principals do not get it.
 test('Switch account: tuition and teachers only', () => {
-  const i = rd('public/institution.mjs'); assert.match(i, /if \(pathType === 'tuition' \|\| list\[chosen\]\.role === 'teacher'\) import\('\.\/workspace-switch\.mjs/);
+  const i = rd('public/institution.mjs'); assert.match(i, /if \(pathType === 'tuition' \|\| list\[chosen\]\.role === 'teacher' \|\| list\.some\(\(x\) => x\.type === 'tuition' && x\.role === 'owner'\)\) import\('\.\/workspace-switch\.mjs/);
   const p = rd('public/platform.mjs'); assert.match(p, /if \(role === 'teacher'\) getDoc\(schoolRef\)\.then\(\(sd\) => import\('\.\/workspace-switch\.mjs/);
   assert.match(rd('public/teacher-ui.mjs'), /workspace-switch\.mjs/, 'the teacher panel keeps it');
 });

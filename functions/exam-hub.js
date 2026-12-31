@@ -34,7 +34,7 @@ const stats = require('./exam-stats');
 const SYL_KEYS = stats.SUBJECTS.map(([k]) => k);
 
 function makeExamHub(deps) {
-  const { db, HttpsError, Timestamp, workspacesOf, randomInt, now = () => Date.now() } = deps;
+  const { db, HttpsError, Timestamp, workspacesOf, randomInt, policy, now = () => Date.now() } = deps;
 
   async function publishedCounts(examId) {
     const out = { total: 0 }; for (const m of MODES) out[m] = 0;
@@ -55,8 +55,8 @@ function makeExamHub(deps) {
     if (!request.auth) return { signedIn: false };
     const p = await db.doc('examProfiles/' + request.auth.uid).get();
     if (p.exists) return { signedIn: true, profile: view(p.data()) };
-    const ws = await workspacesOf(request.auth.uid);
-    return { signedIn: true, profile: null, hasBusinessAccount: ws.length > 0 };
+    const ws = await workspacesOf(request.auth.uid); const origin = policy ? await policy.originOf(request.auth.uid) : null;
+    return { signedIn: true, profile: null, hasBusinessAccount: ws.length > 0, origin, canActivate: origin === 'tuition' }; // W013: a tuition-first login may add Exam Hub
   }
 
   async function register(request) {
@@ -67,21 +67,27 @@ function makeExamHub(deps) {
     const nowYear = new Date(now() + 19800000).getUTCFullYear();
     const c = checkForm(request.data || {}, nowYear);
     if (!c.ok) throw new HttpsError('invalid-argument', Object.values(c.errors)[0], { errors: c.errors });
-    // W006 / W007: a school, tuition or coaching login (owner, teacher, parent or student) never becomes an aspirant here.
-    const ws = await workspacesOf(uid);
-    if (ws.length) throw new HttpsError('failed-precondition', 'This email already has an AZIZ school, tuition or coaching account, so it cannot become an Exam Hub profile here. Sign in at /app, or register Exam Hub with a different email.');
-    const v = c.value;
+    return createProfile(uid, String(request.auth.token.email || '').toLowerCase(), c.value, false);
+  }
+
+  // Mark 02 (W013-W016): who may get an Exam Hub profile. Exam-first and new logins: yes. Tuition-first: only by an explicit activation.
+  // Coaching-first: never. A login that only has school, staff, family or admin places (no origin) stays out, as in Mark 01.
+  async function createProfile(uid, email, v, activate) {
+    const ref = db.doc('examProfiles/' + uid);
+    const origin = policy ? await policy.originOf(uid) : null;
+    if (!origin) { const ws = await workspacesOf(uid); if (ws.length) throw new HttpsError('failed-precondition', 'This email already has an AZIZ school, tuition or coaching account, so it cannot become an Exam Hub profile here. Sign in at /app, or register Exam Hub with a different email.'); }
     for (let tries = 0; tries < 6; tries++) {
       const aspirantId = newAspirantId(randomInt);
       const idRef = db.doc('examAspirantIds/' + aspirantId);
       const out = await db.runTransaction(async (tx) => {
+        const pol = policy ? await policy.check(tx, uid, 'exam', { activate, legacy: origin }) : { origin: 'exam', mode: 'create', claim: null };
         const [p, taken] = await Promise.all([tx.get(ref), tx.get(idRef)]);
         if (p.exists) return { created: false, profile: view(p.data()) };
         if (taken.exists) return null;
         const at = Timestamp.fromMillis(now());
-        const profile = { uid, aspirantId, origin: 'exam', displayName: v.displayName, targetExams: [v.targetExam], examYear: v.examYear, language: v.language,
-          district: v.district, mobile: v.mobile, alerts: { firstPaper: v.alertFirstPaper }, email: String(request.auth.token.email || '').toLowerCase(),
-          termsAcceptedAt: at, createdAt: at, updatedAt: at };
+        const profile = { uid, aspirantId, origin: pol.origin, displayName: v.displayName, targetExams: [v.targetExam], examYear: v.examYear, language: 'en',
+          district: v.district || '', mobile: v.mobile || '', alerts: { firstPaper: v.alertFirstPaper === true }, email, termsAcceptedAt: at, createdAt: at, updatedAt: at, ...(pol.mode === 'activate' ? { activatedFrom: pol.origin } : {}) };
+        if (pol.claim) pol.claim();
         tx.create(ref, profile); tx.create(idRef, { uid, at });
         return { created: true, profile: view(profile) };
       });
@@ -90,11 +96,24 @@ function makeExamHub(deps) {
     throw new HttpsError('unavailable', 'Please try again in a moment.');
   }
 
+  // W013: "Add workspace → Add Exam Hub" for a tuition-first login. The person confirms (and accepts the terms) on screen first.
+  async function activateExam(request, d) {
+    const uid = request.auth.uid;
+    if (request.auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Confirm your email first.');
+    if (d.confirm !== true) throw new HttpsError('invalid-argument', 'Please confirm that you want to add Exam Hub.');
+    const name = clean(d.displayName || request.auth.token.name || String(request.auth.token.email || '').split('@')[0], 60);
+    const nowYear = new Date(now() + 19800000).getUTCFullYear();
+    const c = checkForm({ displayName: name.length >= 2 ? name : 'Aspirant', targetExam: 'wb-anm-gnm', examYear: nowYear, language: 'en', examOnlyAcknowledged: true, termsAccepted: true }, nowYear);
+    if (!c.ok) throw new HttpsError('invalid-argument', Object.values(c.errors)[0]);
+    return createProfile(uid, String(request.auth.token.email || '').toLowerCase(), c.value, true);
+  }
+
   // ---- Dashboard Guide (Marks 02-04): the signed-in aspirant's own dashboard, profile, notifications and syllabus tracker ----
   async function config() { try { const c = await db.doc('platformConfig/examHub').get(); const x = c.exists ? c.data() : {}; return { dashboardOpen: x.dashboardOpen !== false, newStartsOpen: x.newStartsOpen === true, dailyCount: Number.isInteger(x.dailyCount) && x.dailyCount > 0 ? x.dailyCount : 5 }; } catch { return { dashboardOpen: true, newStartsOpen: false, dailyCount: 5 }; } }
   async function profileOf(uid) {
-    const p = await db.doc('examProfiles/' + uid).get();
+    const [p, origin] = await Promise.all([db.doc('examProfiles/' + uid).get(), policy ? policy.originOf(uid) : null]);
     if (!p.exists) throw new HttpsError('failed-precondition', 'No Exam Hub profile for this login. Register at /register.');
+    if (origin === 'coaching') throw new HttpsError('permission-denied', 'Exam Hub is not available on a Coaching Centre account.'); // W016
     return p.data();
   }
 
@@ -153,7 +172,7 @@ function makeExamHub(deps) {
     return { subject: d.subject, done: d.done === true };
   }
 
-  return { catalogue, me, register, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config };
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };

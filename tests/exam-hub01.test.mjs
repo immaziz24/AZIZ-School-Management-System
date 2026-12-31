@@ -13,7 +13,7 @@ const menu = (html) => html.slice(html.indexOf('<div class="links" id="site-link
 test('W001: every public page has the same header: products, Exam Hub, More (Security, About, Contact), Sign in, Registration, Book a demo', () => {
   for (const p of SITE) {
     const m = menu(read('public/site/' + p + '.html'));
-    const order = ['/features', '/pricing', '/tuition-teacher', '/coaching-centre', '/exams', 'more-btn', '/security', '/about', '/contact', '/app', '/register', '/contact?topic=demo'];
+    const order = ['/features', '/pricing', '/tuition-teacher', '/coaching-centre', '/exams', 'more-btn', '/security', '/about', '/contact', '/login', '/register', '/contact?topic=demo'];
     let at = -1; for (const k of order) { const i = m.indexOf(k.startsWith('/') ? 'href="' + k + '"' : k, at + 1); assert.ok(i > at, p + ': ' + k); at = i; }
     assert.match(m, /<a class="btn" href="\/register">Registration<\/a><a class="btn gold-bg" href="\/contact\?topic=demo">Book a demo<\/a>/, p + ': Registration keeps its place and look');
   }
@@ -38,7 +38,7 @@ test('W002: Exam Hub is in each menu once, Registration stays in the bar on phon
 test('W003/W004: /tuition-teacher and /coaching-centre explain the tools and open their own form; invited staff are kept apart', () => {
   const t = read('public/site/tuition-teacher.html'); const c = read('public/site/coaching-centre.html');
   assert.match(t, /<body data-reg-type="tuition">/); assert.match(c, /<body data-reg-type="coaching">/);
-  for (const x of [t, c]) { assert.match(x, /\/register\.mjs\?v=tc-10/); assert.doesNotMatch(x, /exam-register\.mjs/); }
+  for (const x of [t, c]) { assert.match(x, /\/register\.mjs\?v=tc-11/); assert.doesNotMatch(x, /exam-register\.mjs/); }
   assert.match(t, /What the free Tuition Teacher tools do/); assert.match(c, /What the free Coaching Centre tools do/);
   assert.match(c, /Invited as a teacher or staff member\?<\/b> Do not register here/);
   const r = read('public/register.mjs');
@@ -62,7 +62,7 @@ test('W006: /register is labelled Exam Hub registration, links both business pag
   const r = read('public/site/register.html');
   assert.match(r, /<title>Exam Hub registration \| AZIZ<\/title>/); assert.match(r, /<span class="eyebrow">Exam Hub registration<\/span>/);
   assert.match(r, /href="\/tuition-teacher"[^>]*>Tuition Teacher<\/a> or <a href="\/coaching-centre"/);
-  assert.match(r, /\/exam-register\.mjs\?v=eh-3/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
+  assert.match(r, /\/exam-register\.mjs\?v=eh-4/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
   const x = read('public/exam-register.mjs');
   assert.doesNotMatch(x, /registerInstitution/); assert.match(x, /hub\('register', formFor\(\)\)/);
   assert.doesNotMatch(x, /setItem\([^)]*password/i); assert.match(x, /Exam Hub only\. /);

@@ -68,7 +68,7 @@ test('the page: 21 destinations with stable routes, light theme only on /exam-hu
 test('routes: /exam-hub is served, kept out of search, and the registration done page leads there', () => {
   const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^exam-hub\/\?\$ public\/exam-app\.html \[L\]/); assert.match(ht, /exam-app\\\.mjs\|/);
   assert.match(read('public/robots.txt'), /Disallow: \/exam-hub/); assert.match(read('public/exam-register.mjs'), /href: '\/exam-hub' \}, 'Open my Exam Hub dashboard'/);
-  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-3/);
+  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-4/);
 });
 
 test('after sign-in the header "Open dashboard" leads an exam aspirant to /exam-hub (same login, no second sign-in)', async () => {

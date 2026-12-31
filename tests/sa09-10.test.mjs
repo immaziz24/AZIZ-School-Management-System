@@ -41,7 +41,7 @@ test('ACC159/ACC164 modes and clients: off, shadow, on; "on" cannot be set from 
 test('ACC157/ACC165 wiring: school and coaching apps ask in the background; the Release tab; public plans carry the stamp; docs and tracker', () => {
   assert.match(r('public/sign-in.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-2'\)\.then\(async \(m\) => \{ await m\.accPing\(academic\.schoolRef && academic\.schoolRef\.id\); m\.accApply\(document\); \}\)/);
   assert.match(r('public/institution.mjs'), /import\('\.\/acc-client\.mjs\?v=sa09-2'\)\.then\(async \(m\) => \{ await m\.accPing\(inst\.tenantId\); if \(m\.accActive\(\)\) \{ ACC = m; render\(\); \} \}\)/, 'coaching too (a mini school)');
-  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-211-sp/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-131-sp/);
+  assert.match(r('public/index.html'), /sign-in\.mjs\?v=batch-211-sp/); assert.match(r('public/institution.html'), /institution\.mjs\?v=tc-132-sp/);
   const cl = r('public/acc-client.mjs'); assert.match(cl, /catch \{ return null; \} \/\/ never blocks the app/); assert.match(cl, /last\.mode === 'on' \? last\.features : null/);
   const ui = r('public/acc-release-admin.mjs'); assert.doesNotMatch(ui, /innerHTML|'on'\)/); for (const b of ui.match(/h\('button', \{[^}]*\}/g)) assert.match(b, /class: 'btn/, b);
   assert.match(r('public/acc-catalogue-admin.mjs'), /\['release', 'Release'\]\]/);
