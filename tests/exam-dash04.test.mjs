@@ -62,3 +62,14 @@ test('live check 31 Dec 2026: ticking a syllabus subject updates its label and t
   assert.match(m, /label\.textContent = 'Completed: ' \+ \(\(p\.syllabus \|\| \{\}\)\[s\.key\] \? 'yes' : 'not yet'\); count\.textContent = doneCount\(\) \+ ' of ' \+ d\.subjects\.length \+ ' subjects done';/);
   assert.match(m, /box\.disabled = true; label\.textContent = 'Saving…';/);
 });
+
+test('owner 31 Dec 2026: the recommended topic changes as soon as a tick is saved (no page refresh), with the server rule', async () => {
+  const m = read('public/exam-app.mjs');
+  assert.match(m, /p\.syllabus = \{ \.\.\.\(p\.syllabus \|\| \{\}\), \[s\.key\]: done \}; refreshNextTopic\(\);/);
+  const body = m.slice(m.indexOf('function refreshNextTopic'), m.indexOf('async function load'));
+  const S = { d: { profile: { syllabus: { lifeScience: true } }, subjects: require('../functions/exam-stats.js').SUBJECTS.map(([key, name]) => ({ key, name })), nextTopic: { key: 'lifeScience', name: 'Life Science', why: 'Next subject not yet ticked in your Syllabus Tracker' } } };
+  const run = new Function('S', body + '; refreshNextTopic(); return S.d.nextTopic;');
+  assert.equal(run(S).key, 'physicalScience');
+  const srv = require('../functions/exam-stats.js').nextTopic([], 'wb-anm-gnm', { lifeScience: true }); assert.deepEqual(run(S), srv, 'same answer as the server');
+  S.d.nextTopic = { key: 'mathematics', name: 'Mathematics', why: 'Lowest accuracy so far (40% of 20 answers)' }; assert.equal(run(S).key, 'mathematics', 'an accuracy-based topic is kept');
+});

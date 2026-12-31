@@ -84,6 +84,14 @@ const MODE_NAME = { fullMock: 'Full mock test', subject: 'Subject test', chapter
 let S = fresh(); let ready = false; let checking = false; // checking: a sign-in on this page is being tested for an Exam Hub profile // nothing is drawn as signed out until Firebase has said who is signed in
 function fresh() { return { places: null, wsOpen: false, user: null, d: null, loading: false, error: '', last: 8, menuOpen: false, drawer: false, notes: null, edit: null, saveErr: '', saving: false, wrongFilter: 'all' }; }
 
+// The dashboard's "Recommended topic" changes the moment a syllabus tick is saved (owner, 31 Dec 2026), with the same rule as the
+// server (functions/exam-stats.js nextTopic): a topic chosen from real accuracy stays; otherwise the first subject not yet ticked.
+function refreshNextTopic() {
+  const d = S.d; if (!d || (d.nextTopic && !/Syllabus Tracker/.test(d.nextTopic.why))) return;
+  const open = (d.subjects || []).find((x) => !(d.profile.syllabus || {})[x.key]);
+  d.nextTopic = open ? { key: open.key, name: open.name, why: 'Next subject not yet ticked in your Syllabus Tracker' } : null;
+}
+
 async function load() {
   S.loading = true; S.error = ''; draw();
   const uid = S.user && S.user.uid;
@@ -255,7 +263,7 @@ function vExams(r) {
       h('ul', { class: 'list' }, d.subjects.map((s) => { const label = h('small', { id: 'syl-' + s.key }, 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'));
         return h('li', {}, h('label', { class: 'tick', style: 'display:flex;gap:.7rem;align-items:center;flex:1;min-height:44px' },
           h('input', { type: 'checkbox', checked: !!(p.syllabus || {})[s.key], style: 'width:22px;height:22px', onchange: async (e) => { const box = e.target; const done = box.checked; box.disabled = true; label.textContent = 'Saving…';
-            try { await hub('syllabusSet', { subject: s.key, done }); p.syllabus = { ...(p.syllabus || {}), [s.key]: done }; } catch (err) { box.checked = !done; alert('Could not save. ' + (err.message || '')); }
+            try { await hub('syllabusSet', { subject: s.key, done }); p.syllabus = { ...(p.syllabus || {}), [s.key]: done }; refreshNextTopic(); } catch (err) { box.checked = !done; alert('Could not save. ' + (err.message || '')); }
             box.disabled = false; label.textContent = 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'); count.textContent = doneCount() + ' of ' + d.subjects.length + ' subjects done'; } }),
           h('span', { class: 't' }, h('b', {}, s.name), label))); })));
   }
