@@ -28,6 +28,18 @@ export const ROUTES = {
   profile: { title: 'My Profile', group: 'Account', icon: 'user', tabs: [['settings', 'Profile & Settings'], ['payments', 'Subscription & Payments'], ['notifications', 'Notifications']] },
   help: { title: 'Help & Support', group: 'Account', icon: 'help' },
 };
+// Volume 01 Mark 04 (W025-W029): the sidebar lists all 21 destinations by name, in this order, in five groups.
+export const NAV = [
+  ['Start', [['Dashboard', 'dashboard', '', 'home'], ['My Examinations', 'exams', 'overview', 'cal'], ['Full Mock Tests', 'mocks', 'full', 'layers'], ['Subject-wise Tests', 'subjects', 'subject', 'book'], ['Chapter-wise Tests', 'subjects', 'chapter', 'book']]],
+  ['Practice', [['Previous Year Papers', 'mocks', 'previous', 'cal'], ['Daily Practice', 'daily', '', 'target'], ['Live Examinations', 'mocks', 'live', 'medal'], ['Custom Test Builder', 'mocks', 'custom', 'layers']]],
+  ['Progress', [['My Results', 'results', '', 'bars'], ['Performance Analysis', 'performance', '', 'trend'], ['Rank & Leaderboard', 'leaderboard', '', 'trophy'], ['Wrong Answer Notebook', 'revision', 'wrong', 'check']]],
+  ['Revision', [['Bookmarked Questions', 'bookmarks', '', 'mark'], ['Revision Centre', 'revision', 'centre', 'book'], ['Study Materials', 'exams', 'materials', 'book'], ['Syllabus Tracker', 'exams', 'syllabus', 'check']]],
+  ['Account', [['Subscription & Payments', 'profile', 'payments', 'user'], ['Notifications', 'profile', 'notifications', 'bell'], ['Profile & Settings', 'profile', 'settings', 'user'], ['Help & Support', 'help', '', 'help']]],
+];
+const navHref = (v, t) => '#/' + v + (t ? '/' + t : '');
+const navTitle = (r) => { for (const [, items] of NAV) for (const [n, v, t] of items) if (v === r.view && (t || '') === (r.tab || '')) return n; return ROUTES[r.view].title; };
+// W030: the phone bottom bar. More opens the full menu (the 21 destinations above).
+const BOTTOM = [['Home', '#/dashboard', 'home', ['dashboard']], ['Tests', '#/mocks/full', 'layers', ['mocks', 'subjects', 'daily']], ['Results', '#/results', 'bars', ['results', 'performance', 'leaderboard']], ['Revision', '#/revision/wrong', 'book', ['revision', 'bookmarks']]];
 const MODE_OF = { 'mocks/full': 'fullMock', 'mocks/previous': 'previousYear', 'mocks/live': 'live', 'mocks/custom': 'custom', 'subjects/subject': 'subject', 'subjects/chapter': 'chapter', daily: 'daily' };
 export function parseRoute(hash) {
   const [path, query = ''] = String(hash || '').replace(/^#\/?/, '').split('?');
@@ -92,7 +104,7 @@ function draw() {
   if (S.d && S.d.closed) return root.append(h('div', { class: 'center card' }, h('h1', {}, 'Exam Hub is paused'), h('p', {}, 'The dashboard is closed for a short while. Please try again later.')));
   const r = parseRoute(location.hash);
   root.append(h('div', { class: 'shell' }, rail(r), h('div', { class: 'backdrop' + (S.drawer ? ' open' : ''), onclick: () => setDrawer(false) }),
-    h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r)))));
+    h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r))), bottomBar(r)));
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
 }
 
@@ -103,19 +115,24 @@ function examSelect(id) {
 }
 
 function rail(r) {
-  const groups = {}; for (const [k, v] of Object.entries(ROUTES)) (groups[v.group] = groups[v.group] || []).push([k, v]);
   return h('nav', { class: 'rail' + (S.drawer ? ' open' : ''), id: 'rail', 'aria-label': 'Exam Hub', ...(S.drawer ? { role: 'dialog', 'aria-modal': 'true' } : {}), onkeydown: (e) => { if (!S.drawer) return; if (e.key === 'Escape') { setDrawer(false); return; }
       if (e.key === 'Tab') { const f = [...document.querySelectorAll('#rail a, #rail select')].filter((x) => x.getClientRects().length); if (!f.length) return;
         if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } } } },
     h('a', { class: 'brand', href: '#/dashboard' }, h('span', { html: '<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 15l16-8 16 8-16 8z" fill="none" stroke="#087E71" stroke-width="3" stroke-linejoin="round"/><path d="M11 19v8c5 4 13 4 18 0v-8" fill="none" stroke="#087E71" stroke-width="3"/></svg>' }), h('span', {}, h('b', {}, 'AZIZ'), h('small', {}, 'Exam Hub'))),
     h('div', { class: 'drawer-exam' }, examSelect('exam-drawer')),
-    h('div', { class: 'nav' }, Object.entries(groups).map(([g, items]) => [h('h2', {}, g),
-      items.map(([k, v]) => h('a', { href: '#/' + k, id: 'nav-' + k, ...(r.view === k ? { 'aria-current': 'page' } : {}), onclick: () => setDrawer(false, false) }, h('span', { html: svgIcon(v.icon) }), v.title))])));
+    h('div', { class: 'nav' }, NAV.map(([g, items]) => [h('h2', {}, g),
+      items.map(([n, v, t, icon]) => h('a', { href: navHref(v, t), id: 'nav-' + v + (t ? '-' + t : ''), ...(r.view === v && (r.tab || '') === (t || '') ? { 'aria-current': 'page' } : {}), onclick: () => setDrawer(false, false) }, h('span', { html: svgIcon(icon) }), n))])));
+}
+
+function bottomBar(r) {
+  return h('nav', { class: 'bottombar', 'aria-label': 'Quick menu' }, BOTTOM.map(([n, href, icon, views]) => h('a', { href, ...(views.includes(r.view) && !S.drawer ? { 'aria-current': 'page' } : {}) }, h('span', { html: svgIcon(icon) }), h('small', {}, n))),
+    h('button', { type: 'button', id: 'more', 'aria-expanded': String(S.drawer), 'aria-controls': 'rail', ...(S.drawer || !BOTTOM.some(([, , , v]) => v.includes(r.view)) ? { 'aria-current': 'page' } : {}), onclick: () => setDrawer(!S.drawer) },
+      h('span', { html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>' }), h('small', {}, 'More')));
 }
 
 function setDrawer(open, restore = true) {
   S.drawer = open; draw();
-  if (open) document.querySelector('#rail a[aria-current=page]')?.focus(); else if (restore) document.getElementById('burger')?.focus();
+  if (open) document.querySelector('#rail a[aria-current=page]')?.focus(); else if (restore) { const b = document.getElementById('burger'); (b && b.getClientRects().length ? b : document.getElementById('more'))?.focus(); }
 }
 
 function topbar(r) {
@@ -123,7 +140,7 @@ function topbar(r) {
   const streak = d.streakDays ? h('span', { class: 'chip' }, '🔥 ' + d.streakDays + ' day streak') : h('span', { class: 'chip muted' }, 'No study streak yet');
   return h('header', { class: 'top' },
     h('button', { class: 'burger', id: 'burger', type: 'button', 'aria-label': 'Open menu', 'aria-expanded': String(S.drawer), 'aria-controls': 'rail', onclick: () => setDrawer(!S.drawer), html: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="#18283A" stroke-width="2" stroke-linecap="round"/></svg>' }),
-    h('h1', {}, ROUTES[r.view].title), streak, examSelect('exam-top'),
+    h('h1', {}, navTitle(r)), streak, examSelect('exam-top'),
     S.places && S.places.length > 1 ? h('div', { class: 'who ws' }, h('button', { type: 'button', id: 'ws-btn', class: 'btn', 'aria-haspopup': 'menu', 'aria-expanded': String(S.wsOpen),
         onclick: () => { S.wsOpen = !S.wsOpen; S.menuOpen = false; draw(); if (S.wsOpen) document.querySelector('#ws-menu a')?.focus(); } }, h('span', { 'aria-hidden': 'true' }, '⇄'), h('span', { class: 'ws-label' }, ' Switch workspace')),
       S.wsOpen ? h('div', { class: 'menu', id: 'ws-menu', role: 'menu', onkeydown: (e) => { if (e.key === 'Escape') { S.wsOpen = false; draw(); document.getElementById('ws-btn')?.focus(); } } },
@@ -152,7 +169,7 @@ const comingSoon = (what) => h('div', { class: 'empty' }, h('b', {}, 'Practice s
 
 function vDashboard() {
   const d = S.d; const p = d.profile; const exam = (d.exams.find((x) => x.id === d.examId) || {}).name || 'your exam';
-  const startBtn = d.active && !d.active.expired ? h('a', { class: 'btn primary', href: '#/mocks/full' }, 'Resume test →')
+  const startBtn = d.active && !d.active.expired ? h('a', { class: 'btn primary', href: d.active.route || '#/mocks/full' }, 'Resume test →')
     : d.eligible.fullMock ? h('a', { class: 'btn primary', href: '#/mocks/full' }, 'Start mock test →')
       : [h('span', { class: 'soon' }, 'Practice sets coming soon'), h('a', { class: 'btn primary', href: '#/exams/syllabus' }, 'View syllabus →')];
   const banner = h('section', { class: 'banner', 'aria-labelledby': 'hello' },
@@ -162,11 +179,25 @@ function vDashboard() {
     h('div', { html: ART }));
   const max = d.maxScore || 115;
   const metric = (icon, bg, stroke, label, value, sub) => h('div', { class: 'card metric' }, h('span', { class: 'ico', style: 'background:' + bg, html: svgIcon(icon, 'style="stroke:' + stroke + '"') }), h('div', {}, h('small', {}, label), h('b', {}, value), h('em', {}, sub)));
+  // W031: every card is the learner's own number; a dash when there is nothing to show (never a sample value).
   const metrics = h('section', { class: 'grid metrics', 'aria-label': 'Your numbers' },
-    metric('check', '#E4F8F1', '#087E71', 'Tests attempted', String(d.testsAttempted), d.testsAttempted ? 'Submitted full mocks' : 'No full mock submitted yet'),
-    metric('trophy', '#E6F0FF', '#2563EB', 'Average score', d.averageScore === null ? dash : score(d.averageScore) + '/' + max, d.bestScore === null ? 'Out of ' + max : 'Best ' + score(d.bestScore) + '/' + max),
-    metric('target', '#F3E8FF', '#7C3AED', 'Accuracy', pct(d.accuracy), d.answersAttempted ? d.answersAttempted + ' answers attempted' : 'No answers yet'),
-    metric('medal', '#FFF4DC', '#B7791F', 'Current rank', d.rank ? '#' + d.rank.position : dash, d.rank ? 'of ' + d.rank.cohort + ' in ' + d.rank.event : 'Not ranked yet'));
+    metric('check', '#E4F8F1', '#087E71', 'Tests attempted', String(d.testsAttempted), d.testsAttempted ? 'Submitted tests, all kinds' : 'No test submitted yet'),
+    metric('trophy', '#E6F0FF', '#2563EB', 'Average marks', d.averageScore === null ? dash : score(d.averageScore) + '/' + max, d.fullMocks ? 'Over ' + d.fullMocks + ' full mock' + (d.fullMocks > 1 ? 's' : '') : 'Full mocks only'),
+    metric('medal', '#FFF4DC', '#B7791F', 'Highest marks', d.bestScore === null ? dash : score(d.bestScore) + '/' + max, 'Same ' + max + '-mark pattern'),
+    metric('target', '#F3E8FF', '#7C3AED', 'Accuracy', pct(d.accuracy), d.answersAttempted ? d.fullyCorrect + ' fully correct of ' + d.answersAttempted + (d.partialAnswers ? ' · ' + d.partialAnswers + ' partly correct' : '') : 'No answers yet'),
+    metric('book', '#E4F8F1', '#087E71', 'Practice questions', String(d.answersAttempted), 'Answered, retries included'),
+    metric('trophy', '#FFF4DC', '#B7791F', 'Current rank', d.rank ? d.rank.position + '/' + d.rank.cohort : dash, d.rank ? 'in ' + d.rank.event : 'Not ranked yet'),
+    metric('target', '#FDECEC', '#C2410C', 'Study streak', d.streakDays ? d.streakDays + ' day' + (d.streakDays > 1 ? 's' : '') : dash, 'Days studied in a row (India time)'),
+    metric('mark', '#E6F0FF', '#2563EB', 'Bookmarked questions', d.bookmarks === null || d.bookmarks === undefined ? dash : String(d.bookmarks), 'Saved during tests'),
+    metric('book', '#F3E8FF', '#7C3AED', 'Questions to revise', d.revision === null || d.revision === undefined ? dash : String(d.revision), 'Wrong, partly right or skipped'));
+  const nextFor = h('section', { class: 'card', 'aria-labelledby': 'next-h' }, h('h2', { id: 'next-h' }, 'Next for you'), h('ul', { class: 'list' },
+    h('li', {}, h('span', { class: 't' }, h('b', {}, 'Recommended topic: ', d.nextTopic ? d.nextTopic.name : dash), h('small', {}, d.nextTopic ? d.nextTopic.why : 'Tick subjects in your Syllabus Tracker or take a test to get a suggestion.')),
+      d.nextTopic ? h('a', { class: 'btn', href: '#/subjects/subject?s=' + d.nextTopic.key }, 'Open') : null),
+    h('li', {}, h('span', { class: 't' }, h('b', {}, 'Live examination: ', d.liveWindow ? d.liveWindow.title : 'none scheduled'),
+      h('small', {}, d.liveWindow ? (d.liveWindow.open ? 'Open now, until ' + when(d.liveWindow.endAtMs) : 'Starts ' + when(d.liveWindow.startAtMs) + ', ends ' + when(d.liveWindow.endAtMs)) : 'Each live exam will show its start and end time here.')),
+      h('a', { class: 'btn', href: '#/mocks/live' }, 'View')),
+    h('li', {}, h('span', { class: 't' }, h('b', {}, 'Alerts: ', d.alerts && d.alerts.firstPaper ? 'on' : 'off'), h('small', {}, d.alerts && d.alerts.firstPaper ? 'We will email you when the first practice paper is published.' : 'Turn on an email when the first practice paper is published.')),
+      h('a', { class: 'btn', href: '#/profile/settings' }, 'Alert settings'))));
   const grid = h('div', { class: 'grid split' }, trendPanel(), subjectPanel());
   const recentPanel = h('section', { class: 'card', 'aria-labelledby': 'recent-h' }, h('div', { class: 'panel-head' }, h('h2', { id: 'recent-h' }, 'Recent activity'), h('a', { href: '#/results', style: 'font-weight:800' }, 'View all →')),
     d.recent.length ? h('ul', { class: 'list' }, d.recent.map(activityRow)) : h('p', { class: 'empty' }, 'No activity yet. Your tests and practice will show here.'));
@@ -176,7 +207,7 @@ function vDashboard() {
     q('layers', '#E4F8F1', 'Mock Test', 'Full-length exam with the real pattern', d.eligible.fullMock, '#/mocks/full'),
     q('book', '#FFF4DC', 'Subject Practice', 'Topic-wise question practice', d.eligible.subject, '#/subjects/subject'),
     q('target', '#E6F0FF', 'Daily Challenge', d.dailyCount + ' quick questions every day', d.eligible.daily, '#/daily')));
-  return [banner, metrics, grid, h('div', { class: 'grid split2' }, recentPanel, quick)];
+  return [banner, metrics, nextFor, grid, h('div', { class: 'grid split2' }, recentPanel, quick)];
 }
 
 function activityRow(a) {
