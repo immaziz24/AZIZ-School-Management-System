@@ -12222,6 +12222,9 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'startInfo') return examHubApi.startInfo(request, d);
   if (action === 'startAttempt') return examHubApi.startAttempt(request, d);
   if (action === 'attemptStatus') return examHubApi.attemptStatus(request, d);
+  if (action === 'attemptPaper') return examHubApi.attemptPaper(request, d);
+  if (action === 'saveResponses') return examHubApi.saveResponses(request, d);
+  if (action === 'submitAttempt') return examHubApi.submitAttempt(request, d);
   if (action === 'revisionMaster') return examHubApi.revisionMaster(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });
@@ -12266,5 +12269,20 @@ exports.adminAccountOrigins = onCall({ memory: '1GiB', timeoutSeconds: 540 }, as
   if (action === 'apply') return originMigration.apply({ by: who.email, backupConfirmed: d.backupConfirmed === true, limit: Number.isInteger(d.limit) ? d.limit : 0, uids: Array.isArray(d.uids) ? d.uids.map(String).slice(0, 500) : [] });
   if (action === 'rollback') return originMigration.rollback(String(d.runId || ''));
   if (action === 'resolve') return originMigration.resolve(String(d.uid || ''), String(d.origin || ''), who.email);
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+
+// Exam Hub draft papers (owner decision 31 Dec 2026): dry run, import as hidden drafts, undo, preview logins. Owner only for changes.
+const examAdmin = require('./exam-import').makeExamAdmin({ db, Timestamp, getAuth, FieldValue: require('firebase-admin/firestore').FieldValue });
+exports.adminExamImport = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (request) => {
+  const who = await requirePlatformAdmin(request); const d = request.data || {}; const action = String(d.action || '');
+  const adminDoc = (await db.doc('platformAdmins/' + who.uid).get()).data();
+  if (!require('./compliance').isOwnerAdmin(adminDoc)) throw new HttpsError('permission-denied', 'Only the owner can import exam papers.');
+  if (action === 'list') return examAdmin.list();
+  if (action === 'dryRun') return examAdmin.dryRun(d);
+  if (action === 'apply') return examAdmin.apply(d, who.email);
+  if (action === 'undo') return examAdmin.undo(String(d.batchId || ''));
+  if (action === 'previewers') return examAdmin.previewers();
+  if (action === 'setPreview') return examAdmin.setPreview(d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

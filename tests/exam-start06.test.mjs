@@ -16,7 +16,7 @@ test('W043-W048: six subject quotas, 85 single + 15 multiple = 100 questions, 11
   for (const x of BP.sections) { const m = x.catII ? x.catII[1] - x.catII[0] + 1 : 0; multiple += m; single += x.to - x.from + 1 - m; marks += x.marks; }
   assert.equal(single, 85); assert.equal(multiple, 15); assert.equal(single + multiple, BP.questions); assert.equal(single * 1 + multiple * 2, BP.maxScore); assert.equal(marks, 115); assert.equal(BP.minutes, 90);
   assert.deepEqual(BP.marking.I, { correct: 1, wrong: -0.25, blank: 0, input: 'single' }); assert.equal(BP.marking.II.full, 2); assert.equal(BP.marking.II.wrong, 0);
-  assert.deepEqual(BP.languages, ['en'], 'owner decision 31 Dec 2026');
+  assert.deepEqual(BP.languages, ['en', 'bn'], 'owner decision 31 Dec 2026 (Mark 07): the learner chooses English or English + Bengali');
 });
 
 test('W043-W048: a full mock must follow the template question by question', () => {

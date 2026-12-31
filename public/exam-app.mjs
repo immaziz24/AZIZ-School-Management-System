@@ -27,6 +27,7 @@ export const ROUTES = {
   revision: { title: 'Revision Centre', group: 'Revision', icon: 'book', tabs: [['wrong', 'Wrong Answer Notebook'], ['centre', 'Revision Centre']] },
   profile: { title: 'My Profile', group: 'Account', icon: 'user', tabs: [['settings', 'Profile & Settings'], ['payments', 'Subscription & Payments'], ['notifications', 'Notifications']] },
   help: { title: 'Help & Support', group: 'Account', icon: 'help' },
+  attempt: { title: 'Test', group: 'Practice', icon: 'layers' }, // Mark 07 question screen (not in the menu)
 };
 // Volume 01 Mark 04 (W025-W029): the sidebar lists all 21 destinations by name, in this order, in five groups.
 export const NAV = [
@@ -111,6 +112,7 @@ function draw() {
   if (S.error === 'noprofile') return drawNoProfile();
   if (S.d && S.d.closed) return root.append(h('div', { class: 'center card' }, h('h1', {}, 'Exam Hub is paused'), h('p', {}, 'The dashboard is closed for a short while. Please try again later.')));
   const r = parseRoute(location.hash);
+  if (r.view === 'attempt') { root.append(examScreen(r)); if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); return; }
   root.append(h('div', { class: 'shell' }, rail(r), h('div', { class: 'backdrop' + (S.drawer ? ' open' : ''), onclick: () => setDrawer(false) }),
     h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r))), bottomBar(r)));
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
@@ -177,7 +179,7 @@ const comingSoon = (what) => h('div', { class: 'empty' }, h('b', {}, 'Practice s
 
 function vDashboard() {
   const d = S.d; const p = d.profile; const exam = (d.exams.find((x) => x.id === d.examId) || {}).name || 'your exam';
-  const startBtn = d.active && !d.active.expired ? h('a', { class: 'btn primary', href: d.active.route || '#/mocks/full' }, 'Resume test →')
+  const startBtn = d.active && !d.active.expired ? h('a', { class: 'btn primary', href: d.active.id ? '#/attempt?id=' + encodeURIComponent(d.active.id) : d.active.route || '#/mocks/full' }, 'Resume test →')
     : d.eligible.fullMock ? h('a', { class: 'btn primary', href: '#/mocks/full' }, 'Start mock test →')
       : [h('span', { class: 'soon' }, 'Practice sets coming soon'), h('a', { class: 'btn primary', href: '#/exams/syllabus' }, 'View syllabus →')];
   const banner = h('section', { class: 'banner', 'aria-labelledby': 'hello' },
@@ -322,7 +324,7 @@ function instructionsPanel() {
   const x = I.info.instructions; const checks = I.info.checks.concat(I.dev || []); const ready = checks.every((c) => c.ok);
   const startBtn = h('button', { type: 'button', class: 'btn primary', id: 'start-exam', disabled: !(ready && I.ack) || I.starting,
     onclick: async (e) => { if (I.starting) return; I.starting = true; e.target.disabled = true; e.target.textContent = 'Starting…'; // W051: one attempt even on a double click (same startKey)
-      try { const a = await hub('startAttempt', { examId: S.d.examId, mode: I.mode, input: I.input, confirmed: true, startKey: I.key }); S.ins = null; S.clock = { serverNowMs: a.serverNowMs, at: performance.now() }; S.opts = null; await load(); }
+      try { const a = await hub('startAttempt', { examId: S.d.examId, mode: I.mode, input: I.input, confirmed: true, startKey: I.key }); S.ins = null; S.clock = { serverNowMs: a.serverNowMs, at: performance.now() }; S.opts = null; S.ex = null; await load(); location.hash = '#/attempt?id=' + encodeURIComponent(a.attemptId); }
       catch (err) { I.starting = false; I.info = null; I.err = err.message || 'Could not start.'; draw(); } } }, I.starting ? 'Starting…' : 'Start Examination');
   return h('section', { class: 'card', 'aria-labelledby': 'ins-h' }, h('h2', { id: 'ins-h' }, 'Instructions · ' + (x ? x.title : '')),
     I.err ? h('p', { class: 'note', role: 'alert' }, I.err) : null,
@@ -344,7 +346,7 @@ function runningPanel(a) {
   const left = h('b', { id: 'run-left', role: 'timer', 'aria-live': 'off' }, mmss(a.deadlineAtMs - clockNow()));
   clearInterval(S.tick); S.tick = setInterval(() => { const el = document.getElementById('run-left'); if (!el) { clearInterval(S.tick); return; } el.textContent = mmss(a.deadlineAtMs - clockNow()); }, 1000);
   return h('section', { class: 'card', 'aria-labelledby': 'run-h' }, h('h2', { id: 'run-h' }, 'Test running · ' + (a.title || MODE_NAME[a.mode] || 'Test')),
-    h('p', {}, 'Time left: ', left), h('p', { class: 'note' }, 'The question screen opens here in the next update. Your time keeps running.'));
+    h('p', {}, 'Time left: ', left), h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/attempt?id=' + encodeURIComponent(a.id) }, 'Return to test')));
 }
 
 function setupPanel(mode, title, intro) {
@@ -421,8 +423,136 @@ function vPractice(r) {
     f.chapter = (((S.opts.subjects.find((x) => x.key === s) || {}).chapters || [])[0] || {}).name || ''; }
   const intro = { fullMock: 'The current approved pattern with its time limit.', subject: 'One subject. You see how many questions are available before you start.', chapter: 'One chapter, or one subtopic of it at a chosen difficulty. The result links to your Syllabus Tracker.',
     previousYear: 'Past papers in their original order and marking, where cleared for practice.', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
-  return setupPanel(mode, title, intro);
+  if (mode === 'fullMock' && S.ins && S.ins.panel === 'preview') return instructionsPanel();
+  const o = S.opts && S.opts.examId === S.d.examId ? S.opts : null;
+  const prev = mode === 'fullMock' && o && (o.previews || []).length && !(S.d.active && !S.d.active.expired) ? previewPanel(o.previews) : null;
+  return prev ? [setupPanel(mode, title, intro), prev] : setupPanel(mode, title, intro);
 }
+// Owner decision 31 Dec 2026: a login the owner chose can take a draft paper. It is labelled, never ranked and never counted.
+function previewPanel(list) {
+  S.pv = S.pv && list.some((x) => x.id === S.pv) ? S.pv : list[0].id;
+  return h('section', { class: 'card', 'aria-labelledby': 'pv-h' }, h('h2', { id: 'pv-h' }, 'Draft preview (only you can see this)'),
+    h('p', { style: 'color:var(--mut)' }, 'These papers are drafts waiting for review. A preview never counts in your results, streak or rank.'),
+    h('div', { class: 'form' }, h('label', { for: 'pv-paper' }, 'Draft paper', h('select', { id: 'pv-paper', onchange: (e) => { S.pv = e.target.value; } }, list.map((x) => h('option', { value: x.id, selected: x.id === S.pv }, x.title))))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'pv-go', onclick: () => { S.ins = { mode: 'fullMock', panel: 'preview', input: { previewPaperId: S.pv }, key: newKey(), ack: false, info: null }; draw(); } }, 'Continue to instructions')));
+}
+
+// ---- Mark 07 (W052–W057): the question screen ----
+const LANG_KEY = 'aziz-exam-lang'; const FONT_KEY = 'aziz-exam-font';
+const pref = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage off: keep for this visit */ } };
+// W055: exactly one of five states per question.
+function stateOf(E, q) {
+  const r = E.resp[q.id]; const ans = !!(r && r.s && r.s.length); const m = !!(r && r.m);
+  if (ans && m) return 'am'; if (m) return 'm'; if (ans) return 'a'; if (E.visited.has(q.id)) return 'v'; return 'n';
+}
+const STATE = { a: ['Answered', '✓'], v: ['Not answered', '✗'], n: ['Not visited', '·'], m: ['Marked for review', '⚑'], am: ['Answered and marked', '✓⚑'] };
+function exLoad(id) {
+  const uid = S.user && S.user.uid; S.ex = { id, loading: true };
+  hub('attemptPaper', { attemptId: id }).then((x) => { if (!S.user || S.user.uid !== uid || !S.ex || S.ex.id !== id) return;
+    S.clock = { serverNowMs: x.serverNowMs, at: performance.now() };
+    if (x.status !== 'in_progress') { S.ex = { id, done: x }; return; }
+    const resp = {}; for (const [k, v] of Object.entries(x.responses || {})) resp[k] = { s: v.s || [], m: !!v.m, v: v.v || 0 };
+    const q0 = Math.max(0, Math.min(x.questions.length - 1, Number(new URLSearchParams(location.hash.split('?')[1] || '').get('q') || 1) - 1));
+    S.ex = { id, data: x, qs: x.questions, cur: q0, resp, visited: new Set(x.visited || []), pending: new Map(), sync: 'saved', summary: false, zoom: false,
+      lang: pref(LANG_KEY, 'en'), font: Number(pref(FONT_KEY, '1')) || 1 };
+    visit(S.ex.qs[q0]);
+  }).catch((e) => { if (S.ex && S.ex.id === id) S.ex = { id, error: e.message || 'Could not open the test.' }; }).finally(() => draw());
+}
+function visit(q) { const E = S.ex; if (!q || E.visited.has(q.id)) return; E.visited.add(q.id); queue({ q: q.id, visit: true }); }
+// W053: each change is sent at once; a newer version is never replaced by an older one; failures retry.
+function queue(c) { const E = S.ex; const prev = E.pending.get(c.q) || {}; E.pending.set(c.q, { ...prev, ...c }); flushSoon(); }
+function flushSoon() { clearTimeout(S.exT); S.exT = setTimeout(flush, 120); }
+async function flush() {
+  const E = S.ex; if (!E || !E.pending || !E.pending.size || E.flushing || E.locked) return; E.flushing = true; E.sync = 'saving'; syncLabel();
+  const batch = [...E.pending.values()];
+  try { const r = await hub('saveResponses', { attemptId: E.id, changes: batch });
+    for (const c of batch) if (E.pending.get(c.q) === c) E.pending.delete(c.q); // a change made while this save was on its way stays queued (r.saved has the versions kept)
+    void r;
+    E.sync = E.pending.size ? 'saving' : 'saved';
+  } catch (e) { E.sync = 'failed'; if (/finished|Time is up/.test(e.message || '')) { E.locked = true; exLoad(E.id); } }
+  E.flushing = false; syncLabel(); if (E.pending.size && E.sync !== 'failed') flushSoon(); else if (E.sync === 'failed') { clearTimeout(S.exT); S.exT = setTimeout(flush, 4000); }
+}
+addEventListener('online', () => { if (S.ex && S.ex.pending && S.ex.pending.size) flush(); });
+function unsynced(E) { let n = 0; for (const c of E.pending.values()) if (c.v !== undefined) n += 1; return n; }
+function syncLabel() { const el = document.getElementById('ex-sync'); const E = S.ex; if (!el || !E || !E.pending) return; const n = unsynced(E);
+  el.textContent = E.sync === 'failed' ? (n ? n + ' answer' + (n > 1 ? 's' : '') + ' waiting to save. Retrying…' : 'Connection problem. Retrying…') : n ? 'Saving…' : 'All answers saved'; el.dataset.state = E.sync; }
+function setAnswer(q, sel, mark) { const E = S.ex; if (E.locked) return; const r = E.resp[q.id] || { s: [], m: false, v: 0 };
+  const n = { s: sel === undefined ? r.s : [...sel].sort(), m: mark === undefined ? r.m : mark, v: r.v + 1 }; E.resp[q.id] = n; queue({ q: q.id, s: n.s, m: n.m, v: n.v }); }
+function go(i) { const E = S.ex; if (i < 0) return; if (i >= E.qs.length) { E.summary = true; draw(); return; } E.cur = i; E.summary = false; E.zoom = false; visit(E.qs[i]);
+  history.replaceState(null, '', '#/attempt?id=' + encodeURIComponent(E.id) + '&q=' + (i + 1)); draw(); document.getElementById('ex-q')?.focus({ preventScroll: false }); }
+function figure(f, zoom) {
+  if (!f || f.type !== 'squareGrid') return null; const c = 26; const w = f.columns * c; const hh = f.rows * c; const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + (w + 2) + ' ' + (hh + 2)); svg.setAttribute('width', String((w + 2) * (zoom ? 2 : 1))); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'A grid of ' + f.rows + ' rows and ' + f.columns + ' columns of equal squares');
+  for (let r = 0; r < f.rows; r += 1) for (let k = 0; k < f.columns; k += 1) { const e = document.createElementNS(NS, 'rect'); e.setAttribute('x', String(1 + k * c)); e.setAttribute('y', String(1 + r * c)); e.setAttribute('width', String(c)); e.setAttribute('height', String(c)); e.setAttribute('fill', '#fff'); e.setAttribute('stroke', '#18283A'); e.setAttribute('stroke-width', '1.5'); svg.append(e); }
+  return svg;
+}
+async function exFinish(confirmSubmit) {
+  const E = S.ex; E.locked = true; draw(); await flush();
+  try { const r = confirmSubmit ? await hub('submitAttempt', { attemptId: E.id, confirm: true }) : await hub('attemptPaper', { attemptId: E.id }); S.ex = { id: E.id, done: r }; S.opts = null; load(); }
+  catch (e) { E.locked = false; E.err = e.message || 'Could not submit. Check your connection and try again.'; }
+  draw();
+}
+function examScreen(r) {
+  const id = r.q.get('id') || '';
+  if (!S.ex || S.ex.id !== id) { exLoad(id); return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' })); }
+  const E = S.ex;
+  if (E.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' }));
+  if (E.error) return h('div', { class: 'center card' }, h('h1', {}, 'This test could not be opened'), h('p', {}, E.error), h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard'));
+  if (E.done) { const x = E.done.result || {}; return h('div', { class: 'center card', role: 'region', 'aria-labelledby': 'done-h' }, h('h1', { id: 'done-h' }, 'Test submitted'), h('p', {}, E.done.title || ''),
+    x.pendingUntilMs ? h('p', { class: 'note' }, 'Your answers are recorded. The result is released at ' + when(x.pendingUntilMs) + '.')
+      : h('ul', { class: 'list' }, h('li', {}, h('b', {}, 'Score: ' + x.display + ' of ' + x.maxScore)), h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
+    h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/results' }, 'My Results'), h('a', { class: 'btn', href: '#/dashboard' }, 'Dashboard'))); }
+  const q = E.qs[E.cur]; const res = E.resp[q.id] || { s: [], m: false }; const bi = E.lang === 'enbn';
+  const counts = { a: 0, v: 0, n: 0, m: 0, am: 0 }; for (const x of E.qs) counts[stateOf(E, x)] += 1;
+  const left = E.data.deadlineAtMs - clockNow();
+  clearInterval(S.exTick); S.exTick = setInterval(() => { const el = document.getElementById('ex-time'); if (!el || !S.ex || S.ex !== E) { clearInterval(S.exTick); return; }
+    const ms = E.data.deadlineAtMs - clockNow(); el.textContent = mmss(ms); if (ms <= 0 && !E.locked) { clearInterval(S.exTick); E.timeUp = true; exFinish(false); } }, 1000);
+  const head = h('header', { class: 'ex-top' }, h('div', {}, h('b', {}, E.data.title), E.data.preview ? h('span', { class: 'pill' }, 'Draft preview') : null),
+    h('div', { class: 'ex-tools' }, h('span', { 'aria-label': 'Time remaining' }, 'Time remaining ', h('b', { id: 'ex-time', role: 'timer' }, mmss(left))),
+      h('label', { for: 'ex-lang' }, 'Language ', h('select', { id: 'ex-lang', onchange: (e) => { E.lang = e.target.value; setPref(LANG_KEY, E.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
+      h('span', { role: 'group', 'aria-label': 'Text size' }, h('button', { class: 'btn', type: 'button', id: 'ex-fminus', 'aria-label': 'Smaller text', disabled: E.font <= 0, onclick: () => { E.font -= 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A−'),
+        h('button', { class: 'btn', type: 'button', id: 'ex-fplus', 'aria-label': 'Larger text', disabled: E.font >= 3, onclick: () => { E.font += 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A+')),
+      h('button', { class: 'btn primary', type: 'button', id: 'ex-submit', disabled: E.locked, onclick: () => { E.summary = true; draw(); } }, 'Submit')));
+  const palette = h('nav', { class: 'ex-pal', 'aria-label': 'Question palette' },
+    h('ul', { class: 'ex-legend' }, Object.entries(STATE).map(([k, [t, ic]]) => h('li', { 'data-s': k }, h('span', { class: 'sw', 'aria-hidden': 'true' }, ic), t + ' ' + counts[k]))),
+    [...new Set(E.qs.map((x) => x.subject))].map((sub) => { const list = E.qs.filter((x) => x.subject === sub);
+      return h('div', {}, h('h3', {}, h('button', { class: 'linkish', type: 'button', onclick: () => go(E.qs.indexOf(list[0])) }, list[0].subjectName)),
+        h('div', { class: 'ex-nums' }, list.map((x) => { const st = stateOf(E, x); const i = E.qs.indexOf(x);
+          return h('button', { type: 'button', id: 'pal-' + x.n, 'data-s': st, 'aria-current': i === E.cur && !E.summary ? 'true' : null, 'aria-label': 'Question ' + x.n + ': ' + STATE[st][0], onclick: () => go(i) }, String(x.n)); }))); }));
+  if (E.summary) {
+    const marked = counts.m + counts.am; const answered = counts.a + counts.am; const n = unsynced(E);
+    return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'sum-h' }, h('h2', { id: 'sum-h' }, E.timeUp ? 'Time is up' : 'Before you submit'),
+      h('ul', { class: 'list' }, h('li', {}, 'Attempted: ', h('b', {}, String(answered)), ' (marked answers count)'), h('li', {}, 'Left blank: ', h('b', {}, String(E.qs.length - answered))), h('li', {}, 'Marked for review: ', h('b', {}, String(marked))),
+        h('li', {}, 'Not yet saved: ', h('b', {}, String(n)), n ? ' — wait for "All answers saved" or check your connection.' : '')),
+      E.err ? h('p', { class: 'alert', role: 'alert' }, E.err) : null,
+      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', disabled: E.locked, onclick: () => { E.summary = false; E.err = ''; draw(); } }, 'Return to test'),
+        h('button', { class: 'btn primary', type: 'button', id: 'ex-confirm', disabled: E.locked, onclick: () => exFinish(true) }, E.locked ? 'Submitting…' : 'Confirm submission'))), palette),
+      h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
+  }
+  const multi = q.selection === 'multiple';
+  const opts = h('fieldset', { class: 'ex-opts' }, h('legend', { class: 'sr' }, multi ? 'Choose one or more options' : 'Choose one option'),
+    q.options.map((o) => h('label', { for: 'opt-' + o.id, class: 'ex-opt' + (res.s.includes(o.id) ? ' on' : '') },
+      h('input', { id: 'opt-' + o.id, type: multi ? 'checkbox' : 'radio', name: 'ans-' + q.id, value: o.id, checked: res.s.includes(o.id), disabled: E.locked,
+        onchange: (e) => { const cur = (E.resp[q.id] || { s: [] }).s; setAnswer(q, multi ? (e.target.checked ? cur.concat(o.id) : cur.filter((x) => x !== o.id)) : [o.id]); draw(); } }),
+      h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null))));
+  const card = h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'q-h' },
+    h('p', { class: 'ex-meta', id: 'q-h' }, q.subjectName + ' | Question ' + String(q.n).padStart(2, '0') + '/' + E.qs.length + ' | ' + (multi ? '+2 (partial credit) · any wrong choice 0' : '+1 | −0.25')),
+    h('p', { class: 'ex-stem' }, q.en), bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null,
+    q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, E.zoom), h('button', { class: 'btn', type: 'button', id: 'ex-zoom', onclick: () => { E.zoom = !E.zoom; draw(); } }, E.zoom ? 'Zoom out' : 'Zoom in')) : null,
+    multi ? h('p', { class: 'ex-hint' }, 'Choose one or more options.') : null, opts,
+    h('div', { class: 'actions ex-nav' }, h('button', { class: 'btn', type: 'button', id: 'ex-prev', disabled: E.cur === 0, onclick: () => go(E.cur - 1) }, '← Previous'),
+      h('button', { class: 'btn', type: 'button', id: 'ex-clear', disabled: E.locked || !res.s.length, onclick: () => { setAnswer(q, []); draw(); } }, 'Clear Response'),
+      h('button', { class: 'btn', type: 'button', id: 'ex-mark', 'aria-pressed': String(!!res.m), disabled: E.locked, onclick: () => { setAnswer(q, undefined, !res.m); draw(); } }, res.m ? 'Unmark review' : 'Mark for Review'),
+      h('button', { class: 'btn primary', type: 'button', id: 'ex-next', onclick: () => go(E.cur + 1) }, E.cur === E.qs.length - 1 ? 'Save & Finish' : 'Save & Next →')),
+    h('p', { class: 'ex-keys' }, 'Keys: Alt+N next · Alt+P previous · Alt+M mark · Alt+C clear'));
+  setTimeout(syncLabel, 0);
+  return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
+}
+addEventListener('keydown', (e) => { const E = S.ex; if (!E || !E.qs || E.summary || !e.altKey || parseRoute(location.hash).view !== 'attempt') return; const k = e.key.toLowerCase(); const q = E.qs[E.cur];
+  if (k === 'n') { e.preventDefault(); go(E.cur + 1); } else if (k === 'p') { e.preventDefault(); go(E.cur - 1); } else if (k === 'm' && !E.locked) { e.preventDefault(); setAnswer(q, undefined, !(E.resp[q.id] || {}).m); draw(); } else if (k === 'c' && !E.locked) { e.preventDefault(); setAnswer(q, []); draw(); } });
+addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S.ex)) { e.preventDefault(); e.returnValue = ''; } });
 
 function vResults() {
   const rs = S.d.results;

@@ -24,8 +24,7 @@ const BLUEPRINTS = { 'wb-anm-gnm': {
     { subject: 'logicalReasoning', name: 'Logical Reasoning', from: 96, to: 100, catI: [96, 100], catII: null, marks: 5, englishOnly: true }],
   // W066/W067 (scored in Mark 09): Category I one answer +1 / wrong −0.25 / blank 0; Category II 2 × correct chosen ÷ all correct, any wrong choice 0.
   marking: { I: { correct: 1, wrong: -0.25, blank: 0, input: 'single' }, II: { full: 2, wrong: 0, blank: 0, partial: true, input: 'multiple' } },
-  // Owner decision 31 Dec 2026: Exam Hub is English only (the template allows English and Bengali where available).
-  languages: ['en'],
+  languages: ['en', 'bn'], // owner decision 31 Dec 2026 (Mark 07): the learner chooses English or English + Bengali on the question screen
 } };
 
 // W043–W048: does a full mock paper follow the template question by question? Returns the problems (empty = good).
@@ -46,7 +45,7 @@ const dayIST = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
 // Submitted, not void, for this exam.
-const counted = (attempts, examId) => attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && a.voided !== true);
+const counted = (attempts, examId) => attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && a.voided !== true && a.preview !== true); // a draft preview never counts
 
 function fullMockCards(attempts, examId) {
   const bp = BLUEPRINTS[examId];

@@ -93,7 +93,7 @@ test('the page: one setup form for the ten modes, the pool and real maximum befo
   assert.match(m, /hub\('modePreview', \{ examId: S\.d\.examId, mode: pickMode\(mode, f\), input: inputOf\(mode, f\) \}\)/);
   assert.match(m, /r\.code === 'shortfall' && r\.offer \? \[' ', h\('button', \{ type: 'button', class: 'btn', onclick: \(\) => \{ f\.count = r\.offer; paint\(\); preview\(\); \} \}, 'Use ' \+ r\.offer\)\]/);
   assert.match(m, /' · ranked' : ' · practice \(not ranked\)'/); assert.match(m, /\(mode === 'chapter' && f\.topic \? 'topic' : mode\)/, 'a subtopic turns a chapter test into a topic test');
-  for (const t of ["setupPanel('weakness'", "setupPanel('revision'", "return setupPanel(mode, title, intro);"]) assert.ok(m.includes(t), t);
+  for (const t of ["setupPanel('weakness'", "setupPanel('revision'", "prev ? [setupPanel(mode, title, intro), prev] : setupPanel(mode, title, intro)"]) assert.ok(m.includes(t), t);
   for (const [k, v] of Object.entries({ "'mocks/full'": 'fullMock', "'mocks/previous'": 'previousYear', "'mocks/live'": 'live', "'mocks/custom'": 'custom', "'subjects/subject'": 'subject', "'subjects/chapter'": 'chapter', 'daily': 'daily' })) assert.ok(m.includes(k + ": '" + v + "'"), v);
   assert.match(m, /'Continue to instructions'/);
   assert.match(read('functions/index.js'), /if \(action === 'startAttempt'\) return examHubApi\.startAttempt\(request, d\);/);

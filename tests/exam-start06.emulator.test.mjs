@@ -51,12 +51,12 @@ test('acceptance: double-clicking Start returns one attempt; a refresh after 17 
   const info = await call('a3', 'startInfo', { mode: 'fullMock' });
   assert.equal(info.ready, true, JSON.stringify(info.checks)); assert.equal(info.instructions.count, 100); assert.equal(info.instructions.maxScore, 115); assert.equal(info.instructions.minutes, 90);
   assert.deepEqual(info.instructions.sections.map((x) => [x.range, x.marks]), [['Q1–40', 50], ['Q41–60', 25], ['Q61–75', 15], ['Q76–85', 10], ['Q86–95', 10], ['Q96–100', 5]]);
-  assert.match(info.instructions.marking.single, /\+1 if correct, −0\.25 if wrong, 0 if left blank/); assert.equal(info.instructions.language, 'English only.');
+  assert.match(info.instructions.marking.single, /\+1 if correct, −0\.25 if wrong, 0 if left blank/); assert.match(info.instructions.language, /English, or English with Bengali where available/);
   assert.ok(!JSON.stringify(info).includes('"m1"'), 'no question ids in preflight');
   const [x, y] = await Promise.all([call('a3', 'startAttempt', { mode: 'fullMock', confirmed: true, startKey: 'dbl000000001' }), call('a3', 'startAttempt', { mode: 'fullMock', confirmed: true, startKey: 'dbl000000001' })]);
   assert.equal(x.attemptId, y.attemptId); assert.equal((await db.collection('examAttempts').where('uid', '==', 'a3').get()).size, 1, 'one attempt');
   for (const r of [x, y]) { const left = r.deadlineAtMs - r.serverNowMs; assert.ok(left <= 90 * MIN && left > 89 * MIN, 'a fresh standard mock has 90 minutes (the second click\'s reply may be a few seconds later)'); } assert.equal(x.deadlineAtMs, y.deadlineAtMs); assert.ok(!('itemIds' in x));
-  const doc = (await db.doc('examAttempts/' + x.attemptId).get()).data(); assert.equal(doc.frozen.blueprintId, BP.id); assert.equal(doc.frozen.marking.I.wrong, -0.25); assert.deepEqual(doc.frozen.languages, ['en']);
+  const doc = (await db.doc('examAttempts/' + x.attemptId).get()).data(); assert.equal(doc.frozen.blueprintId, BP.id); assert.equal(doc.frozen.marking.I.wrong, -0.25); assert.deepEqual(doc.frozen.languages, ['en', 'bn']);
   await db.doc('examAttempts/' + x.attemptId).update({ startedAtMs: doc.startedAtMs - 17 * MIN, deadlineAtMs: doc.deadlineAtMs - 17 * MIN }); // 17 minutes later
   const st = await call('a3', 'attemptStatus', { attemptId: x.attemptId }); const left = (st.deadlineAtMs - st.serverNowMs) / MIN;
   assert.ok(left > 72.9 && left <= 73.05, 'about 73 minutes left: ' + left.toFixed(2));
