@@ -1,8 +1,8 @@
 // Public pages (home, pricing, features and others). Anonymous visitors download nothing extra:
 // Firebase loads only when a saved sign-in exists in this browser.
 // 001 shared session check, 002 home to dashboard, 004 back button, 005 other-tab sign-in and sign-out, 007 signed-in navigation.
-import { decideRedirect, workspaceTarget } from './session-logic.mjs?v=ws3';
-import { savedUserExists, loadAuth, readWorkspace, forgetWorkspace } from './session-core.mjs?v=ws3';
+import { decideRedirect, workspaceTarget } from './session-logic.mjs?v=ws4';
+import { savedUserExists, loadAuth, readWorkspace, forgetWorkspace } from './session-core.mjs?v=ws4';
 let state = 'unknown'; let running = false;
 // Batch 33: Back from a dashboard never shows the website. The dashboard notes itself in this tab (back-guard.mjs);
 // a website page reached with Back or Forward while signed in goes straight back there. Opening the website on purpose clears the note.

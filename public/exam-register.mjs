@@ -85,8 +85,6 @@ function drawForm() {
     field('password', 'Password', h('input', { type: 'password', name: 'password', autocomplete: 'new-password', minlength: 8, oninput: (e) => { S.password = e.target.value; } }), { help: 'At least 8 characters. If this email already has an Exam Hub login, type that password.' }),
     field('targetExam', 'Target exam', h('select', { name: 'targetExam', onchange: (e) => { S.v.targetExam = e.target.value; } }, h('option', { value: 'wb-anm-gnm', selected: true }, 'WB ANM & GNM'))),
     field('examYear', 'Exam year', h('select', { name: 'examYear', onchange: (e) => { S.v.examYear = e.target.value; } }, years.map((y) => h('option', { value: String(y), selected: String(y) === S.v.examYear }, String(y))))),
-    field('language', 'Preferred language', h('select', { name: 'language', onchange: (e) => { S.v.language = e.target.value; } }, h('option', { value: 'en', selected: S.v.language === 'en' }, 'English'), h('option', { value: 'bn', selected: S.v.language === 'bn' }, 'বাংলা (Bengali)')),
-      { help: 'Basic English and Logical Reasoning questions are in English only.' }),
     field('district', 'District', text('district', 'text', { autocomplete: 'address-level2', maxlength: 40 }), { req: false }),
     field('mobile', 'Mobile number', text('mobile', 'tel', { autocomplete: 'tel-national', inputmode: 'numeric', maxlength: 10, placeholder: '10 digits' }), { req: false, help: 'India (+91). Leave empty if you prefer.' }),
     check('alertFirstPaper', 'Email me when the first practice paper is published.'),
@@ -108,7 +106,7 @@ function localErrors() {
   if (v.termsAccepted !== true) e.termsAccepted = 'Accept the Terms and the Privacy policy to continue.';
   return e;
 }
-const formFor = () => ({ displayName: S.v.displayName, targetExam: S.v.targetExam, examYear: Number(S.v.examYear), language: S.v.language, district: S.v.district || '',
+const formFor = () => ({ displayName: S.v.displayName, targetExam: S.v.targetExam, examYear: Number(S.v.examYear), language: 'en', district: S.v.district || '',
   mobile: S.v.mobile ? '+91' + String(S.v.mobile).replace(/\s/g, '') : '', alertFirstPaper: S.v.alertFirstPaper === true, examOnlyAcknowledged: S.v.examOnlyAcknowledged === true, termsAccepted: S.v.termsAccepted === true });
 
 const friendly = (error) => {
@@ -140,13 +138,13 @@ async function continueFor(user) {
   S.view = 'busy'; draw();
   try {
     const me = await hub('me');
-    if (me.profile) { sessionStorage.removeItem(EXAM_KEY); S.profile = me.profile; S.view = 'done'; draw(); return; }
+    if (me.profile) { sessionStorage.removeItem(EXAM_KEY); S.profile = me.profile; openDashboard(); return; }
     if (me.hasBusinessAccount) { sessionStorage.removeItem(EXAM_KEY); S.view = 'blocked'; draw(); return; }
     await user.reload();
     if (!user.emailVerified) { S.view = 'verify'; draw(); await sendCode(user); return; }
     await user.getIdToken(true);
     const r = await hub('register', formFor());
-    sessionStorage.removeItem(EXAM_KEY); S.profile = r.profile; S.view = 'done'; draw();
+    sessionStorage.removeItem(EXAM_KEY); S.profile = r.profile; openDashboard();
   } catch (error) {
     const fieldErrors = error?.details && error.details.errors; if (fieldErrors) S.errors = fieldErrors;
     S.note = friendly(error); S.view = /already has an AZIZ school/.test(String(error?.message)) ? 'blocked' : 'form'; draw();
@@ -187,12 +185,15 @@ function drawVerify() {
   code.focus({ preventScroll: true });
 }
 
+// After the email code: the person is already signed in, so the dashboard opens straight away (no second sign-in).
+function openDashboard() { S.view = 'done'; draw(); setTimeout(() => location.replace('/exam-hub#/dashboard'), 900); }
+
 function drawBusy() { root.append(h('div', { class: 'card formcard' }, h('p', { role: 'status' }, 'Setting up your Exam Hub profile…'))); }
 
 function drawDone() {
   const p = S.profile || {};
   root.append(h('div', { class: 'card formcard' },
-    h('h2', { style: 'font-size:1.6rem;margin-top:0', tabindex: '-1', id: 'done-title' }, 'Your Exam Hub profile is ready'),
+    h('h2', { style: 'font-size:1.6rem;margin-top:0', tabindex: '-1', id: 'done-title' }, 'Your Exam Hub profile is ready'), h('p', { role: 'status' }, 'Signing you in and opening your dashboard…'),
     h('p', {}, 'Aspirant ID: ', h('b', {}, p.aspirantId || '—'), '. Share this ID, never your password.'),
     h('p', {}, 'Practice papers for WB ANM & GNM are being prepared. ', p.alertFirstPaper ? 'We will email you when the first one is published.' : ''),
     h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/exam-hub' }, 'Open my Exam Hub dashboard'), h('a', { class: 'btn', href: '/exams/wb-anm-gnm' }, 'WB ANM & GNM catalogue'))));
@@ -212,6 +213,6 @@ onAuthStateChanged(auth, async (user) => {
   if (!user || S.busy || route) return;
   const saved = readJSON(sessionStorage, EXAM_KEY);
   if (saved && saved.uid === user.uid) { S.v = { ...S.v, ...saved.v }; await continueFor(user); return; }
-  try { const me = await hub('me'); if (me.profile) { S.profile = me.profile; S.view = 'done'; draw(); } else if (me.hasBusinessAccount && S.view === 'form') { S.view = 'blocked'; draw(); } } catch { /* keep the form */ }
+  try { const me = await hub('me'); if (me.profile) { S.profile = me.profile; openDashboard(); } else if (me.hasBusinessAccount && S.view === 'form') { S.view = 'blocked'; draw(); } } catch { /* keep the form */ }
 });
 draw();

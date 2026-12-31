@@ -1,6 +1,6 @@
 // Pure decisions for sign-in follow-through (unified roadmap Phase 01). No browser objects here, so tests can run it directly.
-export const PORTALS = ['/admin', '/tuition', '/coaching', '/app'];
-export const HASH_PORTALS = ['/admin', '/tuition', '/coaching'];
+export const PORTALS = ['/admin', '/tuition', '/coaching', '/app', '/exam-hub'];
+export const HASH_PORTALS = ['/admin', '/tuition', '/coaching', '/exam-hub'];
 export const MEMORY_DAYS = 30;
 export const cleanPath = (p) => { const s = String(p || '/').split('?')[0].split('#')[0].replace(/\/+$/, ''); return s || '/'; };
 const SAFE_HASH = /^#\/[\w\-/]{0,80}$/;

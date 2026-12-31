@@ -5,6 +5,7 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut }
   from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+import { confirmWorkspace, forgetWorkspace } from './session-core.mjs?v=ws4';
 
 const auth = getAuth(app);
 const hubFn = httpsCallable(getFunctions(app, 'asia-south1'), 'examHub');
@@ -73,7 +74,7 @@ function fresh() { return { user: null, d: null, loading: false, error: '', last
 async function load() {
   S.loading = true; S.error = ''; draw();
   const uid = S.user && S.user.uid;
-  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; } // a reply for an older login is dropped
+  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; if (!d.closed) confirmWorkspace(uid, '/exam-hub'); } // a reply for an older login is dropped
   catch (e) { if (!S.user || S.user.uid !== uid) return; S.error = /No Exam Hub profile/.test(e.message) ? 'noprofile' : (e.message || 'Could not reach the server.'); }
   S.loading = false; draw();
 }
@@ -212,7 +213,7 @@ function vExams(r) {
   return h('div', { class: 'grid split2' },
     h('section', { class: 'card' }, h('h2', {}, (d.exams.find((x) => x.id === d.examId) || {}).name + ' ' + (p.examYear || '')),
       h('p', {}, (bp.questions || 100) + ' questions · ' + (bp.maxScore || 115) + ' marks · ' + (bp.minutes || 90) + ' minutes.'),
-      h('ul', {}, h('li', {}, '85 single-answer questions: +1 right, −0.25 wrong, 0 blank.'), h('li', {}, '15 multiple-selection questions: 2 × (right options chosen ÷ all right options); any wrong option gives 0.'), h('li', {}, 'English and Bengali where available; Basic English and Logical Reasoning in English only.')),
+      h('ul', {}, h('li', {}, '85 single-answer questions: +1 right, −0.25 wrong, 0 blank.'), h('li', {}, '15 multiple-selection questions: 2 × (right options chosen ÷ all right options); any wrong option gives 0.'), h('li', {}, 'All questions are in English.')),
       h('p', { style: 'color:var(--mut);font-size:.85rem' }, 'This is the blueprint AZIZ uses for its practice papers. Always check the official notice for the real exam.')),
     h('section', { class: 'card' }, h('h2', {}, 'Published practice papers'), h('table', { class: 'data' }, Object.entries(MODE_NAME).map(([k, n]) => h('tr', {}, h('th', {}, n), h('td', {}, String(d.published[k] || 0))))),
       h('p', { style: 'margin-top:.8rem' }, h('a', { href: '/exams/wb-anm-gnm' }, 'Open the public catalogue'))));
@@ -280,13 +281,12 @@ function vProfile(r) {
     h('div', { class: 'grid split2' }, h('label', {}, 'Aspirant ID', h('input', { class: 'ro', value: p.aspirantId, readonly: true })), h('label', {}, 'Email', h('input', { class: 'ro', value: (S.user && S.user.email) || '', readonly: true })),
       h('label', {}, 'Role', h('input', { class: 'ro', value: p.role, readonly: true })), h('label', {}, 'Account type and plan', h('input', { class: 'ro', value: 'Exam Hub only · ' + p.plan, readonly: true }))),
     h('form', { novalidate: true, onsubmit: async (ev) => { ev.preventDefault(); S.saving = true; S.saveErr = ''; S.saveErrs = {}; draw();
-      try { const out = await hub('profileSave', { ...e, examYear: Number(e.examYear), mobile: e.mobile ? '+91' + String(e.mobile).replace(/\s/g, '') : '' }); S.d.profile = out.profile; S.edit = null; S.saveErr = 'Saved.'; }
+      try { const out = await hub('profileSave', { ...e, language: 'en', examYear: Number(e.examYear), mobile: e.mobile ? '+91' + String(e.mobile).replace(/\s/g, '') : '' }); S.d.profile = out.profile; S.edit = null; S.saveErr = 'Saved.'; }
       catch (err) { S.saveErrs = (err.details && err.details.errors) || {}; S.saveErr = err.message || 'Could not save. Try again.'; }
       S.saving = false; draw(); } },
     fld('displayName', 'Your name', txt('displayName', { maxlength: 60, autocomplete: 'name' })),
     fld('targetExam', 'Target exam', h('select', { onchange: (ev) => { e.targetExam = ev.target.value; } }, S.d.exams.map((x) => h('option', { value: x.id, selected: e.targetExam === x.id }, x.name)))),
     fld('examYear', 'Exam year', h('select', { onchange: (ev) => { e.examYear = ev.target.value; } }, [y, y + 1, y + 2].map((v) => h('option', { value: String(v), selected: e.examYear === String(v) }, String(v))))),
-    fld('language', 'Preferred language', h('select', { onchange: (ev) => { e.language = ev.target.value; } }, h('option', { value: 'en', selected: e.language === 'en' }, 'English'), h('option', { value: 'bn', selected: e.language === 'bn', lang: 'bn' }, 'বাংলা (Bengali)'))),
     fld('district', 'District', txt('district', { maxlength: 40 }), false),
     fld('mobile', 'Mobile number', txt('mobile', { inputmode: 'numeric', maxlength: 10, placeholder: '10 digits' }), false),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: !!e.alertFirstPaper, onchange: (ev) => { e.alertFirstPaper = ev.target.checked; } }), 'Email me when the first practice paper is published'),
@@ -322,7 +322,7 @@ function drawNoProfile() {
     h('div', { style: 'display:flex;gap:.6rem;flex-wrap:wrap' }, h('a', { class: 'btn primary', href: '/app' }, 'Open my dashboard'), h('a', { class: 'btn', href: '/register' }, 'Exam Hub registration'), h('button', { class: 'btn', type: 'button', onclick: doSignOut }, 'Sign out')))));
 }
 
-async function doSignOut() { S = fresh(); draw(); await signOut(auth).catch(() => {}); }
+async function doSignOut() { S = fresh(); draw(); forgetWorkspace(); await signOut(auth).catch(() => {}); }
 
 // Switching or signing out clears everything that belonged to the previous login (no name, score or answer survives).
 onAuthStateChanged(auth, (user) => {

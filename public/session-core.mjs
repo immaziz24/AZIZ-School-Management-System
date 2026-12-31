@@ -1,5 +1,5 @@
 // Browser helpers shared by auth-bridge.mjs (public pages) and session-guard.mjs (dashboards).
-import { memoryRecord } from './session-logic.mjs?v=ws3';
+import { memoryRecord } from './session-logic.mjs?v=ws4';
 export const WS_KEY = 'aziz.lastWorkspace';
 // Is a signed-in person saved in this browser? Reads the same place Firebase saves it, without loading Firebase.
 export function savedUserExists() {
