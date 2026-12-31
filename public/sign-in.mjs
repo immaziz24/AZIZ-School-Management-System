@@ -6,7 +6,7 @@ import {
   signOut,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { app, PUSH_VAPID_KEY } from './firebase-client.mjs';
-import { googleButton } from './google-signin.mjs?v=gs-1';
+import { googleButton } from './google-signin.mjs?v=gs-2';
 import { startSessionPolicy, rememberBox, reasonText, openDevices } from './session-policy.mjs?v=sp-4';
 import { passwordlessButtons } from './passwordless-ui.mjs?v=pk-1';
 import { loginLock, waitText } from './login-throttle.mjs?v=lt-1';

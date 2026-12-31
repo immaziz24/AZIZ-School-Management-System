@@ -6,7 +6,7 @@ import { app } from './firebase-client.mjs';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, getMultiFactorResolver, TotpMultiFactorGenerator, GoogleAuthProvider, linkWithPopup }
   from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
-import { googleButton } from './google-signin.mjs?v=gs-1';
+import { googleButton } from './google-signin.mjs?v=gs-2';
 import { forgetWorkspace } from './session-core.mjs?v=ws4';
 
 const auth = getAuth(app);

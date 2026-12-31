@@ -46,3 +46,11 @@ test('W020: switching away from a running test warns first; W021-W023 migration 
   assert.match(read('functions/origin-migration.js'), /if \(backupConfirmed !== true\) return \{ ok: false/); assert.match(read('.htaccess'), /RewriteRule \^admin-origins\/\?\$ public\/origins-admin\.html \[L\]/);
   assert.match(read('public/origins-admin.html'), /noindex/);
 });
+
+test('owner 31 Dec 2026: "Continue with Google" styles itself (G logo, full height) and explains how Google sign-in works, on every sign-in page', () => {
+  const g = read('public/google-signin.mjs');
+  assert.match(g, /min-height:48px/); assert.match(g, /"#4285F4"/); assert.doesNotMatch(g, /innerHTML/); assert.match(g, /'or'/);
+  assert.match(g, /Works only if your AZIZ login uses the same Google email/); assert.match(g, /Google never makes a new AZIZ account/); assert.match(g, /never your Google password/);
+  for (const f of ['public/login.mjs', 'public/institution.mjs', 'public/sign-in.mjs']) assert.match(read(f), /google-signin\.mjs\?v=gs-2/, f);
+  assert.match(read('public/site/login.html'), /login\.mjs\?v=lg-5/);
+});

@@ -88,8 +88,8 @@ test('ACC049 a refusal about a lost batch or a switched-off screen clears the ke
 });
 test('Batch 75 versions: the new owner screen and coaching pages load fresh', () => {
   assert.match(read('public/sign-in.mjs'), /role-perms-ui\.mjs\?v=rp-11/); assert.match(read('public/control-ui.mjs'), /role-perms-ui\.mjs\?v=rp-11/);
-  assert.match(read('public/institution.mjs'), /control-ui\.mjs\?v=ct-12/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-132-sp/);
-  assert.match(read('public/index.html'), /sign-in\.mjs\?v=batch-211-sp/);
+  assert.match(read('public/institution.mjs'), /control-ui\.mjs\?v=ct-12/); assert.match(read('public/institution.html'), /institution\.mjs\?v=tc-133-sp/);
+  assert.match(read('public/index.html'), /sign-in\.mjs\?v=batch-212-sp/);
 });
 test('Batch 75 deploy: every changed coaching call goes through institutionApi, so the gateway is part of the deploy', () => {
   const ix = read('functions/index.js'); const re = new Function('return ' + /const GATEWAY_NAME = (\/.*\/[a-z]*);/.exec(ix)[1])(); // eslint-disable-line no-new-func
