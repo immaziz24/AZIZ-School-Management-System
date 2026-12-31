@@ -276,18 +276,98 @@ function vExams(r) {
       h('p', { style: 'margin-top:.8rem' }, h('a', { href: '/exams/wb-anm-gnm' }, 'Open the public catalogue'))));
 }
 
+// ---- Mark 05 (W033–W042): one setup form for the ten practice modes. The server picks the questions; this page only shows the
+// pool, the real maximum and the time before starting, and offers a smaller count when the pool is short (never filler). ----
+function modeOpts() {
+  if (S.opts && S.opts.examId === S.d.examId) return S.opts;
+  if (!S.optsBusy) { S.optsBusy = true; const uid = S.user && S.user.uid;
+    hub('modeOptions', { examId: S.d.examId }).then((x) => { if (S.user && S.user.uid === uid) { S.opts = x; S.mf = {}; S.mfHash = {}; } }).catch(() => { S.opts = { examId: S.d.examId, error: true }; }).finally(() => { S.optsBusy = false; draw(); }); }
+  return null;
+}
+const pickMode = (mode, f) => (mode === 'chapter' && f.topic ? 'topic' : mode);
+function inputOf(mode, f) {
+  if (mode === 'subject') return { subject: f.subject, count: f.count };
+  if (mode === 'chapter') return { subject: f.subject, chapter: f.chapter, topic: f.topic || undefined, difficulty: f.topic ? f.difficulty : undefined, count: f.count };
+  if (mode === 'previousYear') return { paperVersionId: f.paper };
+  if (mode === 'live') return { eventId: f.event };
+  if (mode === 'custom') return { subjects: f.subjects, chapters: f.chapters, difficulty: f.difficulty, count: f.count, minutes: f.minutes || undefined };
+  if (mode === 'weakness') return { count: f.count };
+  if (mode === 'revision') return { sources: f.sources, subject: f.subject || undefined, count: f.count };
+  return {};
+}
+function defaultsOf(mode, o) {
+  const first = (o.subjects.find((x) => x.count) || o.subjects[0] || {}).key || 'lifeScience';
+  const ch = (k) => ((o.subjects.find((x) => x.key === k) || {}).chapters || [])[0];
+  return { subject: mode === 'revision' ? '' : first, chapter: (ch(first) || {}).name || '', topic: '', difficulty: '', count: mode === 'chapter' ? 15 : mode === 'custom' ? 25 : 20,
+    paper: (o.previous[0] || {}).id || '', event: (o.live[0] || {}).id || '', subjects: [first], chapters: [], minutes: '', sources: ['wrong', 'partial', 'bookmark'] };
+}
+function setupPanel(mode, title, intro) {
+  const o = modeOpts();
+  if (!o) return h('section', { class: 'card' }, h('h2', {}, title), h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading choices' }));
+  if (o.error) return h('section', { class: 'card' }, h('h2', {}, title), h('p', { class: 'empty' }, 'Could not load the choices. Refresh the page to try again.'));
+  S.mf = S.mf || {}; const f = (S.mf[mode] = S.mf[mode] || defaultsOf(mode, o));
+  const box = h('div', { class: 'form' }); const out = h('div', { class: 'note', role: 'status', 'aria-live': 'polite', id: 'pv-' + mode });
+  let timer; let seq = 0;
+  const show = (r) => {
+    if (r.ok) { out.replaceChildren(...[h('b', {}, r.count + ' question' + (r.count > 1 ? 's' : '') + ' · ' + r.maxScore + ' marks · ' + r.minutes + ' minutes'), r.ranked ? ' · ranked' : ' · practice (not ranked)',
+      ...((r.reasons || []).length ? [h('ul', { style: 'margin:.5rem 0 0' }, r.reasons.map((x) => h('li', {}, x)))] : [])]); return; }
+    out.replaceChildren(...[r.message || 'Not available.', ...(r.code === 'shortfall' && r.offer ? [' ', h('button', { type: 'button', class: 'btn', onclick: () => { f.count = r.offer; paint(); preview(); } }, 'Use ' + r.offer)] : [])]);
+  };
+  const preview = () => { clearTimeout(timer); out.textContent = 'Checking…'; const mine = (seq += 1);
+    timer = setTimeout(async () => { try { const r = await hub('modePreview', { examId: S.d.examId, mode: pickMode(mode, f), input: inputOf(mode, f) }); if (mine === seq) show(r); } catch (e) { if (mine === seq) out.textContent = 'Could not check: ' + (e.message || ''); } }, 250); };
+  const changed = () => { paint(); preview(); };
+  const sel = (k, label, opts, onpick) => h('label', { for: 'mf-' + mode + '-' + k }, label, h('select', { id: 'mf-' + mode + '-' + k, onchange: (e) => { f[k] = e.target.value; if (onpick) onpick(); changed(); } },
+    opts.map(([v, t]) => h('option', { value: v, selected: String(f[k]) === String(v) }, t))));
+  const numF = (k, label, min, max, hint) => h('label', { for: 'mf-' + mode + '-' + k }, label, h('input', { id: 'mf-' + mode + '-' + k, type: 'number', inputmode: 'numeric', min: String(min), max: String(max), value: f[k] === '' ? '' : String(f[k]), placeholder: hint || '',
+    oninput: (e) => { f[k] = e.target.value === '' ? '' : Math.floor(Number(e.target.value)); preview(); } }));
+  const checks = (k, label, opts) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 .9rem' }, h('legend', { style: 'font-weight:700;margin-bottom:.35rem' }, label),
+    opts.length ? opts.map(([v, t]) => h('label', { class: 'tick', for: 'mf-' + mode + '-' + k + '-' + v }, h('input', { id: 'mf-' + mode + '-' + k + '-' + v, type: 'checkbox', checked: f[k].includes(v),
+      onchange: (e) => { f[k] = e.target.checked ? [...f[k], v] : f[k].filter((x) => x !== v); changed(); } }), t)) : h('p', { style: 'color:var(--mut)' }, 'None yet.'));
+  const subjOpts = o.subjects.map((x) => [x.key, x.name + ' (' + x.count + ' available)']);
+  const subjOf = (k) => o.subjects.find((x) => x.key === k) || { chapters: [] };
+  function fields() {
+    if (mode === 'fullMock') return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes, in the same published order for everyone.')];
+    if (mode === 'subject') return [sel('subject', 'Subject', subjOpts), numF('count', 'Number of questions', 1, o.maxCount)];
+    if (mode === 'chapter') { const chs = subjOf(f.subject).chapters; const c = chs.find((x) => x.name === f.chapter) || { topics: [] };
+      return [sel('subject', 'Subject', subjOpts, () => { f.chapter = (subjOf(f.subject).chapters[0] || {}).name || ''; f.topic = ''; }),
+        chs.length ? sel('chapter', 'Chapter', chs.map((x) => [x.name, x.name + ' (' + x.count + ')']), () => { f.topic = ''; }) : h('p', { style: 'color:var(--mut)' }, 'No chapter has published questions yet.'),
+        c.topics.length ? sel('topic', 'Subtopic (optional)', [['', 'Whole chapter']].concat(c.topics.map((x) => [x.name, x.name + ' (' + x.count + ')']))) : null,
+        f.topic ? sel('difficulty', 'Difficulty', [['', 'Any'], ['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']]) : null, numF('count', 'Number of questions', 1, o.maxCount)]; }
+    if (mode === 'previousYear') return o.previous.length ? [sel('paper', 'Paper', o.previous.map((x) => [x.id, x.year + (x.shift ? ' · ' + x.shift : '') + (x.version ? ' · ' + x.version : '') + ' (' + x.questions + ' questions)']))] : [];
+    if (mode === 'daily') return [h('p', {}, 'Today (' + o.today + '): ' + o.dailyCount + ' questions, the same set for everyone. A new set starts at midnight India time; one completed set counts once towards your streak.')];
+    if (mode === 'live') { if (!o.live.length) return []; const ev = o.live.find((x) => x.id === f.event) || o.live[0];
+      return [sel('event', 'Live examination', o.live.map((x) => [x.id, x.title])), h('ul', { class: 'list' }, h('li', {}, 'Joining opens: ' + when(ev.startAtMs)), h('li', {}, 'Final joining time: ' + when(ev.cutoffAtMs)),
+        h('li', {}, 'Last submission: ' + when(ev.endAtMs)), h('li', {}, 'Results released: ' + when(ev.resultReleaseAtMs))), h('p', { style: 'color:var(--mut)' }, 'One ranked attempt per person.')]; }
+    if (mode === 'custom') { const chs = [].concat(...f.subjects.map((k) => subjOf(k).chapters.map((c) => [c.name, c.name + ' (' + c.count + ')'])));
+      return [checks('subjects', 'Subjects', o.subjects.map((x) => [x.key, x.name + ' (' + x.count + ')'])), checks('chapters', 'Chapters (none ticked = all)', chs),
+        checks('difficulty', 'Difficulty (none ticked = any)', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']]),
+        h('div', { class: 'grid split2' }, numF('count', 'Number of questions', 1, o.maxCount), numF('minutes', 'Duration in minutes (optional)', 5, 180, 'Exam pace'))]; }
+    if (mode === 'weakness') return [h('p', {}, o.weakness.diagnostic ? 'You have ' + o.weakness.answered + ' answers so far, which is not enough to find weak topics. You will get a short diagnostic across all six subjects first.' : 'Built from the topics where you have made the most mistakes. The reasons are shown below.'), numF('count', 'Number of questions', 1, o.maxCount)];
+    if (mode === 'revision') return [checks('sources', 'Include', [['wrong', 'Wrong answers (' + o.revision.wrong + ')'], ['partial', 'Partly right (' + o.revision.partial + ')'], ['bookmark', 'Bookmarked (' + o.revision.bookmark + ')']]),
+      sel('subject', 'Subject', [['', 'All subjects']].concat(o.subjects.map((x) => [x.key, x.name]))), numF('count', 'Number of questions', 1, o.maxCount),
+      h('p', { style: 'color:var(--mut)' }, 'Marking a question as mastered takes it out of revision. Your past scores never change.')];
+    return [];
+  }
+  function paint() { const keep = document.activeElement && document.activeElement.id;
+    box.replaceChildren(...fields(), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', disabled: true, 'aria-describedby': 'st-' + mode }, 'Start')),
+      h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, 'The test screen is being built. Start will work once it is ready and papers are published.'));
+    if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
+  paint();
+  if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper is published yet.';
+  else preview();
+  return h('section', { class: 'card' }, h('h2', {}, title), intro ? h('p', { style: 'color:var(--mut)' }, intro) : null, h('p', { style: 'color:var(--mut)' }, 'Published questions for this exam: ' + o.total), box);
+}
+
 function vPractice(r) {
-  const key = r.view === 'daily' ? 'daily' : r.view + '/' + r.tab; const mode = MODE_OF[key]; const d = S.d; const n = d.published[mode] || 0;
-  const title = r.view === 'daily' ? 'Daily Challenge' : (ROUTES[r.view].tabs.find(([k]) => k === r.tab) || [])[1];
-  const subject = r.q.get('s'); const subj = d.subjects.find((s) => s.key === subject);
-  let content;
-  if (mode === 'custom') content = h('p', { class: 'empty' }, 'The Custom Test Builder opens once enough questions are published. You will choose subjects, chapters and the number of questions here.');
-  else if (mode === 'live') content = h('p', { class: 'empty' }, 'No live examination is scheduled. Each one will show its start time, duration and result release time here.');
-  else if (!n) content = comingSoon(r.view === 'daily' ? 'The Daily Challenge will give ' + d.dailyCount + ' quick questions each day once papers are published.' : undefined);
-  else content = h('p', { class: 'note' }, n + ' paper(s) published. New tests open when the owner switches starts on; nothing can be started from this page yet.');
-  return h('section', { class: 'card' }, h('h2', {}, title + (subj ? ' · ' + subj.name : '')),
-    r.view === 'subjects' ? h('p', {}, 'Subjects: ', d.subjects.map((s, i) => [i ? ' · ' : '', h('a', { href: '#/subjects/' + r.tab + '?s=' + s.key, ...(s.key === subject ? { 'aria-current': 'true', style: 'font-weight:800' } : {}) }, s.name)])) : null,
-    h('p', { style: 'color:var(--mut)' }, 'Published: ' + n), content);
+  const key = r.view === 'daily' ? 'daily' : r.view + '/' + r.tab; const mode = MODE_OF[key];
+  const title = r.view === 'daily' ? 'Daily Practice' : (ROUTES[r.view].tabs.find(([k]) => k === r.tab) || [])[1];
+  // A link like #/subjects/subject?s=mathematics (the dashboard's "Open") picks that subject once; your own later choice is kept.
+  const s = r.view === 'subjects' ? r.q.get('s') : null; S.mfHash = S.mfHash || {};
+  if (s && S.opts && S.mfHash[mode] !== location.hash) { S.mfHash[mode] = location.hash; S.mf = S.mf || {}; const f = (S.mf[mode] = defaultsOf(mode, S.opts)); f.subject = s; f.subjects = [s];
+    f.chapter = (((S.opts.subjects.find((x) => x.key === s) || {}).chapters || [])[0] || {}).name || ''; }
+  const intro = { fullMock: 'The current approved pattern with its time limit.', subject: 'One subject. You see how many questions are available before you start.', chapter: 'One chapter, or one subtopic of it at a chosen difficulty. The result links to your Syllabus Tracker.',
+    previousYear: 'Past papers in their original order and marking, where cleared for practice.', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
+  return setupPanel(mode, title, intro);
 }
 
 function vResults() {
@@ -316,7 +396,7 @@ function filterChips() {
 function vBookmarks() { return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('p', { class: 'empty' }, 'No bookmarks yet. During a test, bookmark a question to find it here; you can retry it or remove the bookmark.')); }
 function vRevision(r) {
   if (r.tab === 'wrong') return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), filterChips(), h('p', { class: 'empty' }, 'Nothing here yet (' + S.wrongFilter + '). Questions you get wrong, partly right or skip will collect here for retry.'));
-  return h('section', { class: 'card' }, h('h2', {}, 'Revision Centre'), h('p', { class: 'empty' }, 'Revision sets are built from your wrong answers and bookmarks after your first test.'));
+  return [setupPanel('weakness', 'Weakness test', 'Targets the topics where your own answers show the most mistakes.'), setupPanel('revision', 'Revision test', 'Retry your wrong, partly right and bookmarked questions.')];
 }
 
 function vProfile(r) {
