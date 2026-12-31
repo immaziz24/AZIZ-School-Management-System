@@ -4,9 +4,9 @@
 // page has its title, description and canonical address. Run: node scripts/lc14-site-check.mjs  (writes docs/legal-compliance/phase14-site-check.json)
 import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const require = createRequire('/home/claude/.npm-global/lib/node_modules/'); const { chromium } = require('playwright');
-const ROOT = path.resolve('public'); const PAGES = ['/', '/features', '/pricing', '/about', '/contact', '/security', '/privacy', '/terms', '/register', '/refund-policy', '/delivery-policy'];
+const ROOT = path.resolve('public'); const PAGES = ['/', '/features', '/pricing', '/about', '/contact', '/security', '/privacy', '/terms', '/register', '/refund-policy', '/delivery-policy', '/tuition-teacher', '/coaching-centre', '/exams', '/exams/wb-anm-gnm'];
 const WIDTHS = [360, 390, 768, 1024, 1440]; const AXE = fs.readFileSync(process.env.AXE || '/tmp/axe/node_modules/axe-core/axe.min.js', 'utf8');
-const ALIAS = { 'privacy-policy': 'privacy', 'terms-and-conditions': 'terms', 'contact-us': 'contact', 'about-us': 'about' };
+const ALIAS = { 'exams/wb-anm-gnm': 'exam-wb-anm-gnm', 'privacy-policy': 'privacy', 'terms-and-conditions': 'terms', 'contact-us': 'contact', 'about-us': 'about' };
 const fileFor = (u) => { const p = decodeURIComponent(u.split('?')[0].split('#')[0]); if (p === '/') return path.join(ROOT, 'site/index.html'); const n = p.replace(/^\/|\/$/g, '');
   for (const c of [path.join(ROOT, 'site', (ALIAS[n] || n) + '.html'), path.join(ROOT, 'site', n), path.join(ROOT, n)]) if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
   if (['app', 'admin', 'school', 'account'].includes(n)) return path.join(ROOT, n === 'app' ? 'index.html' : n + '.html'); return null; };

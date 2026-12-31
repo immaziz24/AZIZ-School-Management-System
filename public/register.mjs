@@ -11,6 +11,10 @@ const gateway = httpsCallable(getFunctions(app, 'asia-south1'), 'institutionApi'
 const call = async (name, data) => (await gateway({ fn: name, args: data || {} })).data;
 const root = document.querySelector('#app');
 const STORE = 'aziz-free-registration';
+// Exam Hub Mark 01 (W003/W004): /tuition-teacher and /coaching-centre each open their own form straight away (body data-reg-type);
+// the account-type chooser is never shown there, and "the other type" is a link to the other page.
+const FIXED = ['tuition', 'coaching'].includes(document.body.dataset.regType) ? document.body.dataset.regType : '';
+const OTHER = { tuition: ['/coaching-centre', 'Running a centre with staff? Coaching Centre form'], coaching: ['/tuition-teacher', 'Teaching on your own? Tuition Teacher form'] };
 const CLASSES = ['Nursery', 'KG 1', 'KG 2', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'College / Other'];
 const SUBJECTS = ['English', 'Bengali', 'Hindi', 'Mathematics', 'Science', 'Social Science', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge'];
 const STATES = ['Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir', 'Jharkhand', 'Karnataka', 'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'].map((x) => [x, x]);
@@ -86,6 +90,7 @@ function fieldError(f, v) {
 
 function draw() {
   root.replaceChildren();
+  if (FIXED && S.view === 'choose') { S.type = FIXED; S.step = 0; S.view = FIXED === 'tuition' ? 'tform' : 'form'; }
   document.body.classList.toggle('tuition-mode', S.type === 'tuition' && S.view !== 'choose');
   if (S.type === 'tuition' && S.lastView !== S.view) { try { window.scrollTo({ top: 0 }); } catch { /* ignore */ } } S.lastView = S.view;
   if (S.view === 'choose') return drawChoose();
@@ -117,7 +122,7 @@ function drawForm() {
   for (const f of step.fields) form.append(fieldEl(f));
   form.append(h('p', { class: 'err', role: 'alert', id: 'form-err' }, S.note));
   form.append(h('div', { class: 'actions' },
-    h('button', { type: 'button', class: 'btn', onclick: back }, 'Back'),
+    FIXED && S.step === 0 ? h('a', { class: 'btn', href: OTHER[FIXED][0] + location.search }, OTHER[FIXED][1]) : h('button', { type: 'button', class: 'btn', onclick: back }, 'Back'),
     h('button', { type: 'submit', class: 'btn gold-bg', disabled: S.busy }, S.busy ? 'Please wait.' : (last ? 'Create free account' : 'Continue'))));
   root.append(form);
   form.querySelector('input,select')?.focus({ preventScroll: true });
@@ -171,7 +176,8 @@ function drawTuition() {
     h('p', { class: 'tsign' }, 'Already have an account? ', h('a', { href: '/app' }, 'Sign in')));
   root.append(h('div', { class: 'treg' },
     h('aside', { class: 'tbrand' },
-      h('button', { type: 'button', class: 'tback', onclick: () => { S.view = 'choose'; S.errors = {}; S.note = ''; S.type = ''; draw(); } }, '← Choose another account type'),
+      FIXED ? h('a', { class: 'tback', href: OTHER.tuition[0] + location.search }, OTHER.tuition[1] + ' →')
+        : h('button', { type: 'button', class: 'tback', onclick: () => { S.view = 'choose'; S.errors = {}; S.note = ''; S.type = ''; draw(); } }, '← Choose another account type'),
       h('span', { class: 'eyebrow' }, 'AZIZ Tuition'), h('h1', {}, 'Run your tuition ', h('span', { class: 'gold' }, 'like a pro')),
       h('p', { class: 'lead' }, 'Students, fees, receipts and attendance in one place. Built for teachers who run their own tuition.'),
       h('ul', { class: 'tben' }, TUITION_BENEFITS().map((x) => h('li', {}, x))),

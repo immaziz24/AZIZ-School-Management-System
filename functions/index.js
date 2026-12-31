@@ -11677,6 +11677,7 @@ exports.schoolPeople = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request
 const accountCentreApi = require('./account-centre').makeAccountCentre({ db, getAuth, bucket: () => getStorage().bucket(), HttpsError, Timestamp, gate });
 exports.accountCentre = onCall({ memory: '512MiB', timeoutSeconds: 60 }, (request) => accountCentreApi.handle(request));
 
+
 // ---- AZIZ Account Centre Mark 02 (ACC033-ACC067): security, devices, workspaces (account-security.js) ----
 const accountSecurityApi = require('./account-security').makeAccountSecurity({ db, getAuth, HttpsError, Timestamp, sendEmail, gate,
   record: (uid, kind, method) => authAudit04.record({ uid, kind, method }).catch(() => false), workspacesOf: (uid) => accountCentreApi.workspaces(uid),
@@ -12182,5 +12183,16 @@ exports.adminCompliance = onCall({ memory: '512MiB', timeoutSeconds: 120 }, asyn
       throw new HttpsError('not-found', 'Unknown person.');
     });
   }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+
+// ---- AZIZ Exam Hub Volume 01 Mark 01 (W005-W008): public catalogue counts and Exam Hub-only registration (exam-hub.js) ----
+const examHubApi = require('./exam-hub').makeExamHub({ db, HttpsError, Timestamp, workspacesOf: (uid) => accountCentreApi.workspaces(uid), randomInt: (n) => nodeCrypto.randomInt(n) });
+exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
+  const action = String((request.data && request.data.action) || '');
+  if (action === 'catalogue') return examHubApi.catalogue();
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); // everything except the public counts needs a signed-in caller
+  if (action === 'me') return examHubApi.me(request);
+  if (action === 'register') return examHubApi.register({ ...request, data: (request.data && request.data.form) || {} });
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

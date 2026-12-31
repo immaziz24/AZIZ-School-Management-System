@@ -7,7 +7,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const burger = document.querySelector('.burger');
 const siteLinks = document.querySelector('.links');
 const menuQuery = matchMedia('(max-width: 1180px)');
-const focusables = () => $$('a[href],button:not([disabled])', siteLinks);
+const focusables = () => $$('a[href],button:not([disabled])', siteLinks).filter((el) => el.getClientRects().length > 0);
 function setMenu(open, { restoreFocus = false } = {}) {
   if (!siteLinks || !burger) return;
   open = open && menuQuery.matches;
@@ -34,6 +34,23 @@ if (siteLinks && burger) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   });
   menuQuery.addEventListener('change', () => setMenu(false));
+}
+
+// Exam Hub Mark 01 (W001/W002): the More menu (Security, About, Contact). On wide screens it is a small dropdown that Escape, a click
+// elsewhere or a link closes, giving focus back to the More button. Inside the phone menu panel the three links are simply listed.
+const moreBtn = document.querySelector('.more-btn'); const moreList = document.getElementById('more-list');
+function setMore(open, { restoreFocus = false } = {}) {
+  if (!moreBtn || !moreList) return;
+  moreList.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open));
+  if (open) moreList.querySelector('a')?.focus({ preventScroll: true }); else if (restoreFocus) moreBtn.focus({ preventScroll: true });
+}
+if (moreBtn && moreList) {
+  moreBtn.addEventListener('click', () => setMore(moreList.hidden));
+  moreList.addEventListener('click', (event) => { if (event.target.closest('a')) setMore(false); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !moreList.hidden && !menuQuery.matches) { event.preventDefault(); setMore(false, { restoreFocus: true }); } });
+  document.addEventListener('click', (event) => { if (!moreList.hidden && !event.target.closest('.more')) setMore(false); });
+  moreList.addEventListener('focusout', (event) => { if (!menuQuery.matches && !event.relatedTarget?.closest?.('.more')) setMore(false); });
+  menuQuery.addEventListener('change', () => setMore(false));
 }
 
 // A tall section can never be 12% on screen, so it stayed invisible: any part showing is enough. Sections already scrolled past
