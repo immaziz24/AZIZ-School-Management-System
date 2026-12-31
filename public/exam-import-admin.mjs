@@ -9,24 +9,33 @@ const call = async (action, extra) => (await fn({ action, ...(extra || {}) })).d
 const root = document.getElementById('app');
 const h = (tag, attrs = {}, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v === undefined || v === null || v === false) continue; if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
   for (const c of kids.flat(Infinity)) if (c !== undefined && c !== null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); return el; };
-const S = { pairs: [], plan: {}, msg: '', busy: '', list: null, prev: [], done: {} };
+const S = { pairs: [], plan: {}, msg: '', busy: '', list: null, prev: [], done: {}, papers: {}, keys: {} };
 async function run(label, f) { S.busy = label; S.msg = ''; draw(); try { await f(); } catch (e) { S.msg = (e && e.message) || 'Failed.'; } S.busy = ''; draw(); }
 async function refresh() { const [l, p] = await Promise.all([call('list'), call('previewers')]); S.list = l; S.prev = p.previewers || []; }
 
-async function readFiles(files) {
-  const papers = {}; const keys = {}; const bad = [];
+// Two boxes (owner, 31 Dec 2026): a browser picks files from one folder at a time, so papers and keys are chosen separately.
+// Picking again adds to what is already chosen; a file of the wrong kind is reported, never guessed.
+async function readFiles(files, want) {
+  const bad = []; let added = 0;
   for (const f of files) { if (!/\.json$/i.test(f.name) || /manifest|validation/i.test(f.name)) continue;
-    try { const j = JSON.parse(await f.text()); const k = j.paperId + ' v' + j.version; if (Array.isArray(j.questions)) papers[k] = j; else if (Array.isArray(j.solutions)) keys[k] = j; else bad.push(f.name); } catch { bad.push(f.name); } }
-  S.pairs = Object.keys({ ...papers, ...keys }).sort().map((k) => ({ k, paper: papers[k], private: keys[k] })); S.plan = {}; S.done = {};
-  S.msg = S.pairs.length + ' paper(s) found.' + (bad.length ? ' Not understood: ' + bad.join(', ') : '');
+    try { const j = JSON.parse(await f.text()); const k = j.paperId + ' v' + j.version;
+      if (want === 'paper' && Array.isArray(j.questions)) { S.papers[k] = j; added += 1; } else if (want === 'key' && Array.isArray(j.solutions)) { S.keys[k] = j; added += 1; }
+      else bad.push(f.name + (Array.isArray(j.solutions) ? ' (a key file: put it in the Key files box)' : Array.isArray(j.questions) ? ' (a paper file: put it in the Paper files box)' : '')); } catch { bad.push(f.name); } }
+  S.pairs = Object.keys({ ...S.papers, ...S.keys }).sort().map((k) => ({ k, paper: S.papers[k], private: S.keys[k] })); S.plan = {}; S.done = {};
+  const np = Object.keys(S.papers).length; const nk = Object.keys(S.keys).length;
+  S.msg = (want === 'paper' ? added + ' paper file(s) added. ' : added + ' key file(s) added. ') + 'Chosen: ' + np + ' paper file(s), ' + nk + ' key file(s).' + (bad.length ? ' Not used: ' + bad.join(', ') : '');
 }
 function draw() {
   const allOk = S.pairs.length && S.pairs.every((p) => S.plan[p.k] && S.plan[p.k].ok);
-  root.replaceChildren(
+  root.replaceChildren(...[
     S.msg ? h('p', { class: /fail|not|error|only/i.test(S.msg) ? 'err' : 'ok', role: 'status' }, S.msg) : null, S.busy ? h('p', { role: 'status' }, S.busy + '…') : null,
     h('section', { class: 'card' }, h('h2', {}, '1. Pick the files'),
-      h('p', { class: 'mut' }, 'Unzip the package on your computer, open it, and select all the files inside both folders "papers" and "private" (40 files for 20 papers).'),
-      h('input', { type: 'file', multiple: true, accept: '.json,application/json', 'aria-label': 'Paper and key files', onchange: (e) => run('Reading', async () => { await readFiles([...e.target.files]); }) })),
+      h('p', { class: 'mut' }, 'Unzip the package on your computer (not inside the project folder). In each box, open the folder named and select all its files (Ctrl+A).'),
+      h('p', {}, h('label', { for: 'f-papers', style: 'display:block;font-weight:700;margin-bottom:.3rem' }, 'Paper files — the "papers" folder (20 files)'),
+        h('input', { id: 'f-papers', type: 'file', multiple: true, accept: '.json,application/json', onchange: (e) => run('Reading', async () => { await readFiles([...e.target.files], 'paper'); }) })),
+      h('p', {}, h('label', { for: 'f-keys', style: 'display:block;font-weight:700;margin-bottom:.3rem' }, 'Key files — the "private" folder (20 files)'),
+        h('input', { id: 'f-keys', type: 'file', multiple: true, accept: '.json,application/json', onchange: (e) => run('Reading', async () => { await readFiles([...e.target.files], 'key'); }) })),
+      h('p', { class: 'mut' }, 'Chosen: ' + Object.keys(S.papers).length + ' paper file(s), ' + Object.keys(S.keys).length + ' key file(s).')),
     S.pairs.length ? h('section', { class: 'card' }, h('h2', {}, '2. Dry run (nothing is saved)'),
       h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Checking', async () => { for (const p of S.pairs) { S.plan[p.k] = p.paper && p.private ? await call('dryRun', { paper: p.paper, private: p.private }) : { ok: false, problems: [p.paper ? 'Its key file is missing.' : 'Its paper file is missing.'] }; draw(); } }) }, 'Run dry run'),
       h('table', {}, h('tr', {}, h('th', {}, 'Paper'), h('th', {}, 'Result'), h('th', {}, 'New / same / changed')),
@@ -44,6 +53,6 @@ function draw() {
     h('section', { class: 'card' }, h('h2', {}, 'Preview logins'), h('p', { class: 'mut' }, 'These Exam Hub logins see the draft papers under Full Mock Tests → "Draft preview" and can take them. A preview is never ranked and never counts in results.'),
       S.prev.length ? h('ul', {}, S.prev.map((x) => h('li', {}, x.email + ' ', h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Saving', async () => { const r = await call('setPreview', { email: x.email, on: false }); S.prev = r.previewers || []; }) }, 'Remove')))) : h('p', { class: 'mut' }, 'Nobody yet.'),
       (() => { const inp = h('input', { type: 'email', placeholder: 'Email of an Exam Hub login', 'aria-label': 'Email of an Exam Hub login', style: 'min-width:280px' });
-        return h('p', {}, inp, ' ', h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Saving', async () => { const r = await call('setPreview', { email: inp.value, on: true }); if (!r.ok) throw new Error(r.error); S.prev = r.previewers || []; S.msg = 'Preview switched on for ' + inp.value + '.'; }) }, 'Add')); })()));
+        return h('p', {}, inp, ' ', h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Saving', async () => { const r = await call('setPreview', { email: inp.value, on: true }); if (!r.ok) throw new Error(r.error); S.prev = r.previewers || []; S.msg = 'Preview switched on for ' + inp.value + '.'; }) }, 'Add')); })())].filter(Boolean));
 }
 onAuthStateChanged(auth, (u) => { if (!u) { root.replaceChildren(h('p', {}, 'Sign in at ', h('a', { href: '/admin', style: 'color:#e0c070' }, '/admin'), ' first.')); return; } run('Loading', refresh); });

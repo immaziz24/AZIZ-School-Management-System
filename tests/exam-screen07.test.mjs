@@ -46,3 +46,11 @@ test('W052-W057 on the page: radio vs checkboxes, no count of correct answers, f
   assert.match(read('public/exam-app.html'), /\.ex-nums \[data-s=a\]\{background:#1E9E5A/);
   assert.match(read('.htaccess'), /RewriteRule \^admin-exam-import\/\?\$ public\/exam-import-admin\.html \[L\]/); assert.match(read('public/exam-import-admin.html'), /noindex/);
 });
+
+test('import page (owner, 31 Dec 2026): two boxes, papers and keys, each from its own folder; no "null" on the page', () => {
+  const m = read('public/exam-import-admin.mjs');
+  assert.match(m, /id: 'f-papers', type: 'file', multiple: true/); assert.match(m, /id: 'f-keys', type: 'file', multiple: true/);
+  assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'paper'\)/); assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'key'\)/);
+  assert.match(m, /\(a key file: put it in the Key files box\)/); assert.match(m, /\]\.filter\(Boolean\)\);\n\}/);
+  assert.match(read('public/exam-import-admin.html'), /exam-import-admin\.mjs\?v=xi-2/);
+});
