@@ -23,7 +23,7 @@ function relabel(signedIn) {
     if (a.dataset.azizDash) { if (signedIn) a.setAttribute('href', target()); else { a.textContent = 'Sign in'; a.setAttribute('href', '/app'); delete a.dataset.azizDash; } }
   }
   // A signed-in person does not need the sign-up buttons in the top bar.
-  for (const a of document.querySelectorAll('.links a[href="/register"], .links a[href="/app#signup"]')) {
+  for (const a of document.querySelectorAll('.links a[href="/register"], .quick a[href="/register"], .links a[href="/app#signup"]')) {
     if (signedIn) { a.dataset.azizHid = '1'; a.style.display = 'none'; } else if (a.dataset.azizHid) { a.style.display = ''; delete a.dataset.azizHid; }
   }
   const out = document.querySelector('a[data-aziz-out]');

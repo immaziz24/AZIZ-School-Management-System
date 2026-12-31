@@ -200,3 +200,29 @@ footer.site .cols5>div{min-width:0;overflow-wrap:anywhere}main p,main li{overflo
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--gold2,#f1d89b);outline-offset:2px}
 main p a,main li a,.note a{text-decoration:underline;text-underline-offset:2px}.scroll:focus-visible{outline:2px solid var(--gold2,#f1d89b)}
 form.contact input:focus-visible,form.contact textarea:focus-visible,form.contact select:focus-visible{outline:2px solid var(--gold2,#f1d89b);outline-offset:1px}
+
+/* Exam Hub Mark 01 (W001/W002): product links, the More dropdown, and Registration kept in the bar on every screen width. */
+.logo{flex-shrink:0}
+@media(min-width:1181px){.links{gap:.95rem}.links a,.more-btn{font-size:.86rem}.links .btn{padding:.6rem 1rem;font-size:.86rem}}
+@media(min-width:1181px) and (max-width:1299px){nav.top .logo small{display:none}}
+.more{position:relative}
+.more-btn{background:none;border:0;padding:0;font:inherit;font-size:.92rem;color:var(--mut);cursor:pointer;display:inline-flex;align-items:center;gap:.35rem}
+.more-btn::after{content:"▾";font-size:.7rem}
+.more-btn:hover,.more-btn.on,.more-btn[aria-expanded=true]{color:var(--gold2)}
+.more-btn:focus-visible,.more-list a:focus-visible,.quick a:focus-visible{outline:2px solid var(--gold2);outline-offset:3px;border-radius:6px}
+.more-list{position:absolute;top:calc(100% + .9rem);right:-.75rem;min-width:180px;display:flex;flex-direction:column;padding:.5rem;background:#0b1120;border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.more-list[hidden]{display:none}
+.more-list a{padding:.6rem .75rem;border-radius:8px}
+.more-list a:hover{background:rgba(255,255,255,.05)}
+@media(max-width:1180px){
+  .more-btn{display:none}
+  .more-list,.more-list[hidden]{position:static;display:flex;min-width:0;padding:0;background:none;border:0;box-shadow:none}
+  .more-list a{padding:0 .25rem;border-radius:0}
+  .more-list a:hover{background:none}
+}
+@media(max-width:699px){
+  .quick{display:flex;align-items:center;margin-left:auto;margin-right:.6rem}
+  .quick a:not(.quick-reg){display:none}
+  .quick .btn.quick-reg{min-height:40px;padding:.45rem .85rem;font-size:.85rem;color:var(--ink)}
+}
+@media(max-width:380px){.logo small{display:none}.quick{margin-right:.4rem}.quick .btn.quick-reg{padding:.45rem .7rem}}

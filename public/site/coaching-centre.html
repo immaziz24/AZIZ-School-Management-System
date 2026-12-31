@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coaching Centre: free team tools | AZIZ</title>
+<link rel="canonical" href="https://azizschoolmanagementsystem.com/coaching-centre">
+<meta name="description" content="Free team tools for a coaching centre: teacher logins, batch-wise fees, timetable, attendance, exams and announcements. Owner registration.">
+<meta name="theme-color" content="#060a14">
+<link rel="icon" href="/icon-192.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css?v=lc117-1">
+<style>
+.reg{padding:7rem 0 4rem;min-height:70vh}
+.reg h1{font-size:clamp(2.2rem,5vw,3.6rem)}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-top:2rem}
+.pick .card{cursor:pointer;text-align:left;font:inherit;color:inherit}
+.pick .card:focus-visible,.reg button:focus-visible,.reg input:focus-visible,.reg select:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.pick .tag{display:inline-block;font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;color:var(--gold2);margin-bottom:.6rem}
+.pick ul{margin:1rem 0 0;padding-left:1.1rem;color:var(--mut)}
+.formcard{max-width:720px;margin:1.5rem 0}
+.steps-ind{display:flex;gap:.5rem;margin:0 0 1.2rem;padding:0;list-style:none;color:var(--mut);font-size:.85rem;flex-wrap:wrap}
+.steps-ind li{padding:.3rem .8rem;border:1px solid var(--line);border-radius:99px}
+.steps-ind li.on{color:#120d02;background:var(--gold2);border-color:var(--gold2)}
+.reg label{display:block;margin-bottom:1.1rem;color:var(--mut);font-size:.85rem;letter-spacing:.04em}
+.reg label .req{color:var(--gold2)}
+.reg input[type=text],.reg input[type=email],.reg input[type=tel],.reg input[type=password],.reg input[type=number],.reg select{width:100%;margin-top:.4rem;background:rgba(6,10,20,.7);border:1px solid var(--line);border-radius:12px;padding:.85rem 1rem;color:var(--ink);font:inherit}
+.reg .err{color:#ff9a8a;font-size:.82rem;margin:.3rem 0 0;min-height:1em}
+.reg .help{color:var(--mut);font-size:.8rem;margin:.3rem 0 0}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.4rem .8rem;margin-top:.5rem}
+.checks label{display:flex;gap:.5rem;align-items:center;margin:0;color:var(--ink);font-size:.9rem;letter-spacing:0}
+.pwrow{display:flex;gap:.5rem;align-items:center}
+.pwrow button{margin-top:.4rem;white-space:nowrap}
+.actions{display:flex;gap:.8rem;flex-wrap:wrap;margin-top:1.4rem}
+.notice{border:1px solid var(--line);background:rgba(201,162,74,.06);border-radius:14px;padding:1rem 1.2rem;color:var(--ink);margin:1rem 0}
+.prog{list-style:none;padding:0;margin:1rem 0}.prog li{padding:.4rem 0;color:var(--mut)}.prog li.done{color:var(--ink)}.prog li.done::before{content:"✓ ";color:var(--gold2)}.prog li.now::before{content:"… "}
+@media(max-width:720px){.pick{grid-template-columns:1fr}}
+.tuition-mode .reg{padding:5.2rem 0 3rem}.tuition-mode .reg>.wrap>.eyebrow,.tuition-mode .reg>.wrap>h1,.tuition-mode .reg>.wrap>.lead{display:none}
+.treg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:3rem;align-items:start}
+.tbrand{padding-top:.6rem}.tbrand h1{font-size:clamp(2rem,4vw,3.1rem);margin:.2rem 0 .8rem;line-height:1.1}.tbrand .lead{font-size:1.05rem;margin:0 0 1.2rem}
+.tback{display:block;background:none;border:0;color:var(--mut);font:inherit;font-size:.88rem;cursor:pointer;padding:0;margin:0 0 1.4rem;text-decoration:underline}
+.tben{list-style:none;padding:0;margin:0 0 1.2rem;display:grid;gap:.55rem}.tben li{display:flex;gap:.6rem;align-items:flex-start;color:var(--ink)}.tben li::before{content:"✓";color:#120d02;background:var(--gold2);border-radius:50%;width:1.25rem;height:1.25rem;flex:0 0 1.25rem;display:grid;place-items:center;font-size:.72rem;font-weight:700;margin-top:.15rem}
+.tcard{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:1.6rem 1.6rem 1.3rem;box-shadow:0 30px 80px -40px #000}
+.tcard h2{font:600 1.7rem/1.15 'Cormorant Garamond',serif;margin:0 0 .3rem}
+.tgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 .9rem}
+.tf{margin-bottom:.55rem}.tf label{margin-bottom:0}.tf .help{margin:.25rem 0 0;font-size:.76rem}.tf .err{min-height:0;margin:.2rem 0 0}.tf .err:empty{display:none}
+.reg .tf input[type=text],.reg .tf input[type=email],.reg .tf input[type=tel],.reg .tf input[type=password],.reg .tf select{padding:.7rem .9rem;margin-top:.3rem}
+.reg .opt{color:var(--mut);font-size:.78rem}
+.phone{display:grid;grid-template-columns:minmax(0,9.2rem) minmax(0,1fr);gap:.5rem}.reg .phone select{margin-top:.3rem}
+.pw{position:relative}.reg .pw input{padding-right:4.6rem}.pw .eye{position:absolute;right:.4rem;top:calc(50% + .15rem);transform:translateY(-50%);background:none;border:0;color:var(--gold2);font:600 .82rem Inter,sans-serif;cursor:pointer;padding:.4rem .6rem}
+.meter{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:.3rem;align-items:center;margin-top:.4rem}.meter i{height:4px;border-radius:9px;background:rgba(255,255,255,.1)}.meter span{font-size:.74rem;color:var(--mut);margin-left:.4rem;white-space:nowrap}
+.meter[data-score="1"] i:nth-child(-n+1){background:#ff9a8a}.meter[data-score="2"] i:nth-child(-n+2){background:#e3b66b}.meter[data-score="3"] i:nth-child(-n+3){background:var(--gold2)}.meter[data-score="4"] i:nth-child(-n+4){background:#8fe0a5}
+.tterms{display:flex!important;gap:.6rem;align-items:flex-start;color:var(--ink)!important;font-size:.88rem!important;letter-spacing:0!important}.tterms input{margin-top:.25rem;accent-color:#c9a24a}.tterms a{text-decoration:underline}
+.tsubmit{width:100%;justify-content:center;margin-top:.4rem;padding:.95rem 1.5rem;font-size:1rem}.tsubmit[disabled]{opacity:.7;cursor:progress}
+.tsign{text-align:center;margin:.9rem 0 0;color:var(--mut);font-size:.9rem}.tsign a{color:var(--gold2);text-decoration:underline}
+.reg [aria-invalid=true]{border-color:#ff9a8a!important}
+@media(max-width:900px){.treg{grid-template-columns:1fr;gap:1.4rem}.tbrand .tben{display:none}.tbrand>.help{margin:.6rem 0 0}.tbrand h1{font-size:2rem}.tbrand .lead{margin:0}}
+@media(max-width:480px){.tbrand h1{font-size:1.7rem;margin:.1rem 0 .4rem}.tbrand .lead{display:none}.tback{margin-bottom:.8rem}.tbrand .eyebrow{margin-bottom:.6rem}.tcard h2{font-size:1.45rem}.tgrid{grid-template-columns:1fr}.tcard{padding:1.2rem 1rem}.phone{grid-template-columns:7.4rem minmax(0,1fr)}.tuition-mode .reg{padding-top:4.6rem}}
+
+</style>
+</head>
+<body data-reg-type="coaching">
+<a class="skip" href="#main">Skip to content</a>
+<header><nav class="top"><div class="wrap">
+<a class="logo" href="/"><i>A</i><span><b>AZIZ</b><small>School Management System</small></span></a>
+<div class="links" id="site-links"><a href="/features">Features</a><a href="/pricing">Pricing</a><a href="/tuition-teacher">Tuition Teacher</a><a href="/coaching-centre" class=on aria-current="page">Coaching Centre</a><a href="/exams">Exam Hub</a><div class="more"><button type="button" class="more-btn" aria-expanded="false" aria-controls="more-list">More</button><div class="more-list" id="more-list" hidden><a href="/security">Security</a><a href="/about">About</a><a href="/contact">Contact</a></div></div><a class="btn" href="/app">Sign in</a><a class="btn" href="/register">Registration</a><a class="btn gold-bg" href="/contact?topic=demo">Book a demo</a></div>
+<div class="quick"><a href="/features">Features</a><a href="/pricing">Pricing</a><a class="btn" href="/app">Sign in</a><a class="btn quick-reg" href="/register">Registration</a></div>
+<button class="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-links">☰</button>
+</div></nav></header>
+<main id="main">
+<section class="reg"><div class="wrap">
+<span class="eyebrow">Free for coaching centres</span>
+<h1>Coaching <span class="gold">Centre</span></h1>
+<p class="lead">Free team tools for a coaching centre: teachers with their own logins, batch-wise fees, timetable, attendance, exams and announcements. This form is for the centre's owner.</p>
+<p class="notice" role="note"><b>Invited as a teacher or staff member?</b> Do not register here. Open the invitation your centre sent you, or <a href="/app" style="text-decoration:underline">sign in</a> with the email the centre invited. Staff accounts are made by the centre, not by this form.</p>
+<div id="app" aria-live="polite"><noscript><p class="notice">Please turn on JavaScript to register.</p></noscript></div>
+</div></section>
+<section class="defer" style="padding-top:1rem" aria-labelledby="co-what"><div class="wrap">
+<h2 id="co-what">What the free Coaching Centre tools do</h2>
+<div class="grid g3"><div class="card reveal"><div class="ico">👥</div><h3>Your team</h3><p>Invite teachers who get their own logins and see only the batches you give them.</p></div><div class="card reveal"><div class="ico">💳</div><h3>Batch-wise fees</h3><p>Set fees per batch, record full and part payments, and print receipts.</p></div><div class="card reveal"><div class="ico">🗓️</div><h3>Timetable, attendance, exams</h3><p>Plan the timetable, mark attendance, hold tests, enter marks and send announcements.</p></div></div>
+<p class="lead" style="margin-top:1.5rem">The free plan's current limits are shown on the form above. Teaching alone? The <a href="/tuition-teacher" style="text-decoration:underline">Tuition Teacher</a> form is simpler. Preparing for an exam yourself? Use <a href="/register" style="text-decoration:underline">Exam Hub registration</a>. Running a school? <a href="/contact?topic=demo" style="text-decoration:underline">Book a demo</a>.</p>
+</div></section>
+</main>
+<footer class="site"><div class="wrap">
+<div class="cols cols5">
+<div><a class="logo" href="/"><i>A</i><span><b>AZIZ</b><small>School Management System</small></span></a><p class="lead" style="font-size:.95rem;margin-top:1rem">The premium operating system for modern schools. One platform for admissions, academics, fees, communication and growth.</p>
+<address class="biz" style="font-style:normal;margin-top:1rem;color:var(--mut);font-size:.9rem;line-height:1.7"><b style="color:var(--gold2)" data-biz="displayName">AZIZ School Management System</b><br>Proprietor: <span data-biz="proprietor">Munna Aziz</span><br><span data-biz="addressText">Titahipara, Mothabari, Malda, West Bengal – 732207, India</span><br><a style="display:inline;padding:0" data-biz-tel href="tel:+919242298694">+91 9242298694</a> · <a style="display:inline;padding:0" data-biz-mail href="mailto:support@azizschoolmanagementsystem.com">support@azizschoolmanagementsystem.com</a></address></div>
+<nav aria-label="Product"><h4>Product</h4><a href="/features">Features</a><a href="/pricing">Pricing &amp; plans</a><a href="/features#role-owner">School management</a><a href="/tuition-teacher">Tuition teachers</a><a href="/coaching-centre">Coaching centres</a><a href="/exams">Exam Hub</a><a href="/about#aziz-one">AZIZ One app</a><a href="/security">Security</a><a href="/app">Sign in</a></nav>
+<nav aria-label="Company"><h4>Company</h4><a href="/about">About us</a><a href="/contact">Contact us</a><a href="/contact?topic=demo">Book a demo</a><a href="/contact?topic=existing-customer">Customer support</a><a href="/register">Exam Hub registration</a><a href="/school">Sample school website</a></nav>
+<nav aria-label="Legal and policies"><h4>Legal &amp; policies</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms &amp; conditions</a><a href="/refund-policy">Refund &amp; cancellation</a><a href="/delivery-policy">Service delivery policy</a></nav>
+<div><h4>Contact</h4><a data-biz-tel href="tel:+919242298694">+91 9242298694</a><a data-biz-mail href="mailto:support@azizschoolmanagementsystem.com">support@azizschoolmanagementsystem.com</a><p class="foot-note" data-biz="addressText">Titahipara, Mothabari, Malda, West Bengal – 732207, India</p><p class="foot-note">Monday to Saturday, 10:00 AM to 6:00 PM (India time)</p></div>
+</div>
+<p class="foot-pay">Payments to AZIZ are processed by Razorpay; card, UPI and bank details go to Razorpay, not to AZIZ. Fees a school collects go to that school's own Razorpay account.</p>
+<div class="legal"><span>© <span data-year>2026</span> <span data-biz="displayName">AZIZ School Management System</span>. Proprietor: <span data-biz="proprietor">Munna Aziz</span>. All rights reserved.</span><span>Malda, West Bengal, India</span></div>
+</div></footer>
+<script type="module" src="/site.js?v=lc117-1"></script>
+<script type="module" src="/register.mjs?v=tc-10"></script>
+<script type="module" src="/auth-bridge.mjs?v=ab-4-b119"></script>
+</body></html>
