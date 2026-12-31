@@ -15,7 +15,7 @@ const call = async (name, data) => (await httpsCallable(fns, name)(data || {})).
 const gateway = async (fn, args) => (await httpsCallable(fns, 'institutionApi')({ fn, args: args || {} })).data;
 const root = document.getElementById('app');
 const q = new URLSearchParams(location.search);
-const NEXT = q.get('next') || ''; const CHOOSE = q.get('choose') === '1';
+const NEXT = q.get('next') || ''; const CHOOSE = q.get('choose') === '1' || /^\/workspaces\/?$/.test(location.pathname); // W019: /workspaces is the chooser
 const S = { view: 'loading', note: '', err: '', busy: false, home: null, cool: 0 };
 let ready = false;
 
@@ -40,7 +40,7 @@ const friendly = (e) => {
 function draw() {
   root.replaceChildren();
   if (!ready || S.view === 'loading') return root.append(h('div', { class: 'card formcard' }, h('p', { role: 'status' }, 'Checking your sign-in…')));
-  ({ signin: drawSignIn, verify: drawVerify, choose: drawChoose, none: drawNone })[S.view]();
+  ({ signin: drawSignIn, verify: drawVerify, choose: drawChoose, none: drawNone, activate: drawActivateNext, blocked: drawBlocked })[S.view]();
 }
 
 function drawSignIn() {
@@ -107,6 +107,11 @@ async function route() {
     const home = await call('accountHome', { next: NEXT }); if (auth.currentUser !== u) return; S.home = home;
     for (const a of document.querySelectorAll('header a[href="/register"]')) a.style.display = 'none'; // signed in: no Registration button in the bar
     if (!home.verified) { S.view = 'verify'; draw(); sendCode(); return; }
+    // W018: a return link the login cannot open yet (activation) or at all (blocked) is explained, never silently dropped.
+    if (home.next && home.next.status === 'activate') { S.view = 'activate'; draw(); return; }
+    if (home.next && home.next.status === 'blocked') { S.view = 'blocked'; draw(); return; }
+    // W017: a signup left half way on this device continues on its own form.
+    if (!home.items.length) { const resume = unfinished(u.uid); if (resume) { location.replace(resume); return; } }
     if (!home.items.length && !home.adds.length) { S.view = 'none'; draw(); return; }
     if (CHOOSE || (!home.home && home.items.length)) { S.view = 'choose'; draw(); return; }
     if (home.home) { location.replace(home.home); return; }
@@ -114,12 +119,41 @@ async function route() {
   } catch (e) { S.err = friendly(e); S.view = 'signin'; await signOut(auth).catch(() => {}); }
 }
 
+function unfinished(uid) {
+  try { const b = JSON.parse(localStorage.getItem('aziz-free-registration') || 'null'); if (b && b.uid === uid && ['tuition', 'coaching'].includes(b.type)) return b.type === 'coaching' ? '/coaching-centre' : '/tuition-teacher'; } catch { /* none */ }
+  try { const e = JSON.parse(sessionStorage.getItem('aziz-exam-registration') || 'null'); if (e && e.uid === uid) return '/register'; } catch { /* none */ }
+  return '';
+}
+
+function homeOf(H) { return H.items.length === 1 ? H.items[0].url : ''; }
+function drawActivateNext() {
+  const H = S.home; const url = H.next.url;
+  root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'This link opens Exam Hub'),
+    h('p', {}, 'Your login does not have Exam Hub yet. Your account started with Tuition, so you can add it to the same login:'),
+    h('ul', { class: 'help', style: 'line-height:1.8' }, h('li', {}, 'Free basic access, no card.'), h('li', {}, 'WB ANM & GNM practice: 100 questions, 115 marks, 90 minutes.'), h('li', {}, 'Same email and password; switch between Tuition and Exam Hub any time.')),
+    h('p', { class: 'help' }, 'By adding Exam Hub you accept the ', h('a', { href: '/terms', target: '_blank', style: 'text-decoration:underline' }, 'Terms'), ' and the ', h('a', { href: '/privacy', target: '_blank', style: 'text-decoration:underline' }, 'Privacy policy'), '.'),
+    h('p', { class: 'err', id: 'li-add', role: 'alert' }),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn gold-bg', onclick: async (e) => { const m = root.querySelector('#li-add'); e.target.disabled = true; m.textContent = 'Adding Exam Hub…';
+      try { await httpsCallable(fns, 'examHub')({ action: 'activateExam', args: { confirm: true, displayName: auth.currentUser.displayName || '' } }); location.assign(url); } catch (x) { m.textContent = friendly(x); e.target.disabled = false; } } }, 'Add Exam Hub and continue'),
+      h('button', { type: 'button', class: 'btn', onclick: () => { const u = homeOf(H); if (u) location.assign(u); else { S.view = 'choose'; draw(); } } }, 'Not now, go to my home'))));
+}
+function drawBlocked() {
+  const H = S.home;
+  root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'This link cannot open on this login'),
+    h('p', {}, H.next.message), h('p', { class: 'help' }, 'Signed in as ', h('b', {}, auth.currentUser?.email || ''), '.'),
+    h('div', { class: 'actions' }, H.items.length ? h('button', { type: 'button', class: 'btn gold-bg', onclick: () => { const u = homeOf(H); if (u) location.assign(u); else { S.view = 'choose'; draw(); } } }, 'Go to my home') : null,
+      h('button', { type: 'button', class: 'btn', onclick: out }, 'Sign out and use another email'))));
+}
+
 function drawChoose() {
   const H = S.home || { items: [], adds: [] };
   root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'Choose where to go'),
     h('p', { class: 'help' }, 'Signed in as ', h('b', {}, auth.currentUser?.email || ''), '. Switch between your places here without signing in again.'),
     h('ul', { class: 'ws-list', style: 'list-style:none;padding:0;margin:1rem 0' }, H.items.map((w) => h('li', { style: 'margin:.5rem 0' },
-      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url }, h('span', {}, w.name), h('small', { style: 'opacity:.75' }, [KIND[w.kind] || '', w.role && w.role !== KIND[w.kind] ? w.role : ''].filter(Boolean).join(' · ')))))),
+      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url, onclick: async (e) => { // W019 Remember choice
+        if (!root.querySelector('#li-remember')?.checked || H.remembered === w.key) return; e.preventDefault(); try { await call('accountHome', { remember: w.key }); } catch { /* still go */ } location.assign(w.url); } }, h('span', {}, w.name + (H.remembered === w.key ? ' ★' : '')), h('small', { style: 'opacity:.75' }, [KIND[w.kind] || '', w.role && w.role !== KIND[w.kind] ? w.role : ''].filter(Boolean).join(' · ')))))),
+    H.items.length > 1 ? h('p', {}, h('label', { style: 'display:flex;gap:.6rem;align-items:center' }, h('input', { type: 'checkbox', id: 'li-remember', style: 'width:auto;margin:0' }), 'Remember my choice: open it straight away next time'),
+      H.remembered ? h('button', { type: 'button', class: 'btn', style: 'margin-top:.5rem', onclick: async () => { try { await call('accountHome', { remember: '' }); H.remembered = ''; draw(); } catch { /* keep */ } } }, 'Forget my remembered place (★)') : null) : null,
     H.adds.length ? [h('h3', {}, 'Add workspace'), h('p', { class: 'help' }, 'Your account started with Tuition, so you can add these to the same login:'),
       h('div', { class: 'actions' }, H.adds.map((a) => a.url ? h('a', { class: 'btn gold-bg', href: a.url }, a.name)
         : h('button', { type: 'button', class: 'btn gold-bg', onclick: (e) => addExam(e.target) }, a.name))), h('p', { class: 'err', id: 'li-add', role: 'alert' })] : null,
@@ -144,7 +178,7 @@ async function linkGoogle() {
 
 function drawNone() {
   root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'Nothing to open yet'),
-    h('p', {}, 'This login has no tuition, coaching, Exam Hub or school place yet.'),
+    h('p', {}, 'This login has no active tuition, coaching, Exam Hub or school place. If you had one, it may be paused or closed: write to ', h('a', { href: 'mailto:support@azizschoolmanagementsystem.com' }, 'support@azizschoolmanagementsystem.com'), ' or call +91 9242298694. Nothing else is added to your login by itself.'),
     h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/register' }, 'Exam Hub registration'), h('a', { class: 'btn', href: '/tuition-teacher' }, 'Tuition Teacher'), h('a', { class: 'btn', href: '/coaching-centre' }, 'Coaching Centre'), h('button', { type: 'button', class: 'btn', onclick: out }, 'Sign out'))));
 }
 
