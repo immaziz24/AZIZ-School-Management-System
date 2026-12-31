@@ -22,5 +22,5 @@ test('rewards ask for a reason and a confirmation, say that payouts are made by 
 test('SA-245: the signup page keeps the link tags for 30 days, sends them once after the account is created, never blocks or fails the signup, and the page version was bumped', () => {
   assert.match(reg, /utm_source[\s\S]*utm_medium[\s\S]*utm_campaign[\s\S]*ref/); assert.match(reg, /30 \* 86400000/); assert.match(reg, /if \(r\.created && r\.tenantId\) await sendSource\(r\.tenantId\)/); assert.match(reg, /'recordSignupSource'/); assert.match(reg, /Promise\.race\(\[send, new Promise\(\(res\) => setTimeout\(res, 2500\)\)\]\)/);
   const sendBody = reg.slice(reg.indexOf('async function sendSource'), reg.indexOf('async function provision')); assert.match(sendBody, /catch \(e\)/); assert.doesNotMatch(sendBody, /throw/); assert.ok(reg.indexOf('sendSource(r.tenantId)') > reg.indexOf("call('registerInstitution'"));
-  assert.match(regHtml, /register\.mjs\?v=tc-11/); assert.doesNotMatch(reg, /localStorage\.setItem\(ATTR_KEY[^)]*password/i);
+  assert.match(regHtml, /register\.mjs\?v=tc-12/); assert.doesNotMatch(reg, /localStorage\.setItem\(ATTR_KEY[^)]*password/i);
 });

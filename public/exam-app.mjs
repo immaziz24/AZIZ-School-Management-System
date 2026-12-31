@@ -10,6 +10,7 @@ import { confirmWorkspace, forgetWorkspace } from './session-core.mjs?v=ws4';
 const auth = getAuth(app);
 const hubFn = httpsCallable(getFunctions(app, 'asia-south1'), 'examHub');
 const hub = async (action, args) => (await hubFn({ action, args: args || {} })).data;
+const placesFn = httpsCallable(getFunctions(app, 'asia-south1'), 'accountHome'); // this login's own places, for Switch workspace
 const root = document.getElementById('root');
 
 // ---- the 21 destinations (Guide Mark 03): sidebar item → tabs inside it ----
@@ -69,12 +70,14 @@ const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x)
 const MODE_NAME = { fullMock: 'Full mock test', subject: 'Subject test', chapter: 'Chapter test', topic: 'Topic test', previousYear: 'Previous year paper', daily: 'Daily practice', live: 'Live examination', custom: 'Custom test' };
 
 let S = fresh(); let ready = false; let checking = false; // checking: a sign-in on this page is being tested for an Exam Hub profile // nothing is drawn as signed out until Firebase has said who is signed in
-function fresh() { return { user: null, d: null, loading: false, error: '', last: 8, menuOpen: false, drawer: false, notes: null, edit: null, saveErr: '', saving: false, wrongFilter: 'all' }; }
+function fresh() { return { places: null, wsOpen: false, user: null, d: null, loading: false, error: '', last: 8, menuOpen: false, drawer: false, notes: null, edit: null, saveErr: '', saving: false, wrongFilter: 'all' }; }
 
 async function load() {
   S.loading = true; S.error = ''; draw();
   const uid = S.user && S.user.uid;
-  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; if (!d.closed) confirmWorkspace(uid, '/exam-hub'); } // a reply for an older login is dropped
+  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; if (!d.closed) confirmWorkspace(uid, '/exam-hub');
+    // Switch workspace (tuition-first logins only; an exam-first login has one place and gets no switch, W015)
+    if (d.profile && d.profile.origin === 'tuition' && !S.places) placesFn({}).then((r) => { if (S.user && S.user.uid === uid) { S.places = (r.data.items || []).filter((w) => w.url); draw(); } }).catch(() => {}); } // a reply for an older login is dropped
   catch (e) { if (!S.user || S.user.uid !== uid) return; S.error = /No Exam Hub profile/.test(e.message) ? 'noprofile' : (e.message || 'Could not reach the server.'); }
   S.loading = false; draw();
 }
@@ -121,11 +124,15 @@ function topbar(r) {
   return h('header', { class: 'top' },
     h('button', { class: 'burger', id: 'burger', type: 'button', 'aria-label': 'Open menu', 'aria-expanded': String(S.drawer), 'aria-controls': 'rail', onclick: () => setDrawer(!S.drawer), html: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="#18283A" stroke-width="2" stroke-linecap="round"/></svg>' }),
     h('h1', {}, ROUTES[r.view].title), streak, examSelect('exam-top'),
+    S.places && S.places.length > 1 ? h('div', { class: 'who ws' }, h('button', { type: 'button', id: 'ws-btn', class: 'btn', 'aria-haspopup': 'menu', 'aria-expanded': String(S.wsOpen),
+        onclick: () => { S.wsOpen = !S.wsOpen; S.menuOpen = false; draw(); if (S.wsOpen) document.querySelector('#ws-menu a')?.focus(); } }, h('span', { 'aria-hidden': 'true' }, '⇄'), h('span', { class: 'ws-label' }, ' Switch workspace')),
+      S.wsOpen ? h('div', { class: 'menu', id: 'ws-menu', role: 'menu', onkeydown: (e) => { if (e.key === 'Escape') { S.wsOpen = false; draw(); document.getElementById('ws-btn')?.focus(); } } },
+        S.places.map((w) => h('a', { role: 'menuitem', href: w.url, ...(w.url === '/exam-hub' ? { 'aria-current': 'page', style: 'font-weight:800' } : {}), onclick: (e) => { if (w.url === '/exam-hub') { e.preventDefault(); S.wsOpen = false; draw(); } } },
+          h('span', { style: 'display:flex;flex-direction:column;line-height:1.25;padding:.35rem 0' }, h('span', {}, w.name), h('small', { style: 'color:var(--mut);font-weight:600' }, ({ tuition: 'Tuition', coaching: 'Coaching Centre', exam: 'Exam Hub · you are here', school: 'School', family: 'School', admin: 'Super Admin' })[w.kind] || '' ))))) : null) : null,
     h('a', { class: 'bell', href: '#/profile/notifications', 'aria-label': d.unread ? 'Notifications, ' + d.unread + ' unread' : 'Notifications', html: svgIcon('bell') + (d.unread ? '<span class="dot"></span>' : '') }),
     h('div', { class: 'who' }, h('button', { type: 'button', id: 'who', 'aria-haspopup': 'menu', 'aria-expanded': String(S.menuOpen), onclick: () => { S.menuOpen = !S.menuOpen; draw(); if (S.menuOpen) document.querySelector('.menu a')?.focus(); } },
       h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(p.displayName)), h('span', {}, h('b', {}, p.displayName || ''), h('small', {}, 'Exam Aspirant'))),
     S.menuOpen ? h('div', { class: 'menu', role: 'menu', onkeydown: (e) => { if (e.key === 'Escape') { S.menuOpen = false; draw(); document.getElementById('who')?.focus(); } } },
-      p.origin === 'tuition' ? h('a', { role: 'menuitem', href: '/login?choose=1' }, 'Switch workspace') : null, // W013 only; exam-first gets no switch (W015)
       h('a', { role: 'menuitem', href: '#/profile/settings', onclick: () => { S.menuOpen = false; } }, 'My Profile'), h('a', { role: 'menuitem', href: '#/profile/notifications', onclick: () => { S.menuOpen = false; } }, 'Notifications'),
       h('button', { role: 'menuitem', type: 'button', onclick: doSignOut }, 'Sign out')) : null));
 }
@@ -340,7 +347,7 @@ onAuthStateChanged(auth, (user) => {
   if (!user) { const keep = S.siErr; S = fresh(); S.siErr = keep; draw(); return; }
   if (!S.user || S.user.uid !== user.uid) { S = fresh(); S.user = user; load(); }
 });
-addEventListener('hashchange', () => { S.menuOpen = false; S.drawer = false; if (parseRoute(location.hash).tab !== 'notifications') S.notes = null; if (S.user && !S.error) { draw(); document.getElementById('page')?.focus({ preventScroll: true }); } });
-document.addEventListener('click', (e) => { if (S.menuOpen && !e.target.closest('.who')) { S.menuOpen = false; draw(); } });
+addEventListener('hashchange', () => { S.menuOpen = false; S.wsOpen = false; S.drawer = false; if (parseRoute(location.hash).tab !== 'notifications') S.notes = null; if (S.user && !S.error) { draw(); document.getElementById('page')?.focus({ preventScroll: true }); } });
+document.addEventListener('click', (e) => { if ((S.menuOpen || S.wsOpen) && !e.target.closest('.who')) { S.menuOpen = false; S.wsOpen = false; draw(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.drawer) setDrawer(false); });
 draw();

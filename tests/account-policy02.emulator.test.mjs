@@ -33,17 +33,16 @@ test('acceptance: two first registrations for different products at the same mom
   }
 });
 
-test('W013: tuition first adds one Coaching Centre and one Exam Hub by explicit activation, and sees both to switch to', { skip }, async () => {
+test('W013 (owner 31 Dec 2026): tuition first adds Exam Hub by explicit activation; a Coaching Centre is refused even by direct request', { skip }, async () => {
   const uid = 'tfirst'; assert.equal(await err(fn.registerInstitution.run(req(uid, TUITION(uid)))), 'ok'); assert.equal(await origin(uid), 'tuition');
-  assert.match(await err(fn.registerInstitution.run(req(uid, COACHING(uid, false)))), /started with Tuition/, 'not without activation');
-  const c = await fn.registerInstitution.run(req(uid, COACHING(uid, true))); assert.equal(c.created, true); assert.equal(c.type, 'coaching');
-  const again = await fn.registerInstitution.run(req(uid, COACHING(uid, true))); assert.equal(again.created, false); assert.equal(again.tenantId, c.tenantId, 'only one coaching workspace');
+  for (const a of [false, true]) assert.match(await err(fn.registerInstitution.run(req(uid, COACHING(uid, a)))), /cannot add a Coaching Centre/);
+  assert.equal((await db.collection('memberships').where('uid', '==', uid).get()).size, 1, 'no coaching workspace was made');
   assert.match(await err(fn.examHub.run(req(uid, EXAM))), /started with Tuition/);
   assert.match(await err(fn.examHub.run(req(uid, { action: 'activateExam', args: {} }))), /confirm/);
   const e = await fn.examHub.run(req(uid, { action: 'activateExam', args: { confirm: true } })); assert.equal(e.created, true); assert.equal(e.profile.origin, 'tuition');
   assert.equal(await origin(uid), 'tuition', 'the origin never changes');
   const home = await fn.accountHome.run(req(uid, { next: '/exam-hub#/profile/settings' }));
-  assert.deepEqual(home.items.map((x) => x.url).sort(), ['/coaching', '/exam-hub', '/tuition']); assert.deepEqual(home.adds, []); assert.equal(home.home, '/exam-hub#/profile/settings');
+  assert.deepEqual(home.items.map((x) => x.url).sort(), ['/exam-hub', '/tuition']); assert.deepEqual(home.adds, []); assert.equal(home.home, '/exam-hub#/profile/settings');
   assert.equal((await fn.accountHome.run(req(uid, { next: 'https://evil.example' }))).home, '/tuition', 'unsafe return address ignored; tuition first goes home to tuition');
 });
 

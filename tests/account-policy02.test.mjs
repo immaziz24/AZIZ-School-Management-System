@@ -10,15 +10,15 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').re
 test('W013-W015: the decision table (origin × product)', () => {
   const ok = (o, p, a) => P.decide(o, p, { activate: a }).ok;
   for (const p of ['tuition', 'coaching', 'exam']) { assert.equal(P.decide(null, p).mode, 'create', 'a new login may start with ' + p); assert.equal(P.decide(p, p).mode, 'existing', p + ' again returns the existing record'); }
-  assert.equal(ok('tuition', 'coaching', true), true); assert.equal(ok('tuition', 'exam', true), true, 'tuition first: coaching and Exam Hub by explicit activation');
-  assert.equal(ok('tuition', 'coaching', false), false); assert.equal(P.decide('tuition', 'exam').needsActivation, true, 'never without the explicit activation');
+  assert.equal(ok('tuition', 'exam', true), true, 'tuition first: Exam Hub by explicit activation'); assert.equal(P.decide('tuition', 'exam').needsActivation, true, 'never without the explicit activation');
+  for (const a of [true, false]) assert.match(P.decide('tuition', 'coaching', { activate: a }).message, /cannot add a Coaching Centre/, 'owner 31 Dec 2026: a tuition login can never add a Coaching Centre');
   for (const p of ['tuition', 'exam']) for (const a of [true, false]) assert.equal(ok('coaching', p, a), false, 'coaching first blocks ' + p + ' even by direct request');
   for (const p of ['tuition', 'coaching']) for (const a of [true, false]) assert.equal(ok('exam', p, a), false, 'exam first blocks ' + p);
   assert.equal(ok('school', 'exam', true), false); assert.equal(P.decide(null, 'school').ok, false, 'unknown product');
 });
 
 test('W013/W014/W015: "Add workspace" offers only what the origin allows, once each', () => {
-  assert.deepEqual(P.addOptions('tuition', {}).map((x) => x.product), ['coaching', 'exam']);
+  assert.deepEqual(P.addOptions('tuition', {}).map((x) => x.product), ['exam'], 'Exam Hub only'); assert.deepEqual(P.addOptions('tuition', { exam: true }), []);
   assert.deepEqual(P.addOptions('tuition', { coaching: true, exam: true }), []);
   assert.deepEqual(P.addOptions('coaching', {}), []); assert.deepEqual(P.addOptions('exam', {}), []); assert.deepEqual(P.addOptions(null, {}), []);
 });
@@ -26,7 +26,7 @@ test('W013/W014/W015: "Add workspace" offers only what the origin allows, once e
 test('W009: the return address after sign-in is internal and one of this login\'s own places', () => {
   const items = [{ url: '/tuition' }, { url: '/exam-hub' }, { url: '/app?school=abcd-school' }];
   assert.equal(P.safeNext('/exam-hub#/profile/settings', items), '/exam-hub#/profile/settings'); assert.equal(P.safeNext('/app?school=abcd-school', items), '/app?school=abcd-school');
-  assert.equal(P.safeNext('/coaching-centre?activate=1', items), '/coaching-centre?activate=1'); assert.equal(P.safeNext('/account', items), '/account');
+  assert.equal(P.safeNext('/coaching-centre?activate=1', items), ''); assert.equal(P.safeNext('/account', items), '/account');
   for (const bad of ['https://evil.example/x', '//evil.example', '/admin', '/coaching', 'javascript:alert(1)', '/exam-hub/../admin', '']) assert.equal(P.safeNext(bad, items), '', bad);
 });
 
@@ -52,11 +52,11 @@ test('W011/W016: the origin is claimed in the same transaction as the first prod
   assert.match(hub, /if \(origin === 'coaching'\) throw new HttpsError\('permission-denied', 'Exam Hub is not available on a Coaching Centre account\.'\)/);
 });
 
-test('W013/W014: switching — tuition-first gets Switch workspace and Add workspace; coaching-first and exam-first do not', () => {
+test('W013/W014: switching — tuition-first gets Switch workspace and Add workspace (Exam Hub only); coaching-first and exam-first do not', () => {
   const inst = read('public/institution.mjs'); assert.match(inst, /list\.some\(\(x\) => x\.type === 'tuition' && x\.role === 'owner'\)\) import\('\.\/workspace-switch\.mjs\?v=ws1-4'\)/);
   assert.match(read('public/workspace-switch.mjs'), /exam: 'Exam Hub', add: 'Coaching Centre or Exam Hub'/);
   assert.match(read('functions/index.js'), /out\.push\(\{ kind: 'add', id: 'add', name: 'Add workspace', url: '\/login\?choose=1' \}\)/);
-  assert.match(read('public/exam-app.mjs'), /p\.origin === 'tuition' \? h\('a', \{ role: 'menuitem', href: '\/login\?choose=1' \}, 'Switch workspace'\) : null/);
-  const reg = read('public/register.mjs'); assert.match(reg, /const ACTIVATE = FIXED === 'coaching' && new URLSearchParams\(location\.search\)\.get\('activate'\) === '1';/);
-  assert.match(reg, /\.\.\.\(ACTIVATE \? \{ activate: true \} : \{\}\)/); assert.match(read('public/exam-register.mjs'), /action: 'activateExam', args: \{ confirm: true/);
+  const ea = read('public/exam-app.mjs'); assert.match(ea, /d\.profile && d\.profile\.origin === 'tuition' && !S\.places\) placesFn\(\{\}\)/); assert.match(ea, /S\.places && S\.places\.length > 1 \? h\('div', \{ class: 'who ws' \}, h\('button', \{ type: 'button', id: 'ws-btn'/, 'a visible one-click switch in the Exam Hub bar');
+  const reg = read('public/register.mjs'); assert.match(reg, /if \(ACTIVATE\) \{ root\.append\(h\('div', \{ class: 'card formcard' \}, h\('h3', \{\}, 'Coaching Centres are registered separately'\)/);
+  assert.doesNotMatch(reg, /activate: true/, 'the coaching form never asks the server to activate'); assert.doesNotMatch(read('public/site/coaching-centre.html'), />sign in<\/a>/, 'the staff note is not renamed to Open dashboard'); assert.match(read('public/exam-register.mjs'), /action: 'activateExam', args: \{ confirm: true/);
 });

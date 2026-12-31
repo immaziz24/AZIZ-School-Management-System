@@ -1,7 +1,8 @@
 'use strict';
 // AZIZ Option A account policy (Website & Database Volume 01, Mark 02: W011, W013-W016).
 // One Firebase login (UID) has one origin: the product it first registered. The origin decides what else it may activate:
-//   tuition first  → may add one Coaching Centre (owner) and one Exam Hub profile, by an explicit activation, and switch between them
+//   tuition first  → may add one Exam Hub profile, by an explicit activation, and switch between them. Owner's decision 31 Dec 2026: a tuition
+//                    login can NOT add a Coaching Centre; a coaching centre is always a new registration with its own owner email.
 //   coaching first → Coaching Centre only
 //   exam first     → Exam Hub only (more target exams stay inside the one profile)
 // Schools are not an origin: school access is kept as it is, separately. The origin is stored once (accountOrigins/{uid}, server only),
@@ -16,6 +17,7 @@ function decide(origin, product, o = {}) {
   if (!origin) return { ok: true, mode: 'create', origin: product };
   if (!PRODUCTS.includes(origin)) return { ok: false, code: 'failed-precondition', message: 'This account cannot add ' + NAME[product] + '.' };
   if (origin === product) return { ok: true, mode: 'existing', origin };
+  if (origin === 'tuition' && product === 'coaching') return { ok: false, code: 'permission-denied', message: 'A tuition login cannot add a Coaching Centre. To run a coaching centre, register it as a new Coaching Centre owner with a different email.' };
   if (origin === 'tuition') {
     if (o.activate === true) return { ok: true, mode: 'activate', origin };
     return { ok: false, code: 'failed-precondition', needsActivation: true, message: 'Your account started with Tuition. Add ' + NAME[product] + ' from "Add workspace" after signing in at /login.' };
@@ -28,7 +30,6 @@ function decide(origin, product, o = {}) {
 function addOptions(origin, have = {}) {
   if (origin !== 'tuition') return [];
   const out = [];
-  if (!have.coaching) out.push({ product: 'coaching', name: 'Add a Coaching Centre', url: '/coaching-centre?activate=1' });
   if (!have.exam) out.push({ product: 'exam', name: 'Add Exam Hub', action: 'activateExam' });
   return out;
 }
@@ -39,7 +40,7 @@ function safeNext(next, items) {
   const s = String(next || '');
   if (!NEXT.test(s)) return '';
   const path = s.split(/[?#]/)[0].replace(/\/$/, '') || '/';
-  if (path === '/account' || path === '/coaching-centre') return s; // the Account Centre, and Add workspace → Coaching Centre
+  if (path === '/account') return s; // the Account Centre
   return items.some((w) => String(w.url || '').split(/[?#]/)[0] === path) ? s : '';
 }
 

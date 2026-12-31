@@ -38,7 +38,7 @@ test('W002: Exam Hub is in each menu once, Registration stays in the bar on phon
 test('W003/W004: /tuition-teacher and /coaching-centre explain the tools and open their own form; invited staff are kept apart', () => {
   const t = read('public/site/tuition-teacher.html'); const c = read('public/site/coaching-centre.html');
   assert.match(t, /<body data-reg-type="tuition">/); assert.match(c, /<body data-reg-type="coaching">/);
-  for (const x of [t, c]) { assert.match(x, /\/register\.mjs\?v=tc-11/); assert.doesNotMatch(x, /exam-register\.mjs/); }
+  for (const x of [t, c]) { assert.match(x, /\/register\.mjs\?v=tc-12/); assert.doesNotMatch(x, /exam-register\.mjs/); }
   assert.match(t, /What the free Tuition Teacher tools do/); assert.match(c, /What the free Coaching Centre tools do/);
   assert.match(c, /Invited as a teacher or staff member\?<\/b> Do not register here/);
   const r = read('public/register.mjs');
