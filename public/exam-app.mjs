@@ -291,6 +291,7 @@ function inputOf(mode, f) {
   if (mode === 'subject') return { subject: f.subject, count: f.count };
   if (mode === 'chapter') return { subject: f.subject, chapter: f.chapter, topic: f.topic || undefined, difficulty: f.topic ? f.difficulty : undefined, count: f.count };
   if (mode === 'previousYear') return { paperVersionId: f.paper };
+  if (mode === 'fullMock') return f.paper ? { paperVersionId: f.paper } : {};
   if (mode === 'live') return { eventId: f.event };
   if (mode === 'custom') return { subjects: f.subjects, chapters: f.chapters, difficulty: f.difficulty, count: f.count, minutes: f.minutes || undefined };
   if (mode === 'weakness') return { count: f.count };
@@ -381,7 +382,10 @@ function setupPanel(mode, title, intro) {
   const subjOpts = o.subjects.map((x) => [x.key, x.name + ' (' + x.count + ' available)']);
   const subjOf = (k) => o.subjects.find((x) => x.key === k) || { chapters: [] };
   function fields() {
-    if (mode === 'fullMock') return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes, in the same published order for everyone.')];
+    if (mode === 'fullMock') { const sets = o.fullMock.sets || []; if (sets.length && !sets.some((x) => x.id === f.paper)) f.paper = sets[0].id;
+      return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes, in the same published order for everyone.'),
+        sets.length ? sel('paper', 'Practice set', sets.map((x) => [x.id, x.title])) : null,
+        sets.some((x) => /under review/.test(x.title)) ? h('p', { style: 'color:var(--mut)' }, '"Under review" means our teachers are still checking these questions.') : null]; }
     if (mode === 'subject') return [sel('subject', 'Subject', subjOpts), numF('count', 'Number of questions', 1, o.maxCount)];
     if (mode === 'chapter') { const chs = subjOf(f.subject).chapters; const c = chs.find((x) => x.name === f.chapter) || { topics: [] };
       return [sel('subject', 'Subject', subjOpts, () => { f.chapter = (subjOf(f.subject).chapters[0] || {}).name || ''; f.topic = ''; }),

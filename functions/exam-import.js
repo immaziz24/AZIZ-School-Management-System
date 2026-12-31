@@ -94,17 +94,38 @@ function makeExamAdmin({ db, Timestamp, getAuth, FieldValue }) {
     return { ok: true, paperId: p.paperId, title: p.title, questions: p.questions, counts: p.counts, batchId };
   }
   async function list() {
-    const [imps, drafts] = await Promise.all([db.collection('examImports').orderBy('atMs', 'desc').limit(20).get(), db.collection('paperVersions').where('status', '==', 'draft').limit(1000).get()]);
+    const [imps, papers, cfg] = await Promise.all([db.collection('examImports').orderBy('atMs', 'desc').limit(20).get(), db.collection('paperVersions').limit(1000).get(), db.doc('platformConfig/examHub').get()]);
+    const all = papers.docs.map((x) => ({ id: x.id, title: x.data().title, status: x.data().status, mode: x.data().mode, questions: (x.data().itemIds || []).length, batch: x.data().importBatch || '', underReview: x.data().reviewStatus === 'under-review', publishedAtMs: x.data().publishedAtMs || null }))
+      .filter((x) => x.batch).sort((a, b) => (a.id < b.id ? -1 : 1));
     return { imports: imps.docs.map((x) => ({ batchId: x.id, atMs: x.data().atMs, by: x.data().by, papers: (x.data().papers || []).length, questions: x.data().questions || 0, undone: !!x.data().undone })),
-      drafts: drafts.docs.map((x) => ({ id: x.id, title: x.data().title, questions: (x.data().itemIds || []).length, batch: x.data().importBatch || '' })).sort((a, b) => (a.id < b.id ? -1 : 1)) };
+      drafts: all.filter((x) => x.status === 'draft'), papers: all, startsOpen: cfg.exists && cfg.data().newStartsOpen === true };
   }
+  // Owner decision 31 Dec 2026: release imported papers to every Exam Hub learner, labelled "under review" until the teacher and
+  // Bengali reviewer have checked them. Withdraw hides a paper again; attempts and scores already made are kept.
+  async function setStatus(paperIds, to, by) {
+    const ids = (Array.isArray(paperIds) ? paperIds : []).map(String).slice(0, 200); const done = []; const skipped = [];
+    for (const id of ids) {
+      const ref = db.doc('paperVersions/' + id); const s = await ref.get(); if (!s.exists || !s.data().importBatch) { skipped.push(id + ' (not found)'); continue; }
+      const p = s.data(); const from = p.status;
+      if (to === 'published' && !['draft', 'withdrawn'].includes(from)) { skipped.push(id + ' (already released)'); continue; }
+      if (to === 'withdrawn' && from !== 'published') { skipped.push(id + ' (not released)'); continue; }
+      const at = Date.now(); const items = p.itemIds || [];
+      for (let i = 0; i < items.length; i += 400) { const b = db.batch(); for (const it of items.slice(i, i + 400)) b.update(db.doc('examItems/' + it), { status: to, statusAtMs: at }); await b.commit(); }
+      await ref.update(to === 'published' ? { status: 'published', publishedAtMs: at, releasedBy: by, reviewStatus: p.reviewStatus || 'under-review' } : { status: 'withdrawn', withdrawnAtMs: at, withdrawnBy: by });
+      done.push(id);
+    }
+    return { ok: true, done, skipped };
+  }
+  async function setStarts(open, by) { await db.doc('platformConfig/examHub').set({ newStartsOpen: open === true, newStartsBy: by, newStartsAtMs: Date.now() }, { merge: true }); return { ok: true, startsOpen: open === true }; }
   // Undo removes only what that batch wrote and only while it is still a draft. Released material is never touched.
   async function undo(batchId) {
-    let removed = 0;
-    for (const col of ['examItems', 'examKeys', 'paperVersions']) {
-      const snap = await db.collection(col).where('importBatch', '==', batchId).get(); const docs = snap.docs.filter((x) => (col === 'examKeys' ? true : x.data().status === 'draft'));
-      for (let i = 0; i < docs.length; i += 400) { const b = db.batch(); for (const x of docs.slice(i, i + 400)) b.delete(x.ref); await b.commit(); } removed += docs.length;
+    let removed = 0; const gone = new Set();
+    for (const col of ['examItems', 'paperVersions']) {
+      const snap = await db.collection(col).where('importBatch', '==', batchId).get(); const docs = snap.docs.filter((x) => x.data().status === 'draft');
+      for (let i = 0; i < docs.length; i += 400) { const b = db.batch(); for (const x of docs.slice(i, i + 400)) { b.delete(x.ref); if (col === 'examItems') gone.add(x.id); } await b.commit(); } removed += docs.length;
     }
+    const keys = (await db.collection('examKeys').where('importBatch', '==', batchId).get()).docs.filter((x) => gone.has(x.id)); // keys of released questions stay
+    for (let i = 0; i < keys.length; i += 400) { const b = db.batch(); for (const x of keys.slice(i, i + 400)) b.delete(x.ref); await b.commit(); } removed += keys.length;
     await db.doc('examImports/' + batchId).set({ undone: true, undoneAtMs: Date.now() }, { merge: true });
     return { ok: true, removed };
   }
@@ -116,6 +137,6 @@ function makeExamAdmin({ db, Timestamp, getAuth, FieldValue }) {
     await db.doc('platformConfig/examHub').set({ previewUids: d.on === false ? FieldValue.arrayRemove(u.uid) : FieldValue.arrayUnion(u.uid) }, { merge: true });
     return { ok: true, uid: u.uid, ...(await previewers()) };
   }
-  return { dryRun, apply, list, undo, previewers, setPreview };
+  return { dryRun, apply, list, undo, previewers, setPreview, setStatus, setStarts };
 }
 module.exports.makeExamAdmin = makeExamAdmin;

@@ -2379,7 +2379,7 @@ function wireTop() {
   $('menuBtn').addEventListener('click', () => $('menu').classList.toggle('open'));
   $('out').addEventListener('click', async () => { await signOut(auth); location.href = '/app'; });
   addEventListener('hashchange', route);
-  import('./admin-nav.mjs?v=nav1-4').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
+  import('./admin-nav.mjs?v=nav1-5').then((m) => m.installAdminNav()).catch(() => {}); // short sidebar: one button per area, tabs on top
   import('./plan-hub-admin.mjs?v=fp4-6').then((m) => m.installPlanBar(h)).catch(() => {}); // one tab bar above every plan screen
 }
 

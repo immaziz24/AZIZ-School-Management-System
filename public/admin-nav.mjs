@@ -16,7 +16,7 @@ export const GROUPS = [
   { id: 'security', label: 'Security', tabs: [['Security alerts', '#/alerts'], ['Security and access', '#/security'], ['Access control', '#/access'], ['Audit log', '#/audit'], ['Support access', '#/supportaccess'], ['Internal staff', '#/staff'], ['Incidents', '#/incidents']] },
   { id: 'support', label: 'Support tickets', tabs: [['Support tickets', '#/support']] },
   { id: 'system', label: 'System health', tabs: [['Infrastructure', '#/infra'], ['Site monitoring', '#/monitor'], ['Domain health', '#/domainhealth'], ['Backups', '#/backups'], ['Backup tools', '#/backuptools'], ['Storage tools', '#/storagetools'], ['Theme tools', '#/themetools'], ['Quality and releases', '#/quality'], ['Feature checks', '#/featurechecks']] },
-  { id: 'reports', label: 'Reports and settings', tabs: [['Reports and exports', '#/reports'], ['Platform settings', '#/settings']] },
+  { id: 'reports', label: 'Reports and settings', tabs: [['Reports and exports', '#/reports'], ['Platform settings', '#/settings'], ['Exam Hub papers', '/admin-exam-import'], ['Account origins', '/admin-origins']] },
 ];
 
 const path = (hash) => String(hash || '').replace(/^#\/?/, '').replace(/\/+$/, '');

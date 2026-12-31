@@ -83,3 +83,27 @@ test('W057: when time runs out the test is submitted and locked', { skip }, asyn
   const p = await fn.examHub.run(req('pv1', 'attemptPaper', { attemptId: s.attemptId })); assert.equal(p.status, 'submitted'); assert.equal(p.result.score, 0); assert.ok(!p.questions);
   assert.equal((await db.doc('examAttempts/' + s.attemptId).get()).data().finishedBy, 'time');
 });
+
+test('owner 31 Dec 2026: release to every learner (under review), open new tests, choose a set, withdraw keeps scores, undo never touches released', { skip }, async () => {
+  const f2 = synthetic('TEST-P02'); f2.paper.title = 'Synthetic Set 02';
+  await fn.adminExamImport.run(areq('owner1', { action: 'apply', batchId: 'IMP-TESTBATCH3', ...f2 }));
+  assert.match(await err(fn.adminExamImport.run(areq('staff1', { action: 'release', paperIds: ['TEST-P01-v1'] }))), /Only the owner/);
+  const r = await fn.adminExamImport.run(areq('owner1', { action: 'release', paperIds: ['TEST-P01-v1', 'TEST-P02-v1'] })); assert.deepEqual(r.done, ['TEST-P01-v1', 'TEST-P02-v1']);
+  assert.equal((await db.doc('examItems/TEST-P01-Q050-v1').get()).data().status, 'published');
+  await fn.adminExamImport.run(areq('owner1', { action: 'setStarts', open: true })); assert.equal((await fn.adminExamImport.run(areq('owner1', { action: 'list' }))).startsOpen, true);
+  const hub = require('./exam-hub.js').makeExamHub({ db, HttpsError: require('firebase-functions/v2/https').HttpsError, Timestamp: require('firebase-admin/firestore').Timestamp, workspacesOf: async () => [], randomInt: () => 1, policy: null });
+  const call = (uid, name, d) => hub[name]({ auth: { uid } }, d);
+  const o = await call('kid1', 'modeOptions', {});
+  assert.deepEqual(o.fullMock.sets.map((x) => x.title), ['Synthetic Set 01 (under review)', 'Synthetic Set 02 (under review)']); assert.equal(o.total, 200, 'both papers feed the practice pool');
+  assert.equal(o.subjects.find((x) => x.key === 'lifeScience').count, 80);
+  const a = await call('kid1', 'startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-P02-v1' }, confirmed: true, startKey: 'realkid00001' });
+  assert.equal(a.title, 'Synthetic Set 02 (under review)'); const P = await call('kid1', 'attemptPaper', { attemptId: a.attemptId }); assert.match(P.questions[0].id, /^TEST-P02-/);
+  await fn.adminExamImport.run(areq('owner1', { action: 'withdraw', paperIds: ['TEST-P02-v1'] }));
+  const res = await call('kid1', 'submitAttempt', { attemptId: a.attemptId, confirm: true }); assert.equal(res.status, 'submitted', 'a running test of a withdrawn paper can still be finished');
+  const hub2 = require('./exam-hub.js').makeExamHub({ db, HttpsError: require('firebase-functions/v2/https').HttpsError, Timestamp: require('firebase-admin/firestore').Timestamp, workspacesOf: async () => [], randomInt: () => 1, policy: null });
+  assert.deepEqual((await hub2.modeOptions({ auth: { uid: 'kid1' } }, {})).fullMock.sets.map((x) => x.id), ['TEST-P01-v1'], 'withdrawn paper hidden');
+  assert.equal((await db.doc('examAttempts/' + a.attemptId).get()).data().status, 'submitted', 'score kept');
+  await fn.adminExamImport.run(areq('owner1', { action: 'undo', batchId: 'IMP-TESTBATCH2' }));
+  assert.equal((await db.doc('examItems/TEST-P01-Q001-v1').get()).exists, true, 'undo never deletes a released paper'); assert.equal((await db.doc('examKeys/TEST-P01-Q001-v1').get()).exists, true, 'nor its keys');
+  assert.match((await fn.adminExamImport.run(areq('owner1', { action: 'dryRun', ...f2 }))).problems.join(), /already released/, 'a withdrawn paper is never overwritten either');
+});

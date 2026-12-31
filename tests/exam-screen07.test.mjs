@@ -52,11 +52,21 @@ test('import page (owner, 31 Dec 2026): two boxes, papers and keys, each from it
   assert.match(m, /id: 'f-papers', type: 'file', multiple: true/); assert.match(m, /id: 'f-keys', type: 'file', multiple: true/);
   assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'paper'\)/); assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'key'\)/);
   assert.match(m, /\(a key file: put it in the Key files box\)/); assert.match(m, /\]\.filter\(Boolean\)\);\n\}/);
-  assert.match(read('public/exam-import-admin.html'), /exam-import-admin\.mjs\?v=xi-3/);
+  assert.match(read('public/exam-import-admin.html'), /exam-import-admin\.mjs\?v=xi-4/);
 });
 
 test('owner 31 Dec 2026: room for 100 papers — no file limit on the page, 1000 drafts listed, 20000 published questions read', () => {
   const m = read('public/exam-import-admin.mjs'); assert.match(m, /any number, up to 100 papers or more/); assert.doesNotMatch(m, /\(20 files\)/);
-  assert.match(read('functions/exam-import.js'), /where\('status', '==', 'draft'\)\.limit\(1000\)/);
+  assert.match(read('functions/exam-import.js'), /db\.collection\('paperVersions'\)\.limit\(1000\)\.get\(\)/);
   const h = read('functions/exam-hub.js'); assert.match(h, /where\('status', '==', 'draft'\)\.limit\(1000\)/); assert.match(h, /where\('status', '==', 'published'\)\.limit\(20000\)/);
+});
+
+test('owner 31 Dec 2026: Super Admin links, release / withdraw / open new tests on the page, learners choose a practice set', () => {
+  assert.match(read('public/admin-nav.mjs'), /\['Exam Hub papers', '\/admin-exam-import'\], \['Account origins', '\/admin-origins'\]/);
+  const m = read('public/exam-import-admin.mjs');
+  for (const t of ["'4. Release to learners'", "'Release ticked'", "'Release all'", "'Withdraw ticked'", "'Open new tests'", "'Close new tests'"]) assert.ok(m.includes(t), t);
+  assert.match(m, /call\('release', \{ paperIds: ids \}\)/); assert.match(m, /call\('withdraw', \{ paperIds: ids \}\)/); assert.match(m, /call\('setStarts', \{ open: !S\.list\.startsOpen \}\)/);
+  const app = read('public/exam-app.mjs'); assert.match(app, /sel\('paper', 'Practice set', sets\.map\(\(x\) => \[x\.id, x\.title\]\)\)/); assert.match(app, /if \(mode === 'fullMock'\) return f\.paper \? \{ paperVersionId: f\.paper \} : \{\};/);
+  const imp = read('functions/exam-import.js'); assert.match(imp, /filter\(\(x\) => gone\.has\(x\.id\)\); \/\/ keys of released questions stay/);
+  assert.match(read('functions/exam-modes.js'), /\(p\.reviewStatus === 'under-review' \? ' \(under review\)' : ''\)/);
 });

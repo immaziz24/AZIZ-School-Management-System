@@ -12284,5 +12284,8 @@ exports.adminExamImport = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async 
   if (action === 'undo') return examAdmin.undo(String(d.batchId || ''));
   if (action === 'previewers') return examAdmin.previewers();
   if (action === 'setPreview') return examAdmin.setPreview(d);
+  if (action === 'release') return examAdmin.setStatus(d.paperIds, 'published', who.email);
+  if (action === 'withdraw') return examAdmin.setStatus(d.paperIds, 'withdrawn', who.email);
+  if (action === 'setStarts') return examAdmin.setStarts(d.open, who.email);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });
