@@ -25,7 +25,8 @@ test('acceptance: 20 distinct questions from a pool of 12 → an offer of 12 or 
 
 test('every mode records its mode and selection policy; practice is never ranked, live is', () => {
   const ids = (n, pre) => Array.from({ length: n }, (_, i) => pre + i);
-  const its = bank().concat(ids(100, 'f').map((id) => item(id)), ids(10, 'p').map((id) => item(id, { clearedFor: ['previousYear'] })));
+  const tpl = (i) => { const q = i + 1; const sec = BLUEPRINTS[E].sections.find((x) => q >= x.from && q <= x.to); return { subject: sec.subject, category: sec.catII && q >= sec.catII[0] ? 'II' : 'I' }; };
+  const its = bank().concat(ids(100, 'f').map((id, i) => item(id, tpl(i))), ids(10, 'p').map((id) => item(id, { clearedFor: ['previousYear'] })));
   const papers = [{ id: 'fm1', examId: E, mode: 'fullMock', status: 'published', blueprintId: BLUEPRINTS[E].id, itemIds: ids(100, 'f'), publishedAtMs: NOW - H, title: 'Mock 1' },
     { id: 'py1', examId: E, mode: 'previousYear', status: 'published', clearedForUse: true, year: 2024, shift: 'Morning', version: 'v1', itemIds: ids(10, 'p'), marking: { negative: 0 } },
     { id: 'lv1', examId: E, mode: 'live', status: 'published', itemIds: ids(30, 'f'), startAtMs: NOW - H, cutoffAtMs: NOW + H, endAtMs: NOW + 3 * H, resultReleaseAtMs: NOW + 5 * H, minutes: 30 }];
@@ -82,8 +83,8 @@ test('options show pools and real maxima per subject and chapter, with no questi
 
 test('the server never sends the question list or answers to the learner; starts need the owner switch and one running test at a time', () => {
   const h = read('functions/exam-hub.js'); const body = h.slice(h.indexOf('async function startAttempt'), h.indexOf('async function revisionMaster'));
-  assert.match(body, /return \{ attemptId: id, mode: r\.mode, count: r\.count, maxScore: r\.maxScore, minutes: r\.minutes, deadlineAtMs, title: r\.title, ranked: r\.ranked \};/);
-  assert.match(body, /if \(!ctx\.cfg\.newStartsOpen\) throw/); assert.match(body, /Finish your running test first\./);
+  assert.match(body, /const reply = \(id, a, nowMs\) => \(\{ attemptId: id, mode: a\.mode, count: a\.count, maxScore: a\.maxScore, minutes: a\.minutes, deadlineAtMs: a\.deadlineAtMs, serverNowMs: nowMs, title: a\.title, ranked: a\.ranked \}\);/);
+  assert.match(body, /const \{ r, checks, ready \} = await readiness\(uid, ctx, d\);/); assert.match(h, /New tests are not open yet\./); assert.match(h, /You have a test running\. Finish it first\./);
   const prev = h.slice(h.indexOf('async function modePreview'), h.indexOf('async function startAttempt')); assert.doesNotMatch(prev, /itemIds/);
 });
 
@@ -94,8 +95,7 @@ test('the page: one setup form for the ten modes, the pool and real maximum befo
   assert.match(m, /' · ranked' : ' · practice \(not ranked\)'/); assert.match(m, /\(mode === 'chapter' && f\.topic \? 'topic' : mode\)/, 'a subtopic turns a chapter test into a topic test');
   for (const t of ["setupPanel('weakness'", "setupPanel('revision'", "return setupPanel(mode, title, intro);"]) assert.ok(m.includes(t), t);
   for (const [k, v] of Object.entries({ "'mocks/full'": 'fullMock', "'mocks/previous'": 'previousYear', "'mocks/live'": 'live', "'mocks/custom'": 'custom', "'subjects/subject'": 'subject', "'subjects/chapter'": 'chapter', 'daily': 'daily' })) assert.ok(m.includes(k + ": '" + v + "'"), v);
-  assert.match(m, /h\('button', \{ type: 'button', class: 'btn primary', disabled: true, 'aria-describedby': 'st-' \+ mode \}, 'Start'\)/, 'Start stays off until the test screen exists');
-  assert.doesNotMatch(m, /startAttempt/, 'the page cannot create attempts yet');
+  assert.match(m, /'Continue to instructions'/);
   assert.match(read('functions/index.js'), /if \(action === 'startAttempt'\) return examHubApi\.startAttempt\(request, d\);/);
 });
 

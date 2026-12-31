@@ -134,7 +134,7 @@ function makeExamHub(deps) {
     // W032: the next live window and the alert settings; W031: bookmarks and questions to revise are the learner's own saved items (null → a dash).
     const personal = { liveWindow: stats.liveWindow(live.docs.map((x) => x.data()), now()), alerts: { firstPaper: !!(p.alerts && p.alerts.firstPaper) }, bookmarks, revision };
     const eligible = pub.total > 0 && cfg.newStartsOpen;
-    return { profile: view(p), exams: Object.values(EXAMS), examId, blueprint: stats.BLUEPRINTS[examId] || null, published: pub, ...n, ...personal,
+    return { profile: view(p), exams: Object.values(EXAMS), examId, blueprint: stats.BLUEPRINTS[examId] || null, published: pub, ...n, ...personal, serverNowMs: now(),
       rank: null, rankNote: 'No ranked AZIZ test yet. Ranks come only from AZIZ practice events, never the official exam.',
       unread: notes.docs.filter((d) => d.data().read !== true).length, dailyCount: cfg.dailyCount,
       eligible: { fullMock: eligible && pub.fullMock > 0, subject: eligible && (pub.subject + pub.chapter + pub.topic) > 0, daily: eligible && pub.daily > 0 } };
@@ -201,29 +201,73 @@ function makeExamHub(deps) {
     const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {}); const r = modes.select(String((d && d.mode) || ''), (d && d.input) || {}, ctx);
     if (!r.ok) return r; return { ok: true, mode: r.mode, count: r.count, maxScore: r.maxScore, minutes: r.minutes, title: r.title, ranked: r.ranked, policy: { ...r.policy }, reasons: r.reasons || r.policy.reasons || [] };
   }
-  // Creates the attempt and records the mode and the selection policy. The question list stays on the server.
-  async function startAttempt(request, d) {
-    const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {});
-    if (!ctx.cfg.newStartsOpen) throw new HttpsError('failed-precondition', 'New tests are not open yet.');
+  // ---- Mark 06 (W049–W051): instructions, readiness and a single start ----
+  // What the instructions screen shows for this choice, and whether everything needed is in place. No question ids or content
+  // (W050: ranked questions are never exposed during preflight). Device storage and connectivity are checked in the browser.
+  function instructionsOf(r, examId) {
+    const bp = stats.BLUEPRINTS[examId] || null; const live = r.mode === 'live';
+    return { mode: r.mode, title: r.title, count: r.count, maxScore: r.maxScore, minutes: r.minutes, ranked: r.ranked,
+      sections: r.mode === 'fullMock' && bp ? bp.sections.map((x) => ({ name: x.name, questions: x.to - x.from + 1, range: 'Q' + x.from + '–' + x.to, marks: x.marks, catII: x.catII ? 'Q' + x.catII[0] + '–' + x.catII[1] : null, englishOnly: !!x.englishOnly })) : null,
+      marking: { single: 'One answer: +1 if correct, −0.25 if wrong, 0 if left blank.', multiple: 'More than one answer may be correct: any wrong choice gives 0; otherwise 2 marks × the correct choices you picked ÷ all correct choices (partial credit).' },
+      language: 'English only.', resultRelease: live ? 'Results are released at the time shown below. Until then you get a receipt.' : 'Your result is shown as soon as you submit.', resultReleaseAtMs: live ? (r.policy && r.policy.resultReleaseAtMs) || null : null,
+      liveCloseAtMs: live ? (r.policy && r.policy.endAtMs) || null : null, online: 'Answers are saved to the server as you go. Stay online; if the connection drops, keep going and they sync when you are back.' };
+  }
+  async function readiness(uid, ctx, d) {
+    const checks = []; const add = (key, ok, text) => checks.push({ key, ok, text });
+    add('auth', true, 'Signed in to your Exam Hub profile.');
+    add('open', !!ctx.cfg.newStartsOpen, ctx.cfg.newStartsOpen ? 'New tests are open.' : 'New tests are not open yet. The owner opens them when papers are published.');
     const running = ctx.attempts.find((a) => a.status === 'in_progress' && !(Number(a.deadlineAtMs) > 0 && Number(a.deadlineAtMs) <= ctx.nowMs));
-    if (running) throw new HttpsError('failed-precondition', 'Finish your running test first.');
+    add('running', !running, running ? 'You have a test running. Finish it first.' : 'No other test is running.');
     const r = modes.select(String((d && d.mode) || ''), (d && d.input) || {}, ctx);
-    if (!r.ok) throw new HttpsError(r.code === 'shortfall' ? 'out-of-range' : 'failed-precondition', r.message, { code: r.code, available: r.available, offer: r.offer });
-    const startedAtMs = ctx.nowMs; const deadlineAtMs = Math.min(startedAtMs + r.minutes * 60000, r.deadlineCapMs || Infinity);
+    add('content', r.ok, r.ok ? 'The paper is ready: ' + r.count + ' questions.' : r.message);
+    if (r.ok && r.attemptKey) { const ex = await db.doc('examAttempts/' + r.attemptKey).get();
+      add('eligible', !ex.exists, ex.exists ? (r.mode === 'live' ? 'You have already joined this live examination.' : 'You have already taken today\'s daily practice. A new one opens at midnight (India time).') : (r.mode === 'live' ? 'You can join this live examination once.' : 'Today\'s set is waiting for you.')); }
+    return { r, checks, ready: checks.every((c) => c.ok) };
+  }
+  async function startInfo(request, d) {
+    const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {}); const { r, checks, ready } = await readiness(uid, ctx, d || {});
+    return { ready, checks, serverNowMs: ctx.nowMs, instructions: r.ok ? instructionsOf(r, ctx.examId) : null };
+  }
+  // W051: only an explicit, acknowledged Start creates an attempt. The browser sends one startKey per instructions screen, so a
+  // double click returns the same attempt. Replies carry the attempt ID, the server time and the deadline (live: the earlier of
+  // start + duration and the event close). The question list stays on the server.
+  async function startAttempt(request, d) {
+    const uid = request.auth.uid; const p = await profileOf(uid);
+    if (!d || d.confirmed !== true) throw new HttpsError('failed-precondition', 'Read the instructions and tick that you have read them before starting.');
+    const key = String(d.startKey || ''); if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) throw new HttpsError('invalid-argument', 'Start again from the instructions screen.');
+    const tokenRef = db.doc('examStarts/' + uid + '_' + key);
+    const reply = (id, a, nowMs) => ({ attemptId: id, mode: a.mode, count: a.count, maxScore: a.maxScore, minutes: a.minutes, deadlineAtMs: a.deadlineAtMs, serverNowMs: nowMs, title: a.title, ranked: a.ranked });
+    const seen = await tokenRef.get();
+    if (seen.exists) { const a = await db.doc('examAttempts/' + seen.data().attemptId).get(); if (a.exists && a.data().uid === uid) return reply(a.id, a.data(), now()); }
+    const ctx = await modeContext(uid, p, d); const { r, checks, ready } = await readiness(uid, ctx, d);
+    if (!ready) { const bad = checks.find((c) => !c.ok); throw new HttpsError(bad.key === 'content' && r.code === 'shortfall' ? 'out-of-range' : bad.key === 'eligible' ? 'already-exists' : 'failed-precondition', bad.text, { code: bad.key === 'content' ? r.code : bad.key, available: r.available, offer: r.offer }); }
+    const bp = stats.BLUEPRINTS[ctx.examId] || null; const startedAtMs = ctx.nowMs; const deadlineAtMs = Math.min(startedAtMs + r.minutes * 60000, r.deadlineCapMs || Infinity);
+    // The paper, marking policy and language are copied onto the attempt and never change after it starts.
     const doc = { uid, examId: ctx.examId, mode: r.mode, status: 'in_progress', ranked: r.ranked, policy: r.policy, itemIds: r.itemIds, count: r.count, maxScore: r.maxScore,
-      minutes: r.minutes, title: r.title, startedAtMs, deadlineAtMs, createdAt: Timestamp.fromMillis(startedAtMs),
+      minutes: r.minutes, title: r.title, startedAtMs, deadlineAtMs, createdAt: Timestamp.fromMillis(startedAtMs), startKey: key, confirmedAtMs: startedAtMs,
+      frozen: { blueprintId: bp ? bp.id : null, marking: (r.policy && r.policy.marking) || (bp ? bp.marking : null), languages: bp ? bp.languages : ['en'], sections: r.mode === 'fullMock' && bp ? bp.sections : null },
       ...(r.blueprintId ? { blueprintId: r.blueprintId } : {}), ...(r.paperVersionId ? { paperVersionId: r.paperVersionId } : {}), ...(r.eventId ? { eventId: r.eventId } : {}),
       ...(r.resultReleaseAtMs ? { resultReleaseAtMs: r.resultReleaseAtMs } : {}), ...(r.date ? { date: r.date } : {}) };
-    let id;
-    if (r.attemptKey) { // daily: once per IST day; live: one ranked attempt per person per event
-      const ref = db.doc('examAttempts/' + r.attemptKey);
-      try { await ref.create(doc); } catch (e) {
-        if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) throw new HttpsError('already-exists', r.mode === 'live' ? 'You have already joined this live examination.' : 'You have already taken today\'s daily practice. A new one opens at midnight (India time).');
-        throw e;
-      }
-      id = r.attemptKey;
-    } else { const ref = db.collection('examAttempts').doc(); await ref.set(doc); id = ref.id; }
-    return { attemptId: id, mode: r.mode, count: r.count, maxScore: r.maxScore, minutes: r.minutes, deadlineAtMs, title: r.title, ranked: r.ranked };
+    const ref = r.attemptKey ? db.doc('examAttempts/' + r.attemptKey) : db.collection('examAttempts').doc();
+    try {
+      await db.runTransaction(async (tx) => {
+        const t = await tx.get(tokenRef); if (t.exists) { const e = new Error('dup'); e.dupId = t.data().attemptId; throw e; }
+        const a = await tx.get(ref); if (a.exists) { const e = new Error('taken'); e.taken = true; throw e; }
+        tx.create(ref, doc); tx.create(tokenRef, { uid, attemptId: ref.id, at: Timestamp.fromMillis(startedAtMs) });
+      });
+    } catch (e) {
+      if (e && e.dupId) { const a = await db.doc('examAttempts/' + e.dupId).get(); return reply(a.id, a.data(), now()); }
+      if (e && e.taken) throw new HttpsError('already-exists', r.mode === 'live' ? 'You have already joined this live examination.' : 'You have already taken today\'s daily practice. A new one opens at midnight (India time).');
+      throw e;
+    }
+    return reply(ref.id, doc, startedAtMs);
+  }
+  // The running attempt's clock for a page that was refreshed: server time and deadline only.
+  async function attemptStatus(request, d) {
+    const uid = request.auth.uid; const id = String((d && d.attemptId) || ''); const a = id ? await db.doc('examAttempts/' + id).get() : null;
+    if (!a || !a.exists || a.data().uid !== uid) throw new HttpsError('not-found', 'Test not found.');
+    const x = a.data(); const t = now();
+    return { attemptId: a.id, mode: x.mode, title: x.title, status: x.status, count: x.count, maxScore: x.maxScore, deadlineAtMs: x.deadlineAtMs, serverNowMs: t, expired: x.status === 'in_progress' && x.deadlineAtMs <= t };
   }
   // W042: mark a revision item mastered (or not). Past scores and attempts are never touched.
   async function revisionMaster(request, d) {
@@ -234,7 +278,7 @@ function makeExamHub(deps) {
     return { id, mastered: d.mastered === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startAttempt, revisionMaster };
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };

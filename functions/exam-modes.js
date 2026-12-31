@@ -10,7 +10,7 @@
 //                             live: startAtMs (join opens), cutoffAtMs (final join), endAtMs (last submission), resultReleaseAtMs }
 //   examRevisionItems/{id}  { uid, examId, itemId, reason: wrong|partial, mastered }   examBookmarks/{id} { uid, examId, itemId }
 'use strict';
-const { SUBJECTS, BLUEPRINTS, dayIST } = require('./exam-stats');
+const { SUBJECTS, BLUEPRINTS, dayIST, paperProblems } = require('./exam-stats');
 
 const MODES = ['fullMock', 'subject', 'chapter', 'topic', 'previousYear', 'daily', 'live', 'custom', 'weakness', 'revision'];
 const RANKED = new Set(['live']); // practice scores stay out of competitive rankings
@@ -88,7 +88,7 @@ function select(mode, input, ctx) {
     const p = papers.filter((x) => x.mode === 'fullMock' && bp && x.blueprintId === bp.id).sort((x, y) => num(y.publishedAtMs) - num(x.publishedAtMs))[0];
     if (!p) return fail('empty', 'No full mock is published for the current pattern yet.', { available: 0 });
     const its = paperItems(p, 'practice');
-    if (!its || its.length !== bp.questions) return fail('incomplete', 'The published full mock is incomplete, so it cannot be started. Please tell support.');
+    if (!its || its.length !== bp.questions || paperProblems(p.itemIds, byId, bp).length) return fail('incomplete', 'The published full mock is incomplete or does not follow the template, so it cannot be started. Please tell support.');
     return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, blueprintId: bp.id, order: 'published', requested: bp.questions },
       { maxScore: num(p.maxScore) || bp.maxScore, minutes: num(p.minutes) || bp.minutes, title: str(p.title) || 'Full mock', more: { paperVersionId: p.id, blueprintId: bp.id } });
   }

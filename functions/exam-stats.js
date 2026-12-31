@@ -11,7 +11,34 @@ const SUBJECTS = [
   ['lifeScience', 'Life Science'], ['physicalScience', 'Physical Science'], ['basicEnglish', 'Basic English'],
   ['mathematics', 'Mathematics'], ['generalKnowledge', 'General Knowledge'], ['logicalReasoning', 'Logical Reasoning'],
 ];
-const BLUEPRINTS = { 'wb-anm-gnm': { id: 'wb-anm-gnm-2027-v1', questions: 100, maxScore: 115, minutes: 90 } };
+// Mark 06 (W043–W048): the owner-approved WB ANM & GNM practice template, version 1. A future pattern change is a new version (new id);
+// an attempt keeps the copy it started with. Positions are 1-based question numbers in the published order.
+const BLUEPRINTS = { 'wb-anm-gnm': {
+  id: 'wb-anm-gnm-2027-v1', questions: 100, maxScore: 115, minutes: 90, single: 85, multiple: 15,
+  sections: [
+    { subject: 'lifeScience', name: 'Life Science', from: 1, to: 40, catI: [1, 30], catII: [31, 40], marks: 50 },
+    { subject: 'physicalScience', name: 'Physical Science', from: 41, to: 60, catI: [41, 55], catII: [56, 60], marks: 25 },
+    { subject: 'basicEnglish', name: 'Basic English', from: 61, to: 75, catI: [61, 75], catII: null, marks: 15, englishOnly: true },
+    { subject: 'mathematics', name: 'Mathematics', from: 76, to: 85, catI: [76, 85], catII: null, marks: 10 },
+    { subject: 'generalKnowledge', name: 'General Knowledge', from: 86, to: 95, catI: [86, 95], catII: null, marks: 10 },
+    { subject: 'logicalReasoning', name: 'Logical Reasoning', from: 96, to: 100, catI: [96, 100], catII: null, marks: 5, englishOnly: true }],
+  // W066/W067 (scored in Mark 09): Category I one answer +1 / wrong −0.25 / blank 0; Category II 2 × correct chosen ÷ all correct, any wrong choice 0.
+  marking: { I: { correct: 1, wrong: -0.25, blank: 0, input: 'single' }, II: { full: 2, wrong: 0, blank: 0, partial: true, input: 'multiple' } },
+  // Owner decision 31 Dec 2026: Exam Hub is English only (the template allows English and Bengali where available).
+  languages: ['en'],
+} };
+
+// W043–W048: does a full mock paper follow the template question by question? Returns the problems (empty = good).
+function paperProblems(itemIds, byId, bp) {
+  const out = []; if (!bp || !bp.sections) return ['No template.'];
+  if ((itemIds || []).length !== bp.questions) out.push('The paper has ' + (itemIds || []).length + ' questions; the template needs ' + bp.questions + '.');
+  (itemIds || []).forEach((id, i) => { const q = i + 1; const sec = bp.sections.find((x) => q >= x.from && q <= x.to); const it = byId.get ? byId.get(id) : byId[id];
+    if (!sec) return; if (!it) { out.push('Q' + q + ' is missing.'); return; }
+    const cat = sec.catII && q >= sec.catII[0] && q <= sec.catII[1] ? 'II' : 'I';
+    if (it.subject !== sec.subject) out.push('Q' + q + ' should be ' + sec.name + '.');
+    if (it.category !== cat) out.push('Q' + q + ' should be Category ' + cat + '.'); });
+  return out.slice(0, 20);
+}
 // Acceptance (Mark 04): Resume opens the module of the attempt that is running, not always Full Mock Tests.
 const ROUTE_OF = { fullMock: '#/mocks/full', subject: '#/subjects/subject', chapter: '#/subjects/chapter', topic: '#/subjects/chapter', previousYear: '#/mocks/previous', daily: '#/daily', live: '#/mocks/live', custom: '#/mocks/custom' };
 const IST = 19800000; // Asia/Kolkata is UTC+05:30 all year
@@ -110,4 +137,4 @@ function dashboardNumbers(attempts, examId, nowMs, last, syllabus) {
     trend: scoreTrend(attempts, examId, last), subjects: subjectAccuracy(attempts, examId), recent: recent(attempts, examId, nowMs), results: results(attempts, examId, nowMs), active: activeAttempt(attempts, examId, nowMs) };
 }
 
-module.exports = { nextTopic, liveWindow, dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST, ROUTE_OF };
+module.exports = { nextTopic, liveWindow, dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST, ROUTE_OF, paperProblems };

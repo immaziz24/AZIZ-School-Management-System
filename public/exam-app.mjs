@@ -95,7 +95,7 @@ function refreshNextTopic() {
 async function load() {
   S.loading = true; S.error = ''; draw();
   const uid = S.user && S.user.uid;
-  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; if (!d.closed) confirmWorkspace(uid, '/exam-hub');
+  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; S.clock = { serverNowMs: d.serverNowMs || Date.now(), at: performance.now() }; if (!d.closed) confirmWorkspace(uid, '/exam-hub');
     // Switch workspace (tuition-first logins only; an exam-first login has one place and gets no switch, W015)
     if (d.profile && d.profile.origin === 'tuition' && !S.places) placesFn({}).then((r) => { if (S.user && S.user.uid === uid) { S.places = (r.data.items || []).filter((w) => w.url); draw(); } }).catch(() => {}); } // a reply for an older login is dropped
   catch (e) { if (!S.user || S.user.uid !== uid) return; S.error = /No Exam Hub profile/.test(e.message) ? 'noprofile' : (e.message || 'Could not reach the server.'); }
@@ -301,19 +301,70 @@ function defaultsOf(mode, o) {
   return { subject: mode === 'revision' ? '' : first, chapter: (ch(first) || {}).name || '', topic: '', difficulty: '', count: mode === 'chapter' ? 15 : mode === 'custom' ? 25 : 20,
     paper: (o.previous[0] || {}).id || '', event: (o.live[0] || {}).id || '', subjects: [first], chapters: [], minutes: '', sources: ['wrong', 'partial', 'bookmark'] };
 }
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Date.now()) + Math.random().toString(36).slice(2));
+const clockNow = () => (S.clock ? S.clock.serverNowMs + (performance.now() - S.clock.at) : Date.now());
+const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); const hh = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = t % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0'); };
+
+// W049/W050: the instructions and a readiness check; nothing about the questions themselves is shown or fetched.
+async function deviceChecks() {
+  const out = [{ key: 'online', ok: navigator.onLine !== false, text: navigator.onLine !== false ? 'You are online.' : 'You are offline. Connect to the internet to start.' }];
+  let idb = false; try { idb = await new Promise((res) => { const q = indexedDB.open('aziz-exam-check'); q.onsuccess = () => { q.result.close(); res(true); }; q.onerror = () => res(false); }); } catch { idb = false; }
+  let free = null; try { const e = await navigator.storage.estimate(); free = (e.quota || 0) - (e.usage || 0); } catch { free = null; }
+  out.push({ key: 'storage', ok: idb && (free === null || free > 5 * 1024 * 1024), text: !idb ? 'This browser cannot save answers on the device (private mode may block it). Use a normal window.' : free !== null && free <= 5 * 1024 * 1024 ? 'Your device is almost out of storage. Free some space first.' : 'Your device can keep your answers safe while you are offline.' });
+  return out;
+}
+function instructionsPanel() {
+  const I = S.ins;
+  if (!I.info) { if (!I.busy) { I.busy = true; Promise.all([hub('startInfo', { examId: S.d.examId, mode: I.mode, input: I.input }), deviceChecks()])
+    .then(([x, dev]) => { if (S.ins === I) { I.info = x; I.dev = dev; } }).catch((e) => { if (S.ins === I) I.info = { error: e.message || 'Could not load the instructions.' }; }).finally(() => { I.busy = false; draw(); }); }
+    return h('section', { class: 'card' }, h('h2', {}, 'Instructions'), h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading instructions' })); }
+  if (I.info.error) return h('section', { class: 'card' }, h('h2', {}, 'Instructions'), h('p', { class: 'empty' }, I.info.error), h('button', { class: 'btn', type: 'button', onclick: () => { S.ins = null; draw(); } }, '← Change choices'));
+  const x = I.info.instructions; const checks = I.info.checks.concat(I.dev || []); const ready = checks.every((c) => c.ok);
+  const startBtn = h('button', { type: 'button', class: 'btn primary', id: 'start-exam', disabled: !(ready && I.ack) || I.starting,
+    onclick: async (e) => { if (I.starting) return; I.starting = true; e.target.disabled = true; e.target.textContent = 'Starting…'; // W051: one attempt even on a double click (same startKey)
+      try { const a = await hub('startAttempt', { examId: S.d.examId, mode: I.mode, input: I.input, confirmed: true, startKey: I.key }); S.ins = null; S.clock = { serverNowMs: a.serverNowMs, at: performance.now() }; S.opts = null; await load(); }
+      catch (err) { I.starting = false; I.info = null; I.err = err.message || 'Could not start.'; draw(); } } }, I.starting ? 'Starting…' : 'Start Examination');
+  return h('section', { class: 'card', 'aria-labelledby': 'ins-h' }, h('h2', { id: 'ins-h' }, 'Instructions · ' + (x ? x.title : '')),
+    I.err ? h('p', { class: 'note', role: 'alert' }, I.err) : null,
+    x ? h('ul', { class: 'list' },
+      h('li', {}, h('span', { class: 't' }, h('b', {}, x.count + ' questions · ' + x.maxScore + ' marks · ' + x.minutes + ' minutes'), h('small', {}, x.ranked ? 'Ranked: your first attempt counts on the leaderboard.' : 'Practice: not ranked.'))),
+      x.sections ? h('li', {}, h('span', { class: 't' }, h('b', {}, 'Paper pattern'), x.sections.map((s2) => h('small', { style: 'display:block' }, s2.name + ' ' + s2.range + ': ' + s2.questions + ' questions, ' + s2.marks + ' marks' + (s2.catII ? ' (' + s2.catII + ' have more than one answer)' : ''))))) : null,
+      h('li', {}, h('span', { class: 't' }, h('b', {}, 'Marking'), h('small', { style: 'display:block' }, x.marking.single), h('small', { style: 'display:block' }, x.marking.multiple))),
+      h('li', {}, h('span', { class: 't' }, h('b', {}, 'Language'), h('small', {}, x.language))),
+      h('li', {}, h('span', { class: 't' }, h('b', {}, 'Results'), h('small', {}, x.resultRelease + (x.resultReleaseAtMs ? ' ' + when(x.resultReleaseAtMs) : '')))),
+      x.liveCloseAtMs ? h('li', {}, h('span', { class: 't' }, h('b', {}, 'Closes'), h('small', {}, 'The test ends at ' + when(x.liveCloseAtMs) + ' even if your time is not used up.'))) : null,
+      h('li', {}, h('span', { class: 't' }, h('b', {}, 'Online'), h('small', {}, x.online)))) : null,
+    h('h3', {}, 'Readiness check'), h('ul', { class: 'list', id: 'ready-list' }, checks.map((c) => h('li', { 'data-ok': String(c.ok) }, h('span', { class: 't' }, h('b', {}, (c.ok ? '✓ ' : '✗ ') + c.text))))),
+    h('div', { class: 'form' }, h('label', { class: 'tick', for: 'ins-ack' }, h('input', { id: 'ins-ack', type: 'checkbox', checked: I.ack, disabled: !ready, onchange: (e) => { I.ack = e.target.checked; startBtn.disabled = !(ready && I.ack); } }), 'I have read the instructions.')),
+    h('div', { class: 'actions' }, startBtn, h('button', { class: 'btn', type: 'button', onclick: () => { S.ins = null; draw(); } }, '← Change choices')),
+    !ready ? h('p', { style: 'color:var(--mut)' }, 'Start Examination stays off until every check above is ticked.') : null);
+}
+// A running test: the time left comes from the server deadline and the server time, so a refresh shows the true time left.
+function runningPanel(a) {
+  const left = h('b', { id: 'run-left', role: 'timer', 'aria-live': 'off' }, mmss(a.deadlineAtMs - clockNow()));
+  clearInterval(S.tick); S.tick = setInterval(() => { const el = document.getElementById('run-left'); if (!el) { clearInterval(S.tick); return; } el.textContent = mmss(a.deadlineAtMs - clockNow()); }, 1000);
+  return h('section', { class: 'card', 'aria-labelledby': 'run-h' }, h('h2', { id: 'run-h' }, 'Test running · ' + (a.title || MODE_NAME[a.mode] || 'Test')),
+    h('p', {}, 'Time left: ', left), h('p', { class: 'note' }, 'The question screen opens here in the next update. Your time keeps running.'));
+}
+
 function setupPanel(mode, title, intro) {
+  if (S.ins && S.ins.panel === mode) return instructionsPanel();
+  if (S.d.active && !S.d.active.expired) return runningPanel(S.d.active);
   const o = modeOpts();
   if (!o) return h('section', { class: 'card' }, h('h2', {}, title), h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading choices' }));
   if (o.error) return h('section', { class: 'card' }, h('h2', {}, title), h('p', { class: 'empty' }, 'Could not load the choices. Refresh the page to try again.'));
   S.mf = S.mf || {}; const f = (S.mf[mode] = S.mf[mode] || defaultsOf(mode, o));
   const box = h('div', { class: 'form' }); const out = h('div', { class: 'note', role: 'status', 'aria-live': 'polite', id: 'pv-' + mode });
-  let timer; let seq = 0;
+  let timer; let seq = 0; let lastOk = false;
+  const goBtn = () => { const b = document.getElementById('go-' + mode); if (b) b.disabled = !lastOk; const t = document.getElementById('st-' + mode); if (t) t.textContent = lastOk ? 'Next you will see the instructions and a readiness check. Nothing starts until you press Start Examination.' : 'Choose a selection that has questions to continue.'; };
   const show = (r) => {
+    lastOk = !!r.ok; goBtn();
     if (r.ok) { out.replaceChildren(...[h('b', {}, r.count + ' question' + (r.count > 1 ? 's' : '') + ' · ' + r.maxScore + ' marks · ' + r.minutes + ' minutes'), r.ranked ? ' · ranked' : ' · practice (not ranked)',
       ...((r.reasons || []).length ? [h('ul', { style: 'margin:.5rem 0 0' }, r.reasons.map((x) => h('li', {}, x)))] : [])]); return; }
     out.replaceChildren(...[r.message || 'Not available.', ...(r.code === 'shortfall' && r.offer ? [' ', h('button', { type: 'button', class: 'btn', onclick: () => { f.count = r.offer; paint(); preview(); } }, 'Use ' + r.offer)] : [])]);
   };
   const preview = () => { clearTimeout(timer); const mine = (seq += 1);
+    lastOk = false; goBtn();
     if (mode === 'chapter' && !subjOf(f.subject).chapters.length) { out.textContent = 'No chapter of ' + subjOf(f.subject).name + ' has published questions yet. Try another subject.'; return; }
     out.textContent = 'Checking…';
     timer = setTimeout(async () => { try { const r = await hub('modePreview', { examId: S.d.examId, mode: pickMode(mode, f), input: inputOf(mode, f) }); if (mine === seq) show(r); } catch (e) { if (mine === seq) out.textContent = 'Could not check: ' + (e.message || ''); } }, 250); };
@@ -351,8 +402,9 @@ function setupPanel(mode, title, intro) {
     return [];
   }
   function paint() { const keep = document.activeElement && document.activeElement.id;
-    box.replaceChildren(...fields().filter(Boolean), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', disabled: true, 'aria-describedby': 'st-' + mode }, 'Start')),
-      h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, 'The test screen is being built. Start will work once it is ready and papers are published.'));
+    box.replaceChildren(...fields().filter(Boolean), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', id: 'go-' + mode, disabled: !lastOk, 'aria-describedby': 'st-' + mode,
+      onclick: () => { S.ins = { mode: pickMode(mode, f), panel: mode, input: inputOf(mode, f), key: newKey(), ack: false, info: null }; draw(); } }, 'Continue to instructions')),
+      h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, lastOk ? 'Next you will see the instructions and a readiness check. Nothing starts until you press Start Examination.' : 'Choose a selection that has questions to continue.'));
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
   paint();
   if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper is published yet.';
@@ -398,6 +450,7 @@ function filterChips() {
 function vBookmarks() { return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('p', { class: 'empty' }, 'No bookmarks yet. During a test, bookmark a question to find it here; you can retry it or remove the bookmark.')); }
 function vRevision(r) {
   if (r.tab === 'wrong') return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), filterChips(), h('p', { class: 'empty' }, 'Nothing here yet (' + S.wrongFilter + '). Questions you get wrong, partly right or skip will collect here for retry.'));
+  if (S.d.active && !S.d.active.expired && !S.ins) return runningPanel(S.d.active);
   return [setupPanel('weakness', 'Weakness test', 'Targets the topics where your own answers show the most mistakes.'), setupPanel('revision', 'Revision test', 'Retry your wrong, partly right and bookmarked questions.')];
 }
 
