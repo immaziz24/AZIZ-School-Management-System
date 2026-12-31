@@ -247,10 +247,18 @@ function subjectPanel() {
 function vExams(r) {
   const d = S.d; const bp = d.blueprint || {}; const p = d.profile;
   if (r.tab === 'materials') return h('div', { class: 'card' }, h('h2', {}, 'Study Materials'), h('p', { class: 'empty' }, 'No study material is published yet. Notes will be linked to each chapter here.'));
-  if (r.tab === 'syllabus') return h('div', { class: 'card' }, h('h2', {}, 'Syllabus Tracker'), h('p', { class: 'note' }, 'Tick a subject when you have finished studying it. This is your own record of progress; it is separate from accuracy.'),
-    h('ul', { class: 'list' }, d.subjects.map((s) => h('li', {}, h('label', { class: 'tick', style: 'display:flex;gap:.7rem;align-items:center;flex:1;min-height:44px' },
-      h('input', { type: 'checkbox', checked: !!(p.syllabus || {})[s.key], style: 'width:22px;height:22px', onchange: async (e) => { const done = e.target.checked; try { await hub('syllabusSet', { subject: s.key, done }); p.syllabus = { ...(p.syllabus || {}), [s.key]: done }; } catch (err) { e.target.checked = !done; alert('Could not save. ' + (err.message || '')); } } }),
-      h('span', { class: 't' }, h('b', {}, s.name), h('small', {}, 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'))))))));
+  if (r.tab === 'syllabus') {
+    // The label and the count change at once after the server saves the tick (Mark 04 live check, 31 Dec 2026).
+    const doneCount = () => d.subjects.filter((x) => (p.syllabus || {})[x.key]).length;
+    const count = h('p', { id: 'syl-count', role: 'status' }, doneCount() + ' of ' + d.subjects.length + ' subjects done');
+    return h('div', { class: 'card' }, h('h2', {}, 'Syllabus Tracker'), h('p', { class: 'note' }, 'Tick a subject when you have finished studying it. This is your own record of progress; it is separate from accuracy.'), count,
+      h('ul', { class: 'list' }, d.subjects.map((s) => { const label = h('small', { id: 'syl-' + s.key }, 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'));
+        return h('li', {}, h('label', { class: 'tick', style: 'display:flex;gap:.7rem;align-items:center;flex:1;min-height:44px' },
+          h('input', { type: 'checkbox', checked: !!(p.syllabus || {})[s.key], style: 'width:22px;height:22px', onchange: async (e) => { const box = e.target; const done = box.checked; box.disabled = true; label.textContent = 'Saving…';
+            try { await hub('syllabusSet', { subject: s.key, done }); p.syllabus = { ...(p.syllabus || {}), [s.key]: done }; } catch (err) { box.checked = !done; alert('Could not save. ' + (err.message || '')); }
+            box.disabled = false; label.textContent = 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'); count.textContent = doneCount() + ' of ' + d.subjects.length + ' subjects done'; } }),
+          h('span', { class: 't' }, h('b', {}, s.name), label))); })));
+  }
   return h('div', { class: 'grid split2' },
     h('section', { class: 'card' }, h('h2', {}, (d.exams.find((x) => x.id === d.examId) || {}).name + ' ' + (p.examYear || '')),
       h('p', {}, (bp.questions || 100) + ' questions · ' + (bp.maxScore || 115) + ' marks · ' + (bp.minutes || 90) + ' minutes.'),

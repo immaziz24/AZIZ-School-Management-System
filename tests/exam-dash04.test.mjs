@@ -56,3 +56,9 @@ test('W025-W030: the sidebar lists the 21 destinations by name in order; phones 
   assert.match(m, /href: d\.active\.route \|\| '#\/mocks\/full' \}, 'Resume test →'/);
   assert.doesNotMatch(m, /78\.50|158\/4,250|2,400|128|\b86\b(?!\d)/, 'no illustrative numbers from the PDF');
 });
+
+test('live check 31 Dec 2026: ticking a syllabus subject updates its label and the count at once', () => {
+  const m = read('public/exam-app.mjs');
+  assert.match(m, /label\.textContent = 'Completed: ' \+ \(\(p\.syllabus \|\| \{\}\)\[s\.key\] \? 'yes' : 'not yet'\); count\.textContent = doneCount\(\) \+ ' of ' \+ d\.subjects\.length \+ ' subjects done';/);
+  assert.match(m, /box\.disabled = true; label\.textContent = 'Saving…';/);
+});
