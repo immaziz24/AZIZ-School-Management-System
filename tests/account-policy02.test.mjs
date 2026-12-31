@@ -60,3 +60,8 @@ test('W013/W014: switching — tuition-first gets Switch workspace and Add works
   const reg = read('public/register.mjs'); assert.match(reg, /if \(ACTIVATE\) \{ root\.append\(h\('div', \{ class: 'card formcard' \}, h\('h3', \{\}, 'Coaching Centres are registered separately'\)/);
   assert.doesNotMatch(reg, /activate: true/, 'the coaching form never asks the server to activate'); assert.doesNotMatch(read('public/site/coaching-centre.html'), />sign in<\/a>/, 'the staff note is not renamed to Open dashboard'); assert.match(read('public/exam-register.mjs'), /action: 'activateExam', args: \{ confirm: true/);
 });
+
+test('Batch 126: the coaching app header stays on one line (the centre picker is not full width)', () => {
+  const html = read('public/institution.html');
+  assert.match(html, /header\.bar \.bar-actions\{flex-wrap:nowrap;margin-left:auto\}/); assert.match(html, /header\.bar \.bar-actions select\{width:auto;max-width:260px;/);
+});
