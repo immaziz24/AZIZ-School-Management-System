@@ -10,6 +10,11 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 Inter,system-ui,Segoe UI,sans-serif}
 a{color:inherit}
 header.bar{display:flex;gap:1rem;align-items:center;justify-content:space-between;padding:.9rem 1.4rem;border-bottom:1px solid var(--line);background:var(--bg2);flex-wrap:wrap}
+/* Batch 126: one-line header in the coaching app too — the centre picker no longer takes the full width (select{width:100%} below is for forms) */
+header.bar .bar-actions{flex-wrap:nowrap;margin-left:auto}
+header.bar .bar-actions select{width:auto;max-width:260px;min-width:0;margin:0;padding:.55rem 2.2rem .55rem 1rem;border-radius:99px;text-overflow:ellipsis}
+header.bar .bar-actions .btn,header.bar .bar-actions .ws-btn{white-space:nowrap}
+@media(max-width:760px){header.bar{padding:.6rem .8rem;gap:.5rem}header.bar .bar-actions{flex-wrap:wrap;justify-content:flex-start;gap:.4rem!important;width:100%}header.bar .bar-actions select{flex:1 1 100%;max-width:none}header.bar .bar-actions .btn,header.bar .bar-actions .ws-btn,header.bar #acct-anchor button{padding:.45rem .8rem;font-size:.85rem}}
 .brand{display:flex;gap:.7rem;align-items:center;font-weight:600}.brand i{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#b88a2e,#f3dfa2);color:#120d02;display:grid;place-items:center;font-style:normal;font-weight:700}
 .tag{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--gold2);border:1px solid var(--line);border-radius:99px;padding:.2rem .7rem}
 button,.btn{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:99px;padding:.55rem 1.1rem;cursor:pointer;text-decoration:none;display:inline-block}
