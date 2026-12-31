@@ -8,7 +8,7 @@
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css?v=eh119-2">
+<link rel="stylesheet" href="/site.css?v=eh121-1">
 <style>
 .reg{padding:7rem 0 4rem;min-height:70vh}
 .reg h1{font-size:clamp(2.2rem,5vw,3.6rem)}
@@ -56,6 +56,12 @@
 @media(max-width:900px){.treg{grid-template-columns:1fr;gap:1.4rem}.tbrand .tben{display:none}.tbrand>.help{margin:.6rem 0 0}.tbrand h1{font-size:2rem}.tbrand .lead{margin:0}}
 @media(max-width:480px){.tbrand h1{font-size:1.7rem;margin:.1rem 0 .4rem}.tbrand .lead{display:none}.tback{margin-bottom:.8rem}.tbrand .eyebrow{margin-bottom:.6rem}.tcard h2{font-size:1.45rem}.tgrid{grid-template-columns:1fr}.tcard{padding:1.2rem 1rem}.phone{grid-template-columns:7.4rem minmax(0,1fr)}.tuition-mode .reg{padding-top:4.6rem}}
 
+/* Batch 121: the form and a side panel share the width on large screens, so there is no empty block on the right. */
+.ex-reg{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,400px);gap:2rem;align-items:start;margin-top:1.5rem}
+.ex-reg .formcard{max-width:none;margin:0}
+.ex-side{position:sticky;top:96px}.ex-side h2{font-size:1.5rem;margin:0 0 1rem}.ex-side ul{margin:0 0 1rem;padding-left:1.1rem;color:var(--mut);line-height:1.7}.ex-side li{margin-bottom:.5rem}.ex-side b{color:var(--ink)}
+.ex-soon-note{border:1px dashed var(--gold2);border-radius:14px;padding:.8rem 1rem;color:var(--gold2);font-size:.92rem}
+@media(max-width:1000px){.ex-reg{grid-template-columns:1fr}.ex-side{position:static}}
 </style>
 </head>
 <body>
@@ -72,7 +78,13 @@
 <h1>Exam Hub <span class="gold">registration</span></h1>
 <p class="lead">Make a free Exam Hub profile to practise for WB ANM &amp; GNM. This page creates an exam profile only.</p>
 <p class="notice" role="note">Looking for the free business tools? Use the <a href="/tuition-teacher" style="text-decoration:underline">Tuition Teacher</a> or <a href="/coaching-centre" style="text-decoration:underline">Coaching Centre</a> form. Schools: <a href="/contact?topic=demo" style="text-decoration:underline">book a demo</a>.</p>
-<div id="app" aria-live="polite"><noscript><p class="notice">Please turn on JavaScript to register.</p></noscript></div>
+<div class="ex-reg"><div id="app" aria-live="polite"><noscript><p class="notice">Please turn on JavaScript to register.</p></noscript></div>
+<aside class="card ex-side" aria-labelledby="ex-side-h"><h2 id="ex-side-h">What you get</h2>
+<ul><li><b>Free basic access.</b> No card, nothing to buy.</li><li><b>WB ANM &amp; GNM practice</b> built on the paper pattern: 100 questions, 115 marks, 90 minutes.</li>
+<li><b>English and Bengali</b> where available.</li><li><b>Your own dashboard</b> with scores, accuracy by subject and a syllabus tracker.</li><li><b>A public Aspirant ID</b> (EXM…) that you can share instead of your email.</li></ul>
+<p class="ex-soon-note">Practice sets are coming soon. Tick the email alert in the form to hear when the first paper is ready.</p>
+<p>Already registered? <a href="/exam-hub" style="text-decoration:underline">Sign in to Exam Hub</a></p>
+<p>See the <a href="/exams" style="text-decoration:underline">syllabus and exam pattern</a></p></aside></div>
 </div></section>
 </main>
 <footer class="site"><div class="wrap">
@@ -87,7 +99,7 @@
 <p class="foot-pay">Payments to AZIZ are processed by Razorpay; card, UPI and bank details go to Razorpay, not to AZIZ. Fees a school collects go to that school's own Razorpay account.</p>
 <div class="legal"><span>© <span data-year>2026</span> <span data-biz="displayName">AZIZ School Management System</span>. Proprietor: <span data-biz="proprietor">Munna Aziz</span>. All rights reserved.</span><span>Malda, West Bengal, India</span></div>
 </div></footer>
-<script type="module" src="/site.js?v=eh119-2"></script>
+<script type="module" src="/site.js?v=eh121-1"></script>
 <script type="module" src="/exam-register.mjs?v=eh-2"></script>
 <script type="module" src="/auth-bridge.mjs?v=ab-4-b119"></script>
 </body></html>

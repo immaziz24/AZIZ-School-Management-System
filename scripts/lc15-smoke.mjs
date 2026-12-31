@@ -6,7 +6,7 @@ const PAGES = ['/', '/features', '/pricing', '/about', '/contact', '/security', 
 let bad = 0; const ok = (good, what) => { console.log((good ? 'PASS  ' : 'FAIL  ') + what); if (!good) bad++; };
 for (const p of PAGES) { const r = await fetch(SITE + p, { redirect: 'follow' }); const t = await r.text();
   ok(r.status === 200 && /<title>[^<]{10,}/.test(t) && /name="description"/.test(t) && /rel="canonical"/.test(t) && !/noindex/.test(t), p + '  ' + r.status + '  title, description, canonical, indexable');
-  ok(/site\.js\?v=eh119-2/.test(t), p + '  has the new version'); }
+  ok(/site\.js\?v=eh121-1/.test(t), p + '  has the new version'); }
 const robots = await (await fetch(SITE + '/robots.txt')).text(); ok(/Disallow: \/admin/.test(robots) && /Disallow: \/account/.test(robots) && /Sitemap:/.test(robots), 'robots.txt keeps private areas out and names the sitemap');
 const sm = await fetch(SITE + '/sitemap.xml'); const smt = await sm.text(); ok(sm.status === 200 && (smt.match(/<loc>/g) || []).length >= 15, 'sitemap.xml lists the public pages');
 for (const p of ['/admin', '/account', '/app']) { const t = await (await fetch(SITE + p)).text(); ok(/noindex/.test(t), p + '  is not indexed'); }

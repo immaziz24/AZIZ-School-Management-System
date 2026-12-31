@@ -226,3 +226,6 @@ form.contact input:focus-visible,form.contact textarea:focus-visible,form.contac
   .quick .btn.quick-reg{min-height:40px;padding:.45rem .85rem;font-size:.85rem;color:var(--ink)}
 }
 @media(max-width:380px){.logo small{display:none}.quick{margin-right:.4rem}.quick .btn.quick-reg{padding:.45rem .7rem}}
+
+/* Batch 121: less empty space at the sides on large screens (the content box was capped at 1180px). */
+@media(min-width:1281px){.wrap{width:min(1360px,92%)}}

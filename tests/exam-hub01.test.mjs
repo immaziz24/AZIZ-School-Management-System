@@ -100,3 +100,9 @@ test('routes: the four new pages and two scripts are served, and listed in the s
   const idx = read('functions/index.js'); assert.match(idx, /exports\.examHub = onCall\(/);
   assert.equal((read('firestore.rules').match(/examProfiles|examAspirantIds/g) || []).length, 0, 'server-only collections: no client rules');
 });
+
+test('Batch 121: /register uses the full width (form + side panel) and the content box is wider on large screens', () => {
+  const r = read('public/site/register.html'); assert.match(r, /<div class="ex-reg"><div id="app"/); assert.match(r, /<aside class="card ex-side"/);
+  assert.match(r, /\.ex-reg\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(280px,400px\)/); assert.match(r, /@media\(max-width:1000px\)\{\.ex-reg\{grid-template-columns:1fr\}/);
+  assert.match(read('public/site/site.css'), /@media\(min-width:1281px\)\{\.wrap\{width:min\(1360px,92%\)\}\}/);
+});

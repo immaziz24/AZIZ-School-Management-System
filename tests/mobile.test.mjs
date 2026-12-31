@@ -12,8 +12,8 @@ const js = read('public/site/site.js');
 test('every public page, the registration page included, loads the same new stylesheet and menu script', () => {
   for (const p of pages) {
     const html = read('public/site/' + p + '.html');
-    assert.match(html, /\/site\.css\?v=eh119-2/, p);
-    assert.match(html, /<script type="module" src="\/site\.js\?v=eh119-2"><\/script>/, p);
+    assert.match(html, /\/site\.css\?v=eh121-1/, p);
+    assert.match(html, /<script type="module" src="\/site\.js\?v=eh121-1"><\/script>/, p);
     assert.doesNotMatch(html, /batch-57/, p);
     assert.match(html, /<button class="burger"[^>]*aria-controls="site-links"/, p);
   }
