@@ -62,7 +62,7 @@ test('W006: /register is labelled Exam Hub registration, links both business pag
   const r = read('public/site/register.html');
   assert.match(r, /<title>Exam Hub registration \| AZIZ<\/title>/); assert.match(r, /<span class="eyebrow">Exam Hub registration<\/span>/);
   assert.match(r, /href="\/tuition-teacher"[^>]*>Tuition Teacher<\/a> or <a href="\/coaching-centre"/);
-  assert.match(r, /\/exam-register\.mjs\?v=eh-1/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
+  assert.match(r, /\/exam-register\.mjs\?v=eh-2/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
   const x = read('public/exam-register.mjs');
   assert.doesNotMatch(x, /registerInstitution/); assert.match(x, /hub\('register', formFor\(\)\)/);
   assert.doesNotMatch(x, /setItem\([^)]*password/i); assert.match(x, /Exam Hub only\. /);

@@ -12194,5 +12194,12 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.'); // everything except the public counts needs a signed-in caller
   if (action === 'me') return examHubApi.me(request);
   if (action === 'register') return examHubApi.register({ ...request, data: (request.data && request.data.form) || {} });
+  const d = (request.data && request.data.args) || {};
+  if (action === 'dashboard') return examHubApi.dashboard(request, d);
+  if (action === 'profileSave') return examHubApi.profileSave(request, d);
+  if (action === 'setExam') return examHubApi.setExam(request, d);
+  if (action === 'notifications') return examHubApi.notifications(request);
+  if (action === 'notificationsRead') return examHubApi.notificationsRead(request, d);
+  if (action === 'syllabusSet') return examHubApi.syllabusSet(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

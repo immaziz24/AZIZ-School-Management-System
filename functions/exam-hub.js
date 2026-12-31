@@ -27,7 +27,11 @@ function checkForm(d, nowYear) {
 
 function newAspirantId(rand) { let s = 'EXM'; for (let i = 0; i < 8; i++) s += ALPHABET[rand(ALPHABET.length)]; return s; }
 
-const view = (p) => p ? { aspirantId: p.aspirantId, displayName: p.displayName, targetExams: p.targetExams || [], examYear: p.examYear, language: p.language, alertFirstPaper: !!(p.alerts && p.alerts.firstPaper) } : null;
+const view = (p) => p ? { aspirantId: p.aspirantId, displayName: p.displayName, targetExams: p.targetExams || [], activeExam: p.activeExam || (p.targetExams || [])[0] || 'wb-anm-gnm',
+  examYear: p.examYear, language: p.language, district: p.district || '', mobile: p.mobile || '', alertFirstPaper: !!(p.alerts && p.alerts.firstPaper),
+  origin: p.origin || 'exam', role: 'Exam aspirant', plan: 'Free basic access', syllabus: p.syllabus || {} } : null;
+const stats = require('./exam-stats');
+const SYL_KEYS = stats.SUBJECTS.map(([k]) => k);
 
 function makeExamHub(deps) {
   const { db, HttpsError, Timestamp, workspacesOf, randomInt, now = () => Date.now() } = deps;
@@ -86,7 +90,70 @@ function makeExamHub(deps) {
     throw new HttpsError('unavailable', 'Please try again in a moment.');
   }
 
-  return { catalogue, me, register };
+  // ---- Dashboard Guide (Marks 02-04): the signed-in aspirant's own dashboard, profile, notifications and syllabus tracker ----
+  async function config() { try { const c = await db.doc('platformConfig/examHub').get(); const x = c.exists ? c.data() : {}; return { dashboardOpen: x.dashboardOpen !== false, newStartsOpen: x.newStartsOpen === true, dailyCount: Number.isInteger(x.dailyCount) && x.dailyCount > 0 ? x.dailyCount : 5 }; } catch { return { dashboardOpen: true, newStartsOpen: false, dailyCount: 5 }; } }
+  async function profileOf(uid) {
+    const p = await db.doc('examProfiles/' + uid).get();
+    if (!p.exists) throw new HttpsError('failed-precondition', 'No Exam Hub profile for this login. Register at /register.');
+    return p.data();
+  }
+
+  async function dashboard(request, data) {
+    const uid = request.auth.uid; const [p, cfg] = await Promise.all([profileOf(uid), config()]);
+    if (!cfg.dashboardOpen) return { closed: true };
+    const examId = EXAMS[data.examId] ? data.examId : (p.activeExam || (p.targetExams || [])[0] || 'wb-anm-gnm');
+    const [att, notes, pub] = await Promise.all([
+      db.collection('examAttempts').where('uid', '==', uid).limit(500).get().catch(() => ({ docs: [] })), // the caller's own records only
+      db.collection('examNotifications').where('uid', '==', uid).limit(50).get().catch(() => ({ docs: [] })),
+      publishedCounts(examId)]);
+    const attempts = att.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const n = stats.dashboardNumbers(attempts, examId, now(), data.last);
+    const eligible = pub.total > 0 && cfg.newStartsOpen;
+    return { profile: view(p), exams: Object.values(EXAMS), examId, blueprint: stats.BLUEPRINTS[examId] || null, published: pub, ...n,
+      rank: null, rankNote: 'No ranked AZIZ test yet. Ranks come only from AZIZ practice events, never the official exam.',
+      unread: notes.docs.filter((d) => d.data().read !== true).length, dailyCount: cfg.dailyCount,
+      eligible: { fullMock: eligible && pub.fullMock > 0, subject: eligible && (pub.subject + pub.chapter + pub.topic) > 0, daily: eligible && pub.daily > 0 } };
+  }
+
+  async function profileSave(request, d) {
+    const uid = request.auth.uid; const ref = db.doc('examProfiles/' + uid); await profileOf(uid);
+    const nowYear = new Date(now() + 19800000).getUTCFullYear();
+    const c = checkForm({ ...d, examOnlyAcknowledged: true, termsAccepted: true }, nowYear);
+    if (!c.ok) throw new HttpsError('invalid-argument', Object.values(c.errors)[0], { errors: c.errors });
+    const v = c.value; // role, origin, plan and aspirant ID are never taken from the browser
+    await ref.update({ displayName: v.displayName, targetExams: [v.targetExam], activeExam: v.targetExam, examYear: v.examYear, language: v.language, district: v.district,
+      mobile: v.mobile, 'alerts.firstPaper': v.alertFirstPaper, updatedAt: Timestamp.fromMillis(now()) });
+    return { profile: view((await ref.get()).data()) };
+  }
+
+  async function setExam(request, d) {
+    if (!EXAMS[d.examId]) throw new HttpsError('invalid-argument', 'Unknown exam.');
+    const uid = request.auth.uid; await profileOf(uid);
+    await db.doc('examProfiles/' + uid).update({ activeExam: d.examId, updatedAt: Timestamp.fromMillis(now()) });
+    return { examId: d.examId };
+  }
+
+  async function notifications(request) {
+    const uid = request.auth.uid; await profileOf(uid);
+    const s = await db.collection('examNotifications').where('uid', '==', uid).limit(50).get().catch(() => ({ docs: [] }));
+    const items = s.docs.map((x) => { const n = x.data(); return { id: x.id, title: String(n.title || ''), body: String(n.body || ''), read: n.read === true, atMs: n.at && n.at.toMillis ? n.at.toMillis() : 0 }; });
+    return { items: items.sort((a, b) => b.atMs - a.atMs) };
+  }
+  async function notificationsRead(request, d) {
+    const uid = request.auth.uid; const ids = Array.isArray(d.ids) ? d.ids.slice(0, 50).map(String) : [];
+    let n = 0; for (const id of ids) { const ref = db.doc('examNotifications/' + id); const x = await ref.get(); if (x.exists && x.data().uid === uid) { await ref.update({ read: true }); n += 1; } }
+    return { marked: n };
+  }
+
+  // Syllabus tracker: completion per subject, kept apart from accuracy.
+  async function syllabusSet(request, d) {
+    const uid = request.auth.uid; await profileOf(uid);
+    if (!SYL_KEYS.includes(d.subject)) throw new HttpsError('invalid-argument', 'Unknown subject.');
+    await db.doc('examProfiles/' + uid).update({ ['syllabus.' + d.subject]: d.done === true, updatedAt: Timestamp.fromMillis(now()) });
+    return { subject: d.subject, done: d.done === true };
+  }
+
+  return { catalogue, me, register, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };

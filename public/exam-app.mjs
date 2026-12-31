@@ -1,0 +1,336 @@
+// AZIZ Exam Hub student dashboard (/exam-hub). Dashboard Guide v1.0, Marks 02-04.
+// Every number comes from the server (examHub "dashboard") for the signed-in UID only. With no data the screen shows a dash or an
+// empty message, never a sample score. There are no answer keys or scoring here: tests and solutions stay on the server.
+import { app } from './firebase-client.mjs';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut }
+  from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
+
+const auth = getAuth(app);
+const hubFn = httpsCallable(getFunctions(app, 'asia-south1'), 'examHub');
+const hub = async (action, args) => (await hubFn({ action, args: args || {} })).data;
+const root = document.getElementById('root');
+
+// ---- the 21 destinations (Guide Mark 03): sidebar item → tabs inside it ----
+export const ROUTES = {
+  dashboard: { title: 'Dashboard', group: 'Overview', icon: 'home' },
+  exams: { title: 'My Examinations', group: 'Overview', icon: 'cal', tabs: [['overview', 'Exam and pattern'], ['materials', 'Study Materials'], ['syllabus', 'Syllabus Tracker']] },
+  mocks: { title: 'Mock Tests', group: 'Practice', icon: 'layers', tabs: [['full', 'Full Mock Tests'], ['previous', 'Previous Year Papers'], ['live', 'Live Examinations'], ['custom', 'Custom Test Builder']] },
+  subjects: { title: 'Subject Practice', group: 'Practice', icon: 'book', tabs: [['subject', 'Subject-wise Tests'], ['chapter', 'Chapter-wise Tests']] },
+  daily: { title: 'Daily Challenge', group: 'Practice', icon: 'target' },
+  results: { title: 'My Results', group: 'Progress', icon: 'bars' },
+  performance: { title: 'Performance', group: 'Progress', icon: 'trend' },
+  leaderboard: { title: 'Leaderboard', group: 'Progress', icon: 'trophy' },
+  bookmarks: { title: 'Bookmarks', group: 'Revision', icon: 'mark' },
+  revision: { title: 'Revision Centre', group: 'Revision', icon: 'book', tabs: [['wrong', 'Wrong Answer Notebook'], ['centre', 'Revision Centre']] },
+  profile: { title: 'My Profile', group: 'Account', icon: 'user', tabs: [['settings', 'Profile & Settings'], ['payments', 'Subscription & Payments'], ['notifications', 'Notifications']] },
+  help: { title: 'Help & Support', group: 'Account', icon: 'help' },
+};
+const MODE_OF = { 'mocks/full': 'fullMock', 'mocks/previous': 'previousYear', 'mocks/live': 'live', 'mocks/custom': 'custom', 'subjects/subject': 'subject', 'subjects/chapter': 'chapter', daily: 'daily' };
+export function parseRoute(hash) {
+  const [path, query = ''] = String(hash || '').replace(/^#\/?/, '').split('?');
+  const [view, tab] = path.split('/');
+  const r = ROUTES[view] ? view : 'dashboard';
+  const tabs = ROUTES[r].tabs || [];
+  return { view: r, tab: tabs.some(([k]) => k === tab) ? tab : (tabs[0] || [])[0] || '', q: new URLSearchParams(query) };
+}
+
+const ICON = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h4"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>', book: '<path d="M3 5a2 2 0 0 1 2-2h5v17H5a2 2 0 0 0-2 2zM21 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>', bars: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', trophy: '<path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
+  mark: '<path d="M6 3h12v18l-6-4-6 4z"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', help: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="14" width="5" height="6" rx="2"/><rect x="17" y="14" width="5" height="6" rx="2"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21a2 2 0 0 0 4 0"/>', check: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12l3 3 5-6"/>', medal: '<circle cx="12" cy="14" r="6"/><path d="M8 3l4 5 4-5"/>',
+};
+const svgIcon = (k, extra = '') => '<svg viewBox="0 0 24 24" aria-hidden="true" ' + extra + '>' + (ICON[k] || '') + '</svg>';
+// An original, decorative study illustration (no people, no logos): stacked books, a heartbeat line and plus signs.
+const ART = '<svg class="art" viewBox="0 0 340 200" role="presentation" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round">'
+  + '<ellipse cx="170" cy="184" rx="150" ry="12" fill="#CDEFE3"/><path d="M40 150c20-60 50-40 60-90M300 150c-18-55-46-38-58-84" stroke="#3FA46A" stroke-width="5"/>'
+  + '<path d="M58 118c-14-4-20-14-18-24 12 2 20 10 18 24zM86 82c-14-2-22-12-21-22 13 1 22 9 21 22zM282 118c14-4 20-14 18-24-12 2-20 10-18 24zM256 84c13-3 20-13 18-23-12 2-20 10-18 23z" fill="#56B87B"/>'
+  + '<rect x="96" y="136" width="170" height="38" rx="8" fill="#0E8A7B"/><rect x="104" y="100" width="160" height="38" rx="8" fill="#E6AA3B"/><rect x="92" y="64" width="166" height="38" rx="8" fill="#0E8A7B"/>'
+  + '<path d="M250 64v38M256 100v38M258 136v38" stroke="#F4F7F6" stroke-width="6"/><path d="M120 83h70M124 119h60M122 155h80" stroke="#E4F8F1" stroke-width="5"/>'
+  + '<path d="M196 40h24l8-16 10 32 8-16h22" stroke="#E0475B" stroke-width="5"/><path d="M70 30v20M60 40h20M290 46v16M282 54h16" stroke="#E6AA3B" stroke-width="5"/></g></svg>';
+
+// ---- tiny DOM helper (no innerHTML for data) ----
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v === undefined || v === null || v === false) continue; if (k === 'class') el.className = v; else if (k === 'html') el.innerHTML = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
+  for (const kid of kids.flat(Infinity)) if (kid !== undefined && kid !== null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+};
+const dash = '—';
+const pct = (v) => (v === null || v === undefined ? dash : Math.round(v * 100) + '%');
+const score = (v) => (v === null || v === undefined ? dash : (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, ''));
+const when = (ms) => (ms ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) : '');
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase() || '?';
+const MODE_NAME = { fullMock: 'Full mock test', subject: 'Subject test', chapter: 'Chapter test', topic: 'Topic test', previousYear: 'Previous year paper', daily: 'Daily practice', live: 'Live examination', custom: 'Custom test' };
+
+let S = fresh(); let ready = false; // nothing is drawn as signed out until Firebase has said who is signed in
+function fresh() { return { user: null, d: null, loading: false, error: '', last: 8, menuOpen: false, drawer: false, notes: null, edit: null, saveErr: '', saving: false, wrongFilter: 'all' }; }
+
+async function load() {
+  S.loading = true; S.error = ''; draw();
+  const uid = S.user && S.user.uid;
+  try { const d = await hub('dashboard', { examId: S.d && S.d.examId, last: S.last }); if (!S.user || S.user.uid !== uid) return; S.d = d; } // a reply for an older login is dropped
+  catch (e) { if (!S.user || S.user.uid !== uid) return; S.error = /No Exam Hub profile/.test(e.message) ? 'noprofile' : (e.message || 'Could not reach the server.'); }
+  S.loading = false; draw();
+}
+
+// ---- rendering ----
+function draw() {
+  const focusId = document.activeElement && document.activeElement.id;
+  root.replaceChildren();
+  if (!ready) return root.append(h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading' })));
+  if (!S.user) return drawSignIn();
+  if (S.error === 'noprofile') return drawNoProfile();
+  if (S.d && S.d.closed) return root.append(h('div', { class: 'center card' }, h('h1', {}, 'Exam Hub is paused'), h('p', {}, 'The dashboard is closed for a short while. Please try again later.')));
+  const r = parseRoute(location.hash);
+  root.append(h('div', { class: 'shell' }, rail(r), h('div', { class: 'backdrop' + (S.drawer ? ' open' : ''), onclick: () => setDrawer(false) }),
+    h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r)))));
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+function examSelect(id) {
+  const d = S.d; const exams = (d && d.exams) || [{ id: 'wb-anm-gnm', name: 'WB ANM & GNM' }];
+  return h('select', { class: 'exam', id, 'aria-label': 'Selected exam', onchange: async (e) => { try { await hub('setExam', { examId: e.target.value }); S.d.examId = e.target.value; } catch { /* keep */ } load(); } },
+    exams.map((x) => h('option', { value: x.id, selected: d && d.examId === x.id }, x.name)));
+}
+
+function rail(r) {
+  const groups = {}; for (const [k, v] of Object.entries(ROUTES)) (groups[v.group] = groups[v.group] || []).push([k, v]);
+  return h('nav', { class: 'rail' + (S.drawer ? ' open' : ''), id: 'rail', 'aria-label': 'Exam Hub', ...(S.drawer ? { role: 'dialog', 'aria-modal': 'true' } : {}), onkeydown: (e) => { if (!S.drawer) return; if (e.key === 'Escape') { setDrawer(false); return; }
+      if (e.key === 'Tab') { const f = [...document.querySelectorAll('#rail a, #rail select')].filter((x) => x.getClientRects().length); if (!f.length) return;
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } } } },
+    h('a', { class: 'brand', href: '#/dashboard' }, h('span', { html: '<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 15l16-8 16 8-16 8z" fill="none" stroke="#087E71" stroke-width="3" stroke-linejoin="round"/><path d="M11 19v8c5 4 13 4 18 0v-8" fill="none" stroke="#087E71" stroke-width="3"/></svg>' }), h('span', {}, h('b', {}, 'AZIZ'), h('small', {}, 'Exam Hub'))),
+    h('div', { class: 'drawer-exam' }, examSelect('exam-drawer')),
+    h('div', { class: 'nav' }, Object.entries(groups).map(([g, items]) => [h('h2', {}, g),
+      items.map(([k, v]) => h('a', { href: '#/' + k, id: 'nav-' + k, ...(r.view === k ? { 'aria-current': 'page' } : {}), onclick: () => setDrawer(false, false) }, h('span', { html: svgIcon(v.icon) }), v.title))])));
+}
+
+function setDrawer(open, restore = true) {
+  S.drawer = open; draw();
+  if (open) document.querySelector('#rail a[aria-current=page]')?.focus(); else if (restore) document.getElementById('burger')?.focus();
+}
+
+function topbar(r) {
+  const d = S.d || {}; const p = d.profile || {};
+  const streak = d.streakDays ? h('span', { class: 'chip' }, '🔥 ' + d.streakDays + ' day streak') : h('span', { class: 'chip muted' }, 'No study streak yet');
+  return h('header', { class: 'top' },
+    h('button', { class: 'burger', id: 'burger', type: 'button', 'aria-label': 'Open menu', 'aria-expanded': String(S.drawer), 'aria-controls': 'rail', onclick: () => setDrawer(!S.drawer), html: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="#18283A" stroke-width="2" stroke-linecap="round"/></svg>' }),
+    h('h1', {}, ROUTES[r.view].title), streak, examSelect('exam-top'),
+    h('a', { class: 'bell', href: '#/profile/notifications', 'aria-label': d.unread ? 'Notifications, ' + d.unread + ' unread' : 'Notifications', html: svgIcon('bell') + (d.unread ? '<span class="dot"></span>' : '') }),
+    h('div', { class: 'who' }, h('button', { type: 'button', id: 'who', 'aria-haspopup': 'menu', 'aria-expanded': String(S.menuOpen), onclick: () => { S.menuOpen = !S.menuOpen; draw(); if (S.menuOpen) document.querySelector('.menu a')?.focus(); } },
+      h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(p.displayName)), h('span', {}, h('b', {}, p.displayName || ''), h('small', {}, 'Exam Aspirant'))),
+    S.menuOpen ? h('div', { class: 'menu', role: 'menu', onkeydown: (e) => { if (e.key === 'Escape') { S.menuOpen = false; draw(); document.getElementById('who')?.focus(); } } },
+      h('a', { role: 'menuitem', href: '#/profile/settings', onclick: () => { S.menuOpen = false; } }, 'My Profile'), h('a', { role: 'menuitem', href: '#/profile/notifications', onclick: () => { S.menuOpen = false; } }, 'Notifications'),
+      h('button', { role: 'menuitem', type: 'button', onclick: doSignOut }, 'Sign out')) : null));
+}
+
+function body(r) {
+  if (S.loading && !S.d) return h('div', { class: 'grid' }, h('div', { class: 'skel', style: 'min-height:200px', role: 'status', 'aria-label': 'Loading your dashboard' }), h('div', { class: 'grid metrics' }, [0, 1, 2, 3].map(() => h('div', { class: 'skel' }))));
+  if (S.error && !S.d) return h('div', { class: 'card' }, h('h2', {}, 'We could not load your dashboard'), h('p', {}, 'Check your internet connection. ' + S.error), h('button', { class: 'btn primary', type: 'button', onclick: load }, 'Try again'));
+  const tabs = ROUTES[r.view].tabs ? h('nav', { class: 'tabs', 'aria-label': ROUTES[r.view].title }, ROUTES[r.view].tabs.map(([k, t]) => h('a', { href: '#/' + r.view + '/' + k, ...(r.tab === k ? { 'aria-current': 'page' } : {}) }, t))) : null;
+  const view = { dashboard: vDashboard, exams: vExams, mocks: vPractice, subjects: vPractice, daily: vPractice, results: vResults, performance: vPerformance, leaderboard: vLeaderboard, bookmarks: vBookmarks, revision: vRevision, profile: vProfile, help: vHelp }[r.view];
+  return h('div', { class: 'grid' }, S.error ? h('p', { class: 'alert', role: 'alert' }, 'Could not refresh: ' + S.error + ' ', h('button', { class: 'btn', type: 'button', onclick: load }, 'Retry')) : null, tabs, view(r));
+}
+
+const comingSoon = (what) => h('div', { class: 'empty' }, h('b', {}, 'Practice sets coming soon'), h('p', { style: 'margin:.4rem 0 .8rem' }, what || 'No paper is published yet, so there is nothing to start or buy.'),
+  h('div', { style: 'display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap' }, h('a', { class: 'btn', href: '#/exams/syllabus' }, 'View syllabus'), h('a', { class: 'btn', href: '#/profile/settings' }, 'Alert settings')));
+
+function vDashboard() {
+  const d = S.d; const p = d.profile; const exam = (d.exams.find((x) => x.id === d.examId) || {}).name || 'your exam';
+  const startBtn = d.active && !d.active.expired ? h('a', { class: 'btn primary', href: '#/mocks/full' }, 'Resume test →')
+    : d.eligible.fullMock ? h('a', { class: 'btn primary', href: '#/mocks/full' }, 'Start mock test →')
+      : [h('span', { class: 'soon' }, 'Practice sets coming soon'), h('a', { class: 'btn primary', href: '#/exams/syllabus' }, 'View syllabus →')];
+  const banner = h('section', { class: 'banner', 'aria-labelledby': 'hello' },
+    h('div', {}, h('span', { class: d.streakDays ? 'chip streak-home' : 'chip muted streak-home' }, d.streakDays ? '🔥 ' + d.streakDays + ' day streak' : 'No study streak yet'),
+      h('h2', { id: 'hello' }, 'Welcome back, ', h('span', { style: 'text-decoration:underline;text-decoration-color:#E6AA3B;text-decoration-thickness:4px;text-underline-offset:6px' }, firstName(p.displayName)), '!'),
+      h('p', {}, 'Keep up your momentum for ' + exam + ' ' + (p.examYear || '') + '.'), h('div', { class: 'acts' }, startBtn)),
+    h('div', { html: ART }));
+  const max = d.maxScore || 115;
+  const metric = (icon, bg, stroke, label, value, sub) => h('div', { class: 'card metric' }, h('span', { class: 'ico', style: 'background:' + bg, html: svgIcon(icon, 'style="stroke:' + stroke + '"') }), h('div', {}, h('small', {}, label), h('b', {}, value), h('em', {}, sub)));
+  const metrics = h('section', { class: 'grid metrics', 'aria-label': 'Your numbers' },
+    metric('check', '#E4F8F1', '#087E71', 'Tests attempted', String(d.testsAttempted), d.testsAttempted ? 'Submitted full mocks' : 'No full mock submitted yet'),
+    metric('trophy', '#E6F0FF', '#2563EB', 'Average score', d.averageScore === null ? dash : score(d.averageScore) + '/' + max, d.bestScore === null ? 'Out of ' + max : 'Best ' + score(d.bestScore) + '/' + max),
+    metric('target', '#F3E8FF', '#7C3AED', 'Accuracy', pct(d.accuracy), d.answersAttempted ? d.answersAttempted + ' answers attempted' : 'No answers yet'),
+    metric('medal', '#FFF4DC', '#B7791F', 'Current rank', d.rank ? '#' + d.rank.position : dash, d.rank ? 'of ' + d.rank.cohort + ' in ' + d.rank.event : 'Not ranked yet'));
+  const grid = h('div', { class: 'grid split' }, trendPanel(), subjectPanel());
+  const recentPanel = h('section', { class: 'card', 'aria-labelledby': 'recent-h' }, h('div', { class: 'panel-head' }, h('h2', { id: 'recent-h' }, 'Recent activity'), h('a', { href: '#/results', style: 'font-weight:800' }, 'View all →')),
+    d.recent.length ? h('ul', { class: 'list' }, d.recent.map(activityRow)) : h('p', { class: 'empty' }, 'No activity yet. Your tests and practice will show here.'));
+  const q = (icon, bg, title, line, ok, href) => ok ? h('a', { class: 'qcard', href, style: 'background:' + bg }, h('span', { html: svgIcon(icon, 'width="30" height="30" style="stroke:#087E71;fill:none;stroke-width:2"') }), h('b', {}, title), h('span', {}, line), h('span', { class: 'go', 'aria-hidden': 'true' }, '→'))
+    : h('div', { class: 'qcard off', style: 'background:' + bg }, h('span', { html: svgIcon(icon, 'width="30" height="30" style="stroke:#087E71;fill:none;stroke-width:2"') }), h('b', {}, title), h('span', {}, line), h('span', { class: 'state' }, 'Coming soon · no paper published'));
+  const quick = h('section', { class: 'card', 'aria-labelledby': 'quick-h' }, h('h2', { id: 'quick-h' }, 'Quick practice'), h('div', { class: 'grid quick' },
+    q('layers', '#E4F8F1', 'Mock Test', 'Full-length exam with the real pattern', d.eligible.fullMock, '#/mocks/full'),
+    q('book', '#FFF4DC', 'Subject Practice', 'Topic-wise question practice', d.eligible.subject, '#/subjects/subject'),
+    q('target', '#E6F0FF', 'Daily Challenge', d.dailyCount + ' quick questions every day', d.eligible.daily, '#/daily')));
+  return [banner, metrics, grid, h('div', { class: 'grid split2' }, recentPanel, quick)];
+}
+
+function activityRow(a) {
+  const line = a.pendingUntilMs ? 'Result at ' + when(a.pendingUntilMs) : a.status === 'in_progress' ? 'In progress' : (a.score !== null ? 'Score: ' + score(a.score) + (a.maxScore ? '/' + a.maxScore : '') : '') + (a.attempted ? ' · Accuracy: ' + pct(a.fullyCorrect / a.attempted) : '');
+  return h('li', {}, h('span', { class: 'avatar', style: 'border-radius:12px', html: svgIcon(a.mode === 'daily' ? 'target' : a.mode === 'fullMock' ? 'check' : 'book', 'width="22" height="22" style="stroke:#087E71;fill:none;stroke-width:2"') }),
+    h('span', { class: 't' }, h('b', {}, a.title || MODE_NAME[a.mode] || 'Practice'), h('small', {}, line)), h('small', {}, when(a.atMs)));
+}
+
+function trendPanel() {
+  const t = S.d.trend; const max = S.d.maxScore || 115;
+  const sel = h('select', { class: 'sel', id: 'trend-last', 'aria-label': 'How many tests to show', onchange: (e) => { S.last = Number(e.target.value); load(); } }, [3, 5, 8].map((n) => h('option', { value: n, selected: S.last === n }, 'Last ' + n + ' tests')));
+  let chart;
+  if (!t.length) chart = h('p', { class: 'empty' }, 'No full mock submitted yet. Your score trend appears after your first test.');
+  else {
+    const W = innerWidth < 600 ? 360 : 640, H = 240, L = 40, R = 16, T = 14, B = 32; const vals = t.map((x) => x.score);
+    const mn = Math.min(...vals); let lo = mn < 0 ? Math.floor(mn / 10) * 10 : Math.max(0, Math.floor(mn / 10) * 10 - 10); let hi = Math.max(max, ...vals); if (hi === lo) hi = lo + 1; // negative scores stay visible
+    const x = (i) => (t.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (t.length - 1)); const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+    const pts = t.map((p, i) => x(i).toFixed(1) + ',' + y(p.score).toFixed(1)).join(' ');
+    const ticks = [0, 1, 2, 3, 4].map((i) => lo + ((hi - lo) * i) / 4).map((v) => '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#E5EAF0"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" font-size="12" text-anchor="end" fill="#5B6B7C">' + Math.round(v) + '</text>').join('');
+    const area = t.length > 1 ? '<polygon points="' + x(0) + ',' + y(lo) + ' ' + pts + ' ' + x(t.length - 1) + ',' + y(lo) + '" fill="#E4F8F1"/><polyline points="' + pts + '" fill="none" stroke="#087E71" stroke-width="3"/>' : '';
+    const dots = t.map((p, i) => '<circle cx="' + x(i) + '" cy="' + y(p.score) + '" r="5" fill="#fff" stroke="#087E71" stroke-width="2.5"/>').join('');
+    chart = h('div', {}, h('div', { html: '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' + ticks + area + dots + '</svg>' }),
+      h('div', { class: 'sr' }, h('table', {}, h('caption', {}, 'Score trend'), h('tr', {}, h('th', {}, 'Test'), h('th', {}, 'Score')), t.map((p) => h('tr', {}, h('td', {}, p.label), h('td', {}, score(p.score) + '/' + (p.maxScore || max)))))),
+      h('div', { 'aria-hidden': 'true', style: 'position:relative;height:1.4em;color:var(--mut);font-size:.8rem' }, t.map((p, i) => h('span', { style: 'position:absolute;white-space:nowrap;transform:translateX(-50%);left:' + ((x(i) / W) * 100).toFixed(2) + '%' }, p.label))));
+  }
+  return h('section', { class: 'card trend', 'aria-labelledby': 'trend-h' }, h('div', { class: 'panel-head' }, h('h2', { id: 'trend-h' }, 'Score trend'), sel), chart);
+}
+
+const COLORS = { lifeScience: '#1FAF8B', physicalScience: '#4F8DF7', basicEnglish: '#A374F0', mathematics: '#F2B735', generalKnowledge: '#F06C6C', logicalReasoning: '#6E8FC2' };
+function subjectPanel() {
+  return h('section', { class: 'card subj', 'aria-labelledby': 'subj-h' }, h('h2', { id: 'subj-h' }, 'Subject accuracy'),
+    S.d.subjects.map((s) => h('a', { href: '#/subjects/subject?s=' + s.key, 'aria-label': s.name + ': ' + (s.value === null ? 'no answers yet' : pct(s.value) + ' of ' + s.attempted + ' answers') },
+      h('span', {}, s.name), h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: 'width:' + (s.value === null ? 0 : Math.round(s.value * 100)) + '%;background:' + COLORS[s.key] })), h('span', { class: 'pct' }, pct(s.value)),
+      h('small', {}, s.attempted ? s.attempted + ' answers' : 'No answers yet'))));
+}
+
+function vExams(r) {
+  const d = S.d; const bp = d.blueprint || {}; const p = d.profile;
+  if (r.tab === 'materials') return h('div', { class: 'card' }, h('h2', {}, 'Study Materials'), h('p', { class: 'empty' }, 'No study material is published yet. Notes will be linked to each chapter here.'));
+  if (r.tab === 'syllabus') return h('div', { class: 'card' }, h('h2', {}, 'Syllabus Tracker'), h('p', { class: 'note' }, 'Tick a subject when you have finished studying it. This is your own record of progress; it is separate from accuracy.'),
+    h('ul', { class: 'list' }, d.subjects.map((s) => h('li', {}, h('label', { class: 'tick', style: 'display:flex;gap:.7rem;align-items:center;flex:1;min-height:44px' },
+      h('input', { type: 'checkbox', checked: !!(p.syllabus || {})[s.key], style: 'width:22px;height:22px', onchange: async (e) => { const done = e.target.checked; try { await hub('syllabusSet', { subject: s.key, done }); p.syllabus = { ...(p.syllabus || {}), [s.key]: done }; } catch (err) { e.target.checked = !done; alert('Could not save. ' + (err.message || '')); } } }),
+      h('span', { class: 't' }, h('b', {}, s.name), h('small', {}, 'Completed: ' + ((p.syllabus || {})[s.key] ? 'yes' : 'not yet'))))))));
+  return h('div', { class: 'grid split2' },
+    h('section', { class: 'card' }, h('h2', {}, (d.exams.find((x) => x.id === d.examId) || {}).name + ' ' + (p.examYear || '')),
+      h('p', {}, (bp.questions || 100) + ' questions · ' + (bp.maxScore || 115) + ' marks · ' + (bp.minutes || 90) + ' minutes.'),
+      h('ul', {}, h('li', {}, '85 single-answer questions: +1 right, −0.25 wrong, 0 blank.'), h('li', {}, '15 multiple-selection questions: 2 × (right options chosen ÷ all right options); any wrong option gives 0.'), h('li', {}, 'English and Bengali where available; Basic English and Logical Reasoning in English only.')),
+      h('p', { style: 'color:var(--mut);font-size:.85rem' }, 'This is the blueprint AZIZ uses for its practice papers. Always check the official notice for the real exam.')),
+    h('section', { class: 'card' }, h('h2', {}, 'Published practice papers'), h('table', { class: 'data' }, Object.entries(MODE_NAME).map(([k, n]) => h('tr', {}, h('th', {}, n), h('td', {}, String(d.published[k] || 0))))),
+      h('p', { style: 'margin-top:.8rem' }, h('a', { href: '/exams/wb-anm-gnm' }, 'Open the public catalogue'))));
+}
+
+function vPractice(r) {
+  const key = r.view === 'daily' ? 'daily' : r.view + '/' + r.tab; const mode = MODE_OF[key]; const d = S.d; const n = d.published[mode] || 0;
+  const title = r.view === 'daily' ? 'Daily Challenge' : (ROUTES[r.view].tabs.find(([k]) => k === r.tab) || [])[1];
+  const subject = r.q.get('s'); const subj = d.subjects.find((s) => s.key === subject);
+  let content;
+  if (mode === 'custom') content = h('p', { class: 'empty' }, 'The Custom Test Builder opens once enough questions are published. You will choose subjects, chapters and the number of questions here.');
+  else if (mode === 'live') content = h('p', { class: 'empty' }, 'No live examination is scheduled. Each one will show its start time, duration and result release time here.');
+  else if (!n) content = comingSoon(r.view === 'daily' ? 'The Daily Challenge will give ' + d.dailyCount + ' quick questions each day once papers are published.' : undefined);
+  else content = h('p', { class: 'note' }, n + ' paper(s) published. New tests open when the owner switches starts on; nothing can be started from this page yet.');
+  return h('section', { class: 'card' }, h('h2', {}, title + (subj ? ' · ' + subj.name : '')),
+    r.view === 'subjects' ? h('p', {}, 'Subjects: ', d.subjects.map((s, i) => [i ? ' · ' : '', h('a', { href: '#/subjects/' + r.tab + '?s=' + s.key, ...(s.key === subject ? { 'aria-current': 'true', style: 'font-weight:800' } : {}) }, s.name)])) : null,
+    h('p', { style: 'color:var(--mut)' }, 'Published: ' + n), content);
+}
+
+function vResults() {
+  const rs = S.d.results;
+  return h('section', { class: 'card' }, h('h2', {}, 'My Results'), rs.length ? h('ul', { class: 'list' }, rs.map((a) => h('li', {}, h('span', { class: 't' }, h('b', {}, (a.title || MODE_NAME[a.mode] || 'Test') + (a.retry ? ' (retry)' : '')),
+    h('small', {}, a.pendingUntilMs ? 'Result released ' + when(a.pendingUntilMs) : 'Score ' + score(a.score) + (a.maxScore ? '/' + a.maxScore : '') + ' · ' + a.fullyCorrect + ' of ' + a.attempted + ' fully correct')), h('small', {}, when(a.atMs)))))
+    : h('p', { class: 'empty' }, 'No results yet. Each submitted test, with its receipt, will be listed here.'));
+}
+
+function vPerformance() {
+  const d = S.d;
+  return h('section', { class: 'card' }, h('h2', {}, 'Performance analysis'), h('p', { class: 'note' }, 'Compared only within the same exam version and score scale (' + (d.blueprint ? d.blueprint.maxScore : 115) + ' marks).'),
+    h('table', { class: 'data' }, h('caption', { class: 'sr' }, 'Accuracy by subject'), h('tr', {}, h('th', {}, 'Subject'), h('th', {}, 'Accuracy'), h('th', {}, 'Answers')),
+      d.subjects.map((s) => h('tr', {}, h('th', {}, s.name), h('td', {}, pct(s.value)), h('td', {}, String(s.attempted))))),
+    h('p', { style: 'margin-top:1rem' }, 'Overall accuracy: ', h('b', {}, pct(d.accuracy)), ' · Best full mock: ', h('b', {}, d.bestScore === null ? dash : score(d.bestScore) + '/' + d.maxScore)));
+}
+
+function vLeaderboard() {
+  return h('section', { class: 'card' }, h('h2', {}, 'Rank & Leaderboard'), h('p', {}, 'Your rank: ', h('b', {}, S.d.rank ? '#' + S.d.rank.position : dash)), h('p', { class: 'empty' }, S.d.rankNote));
+}
+
+function filterChips() {
+  return h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partial'], ['skipped', 'Skipped']].map(([k, t]) =>
+    h('a', { href: 'javascript:void 0', role: 'button', 'aria-pressed': String(S.wrongFilter === k), ...(S.wrongFilter === k ? { 'aria-current': 'page' } : {}), onclick: (e) => { e.preventDefault(); S.wrongFilter = k; draw(); } }, t)));
+}
+function vBookmarks() { return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('p', { class: 'empty' }, 'No bookmarks yet. During a test, bookmark a question to find it here; you can retry it or remove the bookmark.')); }
+function vRevision(r) {
+  if (r.tab === 'wrong') return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), filterChips(), h('p', { class: 'empty' }, 'Nothing here yet (' + S.wrongFilter + '). Questions you get wrong, partly right or skip will collect here for retry.'));
+  return h('section', { class: 'card' }, h('h2', {}, 'Revision Centre'), h('p', { class: 'empty' }, 'Revision sets are built from your wrong answers and bookmarks after your first test.'));
+}
+
+function vProfile(r) {
+  const p = S.d.profile;
+  if (r.tab === 'payments') return h('section', { class: 'card' }, h('h2', {}, 'Subscription & Payments'), h('p', {}, 'Plan: ', h('b', {}, p.plan)), h('p', { class: 'note' }, 'Basic access is free. No paid plan is on sale yet, so nothing can be bought here. Prices will be shown before anything is sold.'));
+  if (r.tab === 'notifications') {
+    if (!S.notes) { if (!S.notesBusy) { S.notesBusy = true; hub('notifications').then((x) => { S.notes = Array.isArray(x && x.items) ? x.items : []; }).catch(() => { S.notes = []; }).finally(() => { S.notesBusy = false; draw(); }); }
+      return h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading notifications' }); }
+    const unread = S.notes.filter((n) => !n.read).map((n) => n.id);
+    return h('section', { class: 'card' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Notifications'),
+      unread.length ? h('button', { class: 'btn', type: 'button', onclick: async () => { await hub('notificationsRead', { ids: unread }).catch(() => {}); S.notes = null; load(); } }, 'Mark all as read') : null),
+      S.notes.length ? h('ul', { class: 'list' }, S.notes.map((n) => h('li', {}, h('span', { class: 't' }, h('b', {}, (n.read ? '' : '● ') + n.title), h('small', {}, n.body)), h('small', {}, when(n.atMs))))) : h('p', { class: 'empty' }, 'No notifications yet.'));
+  }
+  const e = S.edit || (S.edit = { displayName: p.displayName, targetExam: p.activeExam, examYear: String(p.examYear), language: p.language, district: p.district, mobile: String(p.mobile || '').replace(/^\+91/, ''), alertFirstPaper: p.alertFirstPaper });
+  const errs = S.saveErrs || {}; const y = new Date(Date.now() + 19800000).getUTCFullYear();
+  const fld = (k, label, input, req = true) => { input.id = 'pf-' + k; input.name = k; return h('label', { for: input.id }, label, req ? ' *' : ' (optional)', input, h('p', { class: 'err' }, errs[k] || '')); };
+  const txt = (k, extra = {}) => h('input', { type: 'text', value: e[k] || '', oninput: (ev) => { e[k] = ev.target.value; }, ...extra });
+  return h('section', { class: 'card form', style: 'max-width:760px' }, h('h2', {}, 'Profile & Settings'),
+    h('div', { class: 'grid split2' }, h('label', {}, 'Aspirant ID', h('input', { class: 'ro', value: p.aspirantId, readonly: true })), h('label', {}, 'Email', h('input', { class: 'ro', value: (S.user && S.user.email) || '', readonly: true })),
+      h('label', {}, 'Role', h('input', { class: 'ro', value: p.role, readonly: true })), h('label', {}, 'Account type and plan', h('input', { class: 'ro', value: 'Exam Hub only · ' + p.plan, readonly: true }))),
+    h('form', { novalidate: true, onsubmit: async (ev) => { ev.preventDefault(); S.saving = true; S.saveErr = ''; S.saveErrs = {}; draw();
+      try { const out = await hub('profileSave', { ...e, examYear: Number(e.examYear), mobile: e.mobile ? '+91' + String(e.mobile).replace(/\s/g, '') : '' }); S.d.profile = out.profile; S.edit = null; S.saveErr = 'Saved.'; }
+      catch (err) { S.saveErrs = (err.details && err.details.errors) || {}; S.saveErr = err.message || 'Could not save. Try again.'; }
+      S.saving = false; draw(); } },
+    fld('displayName', 'Your name', txt('displayName', { maxlength: 60, autocomplete: 'name' })),
+    fld('targetExam', 'Target exam', h('select', { onchange: (ev) => { e.targetExam = ev.target.value; } }, S.d.exams.map((x) => h('option', { value: x.id, selected: e.targetExam === x.id }, x.name)))),
+    fld('examYear', 'Exam year', h('select', { onchange: (ev) => { e.examYear = ev.target.value; } }, [y, y + 1, y + 2].map((v) => h('option', { value: String(v), selected: e.examYear === String(v) }, String(v))))),
+    fld('language', 'Preferred language', h('select', { onchange: (ev) => { e.language = ev.target.value; } }, h('option', { value: 'en', selected: e.language === 'en' }, 'English'), h('option', { value: 'bn', selected: e.language === 'bn', lang: 'bn' }, 'বাংলা (Bengali)'))),
+    fld('district', 'District', txt('district', { maxlength: 40 }), false),
+    fld('mobile', 'Mobile number', txt('mobile', { inputmode: 'numeric', maxlength: 10, placeholder: '10 digits' }), false),
+    h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: !!e.alertFirstPaper, onchange: (ev) => { e.alertFirstPaper = ev.target.checked; } }), 'Email me when the first practice paper is published'),
+    S.saveErr ? h('p', { class: S.saveErr === 'Saved.' ? 'note' : 'alert', role: 'status' }, S.saveErr) : null,
+    h('div', { style: 'display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1rem' }, h('button', { class: 'btn primary', type: 'submit', disabled: S.saving }, S.saving ? 'Saving…' : S.saveErr && S.saveErr !== 'Saved.' ? 'Retry' : 'Save changes'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { S.edit = null; S.saveErr = ''; S.saveErrs = {}; draw(); } }, 'Cancel'))));
+}
+
+function vHelp() {
+  return h('section', { class: 'card' }, h('h2', {}, 'Help & Support'),
+    h('ul', {}, h('li', {}, 'Email: ', h('a', { href: 'mailto:support@azizschoolmanagementsystem.com?subject=Exam%20Hub%20help' }, 'support@azizschoolmanagementsystem.com')),
+      h('li', {}, h('a', { href: '/contact?topic=exam-hub' }, 'Send a message from the contact page')), h('li', {}, 'Phone: ', h('a', { href: 'tel:+919242298694' }, '+91 9242298694'), ' (Monday to Saturday, 10 AM to 6 PM)')),
+    h('p', { class: 'note' }, 'Your Aspirant ID is ' + S.d.profile.aspirantId + '. Share this ID with support, never your password.'));
+}
+
+// ---- signed out / no profile ----
+function drawSignIn() {
+  const f = { email: '', pw: '' };
+  root.append(h('main', { class: 'center', id: 'page' }, h('div', { class: 'card form' },
+    h('h1', { style: 'margin-top:0;font-size:1.6rem' }, 'Sign in to Exam Hub'),
+    h('form', { onsubmit: async (e) => { e.preventDefault(); const err = root.querySelector('#si-err'); err.textContent = '';
+      try { await signInWithEmailAndPassword(auth, f.email.trim(), f.pw); } catch (x) { err.textContent = /invalid|wrong|not-found/.test(String(x.code)) ? 'Email or password is not right.' : /too-many/.test(String(x.code)) ? 'Too many tries. Wait a few minutes.' : 'Could not sign in. Check the internet and try again.'; } } },
+      h('label', { for: 'si-email' }, 'Email', h('input', { id: 'si-email', type: 'email', autocomplete: 'email', required: true, oninput: (e) => { f.email = e.target.value; } })),
+      h('label', { for: 'si-pw' }, 'Password', h('input', { id: 'si-pw', type: 'password', autocomplete: 'current-password', required: true, oninput: (e) => { f.pw = e.target.value; } })),
+      h('p', { class: 'err', id: 'si-err', role: 'alert' }),
+      h('button', { class: 'btn primary', type: 'submit', style: 'width:100%' }, 'Sign in')),
+    h('p', {}, h('button', { class: 'btn', type: 'button', style: 'width:100%', onclick: async () => { const m = root.querySelector('#si-err'); if (!f.email.trim()) { m.textContent = 'Type your email first.'; return; } try { await sendPasswordResetEmail(auth, f.email.trim()); } catch { /* same answer either way */ } m.textContent = 'If this email has an AZIZ login, a reset link is on its way.'; } }, 'Forgot password?')),
+    h('p', {}, 'New here? ', h('a', { href: '/register' }, 'Create a free Exam Hub profile'), '. School, tuition or coaching login? ', h('a', { href: '/app' }, 'Sign in here'), '.'))));
+}
+function drawNoProfile() {
+  root.append(h('main', { class: 'center', id: 'page' }, h('div', { class: 'card' }, h('h1', { style: 'margin-top:0;font-size:1.5rem' }, 'No Exam Hub profile on this login'),
+    h('p', {}, 'This login has no Exam Hub profile. School, tuition and coaching logins open their own dashboard.'),
+    h('div', { style: 'display:flex;gap:.6rem;flex-wrap:wrap' }, h('a', { class: 'btn primary', href: '/app' }, 'Open my dashboard'), h('a', { class: 'btn', href: '/register' }, 'Exam Hub registration'), h('button', { class: 'btn', type: 'button', onclick: doSignOut }, 'Sign out')))));
+}
+
+async function doSignOut() { S = fresh(); draw(); await signOut(auth).catch(() => {}); }
+
+// Switching or signing out clears everything that belonged to the previous login (no name, score or answer survives).
+onAuthStateChanged(auth, (user) => {
+  ready = true;
+  if (!user) { S = fresh(); draw(); return; }
+  if (!S.user || S.user.uid !== user.uid) { S = fresh(); S.user = user; load(); }
+});
+addEventListener('hashchange', () => { S.menuOpen = false; S.drawer = false; if (parseRoute(location.hash).tab !== 'notifications') S.notes = null; if (S.user && !S.error) { draw(); document.getElementById('page')?.focus({ preventScroll: true }); } });
+document.addEventListener('click', (e) => { if (S.menuOpen && !e.target.closest('.who')) { S.menuOpen = false; draw(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.drawer) setDrawer(false); });
+draw();

@@ -9,4 +9,5 @@ Disallow: /pay
 Disallow: /verify
 Disallow: /track
 Disallow: /timetable
+Disallow: /exam-hub
 Sitemap: https://azizschoolmanagementsystem.com/sitemap.xml
