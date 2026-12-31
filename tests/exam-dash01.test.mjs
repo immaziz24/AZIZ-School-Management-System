@@ -46,7 +46,7 @@ test('score trend: last 3, 5 or 8 comparable tests, oldest first, real values in
 test('recent activity hides a score until a pending live result is released; an open attempt is offered as Resume', () => {
   const r = S.recent([a({ id: 'l', mode: 'live', resultReleaseAtMs: NOW + 3600000, submittedAtMs: NOW - 60000 }), a({ id: 'd', mode: 'daily', score: 4 })], E, NOW);
   assert.equal(r[0].id, 'l'); assert.equal(r[0].score, null); assert.equal(r[0].pendingUntilMs, NOW + 3600000); assert.equal(r[1].score, 4);
-  assert.deepEqual(S.activeAttempt([a({ id: 'o', status: 'in_progress', startedAtMs: NOW - 600000, deadlineAtMs: NOW + 600000 })], E, NOW), { id: 'o', mode: 'fullMock', title: '', deadlineAtMs: NOW + 600000, expired: false });
+  assert.deepEqual(S.activeAttempt([a({ id: 'o', status: 'in_progress', startedAtMs: NOW - 600000, deadlineAtMs: NOW + 600000 })], E, NOW), { id: 'o', mode: 'fullMock', title: '', deadlineAtMs: NOW + 600000, expired: false, route: '#/mocks/full' });
   assert.equal(S.activeAttempt([a({ status: 'in_progress', deadlineAtMs: NOW - 1 })], E, NOW).expired, true, 'an expired test goes to the result flow');
 });
 
@@ -68,7 +68,7 @@ test('the page: 21 destinations with stable routes, light theme only on /exam-hu
 test('routes: /exam-hub is served, kept out of search, and the registration done page leads there', () => {
   const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^exam-hub\/\?\$ public\/exam-app\.html \[L\]/); assert.match(ht, /exam-app\\\.mjs\|/);
   assert.match(read('public/robots.txt'), /Disallow: \/exam-hub/); assert.match(read('public/exam-register.mjs'), /href: '\/exam-hub' \}, 'Open my Exam Hub dashboard'/);
-  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-7/);
+  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-8/);
 });
 
 test('after sign-in the header "Open dashboard" leads an exam aspirant to /exam-hub (same login, no second sign-in)', async () => {

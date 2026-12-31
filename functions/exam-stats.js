@@ -12,6 +12,8 @@ const SUBJECTS = [
   ['mathematics', 'Mathematics'], ['generalKnowledge', 'General Knowledge'], ['logicalReasoning', 'Logical Reasoning'],
 ];
 const BLUEPRINTS = { 'wb-anm-gnm': { id: 'wb-anm-gnm-2027-v1', questions: 100, maxScore: 115, minutes: 90 } };
+// Acceptance (Mark 04): Resume opens the module of the attempt that is running, not always Full Mock Tests.
+const ROUTE_OF = { fullMock: '#/mocks/full', subject: '#/subjects/subject', chapter: '#/subjects/chapter', topic: '#/subjects/chapter', previousYear: '#/mocks/previous', daily: '#/daily', live: '#/mocks/live', custom: '#/mocks/custom' };
 const IST = 19800000; // Asia/Kolkata is UTC+05:30 all year
 const dayIST = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -29,10 +31,26 @@ function fullMockCards(attempts, examId) {
 }
 
 // Fully correct ÷ attempted (partial answers count as attempted; blanks do not). Null when nothing was attempted.
+// W031: partly correct answers are shown on their own (they are attempted, never "correct"); retries count as answered items.
 function accuracy(attempts, examId) {
-  let attempted = 0; let correct = 0;
-  for (const a of counted(attempts, examId)) { attempted += num(a.attempted); correct += num(a.fullyCorrect); }
-  return { value: attempted ? correct / attempted : null, attempted };
+  let attempted = 0; let correct = 0; let partial = 0;
+  for (const a of counted(attempts, examId)) { attempted += num(a.attempted); correct += num(a.fullyCorrect); partial += num(a.partial); }
+  return { value: attempted ? correct / attempted : null, attempted, partial, fullyCorrect: correct };
+}
+
+// W032: the next topic to study. Lowest accuracy among subjects with enough answers (at least 10), otherwise the first syllabus
+// subject not ticked yet, otherwise nothing (a dash). Never a guess presented as advice.
+function nextTopic(attempts, examId, syllabus) {
+  const subs = subjectAccuracy(attempts, examId).filter((s) => s.attempted >= 10 && s.value !== null).sort((x, y) => x.value - y.value);
+  if (subs.length && subs[0].value < 1) return { key: subs[0].key, name: subs[0].name, why: 'Lowest accuracy so far (' + Math.round(subs[0].value * 100) + '% of ' + subs[0].attempted + ' answers)' };
+  const open = SUBJECTS.find(([k]) => !(syllabus || {})[k]);
+  return open ? { key: open[0], name: open[1], why: 'Next subject not yet ticked in your Syllabus Tracker' } : null;
+}
+
+// W032: the next live window from published live papers (startAtMs/endAtMs); one that is running now comes first.
+function liveWindow(papers, nowMs) {
+  const w = (papers || []).filter((p) => p && p.mode === 'live' && num(p.startAtMs) && num(p.endAtMs) > nowMs).sort((x, y) => num(x.startAtMs) - num(y.startAtMs))[0];
+  return w ? { title: String(w.title || 'Live examination'), startAtMs: num(w.startAtMs), endAtMs: num(w.endAtMs), open: num(w.startAtMs) <= nowMs } : null;
 }
 
 function subjectAccuracy(attempts, examId) {
@@ -72,7 +90,7 @@ function recent(attempts, examId, nowMs) {
 function activeAttempt(attempts, examId, nowMs) {
   const open = attempts.filter((a) => a && a.examId === examId && a.status === 'in_progress').sort((x, y) => num(y.startedAtMs) - num(x.startedAtMs))[0];
   if (!open) return null;
-  return { id: open.id, mode: open.mode, title: open.title || '', deadlineAtMs: num(open.deadlineAtMs), expired: num(open.deadlineAtMs) > 0 && num(open.deadlineAtMs) <= nowMs };
+  return { id: open.id, mode: open.mode, title: open.title || '', deadlineAtMs: num(open.deadlineAtMs), expired: num(open.deadlineAtMs) > 0 && num(open.deadlineAtMs) <= nowMs, route: ROUTE_OF[open.mode] || '#/mocks/full' };
 }
 
 // My Results: every submitted or pending attempt, newest first (up to 100).
@@ -83,10 +101,13 @@ function results(attempts, examId, nowMs) {
       attempted: num(a.attempted), fullyCorrect: num(a.fullyCorrect) }));
 }
 
-function dashboardNumbers(attempts, examId, nowMs, last) {
-  const acc = accuracy(attempts, examId);
-  return { ...fullMockCards(attempts, examId), accuracy: acc.value, answersAttempted: acc.attempted, streakDays: streak(attempts, nowMs),
+// W031: "Tests attempted" counts every submitted attempt for this exam (all modes); averages and the best score compare full mocks
+// with the same maximum only (fullMocks). Practice questions = answered items including retries.
+function dashboardNumbers(attempts, examId, nowMs, last, syllabus) {
+  const acc = accuracy(attempts, examId); const fm = fullMockCards(attempts, examId);
+  return { ...fm, fullMocks: fm.testsAttempted, testsAttempted: counted(attempts, examId).length, accuracy: acc.value, answersAttempted: acc.attempted, partialAnswers: acc.partial, fullyCorrect: acc.fullyCorrect,
+    nextTopic: nextTopic(attempts, examId, syllabus), streakDays: streak(attempts, nowMs),
     trend: scoreTrend(attempts, examId, last), subjects: subjectAccuracy(attempts, examId), recent: recent(attempts, examId, nowMs), results: results(attempts, examId, nowMs), active: activeAttempt(attempts, examId, nowMs) };
 }
 
-module.exports = { dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST };
+module.exports = { nextTopic, liveWindow, dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST, ROUTE_OF };

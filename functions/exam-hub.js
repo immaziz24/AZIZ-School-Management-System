@@ -121,14 +121,19 @@ function makeExamHub(deps) {
     const uid = request.auth.uid; const [p, cfg] = await Promise.all([profileOf(uid), config()]);
     if (!cfg.dashboardOpen) return { closed: true };
     const examId = EXAMS[data.examId] ? data.examId : (p.activeExam || (p.targetExams || [])[0] || 'wb-anm-gnm');
-    const [att, notes, pub] = await Promise.all([
+    const count = (col) => db.collection(col).where('uid', '==', uid).where('examId', '==', examId).count().get().then((x) => x.data().count).catch(() => null);
+    const [att, notes, pub, live, bookmarks, revision] = await Promise.all([
       db.collection('examAttempts').where('uid', '==', uid).limit(500).get().catch(() => ({ docs: [] })), // the caller's own records only
       db.collection('examNotifications').where('uid', '==', uid).limit(50).get().catch(() => ({ docs: [] })),
-      publishedCounts(examId)]);
+      publishedCounts(examId),
+      db.collection('paperVersions').where('examId', '==', examId).where('status', '==', 'published').where('mode', '==', 'live').limit(50).get().catch(() => ({ docs: [] })),
+      count('examBookmarks'), count('examRevisionItems')]);
     const attempts = att.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const n = stats.dashboardNumbers(attempts, examId, now(), data.last);
+    const n = stats.dashboardNumbers(attempts, examId, now(), data.last, p.syllabus);
+    // W032: the next live window and the alert settings; W031: bookmarks and questions to revise are the learner's own saved items (null → a dash).
+    const personal = { liveWindow: stats.liveWindow(live.docs.map((x) => x.data()), now()), alerts: { firstPaper: !!(p.alerts && p.alerts.firstPaper) }, bookmarks, revision };
     const eligible = pub.total > 0 && cfg.newStartsOpen;
-    return { profile: view(p), exams: Object.values(EXAMS), examId, blueprint: stats.BLUEPRINTS[examId] || null, published: pub, ...n,
+    return { profile: view(p), exams: Object.values(EXAMS), examId, blueprint: stats.BLUEPRINTS[examId] || null, published: pub, ...n, ...personal,
       rank: null, rankNote: 'No ranked AZIZ test yet. Ranks come only from AZIZ practice events, never the official exam.',
       unread: notes.docs.filter((d) => d.data().read !== true).length, dailyCount: cfg.dailyCount,
       eligible: { fullMock: eligible && pub.fullMock > 0, subject: eligible && (pub.subject + pub.chapter + pub.topic) > 0, daily: eligible && pub.daily > 0 } };
