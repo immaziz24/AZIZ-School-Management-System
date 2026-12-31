@@ -14,6 +14,10 @@ const STORE = 'aziz-free-registration';
 // Exam Hub Mark 01 (W003/W004): /tuition-teacher and /coaching-centre each open their own form straight away (body data-reg-type);
 // the account-type chooser is never shown there, and "the other type" is a link to the other page.
 const FIXED = ['tuition', 'coaching'].includes(document.body.dataset.regType) ? document.body.dataset.regType : '';
+// Mark 02 (W013): /coaching-centre?activate=1 lets a signed-in tuition-first owner add their one Coaching Centre to the same login,
+// with no new email or password. The server decides whether this login may (coaching-first and exam-first logins are refused).
+const ACTIVATE = FIXED === 'coaching' && new URLSearchParams(location.search).get('activate') === '1';
+const stepsOf = (type) => (ACTIVATE && auth.currentUser ? FIELDS[type].map((st) => ({ ...st, fields: st.fields.filter((f) => f.key !== 'email' && f.key !== 'password') })) : FIELDS[type]);
 const OTHER = { tuition: ['/coaching-centre', 'Running a centre with staff? Coaching Centre form'], coaching: ['/tuition-teacher', 'Teaching on your own? Tuition Teacher form'] };
 const CLASSES = ['Nursery', 'KG 1', 'KG 2', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'College / Other'];
 const SUBJECTS = ['English', 'Bengali', 'Hindi', 'Mathematics', 'Science', 'Social Science', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Accountancy', 'Commerce', 'Economics', 'Reasoning', 'General Knowledge'];
@@ -91,6 +95,10 @@ function fieldError(f, v) {
 function draw() {
   root.replaceChildren();
   if (FIXED && S.view === 'choose') { S.type = FIXED; S.step = 0; S.view = FIXED === 'tuition' ? 'tform' : 'form'; }
+  if (ACTIVATE && !auth.currentUser) { root.append(h('div', { class: 'card formcard' }, h('h3', {}, 'Add a Coaching Centre to your tuition account'),
+    h('p', {}, 'Sign in with your tuition login first. Your Coaching Centre is added to the same login, with no new email or password.'),
+    h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/login?next=' + encodeURIComponent('/coaching-centre?activate=1') }, 'Sign in to continue')))); return; }
+  if (ACTIVATE && S.view === 'form' && S.step === 0 && !S.values.ownerName && auth.currentUser) S.values.ownerName = auth.currentUser.displayName || '';
   document.body.classList.toggle('tuition-mode', S.type === 'tuition' && S.view !== 'choose');
   if (S.type === 'tuition' && S.lastView !== S.view) { try { window.scrollTo({ top: 0 }); } catch { /* ignore */ } } S.lastView = S.view;
   if (S.view === 'choose') return drawChoose();
@@ -112,7 +120,7 @@ function drawChoose() {
 }
 
 function drawForm() {
-  const steps = FIELDS[S.type];
+  const steps = stepsOf(S.type);
   const step = steps[S.step];
   const last = S.step === steps.length - 1;
   const form = h('form', { class: 'card formcard', novalidate: true, onsubmit: (e) => { e.preventDefault(); next(); } });
@@ -243,13 +251,14 @@ function back() {
 }
 
 async function next() {
-  const steps = FIELDS[S.type];
+  const steps = stepsOf(S.type);
   const step = steps[S.step];
   S.errors = {}; S.note = '';
   for (const f of step.fields) { const m = f.key === 'password' ? fieldError(f, { password: S.password }) : fieldError(f, S.values); if (m) S.errors[f.key] = m; }
   if (Object.keys(S.errors).length) { S.note = 'Please fix the highlighted fields.'; draw(); root.querySelector('.err:not(:empty)')?.scrollIntoView({ block: 'center' }); return; }
   if (S.type === 'coaching' && S.values.addr1) S.values.address = [S.values.addr1, S.values.addr2, S.values.city, S.values.state].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
   if (S.step < steps.length - 1) { S.step += 1; draw(); return; }
+  if (ACTIVATE && auth.currentUser) { const u = auth.currentUser; S.values.email = u.email; saveValues(u.uid); await provision(u); return; }
   S.busy = true; draw();
   try { await createAccount(); } catch (error) { S.note = friendly(error); } finally { S.busy = false; }
   if (S.view === 'form' || S.view === 'tform' || S.view === 'verify') draw();
@@ -257,7 +266,7 @@ async function next() {
 
 const friendly = (error) => {
   const code = String(error?.code || '');
-  if (code.includes('wrong-password') || code.includes('invalid-credential')) return 'An account with this email already exists. Enter its password to continue, or sign in at /app.';
+  if (code.includes('wrong-password') || code.includes('invalid-credential')) return 'We could not create an account with this email and password. If you already have an AZIZ login, sign in at /login.';
   if (code.includes('weak-password')) return 'Choose a stronger password (at least 8 characters).';
   if (code.includes('network')) return 'No connection. Check the internet and try again.';
   if (code.includes('too-many-requests')) return 'Too many attempts. Wait a few minutes and try again.';
@@ -347,7 +356,7 @@ async function provision(user) {
   S.type = saved.type; S.values = saved.values; S.view = 'progress'; S.note = ''; draw();
   try {
     await user.getIdToken(true);
-    const r = await call('registerInstitution', { type: saved.type, values: saved.values });
+    const r = await call('registerInstitution', { type: saved.type, values: saved.values, ...(ACTIVATE ? { activate: true } : {}) });
     clearValues();
     if (r.created && r.tenantId) await sendSource(r.tenantId);
     S.view = 'progress'; S.note = 'done'; S.done = r.type; draw();
@@ -374,6 +383,7 @@ onAuthStateChanged(auth, async (user) => {
     const saved = loadValues(user.uid);
     if (user.emailVerified && saved) { await provision(user); return; }
     if (!user.emailVerified && saved) { S.type = saved.type; S.values = saved.values; S.view = 'verify'; draw(); sendVerification(user); return; }
+    if (ACTIVATE) { draw(); return; } // adding a Coaching Centre to this login: stay on the form
     const mine = await call('resolveMyInstitutions');
     if (mine.institutions?.length) { location.replace('/' + mine.institutions[0].type); return; }
   } catch { /* stay on the first screen */ }

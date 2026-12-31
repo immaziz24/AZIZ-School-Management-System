@@ -290,6 +290,7 @@ onAuthStateChanged(auth, async (user) => {
     confirmWorkspace(user.uid, '/' + pathType);
     render();
     // Batch 29: Switch account is for teachers (their own tuition, and the places they teach at). A coaching centre owner does not get it.
-    if (pathType === 'tuition' || list[chosen].role === 'teacher') import('./workspace-switch.mjs?v=ws1-3').then((w) => w.mountWorkspaceSwitch({ current: { kind: pathType, id: list[chosen].tenantId, name: list[chosen].name || '' }, anchor: root, dock: '.bar-actions' })).catch(() => {}); // Batch 8
+    // Mark 02 (W013/W014): a tuition-first owner gets it in their added Coaching Centre too; a coaching-first owner still does not.
+    if (pathType === 'tuition' || list[chosen].role === 'teacher' || list.some((x) => x.type === 'tuition' && x.role === 'owner')) import('./workspace-switch.mjs?v=ws1-4').then((w) => w.mountWorkspaceSwitch({ current: { kind: pathType, id: list[chosen].tenantId, name: list[chosen].name || '' }, anchor: root, dock: '.bar-actions' })).catch(() => {}); // Batch 8
   } catch { root.replaceChildren(h('div', { class: 'panel' }, h('h1', {}, 'Could not load'), h('p', {}, 'Check the internet and try again.'), h('button', { onclick: () => location.reload() }, 'Reload'))); }
 });

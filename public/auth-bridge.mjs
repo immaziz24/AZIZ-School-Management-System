@@ -17,10 +17,10 @@ hideWhileChecking(); setTimeout(show, 2500); // never leave the page hidden
 let account = null;
 const target = () => workspaceTarget(readWorkspace(account?.uid));
 function relabel(signedIn) {
-  for (const a of document.querySelectorAll('a[href="/app"], a[data-aziz-dash]')) {
+  for (const a of document.querySelectorAll('a[href="/app"], a[href="/login"], a[data-aziz-dash]')) { // Mark 02: the header Sign in now goes to /login
     const text = (a.textContent || '').trim();
-    if (signedIn && /^sign in$/i.test(text)) { a.dataset.azizDash = '1'; a.textContent = 'Open dashboard'; }
-    if (a.dataset.azizDash) { if (signedIn) a.setAttribute('href', target()); else { a.textContent = 'Sign in'; a.setAttribute('href', '/app'); delete a.dataset.azizDash; } }
+    if (signedIn && /^sign in$/i.test(text)) { a.dataset.azizDash = '1'; a.dataset.azizHref = a.getAttribute('href'); a.textContent = 'Open dashboard'; }
+    if (a.dataset.azizDash) { if (signedIn) a.setAttribute('href', target()); else { a.textContent = 'Sign in'; a.setAttribute('href', a.dataset.azizHref || '/login'); delete a.dataset.azizDash; delete a.dataset.azizHref; } }
   }
   // A signed-in person does not need the sign-up buttons in the top bar.
   for (const a of document.querySelectorAll('.links a[href="/register"], .quick a[href="/register"], .links a[href="/app#signup"]')) {

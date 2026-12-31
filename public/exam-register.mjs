@@ -49,7 +49,7 @@ const h = (tag, attrs = {}, ...kids) => {
 function draw() {
   if (route && route.go) return;
   root.replaceChildren();
-  ({ legacy: drawLegacy, form: drawForm, verify: drawVerify, busy: drawBusy, done: drawDone, blocked: drawBlocked })[S.view]();
+  ({ legacy: drawLegacy, form: drawForm, verify: drawVerify, busy: drawBusy, done: drawDone, blocked: drawBlocked, activate: drawActivate })[S.view]();
 }
 
 function drawLegacy() {
@@ -111,7 +111,7 @@ const formFor = () => ({ displayName: S.v.displayName, targetExam: S.v.targetExa
 
 const friendly = (error) => {
   const code = String(error?.code || '');
-  if (code.includes('wrong-password') || code.includes('invalid-credential')) return 'This email already has an AZIZ login. Type its password, or sign in at /app.';
+  if (code.includes('wrong-password') || code.includes('invalid-credential')) return 'We could not create a profile with this email and password. If you already have an AZIZ login, sign in at /login.';
   if (code.includes('weak-password')) return 'Choose a stronger password (at least 8 characters).';
   if (code.includes('network')) return 'No connection. Check the internet and try again.';
   if (code.includes('too-many-requests')) return 'Too many attempts. Wait a few minutes and try again.';
@@ -139,6 +139,7 @@ async function continueFor(user) {
   try {
     const me = await hub('me');
     if (me.profile) { sessionStorage.removeItem(EXAM_KEY); S.profile = me.profile; openDashboard(); return; }
+    if (me.canActivate) { sessionStorage.removeItem(EXAM_KEY); S.view = 'activate'; draw(); return; } // W013: tuition-first adds Exam Hub to the same login
     if (me.hasBusinessAccount) { sessionStorage.removeItem(EXAM_KEY); S.view = 'blocked'; draw(); return; }
     await user.reload();
     if (!user.emailVerified) { S.view = 'verify'; draw(); await sendCode(user); return; }
@@ -200,6 +201,18 @@ function drawDone() {
   document.getElementById('done-title')?.focus();
 }
 
+function drawActivate() {
+  root.append(h('div', { class: 'card formcard' },
+    h('h2', { style: 'font-size:1.6rem;margin-top:0' }, 'Add Exam Hub to your tuition login'),
+    h('p', {}, 'Your account started with Tuition, so Exam Hub can be added to the same login. You keep one email and one password, and switch between Tuition and Exam Hub from Switch workspace.'),
+    h('p', { class: 'help' }, 'By adding Exam Hub you accept the ', h('a', { href: '/terms', target: '_blank', style: 'text-decoration:underline' }, 'Terms'), ' and the ', h('a', { href: '/privacy', target: '_blank', style: 'text-decoration:underline' }, 'Privacy policy'), '.'),
+    S.note ? h('p', { class: 'err', role: 'alert' }, S.note) : null,
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn gold-bg', disabled: S.busy, onclick: async () => { S.busy = true; S.note = ''; draw();
+      try { const r = (await httpsCallable(fns, 'examHub')({ action: 'activateExam', args: { confirm: true, displayName: (auth.currentUser && auth.currentUser.displayName) || '' } })).data; S.profile = r.profile; S.busy = false; openDashboard(); }
+      catch (e) { S.busy = false; S.note = friendly(e); draw(); } } }, S.busy ? 'Adding…' : 'Add Exam Hub'),
+      h('a', { class: 'btn', href: '/tuition' }, 'Back to my tuition'))));
+}
+
 function drawBlocked() {
   root.append(h('div', { class: 'card formcard' },
     h('h2', { style: 'font-size:1.6rem;margin-top:0' }, 'This email already has a business account'),
@@ -213,6 +226,6 @@ onAuthStateChanged(auth, async (user) => {
   if (!user || S.busy || route) return;
   const saved = readJSON(sessionStorage, EXAM_KEY);
   if (saved && saved.uid === user.uid) { S.v = { ...S.v, ...saved.v }; await continueFor(user); return; }
-  try { const me = await hub('me'); if (me.profile) { S.profile = me.profile; openDashboard(); } else if (me.hasBusinessAccount && S.view === 'form') { S.view = 'blocked'; draw(); } } catch { /* keep the form */ }
+  try { const me = await hub('me'); if (me.profile) { S.profile = me.profile; openDashboard(); } else if (me.canActivate && S.view === 'form') { S.view = 'activate'; draw(); } else if (me.hasBusinessAccount && S.view === 'form') { S.view = 'blocked'; draw(); } } catch { /* keep the form */ }
 });
 draw();

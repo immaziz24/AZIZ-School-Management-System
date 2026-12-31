@@ -125,6 +125,7 @@ function topbar(r) {
     h('div', { class: 'who' }, h('button', { type: 'button', id: 'who', 'aria-haspopup': 'menu', 'aria-expanded': String(S.menuOpen), onclick: () => { S.menuOpen = !S.menuOpen; draw(); if (S.menuOpen) document.querySelector('.menu a')?.focus(); } },
       h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(p.displayName)), h('span', {}, h('b', {}, p.displayName || ''), h('small', {}, 'Exam Aspirant'))),
     S.menuOpen ? h('div', { class: 'menu', role: 'menu', onkeydown: (e) => { if (e.key === 'Escape') { S.menuOpen = false; draw(); document.getElementById('who')?.focus(); } } },
+      p.origin === 'tuition' ? h('a', { role: 'menuitem', href: '/login?choose=1' }, 'Switch workspace') : null, // W013 only; exam-first gets no switch (W015)
       h('a', { role: 'menuitem', href: '#/profile/settings', onclick: () => { S.menuOpen = false; } }, 'My Profile'), h('a', { role: 'menuitem', href: '#/profile/notifications', onclick: () => { S.menuOpen = false; } }, 'Notifications'),
       h('button', { role: 'menuitem', type: 'button', onclick: doSignOut }, 'Sign out')) : null));
 }
@@ -279,7 +280,7 @@ function vProfile(r) {
   const txt = (k, extra = {}) => h('input', { type: 'text', value: e[k] || '', oninput: (ev) => { e[k] = ev.target.value; }, ...extra });
   return h('section', { class: 'card form', style: 'max-width:760px' }, h('h2', {}, 'Profile & Settings'),
     h('div', { class: 'grid split2' }, h('label', {}, 'Aspirant ID', h('input', { class: 'ro', value: p.aspirantId, readonly: true })), h('label', {}, 'Email', h('input', { class: 'ro', value: (S.user && S.user.email) || '', readonly: true })),
-      h('label', {}, 'Role', h('input', { class: 'ro', value: p.role, readonly: true })), h('label', {}, 'Account type and plan', h('input', { class: 'ro', value: 'Exam Hub only · ' + p.plan, readonly: true }))),
+      h('label', {}, 'Role', h('input', { class: 'ro', value: p.role, readonly: true })), h('label', {}, 'Account type and plan', h('input', { class: 'ro', value: (p.origin === 'tuition' ? 'Added to your tuition login' : 'Exam Hub only') + ' · ' + p.plan, readonly: true }))),
     h('form', { novalidate: true, onsubmit: async (ev) => { ev.preventDefault(); S.saving = true; S.saveErr = ''; S.saveErrs = {}; draw();
       try { const out = await hub('profileSave', { ...e, language: 'en', examYear: Number(e.examYear), mobile: e.mobile ? '+91' + String(e.mobile).replace(/\s/g, '') : '' }); S.d.profile = out.profile; S.edit = null; S.saveErr = 'Saved.'; }
       catch (err) { S.saveErrs = (err.details && err.details.errors) || {}; S.saveErr = err.message || 'Could not save. Try again.'; }
@@ -314,7 +315,7 @@ function drawSignIn() {
       h('p', { class: 'err', id: 'si-err', role: 'alert' }),
       h('button', { class: 'btn primary', type: 'submit', style: 'width:100%' }, 'Sign in')),
     h('p', {}, h('button', { class: 'btn', type: 'button', style: 'width:100%', onclick: async () => { const m = root.querySelector('#si-err'); if (!f.email.trim()) { m.textContent = 'Type your email first.'; return; } try { await sendPasswordResetEmail(auth, f.email.trim()); } catch { /* same answer either way */ } m.textContent = 'If this email has an AZIZ login, a reset link is on its way.'; } }, 'Forgot password?')),
-    h('p', {}, 'New here? ', h('a', { href: '/register' }, 'Create a free Exam Hub profile'), '. School, tuition or coaching login? ', h('a', { href: '/app' }, 'Sign in here'), '.'))));
+    h('p', {}, 'New here? ', h('a', { href: '/register' }, 'Create a free Exam Hub profile'), '. School, tuition or coaching login? ', h('a', { href: '/login' }, 'Sign in here'), '.'))));
 }
 function drawNoProfile() {
   root.append(h('main', { class: 'center', id: 'page' }, h('div', { class: 'card' }, h('h1', { style: 'margin-top:0;font-size:1.5rem' }, 'No Exam Hub profile on this login'),
