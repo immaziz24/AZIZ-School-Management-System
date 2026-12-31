@@ -11,7 +11,7 @@ const require = createRequire(fileURLToPath(new URL('../functions/index.js', imp
 let fn; let db;
 const req = (uid, data, verified = true) => ({ auth: uid ? { uid, token: { email: uid + '@example.com', email_verified: verified } } : undefined, data });
 const err = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code + ': ' + e.message; } };
-const form = { displayName: 'Rina Das', targetExam: 'wb-anm-gnm', examYear: new Date().getFullYear() + 1, language: 'bn', district: 'Malda', alertFirstPaper: true, examOnlyAcknowledged: true, termsAccepted: true };
+const form = { displayName: 'Rina Das', targetExam: 'wb-anm-gnm', examYear: new Date().getFullYear() + 1, language: 'en', district: 'Malda', alertFirstPaper: true, examOnlyAcknowledged: true, termsAccepted: true };
 before(async () => {
   if (!host) return; fn = require('./index.js'); db = require('firebase-admin/firestore').getFirestore();
   await fetch(`http://${host}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
@@ -33,7 +33,7 @@ test('W006: a confirmed email makes one Exam Hub profile with a public aspirant 
   const r = await fn.examHub.run(req('asp1', { action: 'register', form }));
   assert.equal(r.created, true); assert.match(r.profile.aspirantId, /^EXM[23456789A-HJ-NP-Z]{8}$/); assert.notEqual(r.profile.aspirantId, 'asp1');
   const p = (await db.doc('examProfiles/asp1').get()).data();
-  assert.equal(p.origin, 'exam'); assert.deepEqual(p.targetExams, ['wb-anm-gnm']); assert.equal(p.language, 'bn'); assert.equal(p.alerts.firstPaper, true); assert.equal(p.institutionCode, undefined);
+  assert.equal(p.origin, 'exam'); assert.deepEqual(p.targetExams, ['wb-anm-gnm']); assert.equal(p.language, 'en'); assert.equal(p.alerts.firstPaper, true); assert.equal(p.institutionCode, undefined);
   assert.equal((await db.doc('examAspirantIds/' + r.profile.aspirantId).get()).data().uid, 'asp1');
   const again = await fn.examHub.run(req('asp1', { action: 'register', form: { ...form, displayName: 'Someone Else' } }));
   assert.equal(again.created, false); assert.equal(again.profile.aspirantId, r.profile.aspirantId); assert.equal(again.profile.displayName, 'Rina Das');

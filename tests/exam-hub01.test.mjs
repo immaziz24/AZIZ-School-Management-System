@@ -62,11 +62,13 @@ test('W006: /register is labelled Exam Hub registration, links both business pag
   const r = read('public/site/register.html');
   assert.match(r, /<title>Exam Hub registration \| AZIZ<\/title>/); assert.match(r, /<span class="eyebrow">Exam Hub registration<\/span>/);
   assert.match(r, /href="\/tuition-teacher"[^>]*>Tuition Teacher<\/a> or <a href="\/coaching-centre"/);
-  assert.match(r, /\/exam-register\.mjs\?v=eh-2/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
+  assert.match(r, /\/exam-register\.mjs\?v=eh-3/); assert.doesNotMatch(r, /\/register\.mjs\?v=/);
   const x = read('public/exam-register.mjs');
   assert.doesNotMatch(x, /registerInstitution/); assert.match(x, /hub\('register', formFor\(\)\)/);
   assert.doesNotMatch(x, /setItem\([^)]*password/i); assert.match(x, /Exam Hub only\. /);
-  for (const f of ['displayName', 'targetExam', 'examYear', 'language', 'district', 'mobile']) assert.match(x, new RegExp("field\\('" + f + "'"), f);
+  for (const f of ['displayName', 'targetExam', 'examYear', 'district', 'mobile']) assert.match(x, new RegExp("field\\('" + f + "'"), f);
+  assert.doesNotMatch(x, /field\('language'|বাংলা|Bengali/, 'English only (owner, 31 Dec 2026)'); assert.match(x, /language: 'en',/);
+  assert.match(x, /function openDashboard\(\) \{ S\.view = 'done'; draw\(\); setTimeout\(\(\) => location\.replace\('\/exam-hub#\/dashboard'\), 900\); \}/, 'after the email code the dashboard opens by itself');
   assert.doesNotMatch(x, /institution code|photo/i);
 });
 
@@ -82,9 +84,9 @@ test('W007: old tuition and coaching links and a half-finished business signup g
 });
 
 test('server form check: required fields, optional district and mobile, exam-only consent, no institution code', () => {
-  const ok = hub.checkForm({ displayName: 'Rina Das', targetExam: 'wb-anm-gnm', examYear: 2027, language: 'bn', examOnlyAcknowledged: true, termsAccepted: true }, 2026);
-  assert.equal(ok.ok, true); assert.equal(ok.value.district, ''); assert.equal(ok.value.mobile, '');
-  const bad = hub.checkForm({ displayName: 'R', targetExam: 'neet', examYear: 2031, language: 'fr', mobile: '12345', institutionCode: 'X' }, 2026);
+  const ok = hub.checkForm({ displayName: 'Rina Das', targetExam: 'wb-anm-gnm', examYear: 2027, examOnlyAcknowledged: true, termsAccepted: true }, 2026);
+  assert.equal(ok.ok, true); assert.equal(ok.value.language, 'en'); assert.equal(ok.value.district, ''); assert.equal(ok.value.mobile, '');
+  const bad = hub.checkForm({ displayName: 'R', targetExam: 'neet', examYear: 2031, language: 'bn', mobile: '12345', institutionCode: 'X' }, 2026);
   assert.deepEqual(Object.keys(bad.errors).sort(), ['displayName', 'examOnlyAcknowledged', 'examYear', 'language', 'mobile', 'targetExam', 'termsAccepted']);
   assert.equal(hub.checkForm({ displayName: '<b>Rina</b>', targetExam: 'wb-anm-gnm', examYear: 2026, language: 'en', mobile: '+919830012345', examOnlyAcknowledged: true, termsAccepted: true }, 2026).value.displayName, 'bRina/b');
   let n = 0; const id = hub.newAspirantId(() => n++ % 32); assert.match(id, /^EXM[23456789A-HJ-NP-Z]{8}$/);

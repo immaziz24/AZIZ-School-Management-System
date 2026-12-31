@@ -35,8 +35,8 @@ test('the dashboard shows the caller\'s own numbers only, dashes for rank, and n
 });
 
 test('profile editor saves editable fields only; aspirant ID, origin and role cannot be changed; bad input is refused', { skip }, async () => {
-  const out = await fn.examHub.run(req('a1', 'profileSave', { displayName: 'Asha R.', targetExam: 'wb-anm-gnm', examYear: Y, language: 'bn', district: 'Malda', mobile: '+919830012345', alertFirstPaper: true, aspirantId: 'HACK', origin: 'tuition', role: 'owner' }));
-  assert.equal(out.profile.displayName, 'Asha R.'); assert.equal(out.profile.language, 'bn'); assert.equal(out.profile.aspirantId, 'EXMA1AAAAAA'); assert.equal(out.profile.origin, 'exam');
+  const out = await fn.examHub.run(req('a1', 'profileSave', { displayName: 'Asha R.', targetExam: 'wb-anm-gnm', examYear: Y, language: 'en', district: 'Malda', mobile: '+919830012345', alertFirstPaper: true, aspirantId: 'HACK', origin: 'tuition', role: 'owner' }));
+  assert.equal(out.profile.displayName, 'Asha R.'); assert.equal(out.profile.language, 'en'); assert.equal(out.profile.aspirantId, 'EXMA1AAAAAA'); assert.equal(out.profile.origin, 'exam');
   const p = (await db.doc('examProfiles/a1').get()).data(); assert.equal(p.origin, 'exam'); assert.equal(p.role, undefined); assert.equal(p.alerts.firstPaper, true);
   assert.match(await err(fn.examHub.run(req('a1', 'profileSave', { displayName: 'A', targetExam: 'wb-anm-gnm', examYear: Y, language: 'en' }))), /at least 2 letters/);
   assert.equal((await fn.examHub.run(req('a1', 'syllabusSet', { subject: 'mathematics', done: true }))).done, true);

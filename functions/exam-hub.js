@@ -4,7 +4,7 @@
 // coaching account (or one half way through such a signup) become an aspirant. Origin and multi-product rules (Mark 02) build on this.
 
 const EXAMS = { 'wb-anm-gnm': { id: 'wb-anm-gnm', name: 'WB ANM & GNM' } };
-const LANGS = ['en', 'bn'];
+const LANGS = ['en']; // owner's decision 31 Dec 2026: Exam Hub is English only
 const MODES = ['fullMock', 'subject', 'chapter', 'topic', 'previousYear', 'daily', 'live']; // counted kinds of published paper
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0, O, 1, I
 
@@ -16,7 +16,7 @@ function checkForm(d, nowYear) {
   v.displayName = clean(d.displayName, 60); if (v.displayName.length < 2) e.displayName = 'Enter your name (at least 2 letters).';
   v.targetExam = String(d.targetExam || ''); if (!EXAMS[v.targetExam]) e.targetExam = 'Choose the exam you are preparing for.';
   v.examYear = Number(d.examYear); if (!Number.isInteger(v.examYear) || v.examYear < nowYear || v.examYear > nowYear + 2) e.examYear = 'Choose the year you will sit the exam.';
-  v.language = String(d.language || ''); if (!LANGS.includes(v.language)) e.language = 'Choose English or Bengali.';
+  v.language = String(d.language || 'en'); if (!LANGS.includes(v.language)) e.language = 'Exam Hub is in English only.';
   v.district = clean(d.district, 40);
   v.mobile = String(d.mobile || '').replace(/[\s()-]/g, ''); if (v.mobile && !/^\+91[6-9][0-9]{9}$/.test(v.mobile)) e.mobile = 'Enter a 10-digit Indian mobile number, or leave it empty.';
   v.alertFirstPaper = d.alertFirstPaper === true;
