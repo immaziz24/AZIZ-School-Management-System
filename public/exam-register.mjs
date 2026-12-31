@@ -94,7 +94,7 @@ function drawForm() {
     check('termsAccepted', h('span', {}, 'I accept the ', h('a', { href: '/terms', target: '_blank', style: 'text-decoration:underline' }, 'Terms'), ' and the ', h('a', { href: '/privacy', target: '_blank', style: 'text-decoration:underline' }, 'Privacy policy'), '.')),
     h('p', { class: 'err', role: 'alert', id: 'form-err' }, S.note),
     h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn gold-bg', disabled: S.busy }, S.busy ? 'Please wait…' : 'Create Exam Hub profile')),
-    h('p', { class: 'help' }, 'Already registered? ', h('a', { href: '/app', style: 'text-decoration:underline' }, 'Sign in'), '.'));
+    h('p', { class: 'help' }, 'Already registered? ', h('a', { href: '/exam-hub', style: 'text-decoration:underline' }, 'Sign in to Exam Hub'), '.'));
   root.append(form);
 }
 
@@ -195,7 +195,7 @@ function drawDone() {
     h('h2', { style: 'font-size:1.6rem;margin-top:0', tabindex: '-1', id: 'done-title' }, 'Your Exam Hub profile is ready'),
     h('p', {}, 'Aspirant ID: ', h('b', {}, p.aspirantId || '—'), '. Share this ID, never your password.'),
     h('p', {}, 'Practice papers for WB ANM & GNM are being prepared. ', p.alertFirstPaper ? 'We will email you when the first one is published.' : ''),
-    h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/exams/wb-anm-gnm' }, 'Open the WB ANM & GNM catalogue'), h('a', { class: 'btn', href: '/exams' }, 'About Exam Hub'))));
+    h('div', { class: 'actions' }, h('a', { class: 'btn gold-bg', href: '/exam-hub' }, 'Open my Exam Hub dashboard'), h('a', { class: 'btn', href: '/exams/wb-anm-gnm' }, 'WB ANM & GNM catalogue'))));
   document.getElementById('done-title')?.focus();
 }
 
