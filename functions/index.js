@@ -12225,8 +12225,8 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
 exports.accountHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const uid = request.auth.uid; const AP = require('./account-policy'); const d = request.data || {};
-  const [ws, exam, origin, ownCoaching, prefDoc] = await Promise.all([accountCentreApi.workspaces(uid), db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid),
-    db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get(), db.doc('userPrefs/' + uid).get()]);
+  const [ws, exam, origin, ownCoaching] = await Promise.all([accountCentreApi.workspaces(uid), db.doc('examProfiles/' + uid).get(), accountPolicy.originOf(uid),
+    db.doc('institutions/' + tenantIdForProduct(uid, 'coaching')).get()]);
   // Mark 03 (W024): a suspended or closed tuition or coaching workspace is not a destination (its records stay as they are).
   const live = [];
   for (const w of ws) {
@@ -12235,18 +12235,13 @@ exports.accountHome = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (re
   }
   const items = live.filter((w) => w.url).map((w) => ({ key: String(w.key || w.kind), kind: w.kind, name: String(w.name || '').slice(0, 120), role: String(w.roleName || w.role || '').slice(0, 40), url: w.url }));
   if (exam.exists && origin !== 'coaching') items.push({ key: 'exam', kind: 'exam', name: 'Exam Hub', role: 'Aspirant ' + exam.data().aspirantId, url: '/exam-hub' });
-  // W019 "Remember choice": stored with the account's other settings (userPrefs.defaultWorkspace), and only for one of its own places.
-  if (d.remember !== undefined) {
-    const k = String(d.remember || ''); if (k && !items.some((x) => x.key === k)) throw new HttpsError('invalid-argument', 'You can only remember one of your own places.');
-    await db.doc('userPrefs/' + uid).set({ prefs: { defaultWorkspace: k }, updatedAt: Timestamp.now() }, { merge: true });
-  }
-  const remembered = d.remember !== undefined ? String(d.remember || '') : String(((prefDoc.exists && prefDoc.data().prefs) || {}).defaultWorkspace || '');
   const adds = AP.addOptions(origin, { coaching: ownCoaching.exists || (origin === 'coaching'), exam: exam.exists });
   const nextInfo = AP.nextCheck(d.next, items, origin, adds); // W018
-  const pref = items.find((x) => x.key === remembered);
-  // W019: one place → straight there; several → the remembered one, otherwise the chooser (home empty).
-  const home = (nextInfo && nextInfo.status === 'ok' ? nextInfo.url : '') || (items.length === 1 ? items[0].url : pref ? pref.url : '');
-  return { origin: origin || null, items: items.slice(0, 30), adds, home, next: nextInfo, remembered: pref ? pref.key : '', verified: request.auth.token.email_verified === true };
+  // Owner decision 31 Dec 2026 (replaces the W019 chooser and "Remember choice"): sign-in always opens the login's own first product
+  // (a tuition-first login opens its tuition dashboard, never the coaching centre where it is a teacher); other places are reached with ⇄ Switch.
+  const own = items.filter((x) => x.kind === origin); const originItem = own.find((x) => /owner/i.test(x.role)) || own[0];
+  const home = (nextInfo && nextInfo.status === 'ok' ? nextInfo.url : '') || (originItem ? originItem.url : '') || (items.length === 1 ? items[0].url : '');
+  return { origin: origin || null, items: items.slice(0, 30), adds, home, next: nextInfo, verified: request.auth.token.email_verified === true };
 });
 
 // ---- Mark 03 Phase 06 (W021-W023): origins for existing customers — inventory, dry run, apply, compare, undo (origin-migration.js) ----

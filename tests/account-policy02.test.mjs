@@ -32,13 +32,13 @@ test('W009: the return address after sign-in is internal and one of this login\'
 
 test('W009/W010: /login signs in with email or Google, offers recovery and verification, and says nothing about an email before sign-in', () => {
   const m = read('public/login.mjs'); const page = read('public/site/login.html');
-  assert.match(page, /<script type="module" src="\/login\.mjs\?v=lg-3"><\/script>/); assert.match(page, /<meta name="robots" content="noindex">/);
+  assert.match(page, /<script type="module" src="\/login\.mjs\?v=lg-4"><\/script>/); assert.match(page, /<meta name="robots" content="noindex">/);
   assert.match(m, /signInWithEmailAndPassword/); assert.match(m, /googleButton\(auth, say\)/); assert.match(m, /sendPasswordResetEmail/); assert.match(m, /verifyInstitutionOtp/);
   assert.match(m, /If this email has an AZIZ login, a reset link is on its way/); assert.match(m, /'Email or password is not right\.'/);
   assert.match(m, /linkWithPopup\(auth\.currentUser, new GoogleAuthProvider\(\)\)/, 'a second method is linked only while signed in');
   assert.match(m, /call\('accountHome', \{ next: NEXT \}\)/); assert.doesNotMatch(m, /fetchSignInMethodsForEmail/, 'no email lookup before sign-in');
   assert.match(m, /getMultiFactorResolver/, 'a second factor is still asked for');
-  const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^\(login\|workspaces\)\/\?\$ public\/site\/login\.html \[L\]/); assert.match(ht, /login\\\.mjs\|/); assert.match(read('public/robots.txt'), /Disallow: \/login/);
+  const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^login\/\?\$ public\/site\/login\.html \[L\]/); assert.match(ht, /login\\\.mjs\|/); assert.match(read('public/robots.txt'), /Disallow: \/login/);
   for (const f of ['index', 'features', 'register', 'exams', 'tuition-teacher']) assert.match(read('public/site/' + f + '.html'), /<a class="btn" href="\/login">Sign in<\/a>/, f);
   assert.match(read('public/auth-bridge.mjs'), /a\[href="\/login"\]/);
 });

@@ -43,7 +43,7 @@ test('W013 (owner 31 Dec 2026): tuition first adds Exam Hub by explicit activati
   assert.equal(await origin(uid), 'tuition', 'the origin never changes');
   const home = await fn.accountHome.run(req(uid, { next: '/exam-hub#/profile/settings' }));
   assert.deepEqual(home.items.map((x) => x.url).sort(), ['/exam-hub', '/tuition']); assert.deepEqual(home.adds, []); assert.equal(home.home, '/exam-hub#/profile/settings');
-  assert.equal((await fn.accountHome.run(req(uid, { next: 'https://evil.example' }))).home, '', 'unsafe return address ignored; two places, so the chooser (Mark 03 W019)');
+  assert.equal((await fn.accountHome.run(req(uid, { next: 'https://evil.example' }))).home, '/tuition', 'unsafe return address ignored; tuition first always opens tuition (owner 31 Dec 2026)');
 });
 
 test('W014: coaching first — Coaching Centre only; tuition and Exam Hub refused even by direct request; nothing to add', { skip }, async () => {

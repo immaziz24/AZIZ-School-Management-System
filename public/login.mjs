@@ -15,7 +15,7 @@ const call = async (name, data) => (await httpsCallable(fns, name)(data || {})).
 const gateway = async (fn, args) => (await httpsCallable(fns, 'institutionApi')({ fn, args: args || {} })).data;
 const root = document.getElementById('app');
 const q = new URLSearchParams(location.search);
-const NEXT = q.get('next') || ''; const CHOOSE = q.get('choose') === '1' || /^\/workspaces\/?$/.test(location.pathname); // W019: /workspaces is the chooser
+const NEXT = q.get('next') || ''; const CHOOSE = q.get('choose') === '1'; // only the signed-in "Add workspace" link; /workspaces is no longer a sign-in page (owner, 31 Dec 2026)
 const S = { view: 'loading', note: '', err: '', busy: false, home: null, cool: 0 };
 let ready = false;
 
@@ -150,10 +150,7 @@ function drawChoose() {
   root.append(h('div', { class: 'card formcard' }, h('h2', { style: 'margin-top:0;font-size:1.6rem' }, 'Choose where to go'),
     h('p', { class: 'help' }, 'Signed in as ', h('b', {}, auth.currentUser?.email || ''), '. Switch between your places here without signing in again.'),
     h('ul', { class: 'ws-list', style: 'list-style:none;padding:0;margin:1rem 0' }, H.items.map((w) => h('li', { style: 'margin:.5rem 0' },
-      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url, onclick: async (e) => { // W019 Remember choice
-        if (!root.querySelector('#li-remember')?.checked || H.remembered === w.key) return; e.preventDefault(); try { await call('accountHome', { remember: w.key }); } catch { /* still go */ } location.assign(w.url); } }, h('span', {}, w.name + (H.remembered === w.key ? ' ★' : '')), h('small', { style: 'opacity:.75' }, [KIND[w.kind] || '', w.role && w.role !== KIND[w.kind] ? w.role : ''].filter(Boolean).join(' · ')))))),
-    H.items.length > 1 ? h('p', {}, h('label', { style: 'display:flex;gap:.6rem;align-items:center' }, h('input', { type: 'checkbox', id: 'li-remember', style: 'width:auto;margin:0' }), 'Remember my choice: open it straight away next time'),
-      H.remembered ? h('button', { type: 'button', class: 'btn', style: 'margin-top:.5rem', onclick: async () => { try { await call('accountHome', { remember: '' }); H.remembered = ''; draw(); } catch { /* keep */ } } }, 'Forget my remembered place (★)') : null) : null,
+      h('a', { class: 'btn', style: 'width:100%;justify-content:space-between', href: w.url }, h('span', {}, w.name), h('small', { style: 'opacity:.75' }, [KIND[w.kind] || '', w.role && w.role !== KIND[w.kind] ? w.role : ''].filter(Boolean).join(' · ')))))),
     H.adds.length ? [h('h3', {}, 'Add workspace'), h('p', { class: 'help' }, 'Your account started with Tuition, so you can add these to the same login:'),
       h('div', { class: 'actions' }, H.adds.map((a) => a.url ? h('a', { class: 'btn gold-bg', href: a.url }, a.name)
         : h('button', { type: 'button', class: 'btn gold-bg', onclick: (e) => addExam(e.target) }, a.name))), h('p', { class: 'err', id: 'li-add', role: 'alert' })] : null,

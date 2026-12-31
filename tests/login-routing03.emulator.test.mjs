@@ -19,14 +19,15 @@ before(async () => {
   await db.doc('platformAdmins/owner1').set({ email: 'owner1@example.com' }); await db.doc('platformAdmins/staff1').set({ email: 'staff1@example.com', legalRoles: ['support-agent'] });
 });
 
-test('acceptance: Munna (tuition) adds Exam Hub, sees both, remembers one; a direct coaching owner and an exam-first candidate go straight home', { skip }, async () => {
+test('acceptance (owner 31 Dec 2026): Munna (tuition) adds Exam Hub and is a coaching teacher, but sign-in always opens tuition; a direct coaching owner and an exam-first candidate go straight home', { skip }, async () => {
   await fn.registerInstitution.run(req('munna', TUITION('munna'))); await fn.examHub.run(req('munna', { action: 'activateExam', args: { confirm: true } }));
-  let h = await fn.accountHome.run(req('munna', {})); assert.deepEqual(h.items.map((x) => x.url).sort(), ['/exam-hub', '/tuition']); assert.equal(h.home, '', 'several places: the chooser');
-  h = await fn.accountHome.run(req('munna', { remember: 'exam' })); assert.equal(h.home, '/exam-hub'); assert.equal(h.remembered, 'exam');
-  assert.equal((await fn.accountHome.run(req('munna', {}))).home, '/exam-hub', 'the remembered place opens next time');
-  assert.match(await err(fn.accountHome.run(req('munna', { remember: 'school:other' }))), /only remember one of your own/);
-  await fn.accountHome.run(req('munna', { remember: '' })); assert.equal((await fn.accountHome.run(req('munna', {}))).home, '');
-  await fn.registerInstitution.run(req('coach1', COACHING('coach1'))); assert.equal((await fn.accountHome.run(req('coach1', {}))).home, '/coaching');
+  await fn.registerInstitution.run(req('coach1', COACHING('coach1')));
+  const cTen = (await db.collection('memberships').where('uid', '==', 'coach1').get()).docs[0].data().tenantId;
+  await db.collection('memberships').add({ uid: 'munna', tenantId: cTen, role: 'teacher', status: 'active', type: 'coaching' }); // Munna teaches at the coaching centre
+  const h = await fn.accountHome.run(req('munna', {})); assert.ok(h.items.length >= 2, 'several places'); assert.equal(h.home, '/tuition', 'tuition first: always the tuition dashboard');
+  assert.equal(h.remembered, undefined, 'no Remember choice any more');
+  assert.equal((await fn.accountHome.run(req('munna', { next: '/exam-hub#/mocks/full' }))).home, '/exam-hub#/mocks/full', 'a valid link to its own place still opens');
+  assert.equal((await fn.accountHome.run(req('coach1', {}))).home, '/coaching');
   await fn.examHub.run(req('cand1', EXAM)); assert.equal((await fn.accountHome.run(req('cand1', {}))).home, '/exam-hub');
 });
 
@@ -37,12 +38,12 @@ test('W018: a mock-test link opened by a tuition-first login without Exam Hub as
 });
 
 test('W024 acceptance: suspending a workspace removes it from the destinations and leaves the tuition records intact', { skip }, async () => {
-  const ten = (await db.collection('memberships').where('uid', '==', 'munna').get()).docs[0].data().tenantId;
+  const ten = (await db.collection('memberships').where('uid', '==', 'munna').get()).docs.map((x) => x.data()).find((m) => m.role === 'owner').tenantId;
   await db.doc('institutions/' + ten + '/students/s1').set({ name: 'Test Student' });
   await db.doc('institutions/' + ten).update({ status: 'suspended' });
-  const h = await fn.accountHome.run(req('munna', {})); assert.deepEqual(h.items.map((x) => x.url), ['/exam-hub'], 'only Exam Hub is left'); assert.equal(h.home, '/exam-hub');
+  const h = await fn.accountHome.run(req('munna', {})); assert.ok(!h.items.some((x) => x.url === '/tuition'), 'tuition is not offered'); assert.notEqual(h.home, '/tuition');
   assert.equal((await db.doc('institutions/' + ten + '/students/s1').get()).exists, true, 'records untouched');
-  await db.doc('institutions/' + ten).update({ status: 'active' }); assert.equal((await fn.accountHome.run(req('munna', {}))).items.length, 2);
+  await db.doc('institutions/' + ten).update({ status: 'active' }); assert.equal((await fn.accountHome.run(req('munna', {}))).home, '/tuition');
 });
 
 test('W021-W023: inventory, dry run, owner-only apply after a backup (idempotent), quarantine, compare and undo', { skip }, async () => {
@@ -59,7 +60,7 @@ test('W021-W023: inventory, dry run, owner-only apply after a backup (idempotent
   const again = await fn.adminAccountOrigins.run(req('owner1', { action: 'apply', backupConfirmed: true })); assert.equal(again.written, 0, 'idempotent');
   assert.equal((await db.doc('accountOrigins/munna').get()).data().source, 'backfill');
   const cmp = await fn.adminAccountOrigins.run(req('owner1', { action: 'compare', runId: a.runId })); assert.equal(cmp.accessUnchanged, true);
-  assert.equal((await fn.accountHome.run(req('munna', {}))).items.length, 2, 'access unchanged after the backfill');
+  assert.equal((await fn.accountHome.run(req('munna', {}))).home, '/tuition', 'access unchanged after the backfill');
   const q = await fn.adminAccountOrigins.run(req('owner1', { action: 'quarantine' })); assert.deepEqual(q.items.map((x) => x.uid), ['tonly']);
   const undo = await fn.adminAccountOrigins.run(req('owner1', { action: 'rollback', runId: a.runId })); assert.equal(undo.removed, 3);
   assert.equal((await db.doc('accountOrigins/munna').get()).exists, false); assert.equal((await db.doc('accountOrigins/tonly').get()).exists, false);

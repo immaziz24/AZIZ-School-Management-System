@@ -15,7 +15,7 @@ async function run(label, f) { S.busy = label; S.msg = ''; draw(); try { await f
 async function refresh() { const [r, q] = await Promise.all([call('runs'), call('quarantine')]); S.runs = r.items || []; S.quarantine = q.items || []; }
 
 function draw() {
-  root.replaceChildren(
+  root.replaceChildren(...[
     S.msg ? h('p', { class: 'err', role: 'alert' }, S.msg) : null, S.busy ? h('p', { role: 'status' }, S.busy + '…') : null,
     h('section', { class: 'card' }, h('h2', {}, '1. Inventory (read only)'), h('p', { class: 'mut' }, 'Login methods, roles, memberships, invitations and origins as they are now.'),
       h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Counting', async () => { S.inv = await call('inventory'); }) }, 'Run inventory'), S.inv ? show(S.inv) : null),
@@ -35,7 +35,7 @@ function draw() {
       S.compare ? [h('p', { class: S.compare.accessUnchanged ? 'ok' : 'err' }, S.compare.accessUnchanged ? 'Access unchanged: every role and login count is the same as before the run.' : 'Changed since the run: ' + S.compare.changed.join(', ') + ' (other activity may explain this).'), show({ changed: S.compare.changed, before: S.compare.before, now: S.compare.now })] : null),
     h('section', { class: 'card' }, h('h2', {}, 'Quarantined logins (' + S.quarantine.length + ')'), h('p', { class: 'mut' }, 'Their access is unchanged. Check the history, then settle each one.'),
       S.quarantine.map((q) => { const sel = h('select', {}, ['tuition', 'coaching', 'exam'].map((o) => h('option', { value: o }, o)));
-        return h('p', {}, h('b', {}, q.uid), ' — ', q.reason, ' ', sel, h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Saving', async () => { await call('resolve', { uid: q.uid, origin: sel.value }); await refresh(); }) }, 'Set origin')); })));
+        return h('p', {}, h('b', {}, q.uid), ' — ', q.reason, ' ', sel, h('button', { class: 'btn', disabled: !!S.busy, onclick: () => run('Saving', async () => { await call('resolve', { uid: q.uid, origin: sel.value }); await refresh(); }) }, 'Set origin')); }))].filter(Boolean));
 }
 function apply(limit) {
   const backupConfirmed = document.getElementById('om-backup').checked;

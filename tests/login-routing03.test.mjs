@@ -26,15 +26,17 @@ test('W022: the backfill decides from registration history only; both products b
   assert.doesNotMatch(read('functions/origin-migration.js'), /where\('email'/, 'never matched by email');
 });
 
-test('W017/W019/W024: /login resumes half-done signups, shows /workspaces with Remember choice, and explains when nothing is left', () => {
-  const m = read('public/login.mjs');
-  assert.match(m, /\/\^\\\/workspaces\\\/\?\$\/\.test\(location\.pathname\)/); assert.match(read('.htaccess'), /RewriteRule \^\(login\|workspaces\)\/\?\$ public\/site\/login\.html \[L\]/);
+test('W017/W024 + owner 31 Dec 2026: only /login signs in; sign-in opens the login\'s own first product; no Remember choice', () => {
+  const m = read('public/login.mjs'); const ht = read('.htaccess');
+  assert.match(ht, /RewriteRule \^workspaces\/\?\$ \/login \[R=301,L\]/, '/workspaces only sends people to /login'); assert.match(ht, /RewriteRule \^login\/\?\$ public\/site\/login\.html \[L\]/);
+  assert.match(m, /const CHOOSE = q\.get\('choose'\) === '1';/); assert.doesNotMatch(m, /workspaces\\\/\?\$/); assert.doesNotMatch(m, /li-remember|Remember my choice/);
   assert.match(m, /localStorage\.getItem\('aziz-free-registration'\)/); assert.match(m, /sessionStorage\.getItem\('aziz-exam-registration'\)/);
-  assert.match(m, /Remember my choice: open it straight away next time/); assert.match(m, /call\('accountHome', \{ remember: w\.key \}\)/);
   assert.match(m, /'This link opens Exam Hub'/); assert.match(m, /'This link cannot open on this login'/); assert.match(m, /Nothing else is added to your login by itself/);
-  const idx = read('functions/index.js');
-  assert.match(idx, /if \(!i\.exists \|\| \(i\.data\(\)\.status && i\.data\(\)\.status !== 'active'\)\) continue;/, 'W024 suspended workspaces are not destinations');
-  assert.match(idx, /const home = \(nextInfo && nextInfo\.status === 'ok' \? nextInfo\.url : ''\) \|\| \(items\.length === 1 \? items\[0\]\.url : pref \? pref\.url : ''\);/);
+  const idx = read('functions/index.js'); const body = idx.slice(idx.indexOf('exports.accountHome'), idx.indexOf('exports.adminAccountOrigins'));
+  assert.match(body, /if \(!i\.exists \|\| \(i\.data\(\)\.status && i\.data\(\)\.status !== 'active'\)\) continue;/, 'W024 suspended workspaces are not destinations');
+  assert.match(body, /const own = items\.filter\(\(x\) => x\.kind === origin\); const originItem = own\.find\(\(x\) => \/owner\/i\.test\(x\.role\)\) \|\| own\[0\];/);
+  assert.doesNotMatch(body, /remember|defaultWorkspace/);
+  assert.match(read('public/origins-admin.mjs'), /\]\.filter\(Boolean\)\);/, 'no "null" text on the migration page');
 });
 
 test('W020: switching away from a running test warns first; W021-W023 migration page is owner-only for changes', () => {
