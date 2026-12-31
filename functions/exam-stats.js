@@ -116,7 +116,9 @@ function recent(attempts, examId, nowMs) {
 function activeAttempt(attempts, examId, nowMs) {
   const open = attempts.filter((a) => a && a.examId === examId && a.status === 'in_progress').sort((x, y) => num(y.startedAtMs) - num(x.startedAtMs))[0];
   if (!open) return null;
-  return { id: open.id, mode: open.mode, title: open.title || '', deadlineAtMs: num(open.deadlineAtMs), expired: num(open.deadlineAtMs) > 0 && num(open.deadlineAtMs) <= nowMs, route: ROUTE_OF[open.mode] || '#/mocks/full' };
+  const paused = num(open.pausedAtMs) > 0;
+  return { id: open.id, mode: open.mode, title: open.title || '', deadlineAtMs: num(open.deadlineAtMs), paused, remainingMs: paused ? num(open.remainingMs) : null, pausesUsed: num(open.pauseCount),
+    expired: !paused && num(open.deadlineAtMs) > 0 && num(open.deadlineAtMs) <= nowMs, route: ROUTE_OF[open.mode] || '#/mocks/full' };
 }
 
 // My Results: every submitted or pending attempt, newest first (up to 100).

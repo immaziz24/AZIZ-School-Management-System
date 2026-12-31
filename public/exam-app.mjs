@@ -344,6 +344,10 @@ function instructionsPanel() {
 }
 // A running test: the time left comes from the server deadline and the server time, so a refresh shows the true time left.
 function runningPanel(a) {
+  if (a.paused) return h('section', { class: 'card', 'aria-labelledby': 'run-h' }, h('h2', { id: 'run-h' }, 'Test paused · ' + (a.title || MODE_NAME[a.mode] || 'Test')),
+    h('p', {}, 'Time left: ', h('b', { id: 'run-left' }, mmss(a.remainingMs || 0)), ' — the clock is stopped until you resume.'),
+    h('p', { class: 'note' }, 'Pauses used: ' + (a.pausesUsed || 0) + ' of 7.'),
+    h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/attempt?id=' + encodeURIComponent(a.id) }, 'Resume test')));
   const left = h('b', { id: 'run-left', role: 'timer', 'aria-live': 'off' }, mmss(a.deadlineAtMs - clockNow()));
   clearInterval(S.tick); S.tick = setInterval(() => { const el = document.getElementById('run-left'); if (!el) { clearInterval(S.tick); return; } el.textContent = mmss(a.deadlineAtMs - clockNow()); }, 1000);
   return h('section', { class: 'card', 'aria-labelledby': 'run-h' }, h('h2', { id: 'run-h' }, 'Test running · ' + (a.title || MODE_NAME[a.mode] || 'Test')),
@@ -456,6 +460,7 @@ function exLoad(id) {
   hub('attemptPaper', { attemptId: id }).then((x) => { if (!S.user || S.user.uid !== uid || !S.ex || S.ex.id !== id) return;
     S.clock = { serverNowMs: x.serverNowMs, at: performance.now() };
     if (x.status !== 'in_progress') { S.ex = { id, done: x }; return; }
+    if (x.paused) { S.ex = { id, paused: x }; return; }
     const resp = {}; for (const [k, v] of Object.entries(x.responses || {})) resp[k] = { s: v.s || [], m: !!v.m, v: v.v || 0 };
     const q0 = Math.max(0, Math.min(x.questions.length - 1, Number(new URLSearchParams(location.hash.split('?')[1] || '').get('q') || 1) - 1));
     S.ex = { id, data: x, qs: x.questions, cur: q0, resp, visited: new Set(x.visited || []), pending: new Map(), sync: 'saved', summary: false, zoom: false,
@@ -498,12 +503,45 @@ async function exFinish(confirmSubmit) {
   catch (e) { E.locked = false; E.err = e.message || 'Could not submit. Check your connection and try again.'; }
   draw();
 }
+// Pause: practice tests only, up to 7 times per paper. Answers are saved first; the server stops the clock and keeps the time left.
+async function exPause() {
+  const E = S.ex; const left = E.data.pausesLeft;
+  if (!confirm('Pause this test?\n\nThe clock stops and your answers are kept. You can resume later from the dashboard.\nPauses left for this paper after this one: ' + (left - 1) + ' of 7.')) return;
+  E.locked = true; draw(); await flush();
+  try { const x = await hub('pauseAttempt', { attemptId: E.id }); clearInterval(S.exTick); S.ex = { id: E.id, paused: { ...x, title: E.data.title, mode: E.data.mode } }; load(); }
+  catch (e) { E.locked = false; alert(e.message || 'Could not pause. Check your connection and try again.'); if (/Time is up/.test(e.message || '')) exLoad(E.id); }
+  draw();
+}
+async function exResume() {
+  const E = S.ex; E.busy = true; draw();
+  try { await hub('resumeAttempt', { attemptId: E.id }); S.ex = null; load(); }
+  catch (e) { E.busy = false; E.err = e.message || 'Could not resume. Check your connection and try again.'; }
+  draw();
+}
+async function exSubmitPaused() {
+  const E = S.ex; if (!confirm('Submit this test now? Questions you have not answered score 0. This cannot be undone.')) return;
+  E.busy = true; draw();
+  try { const r = await hub('submitAttempt', { attemptId: E.id, confirm: true }); S.ex = { id: E.id, done: r }; S.opts = null; load(); }
+  catch (e) { E.busy = false; E.err = e.message || 'Could not submit. Check your connection and try again.'; }
+  draw();
+}
+function pausedScreen(E) { const p = E.paused;
+  return h('div', { class: 'center card', role: 'region', 'aria-labelledby': 'pz-h' }, h('h1', { id: 'pz-h' }, 'Test paused'), h('p', {}, p.title || ''),
+    h('ul', { class: 'list' }, h('li', {}, 'Time left: ', h('b', { id: 'pz-left' }, mmss(p.remainingMs || 0)), ' — the clock is stopped.'),
+      h('li', {}, 'Pauses used: ', h('b', {}, (p.pausesUsed || 0) + ' of ' + (p.maxPauses || 7)), p.pausesLeft ? '' : ' — this was the last pause. After you resume, finish the test in one go.'),
+      h('li', {}, 'Your answers are saved. While paused the questions are hidden.')),
+    E.err ? h('p', { class: 'alert', role: 'alert' }, E.err) : null,
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'pz-resume', disabled: !!E.busy, onclick: exResume }, E.busy ? 'Please wait…' : 'Resume test'),
+      h('button', { class: 'btn', type: 'button', id: 'pz-submit', disabled: !!E.busy, onclick: exSubmitPaused }, 'Submit now'),
+      h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard')));
+}
 function examScreen(r) {
   const id = r.q.get('id') || '';
   if (!S.ex || S.ex.id !== id) { exLoad(id); return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' })); }
   const E = S.ex;
   if (E.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' }));
   if (E.error) return h('div', { class: 'center card' }, h('h1', {}, 'This test could not be opened'), h('p', {}, E.error), h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard'));
+  if (E.paused) return pausedScreen(E);
   if (E.done) { const x = E.done.result || {}; return h('div', { class: 'center card', role: 'region', 'aria-labelledby': 'done-h' }, h('h1', { id: 'done-h' }, 'Test submitted'), h('p', {}, E.done.title || ''),
     x.pendingUntilMs ? h('p', { class: 'note' }, 'Your answers are recorded. The result is released at ' + when(x.pendingUntilMs) + '.')
       : h('ul', { class: 'list' }, h('li', {}, h('b', {}, 'Score: ' + x.display + ' of ' + x.maxScore)), h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
@@ -518,6 +556,8 @@ function examScreen(r) {
       h('label', { for: 'ex-lang' }, 'Language ', h('select', { id: 'ex-lang', onchange: (e) => { E.lang = e.target.value; setPref(LANG_KEY, E.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
       h('span', { role: 'group', 'aria-label': 'Text size' }, h('button', { class: 'btn', type: 'button', id: 'ex-fminus', 'aria-label': 'Smaller text', disabled: E.font <= 0, onclick: () => { E.font -= 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A−'),
         h('button', { class: 'btn', type: 'button', id: 'ex-fplus', 'aria-label': 'Larger text', disabled: E.font >= 3, onclick: () => { E.font += 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A+')),
+      E.data.pausable ? h('button', { class: 'btn', type: 'button', id: 'ex-pause', disabled: E.locked || !E.data.pausesLeft, title: E.data.pausesLeft ? 'Stop the clock and leave; resume later' : 'All 7 pauses used for this paper',
+        onclick: exPause }, E.data.pausesLeft ? 'Pause (' + E.data.pausesLeft + ' left)' : 'No pauses left') : null,
       h('button', { class: 'btn primary', type: 'button', id: 'ex-submit', disabled: E.locked, onclick: () => { E.summary = true; draw(); } }, 'Submit')));
   const palette = h('nav', { class: 'ex-pal', 'aria-label': 'Question palette' },
     h('ul', { class: 'ex-legend' }, Object.entries(STATE).map(([k, [t, ic]]) => h('li', { 'data-s': k }, h('span', { class: 'sw', 'aria-hidden': 'true' }, ic), t + ' ' + counts[k]))),

@@ -20,3 +20,12 @@ Batch 136, 31 Dec 2026. Built and tested on the emulator and in a browser with s
 | Scoring (W066–W069 core) | Server scorer in exact twelfths: Category I +1 / −0.25 / 0; Category II 2 × correct chosen ÷ all correct, any wrong 0. All correct 115, all wrong −21.25, all blank 0, three × 2/3 = 2.00. Release/review/learning/ranking come with Mark 09. | unit + emulator |
 
 Server actions: `attemptPaper` (own started attempt only, pinned order, no keys), `saveResponses`, `submitAttempt`, owner callable `adminExamImport`. Collections: `examResponses/{attemptId}`, `examKeys`, `examImports` (server-only).
+
+## Pause and resume (owner decision, 31 Dec 2026)
+
+- A learner can pause a practice test (anything that is not ranked and not a live examination) at most 7 times per paper attempt.
+- Pause saves the answers, stops the clock and keeps the time left on the server. While paused the questions are hidden and no answer can change.
+- A paused test never runs out of time. Resume sets a new deadline of now + the time left. The dashboard shows "Test paused" with the time left and a Resume test button.
+- A paused test can be submitted from the paused screen. A paused test also blocks starting another test until it is resumed or submitted.
+- Every pause and resume is logged on the attempt (pauseLog, pauseCount, pausedTotalMs).
+- Ranked and live examinations have no Pause button and the server refuses a pause.

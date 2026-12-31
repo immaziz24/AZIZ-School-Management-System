@@ -1,0 +1,72 @@
+// Pause and resume on the Firestore emulator: practice tests only, at most 7 pauses per paper, the clock stops while paused,
+// no saving or questions while paused, a paused test never times out, and it can still be submitted. Synthetic paper only.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const host = process.env.FIRESTORE_EMULATOR_HOST; const skip = host ? false : 'no Firestore emulator running';
+const project = 'demo-aziz-pause08'; process.env.GCLOUD_PROJECT = project;
+const require = createRequire(fileURLToPath(new URL('../functions/index.js', import.meta.url)));
+let fn; let db; let BP;
+const areq = (uid, data) => ({ auth: { uid, token: { email: uid + '@example.com', email_verified: true } }, data });
+const req = (uid, action, args) => areq(uid, { action, args });
+const err = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code + ': ' + e.message; } };
+const E = 'wb-anm-gnm'; const Y = new Date().getFullYear() + 1;
+const NAMES = { lifeScience: 'Life Science', physicalScience: 'Physical Science', basicEnglish: 'Basic English', mathematics: 'Mathematics', generalKnowledge: 'General Knowledge', logicalReasoning: 'Logical Reasoning' };
+function synthetic(id = 'TEST-PZ1', version = 1) {
+  const questions = []; const solutions = [];
+  for (let n = 1; n <= 100; n += 1) { const sec = BP.sections.find((x) => n >= x.from && n <= x.to); const multi = !!(sec.catII && n >= sec.catII[0]); const qid = id + '-Q' + String(n).padStart(3, '0');
+    questions.push({ questionId: qid, number: n, subject: NAMES[sec.subject], category: multi ? 2 : 1, maxMarks: multi ? 2 : 1, selection: multi ? 'multiple' : 'single', en: 'Synthetic question ' + n, bn: sec.englishOnly ? '' : 'নমুনা প্রশ্ন ' + n,
+      options: ['A', 'B', 'C', 'D'].map((o) => ({ id: o, en: 'Option ' + o + ' of ' + n, bn: sec.englishOnly ? '' : 'বিকল্প ' + o })) });
+    solutions.push({ questionId: qid, correctOptionIds: multi ? ['A', 'C', 'D'] : ['B'], explanationBn: 'ব্যাখ্যা ' + n, topic: 'Topic ' + (n % 5), difficulty: 'medium', format: 'association' }); }
+  return { paper: { paperId: id, title: 'Synthetic Pause Set', version, status: 'draft', durationSeconds: 5400, maxMarks: 115, questionCount: 100, questions }, private: { paperId: id, version, solutions } };
+}
+before(async () => {
+  if (!host) return; fn = require('./index.js'); db = require('firebase-admin/firestore').getFirestore(); BP = require('./exam-stats.js').BLUEPRINTS[E];
+  await fetch(`http://${host}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
+  await db.doc('platformAdmins/owner1').set({ email: 'owner1@example.com' });
+  await db.doc('examProfiles/pz1').set({ uid: 'pz1', aspirantId: 'EXMPZ1RRRRRRR', origin: 'exam', displayName: 'Learner pz1', targetExams: [E], examYear: Y, language: 'en' });
+  await fn.adminExamImport.run(areq('owner1', { action: 'apply', batchId: 'IMP-PAUSE0001', ...synthetic() }));
+  await fn.adminExamImport.run(areq('owner1', { action: 'release', paperIds: ['TEST-PZ1-v1'] }));
+  await db.doc('platformConfig/examHub').set({ newStartsOpen: true }, { merge: true });
+});
+
+test('pause stops the clock, hides the paper, blocks saving, and allows 7 pauses per paper', { skip }, async () => {
+  const call = (a, x) => fn.examHub.run(req('pz1', a, x));
+  const s = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'pausekey0001' });
+  const P = await call('attemptPaper', { attemptId: s.attemptId }); assert.equal(P.pausable, true); assert.equal(P.pausesLeft, 7); assert.equal(P.paused, false);
+  await call('saveResponses', { attemptId: s.attemptId, changes: [{ q: P.questions[0].id, s: ['B'], m: false, v: 1 }] });
+  const ref = db.doc('examAttempts/' + s.attemptId);
+  for (let i = 1; i <= 7; i += 1) {
+    const before = (await ref.get()).data().deadlineAtMs;
+    const p = await call('pauseAttempt', { attemptId: s.attemptId }); assert.equal(p.paused, true); assert.equal(p.pausesUsed, i); assert.equal(p.pausesLeft, 7 - i);
+    assert.ok(p.remainingMs > 89 * 60000 && p.remainingMs <= 90 * 60000, 'time left is kept');
+    assert.equal((await call('pauseAttempt', { attemptId: s.attemptId })).pausesUsed, i, 'pausing twice uses one pause');
+    const x = await call('attemptPaper', { attemptId: s.attemptId }); assert.equal(x.paused, true); assert.equal(x.questions, undefined, 'no questions while paused');
+    assert.match(await err(call('saveResponses', { attemptId: s.attemptId, changes: [{ q: P.questions[1].id, s: ['A'], m: false, v: 1 }] })), /paused/);
+    if (i === 3) { // a paused test never runs out of time, even past its old deadline
+      await ref.update({ deadlineAtMs: Date.now() - 3600000 }); assert.equal((await call('attemptPaper', { attemptId: s.attemptId })).status, 'in_progress');
+      const ds = await call('dashboard', {}); assert.equal(ds.active.paused, true); assert.equal(ds.active.expired, false);
+    }
+    const r = await call('resumeAttempt', { attemptId: s.attemptId }); assert.equal(r.paused, false);
+    assert.ok(r.deadlineAtMs - r.serverNowMs === p.remainingMs, 'resume gives back exactly the time left'); assert.ok(r.deadlineAtMs > r.serverNowMs && before > 0);
+  }
+  assert.match(await err(call('pauseAttempt', { attemptId: s.attemptId })), /used all 7 pauses/);
+  const back = await call('attemptPaper', { attemptId: s.attemptId }); assert.deepEqual(back.responses[P.questions[0].id].s, ['B'], 'answers survive pauses'); assert.equal(back.pausesLeft, 0);
+  const a = (await ref.get()).data(); assert.equal(a.pauseLog.length, 7); assert.ok(a.pauseLog.every((x) => x.resumedAtMs >= x.pausedAtMs));
+  const f = await call('submitAttempt', { attemptId: s.attemptId, confirm: true }); assert.equal(f.result.score, 1);
+});
+
+test('a paused test blocks a new start and can be submitted while paused; ranked tests cannot pause', { skip }, async () => {
+  const call = (a, x) => fn.examHub.run(req('pz1', a, x));
+  const s = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'pausekey0002' });
+  await call('pauseAttempt', { attemptId: s.attemptId });
+  const info = await call('startInfo', { mode: 'subject', input: { subject: 'lifeScience', count: 10 } });
+  assert.ok(info.checks.some((c) => c.key === 'running' && !c.ok && /paused test/.test(c.text)));
+  const f = await call('submitAttempt', { attemptId: s.attemptId, confirm: true }); assert.equal(f.status, 'submitted'); assert.equal(f.result.score, 0);
+  assert.match(await err(call('resumeAttempt', { attemptId: s.attemptId })), /finished/);
+  const s2 = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'pausekey0003' });
+  await db.doc('examAttempts/' + s2.attemptId).update({ ranked: true });
+  assert.match(await err(call('pauseAttempt', { attemptId: s2.attemptId })), /cannot be paused/);
+  assert.equal((await call('attemptPaper', { attemptId: s2.attemptId })).pausable, false);
+});

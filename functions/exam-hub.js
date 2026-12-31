@@ -234,8 +234,8 @@ function makeExamHub(deps) {
     const wantsPreview = !!(((d && d.input) || {}).previewPaperId);
     if (wantsPreview) add('open', ctx.previewer, ctx.previewer ? 'Draft preview: only logins the owner chose can see this. It never counts in results.' : 'Draft preview is not switched on for this login.');
     else add('open', !!ctx.cfg.newStartsOpen, ctx.cfg.newStartsOpen ? 'New tests are open.' : 'New tests are not open yet. The owner opens them when papers are published.');
-    const running = ctx.attempts.find((a) => a.status === 'in_progress' && !(Number(a.deadlineAtMs) > 0 && Number(a.deadlineAtMs) <= ctx.nowMs));
-    add('running', !running, running ? 'You have a test running. Finish it first.' : 'No other test is running.');
+    const running = ctx.attempts.find((a) => a.status === 'in_progress' && (Number(a.pausedAtMs) > 0 || !(Number(a.deadlineAtMs) > 0 && Number(a.deadlineAtMs) <= ctx.nowMs)));
+    add('running', !running, running ? (Number(running.pausedAtMs) > 0 ? 'You have a paused test. Resume it or submit it first.' : 'You have a test running. Finish it first.') : 'No other test is running.');
     const r = wantsPreview ? await previewSelect(ctx, d) : modes.select(String((d && d.mode) || ''), (d && d.input) || {}, ctx);
     add('content', r.ok, r.ok ? 'The paper is ready: ' + r.count + ' questions.' : r.message);
     if (r.ok && r.attemptKey) { const ex = await db.doc('examAttempts/' + r.attemptKey).get();
@@ -285,13 +285,21 @@ function makeExamHub(deps) {
     const uid = request.auth.uid; const id = String((d && d.attemptId) || ''); const a = id ? await db.doc('examAttempts/' + id).get() : null;
     if (!a || !a.exists || a.data().uid !== uid) throw new HttpsError('not-found', 'Test not found.');
     const x = a.data(); const t = now();
-    return { attemptId: a.id, mode: x.mode, title: x.title, status: x.status, count: x.count, maxScore: x.maxScore, deadlineAtMs: x.deadlineAtMs, serverNowMs: t, expired: x.status === 'in_progress' && x.deadlineAtMs <= t };
+    return { attemptId: a.id, mode: x.mode, title: x.title, status: x.status, count: x.count, maxScore: x.maxScore, deadlineAtMs: x.deadlineAtMs, serverNowMs: t, ...pauseInfo(x), expired: x.status === 'in_progress' && !isPaused(x) && x.deadlineAtMs <= t };
   }
   // ---- Mark 07 (W052–W057): the question paper for a started attempt, autosave, and submission ----
   const SUBJ_NAME = Object.fromEntries(stats.SUBJECTS);
   async function ownAttempt(uid, id) { const ref = db.doc('examAttempts/' + String(id || '')); const a = id ? await ref.get() : null;
     if (!a || !a.exists || a.data().uid !== uid) throw new HttpsError('not-found', 'Test not found.'); return { ref, a: a.data() }; }
   const grace = (a) => (a.ranked ? 1000 : 5000); // a moment for the last save to arrive; ranked tests get almost none
+  // Pause and resume: practice tests only (not ranked, not live), at most MAX_PAUSES pauses per attempt. While paused the clock is
+  // stopped: the time left is kept, and Resume sets a new deadline of now + that time. A paused test never runs out of time.
+  const MAX_PAUSES = 7;
+  const isPaused = (a) => Number(a.pausedAtMs) > 0;
+  const pausable = (a) => !a.ranked && a.mode !== 'live';
+  const pauseInfo = (a) => { const used = Number(a.pauseCount) || 0; return { pausable: pausable(a), paused: isPaused(a), pausesUsed: used, pausesLeft: pausable(a) ? Math.max(0, MAX_PAUSES - used) : 0, maxPauses: MAX_PAUSES,
+    remainingMs: isPaused(a) ? Math.max(0, Number(a.remainingMs) || 0) : null }; };
+  const expiredAt = (a, t) => !isPaused(a) && a.deadlineAtMs + grace(a) <= t;
   // Scores and locks the attempt once. Safe to call again: a finished attempt is returned as it is.
   async function finalise(ref, why) {
     const a0 = (await ref.get()).data(); if (a0.status !== 'in_progress') return a0;
@@ -308,20 +316,22 @@ function makeExamHub(deps) {
   // The paper is sent only for the learner's own started attempt, in the pinned order, without keys or explanations.
   async function attemptPaper(request, d) {
     const uid = request.auth.uid; let { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
-    if (a.status === 'in_progress' && a.deadlineAtMs + grace(a) <= t) a = await finalise(ref, 'time'); // expiry locks it
+    if (a.status === 'in_progress' && expiredAt(a, t)) a = await finalise(ref, 'time'); // expiry locks it
     if (a.status !== 'in_progress') return { attemptId: ref.id, status: a.status, title: a.title, mode: a.mode, serverNowMs: t, result: resultOf(a, now()) };
+    if (isPaused(a)) return { attemptId: ref.id, status: a.status, title: a.title, mode: a.mode, preview: !!a.preview, serverNowMs: t, ...pauseInfo(a) }; // no questions while paused
     const [its, rs] = await Promise.all([db.getAll(...a.itemIds.map((x) => db.doc('examItems/' + x))), db.doc('examResponses/' + ref.id).get()]);
     const bp = stats.BLUEPRINTS[a.examId]; const engOnly = new Set((bp ? bp.sections : []).filter((x) => x.englishOnly).map((x) => x.subject));
     const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; return { id: a.itemIds[i], n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, marks: q.marks || (q.category === 'II' ? 2 : 1),
       selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), en: q.en || '', bn: engOnly.has(q.subject) ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: o.en, bn: engOnly.has(q.subject) ? '' : o.bn || '' })), figure: q.figure || null }; });
     const r = (rs.exists && rs.data()) || {};
-    return { attemptId: ref.id, status: a.status, title: a.title, mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, questions, responses: r.r || {}, visited: r.visited || [] };
+    return { attemptId: ref.id, status: a.status, title: a.title, mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, ...pauseInfo(a), questions, responses: r.r || {}, visited: r.visited || [] };
   }
   // W053: every change is saved at once, per question, with a version number; an older save never overwrites a newer one.
   async function saveResponses(request, d) {
     const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
     if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished. Answers can no longer change.');
-    if (a.deadlineAtMs + grace(a) <= t) { await finalise(ref, 'time'); throw new HttpsError('deadline-exceeded', 'Time is up. Your test has been submitted.'); }
+    if (isPaused(a)) throw new HttpsError('failed-precondition', 'This test is paused. Resume it to change answers.');
+    if (expiredAt(a, t)) { await finalise(ref, 'time'); throw new HttpsError('deadline-exceeded', 'Time is up. Your test has been submitted.'); }
     const changes = (Array.isArray(d.changes) ? d.changes : []).slice(0, 100); const ids = new Set(a.itemIds);
     const rref = db.doc('examResponses/' + ref.id); const saved = {};
     await db.runTransaction(async (tx) => {
@@ -345,6 +355,33 @@ function makeExamHub(deps) {
     return { attemptId: ref.id, status: f.status, title: f.title, result: resultOf(f, t), serverNowMs: t };
   }
 
+  async function pauseAttempt(request, d) {
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
+    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.');
+    if (!pausable(a)) throw new HttpsError('failed-precondition', 'Ranked and live examinations cannot be paused.');
+    if (isPaused(a)) return { attemptId: ref.id, serverNowMs: t, ...pauseInfo(a) };
+    if (expiredAt(a, t) || a.deadlineAtMs <= t) { await finalise(ref, 'time'); throw new HttpsError('deadline-exceeded', 'Time is up. Your test has been submitted.'); }
+    let out = null;
+    await db.runTransaction(async (tx) => { const cur = (await tx.get(ref)).data();
+      if (cur.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.');
+      if (isPaused(cur)) { out = cur; return; }
+      const used = Number(cur.pauseCount) || 0; if (used >= MAX_PAUSES) throw new HttpsError('resource-exhausted', 'You have used all ' + MAX_PAUSES + ' pauses for this paper. Finish it in one go now.');
+      const upd = { pausedAtMs: t, remainingMs: Math.max(0, cur.deadlineAtMs - t), pauseCount: used + 1, pauseLog: [...(cur.pauseLog || []), { pausedAtMs: t }] };
+      tx.update(ref, upd); out = { ...cur, ...upd }; });
+    return { attemptId: ref.id, serverNowMs: t, ...pauseInfo(out) };
+  }
+  async function resumeAttempt(request, d) {
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
+    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.');
+    let out = a;
+    await db.runTransaction(async (tx) => { const cur = (await tx.get(ref)).data(); out = cur;
+      if (cur.status !== 'in_progress' || !isPaused(cur)) return;
+      const log = [...(cur.pauseLog || [])]; if (log.length) log[log.length - 1] = { ...log[log.length - 1], resumedAtMs: t };
+      const upd = { pausedAtMs: null, deadlineAtMs: t + Math.max(0, Number(cur.remainingMs) || 0), remainingMs: null, pausedTotalMs: (Number(cur.pausedTotalMs) || 0) + (t - cur.pausedAtMs), pauseLog: log };
+      tx.update(ref, upd); out = { ...cur, ...upd }; });
+    return { attemptId: ref.id, serverNowMs: t, deadlineAtMs: out.deadlineAtMs, ...pauseInfo(out) };
+  }
+
   // W042: mark a revision item mastered (or not). Past scores and attempts are never touched.
   async function revisionMaster(request, d) {
     const uid = request.auth.uid; await profileOf(uid); const id = String((d && d.id) || '');
@@ -354,7 +391,7 @@ function makeExamHub(deps) {
     return { id, mastered: d.mastered === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, revisionMaster };
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };
