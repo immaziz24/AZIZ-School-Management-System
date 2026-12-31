@@ -185,7 +185,7 @@ function makeExamHub(deps) {
   async function bankOf(examId) {
     const c = bankCache.get(examId); if (c && now() - c.at < 60000) return c.v;
     const v = await Promise.all([
-      db.collection('examItems').where('examId', '==', examId).where('status', '==', 'published').limit(5000).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => []),
+      db.collection('examItems').where('examId', '==', examId).where('status', '==', 'published').limit(20000).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => []),
       db.collection('paperVersions').where('examId', '==', examId).where('status', '==', 'published').limit(500).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => [])]);
     bankCache.set(examId, { at: now(), v }); return v;
   }
@@ -198,7 +198,7 @@ function makeExamHub(deps) {
   }
   async function modeOptions(request, d) { const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {});
     let previews = [];
-    if (ctx.previewer) { const q = await db.collection('paperVersions').where('examId', '==', ctx.examId).where('status', '==', 'draft').limit(100).get().catch(() => ({ docs: [] }));
+    if (ctx.previewer) { const q = await db.collection('paperVersions').where('examId', '==', ctx.examId).where('status', '==', 'draft').limit(1000).get().catch(() => ({ docs: [] }));
       previews = q.docs.map((x) => ({ id: x.id, title: x.data().title || x.id })).sort((a, b) => (a.id < b.id ? -1 : 1)); }
     return { ...modes.options(ctx), startsOpen: ctx.cfg.newStartsOpen, previews }; }
   // Owner decision 31 Dec 2026: logins the owner chose may open a draft full mock in a preview. It is never ranked or counted.

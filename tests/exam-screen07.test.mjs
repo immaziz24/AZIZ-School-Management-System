@@ -52,5 +52,11 @@ test('import page (owner, 31 Dec 2026): two boxes, papers and keys, each from it
   assert.match(m, /id: 'f-papers', type: 'file', multiple: true/); assert.match(m, /id: 'f-keys', type: 'file', multiple: true/);
   assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'paper'\)/); assert.match(m, /readFiles\(\[\.\.\.e\.target\.files\], 'key'\)/);
   assert.match(m, /\(a key file: put it in the Key files box\)/); assert.match(m, /\]\.filter\(Boolean\)\);\n\}/);
-  assert.match(read('public/exam-import-admin.html'), /exam-import-admin\.mjs\?v=xi-2/);
+  assert.match(read('public/exam-import-admin.html'), /exam-import-admin\.mjs\?v=xi-3/);
+});
+
+test('owner 31 Dec 2026: room for 100 papers — no file limit on the page, 1000 drafts listed, 20000 published questions read', () => {
+  const m = read('public/exam-import-admin.mjs'); assert.match(m, /any number, up to 100 papers or more/); assert.doesNotMatch(m, /\(20 files\)/);
+  assert.match(read('functions/exam-import.js'), /where\('status', '==', 'draft'\)\.limit\(1000\)/);
+  const h = read('functions/exam-hub.js'); assert.match(h, /where\('status', '==', 'draft'\)\.limit\(1000\)/); assert.match(h, /where\('status', '==', 'published'\)\.limit\(20000\)/);
 });

@@ -94,7 +94,7 @@ function makeExamAdmin({ db, Timestamp, getAuth, FieldValue }) {
     return { ok: true, paperId: p.paperId, title: p.title, questions: p.questions, counts: p.counts, batchId };
   }
   async function list() {
-    const [imps, drafts] = await Promise.all([db.collection('examImports').orderBy('atMs', 'desc').limit(20).get(), db.collection('paperVersions').where('status', '==', 'draft').limit(200).get()]);
+    const [imps, drafts] = await Promise.all([db.collection('examImports').orderBy('atMs', 'desc').limit(20).get(), db.collection('paperVersions').where('status', '==', 'draft').limit(1000).get()]);
     return { imports: imps.docs.map((x) => ({ batchId: x.id, atMs: x.data().atMs, by: x.data().by, papers: (x.data().papers || []).length, questions: x.data().questions || 0, undone: !!x.data().undone })),
       drafts: drafts.docs.map((x) => ({ id: x.id, title: x.data().title, questions: (x.data().itemIds || []).length, batch: x.data().importBatch || '' })).sort((a, b) => (a.id < b.id ? -1 : 1)) };
   }
