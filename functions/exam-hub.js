@@ -6,6 +6,7 @@
 const EXAMS = { 'wb-anm-gnm': { id: 'wb-anm-gnm', name: 'WB ANM & GNM' } };
 const LANGS = ['en']; // owner's decision 31 Dec 2026: Exam Hub is English only
 const MODES = ['fullMock', 'subject', 'chapter', 'topic', 'previousYear', 'daily', 'live']; // counted kinds of published paper
+const modes = require('./exam-modes');
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0, O, 1, I
 
 const clean = (s, max) => String(s == null ? '' : s).replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -177,7 +178,63 @@ function makeExamHub(deps) {
     return { subject: d.subject, done: d.done === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config };
+  // ---- Mark 05 (W033–W042): ten modes, one engine. The bank and papers are read here; selection rules live in exam-modes.js. ----
+  // The published bank and papers change rarely, so one server instance keeps them for 60 seconds (previews are cheap).
+  const bankCache = new Map();
+  async function bankOf(examId) {
+    const c = bankCache.get(examId); if (c && now() - c.at < 60000) return c.v;
+    const v = await Promise.all([
+      db.collection('examItems').where('examId', '==', examId).where('status', '==', 'published').limit(5000).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => []),
+      db.collection('paperVersions').where('examId', '==', examId).where('status', '==', 'published').limit(500).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => [])]);
+    bankCache.set(examId, { at: now(), v }); return v;
+  }
+  async function modeContext(uid, p, d) {
+    const examId = EXAMS[d.examId] ? d.examId : (p.activeExam || (p.targetExams || [])[0] || 'wb-anm-gnm');
+    const own = (col, n) => db.collection(col).where('uid', '==', uid).where('examId', '==', examId).limit(n).get().then((x) => x.docs.map((y) => ({ id: y.id, ...y.data() }))).catch(() => []);
+    const [[items, papers], attempts, revisionItems, bookmarks, cfg] = await Promise.all([bankOf(examId),
+      own('examAttempts', 1000), own('examRevisionItems', 2000), own('examBookmarks', 2000), config()]);
+    return { examId, uid, nowMs: now(), items, papers, attempts, revisionItems, bookmarks, dailyCount: cfg.dailyCount, cfg };
+  }
+  async function modeOptions(request, d) { const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {}); return { ...modes.options(ctx), startsOpen: ctx.cfg.newStartsOpen }; }
+  // A dry run: what Start would give (count, marks, time, why), or the shortfall offer. Nothing is written.
+  async function modePreview(request, d) {
+    const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {}); const r = modes.select(String((d && d.mode) || ''), (d && d.input) || {}, ctx);
+    if (!r.ok) return r; return { ok: true, mode: r.mode, count: r.count, maxScore: r.maxScore, minutes: r.minutes, title: r.title, ranked: r.ranked, policy: { ...r.policy }, reasons: r.reasons || r.policy.reasons || [] };
+  }
+  // Creates the attempt and records the mode and the selection policy. The question list stays on the server.
+  async function startAttempt(request, d) {
+    const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {});
+    if (!ctx.cfg.newStartsOpen) throw new HttpsError('failed-precondition', 'New tests are not open yet.');
+    const running = ctx.attempts.find((a) => a.status === 'in_progress' && !(Number(a.deadlineAtMs) > 0 && Number(a.deadlineAtMs) <= ctx.nowMs));
+    if (running) throw new HttpsError('failed-precondition', 'Finish your running test first.');
+    const r = modes.select(String((d && d.mode) || ''), (d && d.input) || {}, ctx);
+    if (!r.ok) throw new HttpsError(r.code === 'shortfall' ? 'out-of-range' : 'failed-precondition', r.message, { code: r.code, available: r.available, offer: r.offer });
+    const startedAtMs = ctx.nowMs; const deadlineAtMs = Math.min(startedAtMs + r.minutes * 60000, r.deadlineCapMs || Infinity);
+    const doc = { uid, examId: ctx.examId, mode: r.mode, status: 'in_progress', ranked: r.ranked, policy: r.policy, itemIds: r.itemIds, count: r.count, maxScore: r.maxScore,
+      minutes: r.minutes, title: r.title, startedAtMs, deadlineAtMs, createdAt: Timestamp.fromMillis(startedAtMs),
+      ...(r.blueprintId ? { blueprintId: r.blueprintId } : {}), ...(r.paperVersionId ? { paperVersionId: r.paperVersionId } : {}), ...(r.eventId ? { eventId: r.eventId } : {}),
+      ...(r.resultReleaseAtMs ? { resultReleaseAtMs: r.resultReleaseAtMs } : {}), ...(r.date ? { date: r.date } : {}) };
+    let id;
+    if (r.attemptKey) { // daily: once per IST day; live: one ranked attempt per person per event
+      const ref = db.doc('examAttempts/' + r.attemptKey);
+      try { await ref.create(doc); } catch (e) {
+        if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) throw new HttpsError('already-exists', r.mode === 'live' ? 'You have already joined this live examination.' : 'You have already taken today\'s daily practice. A new one opens at midnight (India time).');
+        throw e;
+      }
+      id = r.attemptKey;
+    } else { const ref = db.collection('examAttempts').doc(); await ref.set(doc); id = ref.id; }
+    return { attemptId: id, mode: r.mode, count: r.count, maxScore: r.maxScore, minutes: r.minutes, deadlineAtMs, title: r.title, ranked: r.ranked };
+  }
+  // W042: mark a revision item mastered (or not). Past scores and attempts are never touched.
+  async function revisionMaster(request, d) {
+    const uid = request.auth.uid; await profileOf(uid); const id = String((d && d.id) || '');
+    const ref = db.doc('examRevisionItems/' + id); const s = await ref.get();
+    if (!id || !s.exists || s.data().uid !== uid) throw new HttpsError('not-found', 'Revision item not found.');
+    await ref.update({ mastered: d.mastered === true, masteredAtMs: d.mastered === true ? now() : null });
+    return { id, mastered: d.mastered === true };
+  }
+
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startAttempt, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };
