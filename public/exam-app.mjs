@@ -523,7 +523,8 @@ async function exLoad(id) {
   for (const op of ops.sort((p1, p2) => (p1.seq || 0) - (p2.seq || 0))) { if (op.uid !== uid) continue; seq = Math.max(seq, op.seq || 0);
     const srv = resp[op.q]; const newer = op.v !== undefined && (!srv || op.v > srv.v); const unseen = op.visit && !visited.has(op.q);
     if (newer) resp[op.q] = { s: op.s || [], m: !!op.m, v: op.v }; if (op.visit) visited.add(op.q);
-    if (newer || unseen) pending.set(op.q, op); else IDB.del('ops', op.k).catch(() => {}); }
+    // a confirmed answer stays on the device (marked acked), so an offline reopen still shows it and numbers the next change right
+    if (op.acked) { if (!offline && !newer) IDB.del('ops', op.k).catch(() => {}); } else if (newer || unseen) pending.set(op.q, op); else IDB.del('ops', op.k).catch(() => {}); }
   const hashQ = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('q')) || Number(pref(curKey(id), '1')) || 1;
   const q0 = Math.max(0, Math.min(x.questions.length - 1, hashQ - 1));
   S.ex = { id, uid, data: x, qs: x.questions, cur: q0, resp, visited, pending, seq, sync: pending.size ? 'saving' : 'saved', summary: false, zoom: false, provisional: offline,
@@ -546,7 +547,7 @@ async function flush(force) {
   const E = S.ex; if (!E || !E.pending || !E.pending.size || E.flushing || (E.locked && force !== true)) return; E.flushing = true; E.sync = 'saving'; syncLabel();
   const batch = [...E.pending.values()].sort((p1, p2) => p1.seq - p2.seq); // W062: in order
   try { await hub('saveResponses', { attemptId: E.id, deviceId: DEVICE, changes: batch.map(({ q, s, m, v, visit: vi }) => ({ q, s, m, v, visit: vi })) });
-    for (const c of batch) if (E.pending.get(c.q) === c) { E.pending.delete(c.q); IDB.del('ops', c.k).catch(() => {}); } // a newer change made meanwhile stays queued
+    for (const c of batch) if (E.pending.get(c.q) === c) { E.pending.delete(c.q); IDB.put('ops', { ...c, acked: true }).catch(() => {}); } // a newer change made meanwhile stays queued
     E.sync = E.pending.size ? 'saving' : 'saved'; if (E.provisional) resync(E);
   } catch (e) { E.sync = 'failed'; E.flushing = false; if (onLost(E, e)) return; }
   E.flushing = false; syncLabel(); paintWaiting(E);
@@ -770,7 +771,7 @@ function answerScreen(r) {
 }
 addEventListener('keydown', (e) => { const E = S.ex; if (!E || !E.qs || E.summary || !e.altKey || parseRoute(location.hash).view !== 'attempt') return; const k = e.key.toLowerCase(); const q = E.qs[E.cur];
   if (k === 'n') { e.preventDefault(); go(E.cur + 1); } else if (k === 'p') { e.preventDefault(); go(E.cur - 1); } else if (k === 'm' && !E.locked) { e.preventDefault(); setAnswer(q, undefined, !(E.resp[q.id] || {}).m); draw(); } else if (k === 'c' && !E.locked) { e.preventDefault(); setAnswer(q, []); draw(); } });
-addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S.ex)) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S.ex) && S.ex.storeFail) { e.preventDefault(); e.returnValue = ''; } }); // answers kept on the device need no warning
 
 function vResults() {
   const rs = S.d.results;
@@ -872,7 +873,7 @@ function drawNoProfile() {
 }
 
 async function doSignOut() {
-  const uid = S.user && S.user.uid; const left = uid ? await IDB.all('ops', uid + '|').then((x) => x.filter((o) => o.v !== undefined).length).catch(() => 0) : 0;
+  const uid = S.user && S.user.uid; const left = uid ? await IDB.all('ops', uid + '|').then((x) => x.filter((o) => o.v !== undefined && !o.acked).length).catch(() => 0) : 0;
   if (left && !confirm(left + ' answer' + (left > 1 ? 's' : '') + ' on this device have not reached AZIZ yet. If you sign out now they will be lost.\n\nSign out anyway?')) return;
   if (uid) { await IDB.clear('ops', uid + '|').catch(() => {}); await IDB.clear('papers', uid + '|').catch(() => {}); } // W065: this device keeps no private test data after sign-out
   S = fresh(); draw(); forgetWorkspace(); await signOut(auth).catch(() => {}); }
