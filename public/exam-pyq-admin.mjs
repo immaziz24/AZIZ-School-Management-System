@@ -15,7 +15,7 @@ const S = { pack: null, plan: null, msg: '', busy: '', list: null, paper: '', fi
 async function run(label, f) { S.busy = label; S.msg = ''; draw(); try { await f(); } catch (e) { S.msg = (e && e.message) || 'Failed.'; } S.busy = ''; draw(); }
 async function refresh() { S.list = await call('pyqList'); }
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
-const KS = { official: 'WBJEEB final key', 'partial-hold': 'Final key, some on hold', provisional: 'Provisional (AZIZ-worked)' };
+const KS = { official: 'WBJEEB final key', 'partial-hold': 'Final key, some on hold', provisional: 'Provisional (AZIZ-worked)', aziz: 'AZIZ answer key (with explanations)', 'aziz-hold': 'AZIZ answer key, some on hold' };
 
 // The folder picker gives every file with its path inside the chosen folder. Paths are read relative to the package root.
 async function readFolder(files) {
