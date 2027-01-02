@@ -65,3 +65,14 @@ The text package (`AZIZ_PYQ_TEXT`) is delivered to the owner outside the repo; i
 - Unit tests: no new failures (156 old failures unchanged).
 - Package check: all 7 real papers (630 questions, 630 scans) pass `checkPyq`; broken variants are rejected.
 - Browser check (Playwright, desktop and phone): paper cards and year filter; exam screen with scan, zoom, failed-image Retry; Practice check locks; answer sheet with provisional and not-scored lines; owner page dry run reads 7 papers, 7 key files, 630 scans and ignores Review.html/data.js.
+
+## Batch 149 · 2 Jan 2027 night — downloads for learners, owner list fixes
+
+| Rank | Change |
+|------|--------|
+| 1 | Learners can download every published previous year paper at any time, before or after a test: **Question paper (PDF)** (questions only, no answers) and **Answer key & explanations (PDF)** (answer grid, each question with the answer marked, key source line, English + Bengali explanation). Language: English or English + Bengali. Diagrams included. Saved with the browser's Save as PDF. |
+| 2 | Server actions `pyqDownload` (part `paper` or `key`) and `pyqPictures`: signed-in Exam Hub learners only; published papers only (drafts only for the owner's preview logins). Keys are built per request on the server, never put in the page code. |
+| 3 | Owner page: 2021 key shows "AZIZ answer key (with explanations)"; the pictures column counts only questions with a diagram (publish is no longer blocked by 0/100); "Bengali note missing" ignores English-only sections. |
+| 4 | The importer accepts the package folder or the folder above it. |
+
+Tests: `tests/exam-pyq10.emulator.test.mjs` (5 tests, synthetic data only).

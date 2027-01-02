@@ -28,6 +28,7 @@ export const ROUTES = {
   profile: { title: 'My Profile', group: 'Account', icon: 'user', tabs: [['settings', 'Profile & Settings'], ['payments', 'Subscription & Payments'], ['notifications', 'Notifications']] },
   help: { title: 'Help & Support', group: 'Account', icon: 'help' },
   attempt: { title: 'Test', group: 'Practice', icon: 'layers' }, // Mark 07 question screen (not in the menu)
+  pyqdl: { title: 'Download paper', group: 'Practice', icon: 'cal' }, // a previous year paper to save as PDF: questions, or the answer key with explanations (not in the menu)
   answers: { title: 'Answer sheet', group: 'Progress', icon: 'check' }, // the submitted answer sheet with keys and explanations (not in the menu)
 };
 // Volume 01 Mark 04 (W025-W029): the sidebar lists all 21 destinations by name, in this order, in five groups.
@@ -114,6 +115,7 @@ function draw() {
   if (S.d && S.d.closed) return root.append(h('div', { class: 'center card' }, h('h1', {}, 'Exam Hub is paused'), h('p', {}, 'The dashboard is closed for a short while. Please try again later.')));
   const r = parseRoute(location.hash);
   if (r.view === 'answers') { root.append(answerScreen(r)); return; }
+  if (r.view === 'pyqdl') { root.append(pyqDownloadScreen(r)); return; }
   if (r.view === 'attempt') { root.append(examScreen(r)); if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); return; }
   root.append(h('div', { class: 'shell' }, rail(r), h('div', { class: 'backdrop' + (S.drawer ? ' open' : ''), onclick: () => setDrawer(false) }),
     h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r))), bottomBar(r)));
@@ -466,8 +468,10 @@ function pyqCards(o) {
       x.practices ? h('p', { class: 'set-meta' }, 'Practice runs: ' + x.practices) : null),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', id: 'pyq-exam-' + x.id, onclick: () => startPyq(x, false) }, x.attempts ? 'Reattempt (Exam mode)' : 'Exam mode'),
         h('button', { type: 'button', class: 'btn', id: 'pyq-prac-' + x.id, onclick: () => startPyq(x, true) }, 'Practice mode'),
+        h('a', { class: 'btn', id: 'pyq-dlq-' + x.id, href: '#/pyqdl?id=' + encodeURIComponent(x.id) + '&part=paper' }, 'Question paper (PDF)'),
+        h('a', { class: 'btn', id: 'pyq-dlk-' + x.id, href: '#/pyqdl?id=' + encodeURIComponent(x.id) + '&part=key' }, 'Answer key & explanations (PDF)'),
         last || x.lastPractice ? h('a', { class: 'btn', id: 'pyq-sol-' + x.id, href: '#/answers?id=' + encodeURIComponent((last || x.lastPractice).id) }, 'Solutions') : h('button', { type: 'button', class: 'btn', disabled: true, title: 'Solutions open after your first attempt' }, 'Solutions'))); };
-  return [h('p', { class: 'set-meta' }, 'The original WBJEEB papers, as printed. Exam mode is timed and scored at the end. Practice mode shows the answer to each question when you check it. Solutions open after you have attempted a paper.'),
+  return [h('p', { class: 'set-meta' }, 'The original WBJEEB papers, as printed. Exam mode is timed and scored at the end. Practice mode shows the answer to each question when you check it. You can download the question paper, and the answer key with explanations, at any time — before or after a test. Your own answer sheet (Solutions) opens after you attempt a paper.'),
     h('div', { class: 'fm-tabs', role: 'group', 'aria-label': 'Year' }, chip(0, 'All years'), ...years.map((y) => chip(y, String(y)))),
     shown.length ? h('div', { class: 'sets' }, shown.map(card)) : h('p', { class: 'empty' }, 'No paper for this year.')];
 }
@@ -818,6 +822,54 @@ function examScreen(r) {
     h('p', { class: 'ex-keys' }, 'Keys: Alt+N next · Alt+P previous · Alt+M mark · Alt+C clear'));
   setTimeout(syncLabel, 0);
   return h('div', { class: 'ex', 'data-font': String(E.font) }, head, ...offBanner(E), h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
+}
+// Owner 2 Jan 2027: a previous year paper to download (the browser's Save as PDF), before or after a test. part=paper gives
+// the questions only, part=key the answer key with the explanations. Built from the server per request.
+function pyqDownloadScreen(r) {
+  const id = r.q.get('id') || ''; const part = r.q.get('part') === 'key' ? 'key' : 'paper'; const tag = id + '|' + part;
+  if (!S.dl || S.dl.tag !== tag) { const uid = S.user && S.user.uid; S.dl = { tag, id, part, loading: true, lang: pref(LANG_KEY, 'en'), pics: {} };
+    hub('pyqDownload', { paperVersionId: id, part }).then((x) => { if (S.user && S.user.uid === uid && S.dl && S.dl.tag === tag) { S.dl.data = x; S.dl.loading = false; } })
+      .catch((e) => { if (S.dl && S.dl.tag === tag) { S.dl.loading = false; S.dl.error = e.message || 'Could not open this paper.'; } }).finally(() => draw()); }
+  const D = S.dl; const back = h('a', { class: 'btn', href: '#/mocks/previous' }, 'Previous Year Papers');
+  if (D.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening the paper' }));
+  if (D.error) return h('div', { class: 'center card' }, h('h1', {}, 'Paper not available'), h('p', {}, D.error), back);
+  const x = D.data; const bi = D.lang === 'enbn'; const key = part === 'key'; const need = x.questions.filter((q) => q.picture).map((q) => q.n);
+  if (need.length && !D.picRun) { D.picRun = true; (async () => { for (let i = 0; i < need.length; i += 6) { if (S.dl !== D) return;
+    try { const res = await hub('pyqPictures', { paperVersionId: D.id, ns: need.slice(i, i + 6) });
+      for (const y of res.scans) if (!y.missing) { D.pics[y.n] = 'data:' + y.mime + ';base64,' + y.data; const el = document.getElementById('dl-img-' + y.n); if (el) { el.src = D.pics[y.n]; el.hidden = false; const w = el.parentNode && el.parentNode.querySelector('.as-wait'); if (w) w.remove(); } } }
+    catch { D.picFail = true; } } })(); }
+  const name = x.title + (key ? ' - Answer key and explanations' : ' - Question paper');
+  const download = () => { const got = Object.keys(D.pics).length;
+    if (got < need.length && !D.picFail) { alert('Please wait a moment: the diagrams are still loading (' + got + ' of ' + need.length + '). Then press Download again.'); return; }
+    const old = document.title; document.title = name; setTimeout(() => { window.print(); document.title = old; }, 50); };
+  const [ks] = KEY_STATUS[x.keyStatus] || KEY_STATUS.official;
+  const head = h('header', { class: 'as-head' },
+    h('div', {}, h('h1', {}, key ? 'Answer key & explanations' : 'Question paper'), h('p', {}, h('b', {}, x.title), x.draft ? h('span', { class: 'pill no-print' }, 'Draft preview') : null),
+      h('p', { class: 'as-sub' }, [x.bookletSeries ? 'Booklet ' + x.bookletSeries : '', x.questions.length + ' questions', x.maxScore ? x.maxScore + ' marks' : '', x.minutes ? x.minutes + ' minutes' : ''].filter(Boolean).join(' · ')),
+      key ? h('p', { class: 'ks', 'data-k': (KEY_STATUS[x.keyStatus] || KEY_STATUS.official)[1] }, ks) : h('p', { class: 'set-meta' }, 'Choose one answer for each question unless it says more than one may be correct. Basic English and Logical Reasoning were printed in English only.')),
+    h('div', { class: 'as-tools no-print' }, h('button', { class: 'btn primary', type: 'button', id: 'dl-pdf', onclick: download }, 'Download (PDF)'),
+      h('label', { for: 'dl-lang' }, 'Language ', h('select', { id: 'dl-lang', onchange: (e) => { D.lang = e.target.value; setPref(LANG_KEY, D.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
+      h('a', { class: 'btn', href: '#/pyqdl?id=' + encodeURIComponent(x.paperVersionId) + '&part=' + (key ? 'paper' : 'key') }, key ? 'Question paper' : 'Answer key & explanations'), back),
+    h('p', { class: 'set-meta no-print' }, 'Download opens your browser\u2019s print window: choose \u201cSave as PDF\u201d as the printer.'));
+  if (key) { const grid = h('div', { class: 'dl-grid' }, x.questions.map((q) => h('span', {}, h('b', {}, q.n + '.'), ' ', q.authority === 'withdrawn' ? 'W' : q.authority === 'unresolved' ? '—' : (q.correct || []).join(', ') || '—')));
+    const items = x.questions.map((q) => h('article', { class: 'as-q', id: 'dl-q' + q.n },
+      h('p', { class: 'as-meta' }, h('b', {}, 'Q' + q.n), ' · ' + q.subjectName),
+      q.delivery === 'scan' ? null : h('p', { class: 'ex-stem' }, rich(q.en)), q.delivery !== 'scan' && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, rich(q.bn)) : null,
+      q.picture ? h('div', { class: 'as-scan' }, D.pics[q.n] ? null : h('p', { class: 'as-wait set-meta' }, D.picFail ? 'The diagram could not load. Open this page again to retry.' : 'Loading the diagram…'),
+        h('img', { id: 'dl-img-' + q.n, alt: 'The diagram of question ' + q.n + ' as printed', src: D.pics[q.n] || '', hidden: !D.pics[q.n] })) : null,
+      q.delivery === 'scan' ? null : h('ul', { class: 'as-opts' }, q.options.map((o) => { const right = (q.correct || []).includes(o.id);
+        return h('li', { 'data-right': String(right), 'data-mine': 'false' }, h('span', { class: 'as-tag' }, right ? '✓' : ''), h('span', {}, h('b', {}, o.id + '. '), rich(o.en), bi && o.bn && o.bn !== o.en ? h('span', { class: 'bn', lang: 'bn' }, rich(o.bn)) : null), h('span', { class: 'as-note' }, right ? 'Answer' : '')); })),
+      h('p', { class: 'as-line' }, keyLine(q)),
+      q.explanationEn || q.explanationBn ? h('div', { class: 'as-exp' }, h('b', {}, 'Explanation'), q.explanationEn ? h('p', {}, q.explanationEn) : null, bi && q.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, q.explanationBn) : null) : null));
+    return h('div', { class: 'as' }, head, h('section', { class: 'as-head' }, h('h2', {}, 'Answer key'), h('p', { class: 'set-meta' }, 'W = withdrawn by WBJEEB (marks to every candidate).'), grid), ...items); }
+  const items = x.questions.map((q) => h('article', { class: 'as-q', id: 'dl-q' + q.n },
+    h('p', { class: 'as-meta' }, h('b', {}, 'Q' + q.n), ' · ' + q.subjectName + ' · ' + (q.selection === 'multiple' ? 'more than one answer may be correct · ' + q.marks + ' marks' : q.marks + ' mark' + (q.marks > 1 ? 's' : ''))),
+    q.delivery === 'scan' ? null : h('p', { class: 'ex-stem' }, rich(q.en)), q.delivery !== 'scan' && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, rich(q.bn)) : null,
+    q.picture ? h('div', { class: 'as-scan' }, D.pics[q.n] ? null : h('p', { class: 'as-wait set-meta' }, D.picFail ? 'The diagram could not load. Open this page again to retry.' : 'Loading the diagram…'),
+      h('img', { id: 'dl-img-' + q.n, alt: q.delivery === 'scan' ? 'Question ' + q.n + ' as printed' : 'The diagram of question ' + q.n + ' as printed', src: D.pics[q.n] || '', hidden: !D.pics[q.n] })) : null,
+    q.figure && q.figure.type !== 'scan' ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
+    q.delivery === 'scan' ? null : h('ol', { class: 'dl-opts', type: 'A' }, q.options.map((o) => h('li', {}, h('b', {}, o.id + '. '), rich(o.en), bi && o.bn && o.bn !== o.en ? h('span', { class: 'bn', lang: 'bn' }, rich(o.bn)) : null)))));
+  return h('div', { class: 'as' }, head, ...items);
 }
 // Answer sheet: every question with the learner's answer, the correct answer, the marks and the explanation. Download = the
 // browser's Save as PDF (print), so nothing is stored on another server.

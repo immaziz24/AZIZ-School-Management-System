@@ -12234,6 +12234,8 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'answerSheet') return examHubApi.answerSheet(request, d);
   if (action === 'claimAttempt') return examHubApi.claimAttempt(request, d);
   if (action === 'attemptScans') return examHubApi.attemptScans(request, d);
+  if (action === 'pyqDownload') return examHubApi.pyqDownload(request, d);
+  if (action === 'pyqPictures') return examHubApi.pyqPictures(request, d);
   if (action === 'checkAnswer') return examHubApi.checkAnswer(request, d);
   if (action === 'bookmark') return examHubApi.bookmark(request, d);
   if (action === 'bookmarks') return examHubApi.bookmarks(request, d);

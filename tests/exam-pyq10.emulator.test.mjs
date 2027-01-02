@@ -63,7 +63,8 @@ test('text import: wording in English and Bengali, English-only sections keep no
   const p = await admin('pyqPublish', { paperId: 'WB-ANM-GNM-PYQ-2022-S1-A-v1', checks: all, confirm: true }); assert.match(p.error, /2 picture\(s\) are not stored/);
   const files = [['WB-ANM-GNM-PYQ-2022-S1-A-Q060-v1', 'scans/f2022/060.jpg'], ['WB-ANM-GNM-PYQ-2022-S1-A-Q100-v1', 'scans/f2022/100.jpg'], ['WB-ANM-GNM-PYQ-2021-S1-A-Q061-v1', 'scans/f2021/061.jpg']];
   assert.equal((await admin('pyqScans', { batchId: 'PYQ-TEXT0001', files: files.map(([itemId, path], i) => ({ itemId, path, data: jpeg(i) })) })).done, 3);
-  const l = await admin('pyqList', {}); assert.deepEqual(l.papers.map((x) => [x.keyStatus, x.scans, x.questions]), [['official', 2, 100], ['aziz', 1, 65]]);
+  const l = await admin('pyqList', {}); assert.deepEqual(l.papers.map((x) => [x.keyStatus, x.scans, x.questions, x.pictures]), [['official', 2, 100, 2], ['aziz', 1, 65, 1]], 'pictures are counted only for questions with a diagram');
+  assert.deepEqual(l.papers.map((x) => x.missingBn), [0, 0], 'English-only sections need no Bengali note');
   for (const id of ['WB-ANM-GNM-PYQ-2022-S1-A-v1', 'WB-ANM-GNM-PYQ-2021-S1-A-v1']) assert.equal((await admin('pyqPublish', { paperId: id, checks: all, confirm: true })).ok, true, 'only the diagram pictures are needed to publish');
 });
 
@@ -90,6 +91,25 @@ test('2021 with the AZIZ key: scored like a final key, no provisional score, lab
   assert.equal(r.result.held, 0); assert.equal(r.result.provisional ?? null, null, 'no separate provisional score');
   const sheet = await call('ln2', 'answerSheet', { attemptId: s.attemptId }); assert.equal(sheet.questions[0].authority, 'aziz'); assert.equal(sheet.questions[0].outcome, 'correct'); assert.equal(sheet.questions[64].outcome, 'wrong');
   const card = (await call('ln2', 'modeOptions', {})).previous.find((x) => x.id === ID); assert.equal(card.keyStatus, 'aziz');
+});
+
+test('downloads, before or after a test: the question paper without answers, the answer key with explanations, diagrams; only papers learners can see', { skip }, async () => {
+  const call = (u, a, x) => fn.examHub.run(req(u, a, x)); const ID = 'WB-ANM-GNM-PYQ-2022-S1-A-v1';
+  await db.doc('examProfiles/ln3').set({ uid: 'ln3', aspirantId: 'EXMLN3TTTTTTTT', origin: 'exam', displayName: 'Learner ln3', targetExams: [E], examYear: Y, language: 'en' }); // has not attempted anything
+  const q = await call('ln3', 'pyqDownload', { paperVersionId: ID, part: 'paper' }); assert.equal(q.questions.length, 100); assert.equal(q.part, 'paper'); assert.equal(q.maxScore, 115);
+  assert.doesNotMatch(JSON.stringify(q), /"correct"|explanation|Synthetic teaching/, 'the question paper carries no answers');
+  assert.equal(q.questions[0].bn, 'নমুনা প্রশ্ন 1'); assert.equal(q.questions[60].bn, ''); assert.equal(q.questions[59].picture, true); assert.equal(q.questions[0].picture, false);
+  const k = await call('ln3', 'pyqDownload', { paperVersionId: ID, part: 'key' }); assert.deepEqual(k.questions[0].correct, ['B']); assert.deepEqual(k.questions[30].correct, ['A', 'C']);
+  assert.equal(k.questions[75].authority, 'withdrawn'); assert.match(k.questions[0].explanationEn, /Synthetic teaching note for question 1/); assert.equal(k.questions[0].explanationBn, 'নমুনা ব্যাখ্যা 1'); assert.equal(k.questions[60].explanationBn, '');
+  const a21 = await call('ln3', 'pyqDownload', { paperVersionId: 'WB-ANM-GNM-PYQ-2021-S1-A-v1', part: 'key' }); assert.equal(a21.keyStatus, 'aziz'); assert.equal(a21.questions[0].authority, 'aziz');
+  const pic = await call('ln3', 'pyqPictures', { paperVersionId: ID, ns: [59, 60, 100] }); assert.deepEqual(pic.scans.map((x) => [x.n, !!x.data, !!x.missing]), [[59, false, true], [60, true, false], [100, true, false]]);
+  assert.match(await err(call('ln3', 'pyqDownload', { paperVersionId: 'WB-ANM-GNM-PYQ-2099-A-v1', part: 'key' })), /not-found/);
+  assert.match(await err(call('stranger', 'pyqDownload', { paperVersionId: ID, part: 'key' })), /No Exam Hub profile/);
+  await db.doc('paperVersions/ZZ-DRAFT-PYQ-v1').set({ pyq: true, status: 'draft', examId: E, itemIds: ['WB-ANM-GNM-PYQ-2022-S1-A-Q001-v1'], title: 'Draft' });
+  assert.match(await err(call('ln3', 'pyqDownload', { paperVersionId: 'ZZ-DRAFT-PYQ-v1', part: 'key' })), /not-found/, 'a draft stays hidden');
+  await db.doc('platformConfig/examHub').set({ previewUids: ['ln3'] }, { merge: true });
+  assert.equal((await call('ln3', 'pyqDownload', { paperVersionId: 'ZZ-DRAFT-PYQ-v1', part: 'paper' })).draft, true, 'but opens for a preview login');
+  await db.doc('platformConfig/examHub').set({ previewUids: [] }, { merge: true }); await db.doc('paperVersions/ZZ-DRAFT-PYQ-v1').delete();
 });
 
 test('owner wording corrections: a reason is needed, the previous wording is kept, published papers are locked', { skip }, async () => {

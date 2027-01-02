@@ -159,12 +159,14 @@ function makePyqAdmin({ db, FieldValue }) {
     const q = await db.collection('paperVersions').where('pyq', '==', true).limit(100).get();
     const rows = [];
     for (const x of q.docs) { const p = x.data(); const ids = p.itemIds || [];
-      const [scans, keys, reps] = await Promise.all([db.getAll(...ids.map((i) => db.doc('examScans/' + i)), { fieldMask: ['bytes'] }), db.getAll(...ids.map((i) => db.doc('examKeys/' + i)), { fieldMask: ['authority', 'scoring', 'explanationBn', 'reviewed', 'flags'] }),
-        db.collection('examReports').where('paperId', '==', x.id).where('open', '==', true).limit(200).get().catch(() => ({ size: 0 }))]);
-      const k = keys.map((s) => (s.exists ? s.data() : {}));
-      rows.push({ id: x.id, title: p.title, year: p.year, shift: p.shift, bookletSeries: p.bookletSeries, status: p.status, keyStatus: p.keyStatus, questions: ids.length, scans: scans.filter((s) => s.exists).length,
+      const [scans, keys, reps, its] = await Promise.all([db.getAll(...ids.map((i) => db.doc('examScans/' + i)), { fieldMask: ['bytes'] }), db.getAll(...ids.map((i) => db.doc('examKeys/' + i)), { fieldMask: ['authority', 'scoring', 'explanationBn', 'reviewed', 'flags'] }),
+        db.collection('examReports').where('paperId', '==', x.id).where('open', '==', true).limit(200).get().catch(() => ({ size: 0 })),
+        db.getAll(...ids.map((i) => db.doc('examItems/' + i)), { fieldMask: ['scanPath', 'delivery', 'subject'] })]);
+      const k = keys.map((s) => (s.exists ? s.data() : {})); const need = its.map((s) => (s.exists && (s.data().scanPath || s.data().delivery === 'scan')) || false);
+      const eo = new Set(['basicEnglish', 'logicalReasoning']); // printed in English only: no Bengali note is expected there
+      rows.push({ id: x.id, title: p.title, year: p.year, shift: p.shift, bookletSeries: p.bookletSeries, status: p.status, keyStatus: p.keyStatus, questions: ids.length, scans: scans.filter((s, i) => s.exists && need[i]).length, pictures: need.filter(Boolean).length,
         withdrawn: k.filter((y) => y.authority === 'withdrawn').length, held: k.filter((y) => y.scoring === 'hold' || y.scoring === 'pending_policy').length,
-        missingBn: k.filter((y) => !str(y.explanationBn, 10)).length, reviewed: k.filter((y) => y.reviewed).length, flagged: k.filter((y) => Object.values(y.flags || {}).some(Boolean)).length,
+        missingBn: k.filter((y, i) => !str(y.explanationBn, 10) && !(its[i].exists && eo.has(its[i].data().subject))).length, reviewed: k.filter((y) => y.reviewed).length, flagged: k.filter((y) => Object.values(y.flags || {}).some(Boolean)).length,
         reports: reps.size || 0, publishedAtMs: p.publishedAtMs || null, checks: p.releaseChecks || null, batch: p.importBatch || '' });
     }
     return rows.sort((a, b) => b.year - a.year || (a.shift || 0) - (b.shift || 0));

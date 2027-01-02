@@ -480,6 +480,36 @@ function makeExamHub(deps) {
     const snaps = ns.length ? await db.getAll(...ns.map((n) => db.doc('examScans/' + a.itemIds[n - 1]))) : [];
     return { scans: snaps.map((s, i) => (s.exists ? { n: ns[i], mime: s.data().mime || 'image/jpeg', data: s.data().data } : { n: ns[i], missing: true })) };
   }
+  // Owner 2 Jan 2027: a previous year paper can be downloaded any time, before or after a test: the question paper alone, or
+  // the answer key with the explanations. Only papers that learners can see (published, or a draft for the owner's preview
+  // logins), only for a signed-in Exam Hub learner. Built on the server per request; nothing is put in the page's code.
+  async function pyqPaperFor(uid, id) {
+    await profileOf(uid); const ps = await db.doc('paperVersions/' + String(id || '').slice(0, 80)).get(); const p = ps.exists ? ps.data() : null;
+    if (!p || !p.pyq) throw new HttpsError('not-found', 'This paper was not found.');
+    if (!(p.status === 'published' && p.clearedForUse === true)) { const c = await db.doc('platformConfig/examHub').get().catch(() => null);
+      const prev = ((c && c.exists && c.data().previewUids) || []).includes(uid); if (!(p.status === 'draft' && prev)) throw new HttpsError('not-found', 'This paper was not found.'); }
+    return { id: ps.id, p };
+  }
+  async function pyqDownload(request, d) {
+    const uid = request.auth.uid; const part = d && d.part === 'key' ? 'key' : 'paper'; const { id, p } = await pyqPaperFor(uid, d && d.paperVersionId);
+    const ids = p.itemIds || []; const [its, ks] = await Promise.all([db.getAll(...ids.map((x) => db.doc('examItems/' + x))), part === 'key' ? db.getAll(...ids.map((x) => db.doc('examKeys/' + x))) : []]);
+    const bp = stats.BLUEPRINTS[p.examId]; const engOnly = new Set((bp ? bp.sections : []).filter((x) => x.englishOnly).map((x) => x.subject));
+    const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; const scan = q.delivery === 'scan'; const eo = !scan && engOnly.has(q.subject);
+      const out = { n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), marks: q.marks || (q.category === 'II' ? 2 : 1),
+        delivery: scan ? 'scan' : 'text', en: scan ? '' : q.en || '', bn: eo || scan ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: scan ? '' : o.en || '', bn: eo || scan ? '' : o.bn || '' })),
+        figure: q.figure || null, picture: !!q.scanPath || scan };
+      if (part === 'key') { const k = ks[i] && ks[i].exists ? ks[i].data() : {}; Object.assign(out, { correct: k.correctOptionIds || [], authority: k.authority || null, scoring: k.scoring || null,
+        explanationEn: k.explanationEn || '', explanationBn: eo ? '' : k.explanationBn || '', source: k.boardNotice || '' }); }
+      return out; });
+    return { paperVersionId: id, part, title: stats.cleanTitle(p.title), year: p.year || null, shift: p.shift || null, bookletSeries: p.bookletSeries || '', minutes: p.minutes || (p.durationSeconds ? Math.round(p.durationSeconds / 60) : null),
+      maxScore: p.maxScore || null, keyStatus: p.keyStatus || 'official', draft: p.status === 'draft', delivery: questions.some((x) => x.delivery === 'scan') ? 'scan' : 'text', questions };
+  }
+  async function pyqPictures(request, d) {
+    const uid = request.auth.uid; const { p } = await pyqPaperFor(uid, d && d.paperVersionId); const ids = p.itemIds || [];
+    const ns = [...new Set((Array.isArray(d.ns) ? d.ns : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= ids.length))].slice(0, 6);
+    const snaps = ns.length ? await db.getAll(...ns.map((n) => db.doc('examScans/' + ids[n - 1]))) : [];
+    return { scans: snaps.map((s, i) => (s.exists ? { n: ns[i], mime: s.data().mime || 'image/jpeg', data: s.data().data } : { n: ns[i], missing: true })) };
+  }
   // Practice mode (previous year papers): the learner checks one question; the answer then locks and the key and note are shown.
   async function checkAnswer(request, d) {
     const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
@@ -534,7 +564,7 @@ function makeExamHub(deps) {
     return { id, mastered: d.mastered === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, claimAttempt, finaliseExpired, attemptScans, checkAnswer, bookmark, bookmarks, notebook, reportQuestion, revisionMaster };
+  return { pyqDownload, pyqPictures, catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, claimAttempt, finaliseExpired, attemptScans, checkAnswer, bookmark, bookmarks, notebook, reportQuestion, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };
