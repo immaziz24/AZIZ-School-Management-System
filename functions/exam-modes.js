@@ -195,7 +195,7 @@ function ownSubmitted(ctx, paperId) {
     .sort((x, y) => num(x.submittedAtMs) - num(y.submittedAtMs));
 }
 // Owner 2 Jan 2027: a previous year paper runs in Exam mode (timed, scored at the end, reattempts kept apart) or Practice mode
-// (check each answer as you go, 24 hours to finish, never a first attempt). The printed order and marking never change.
+// (owner 2 Jan 2027 night: the paper's own time, answers shown only after submission like Exam mode, never a first attempt). The printed order and marking never change.
 const PRACTICE_MINUTES = 24 * 60;
 function pyqChoice(p, its, inp, ctx, done, preview) {
   const practice = inp.practice === true; const prior = ownSubmitted(ctx, p.id).filter((a) => !(a.policy && a.policy.practice));
@@ -203,7 +203,7 @@ function pyqChoice(p, its, inp, ctx, done, preview) {
   const title = (preview ? 'Preview · ' : '') + (str(p.title) || ('Previous year ' + num(p.year))) + (practice ? ' · Practice' : '');
   return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, year: num(p.year), shift: p.shift ? String(p.shift) : '', version: String(p.version || ''), order: 'historical', marking: p.marking || null,
     requested: its.length, keyStatus: str(p.keyStatus, 20) || 'official', held: num(p.held), withdrawn: num(p.withdrawn), practice, delivery: str(p.delivery, 10) || 'text', ...(preview ? { kind: 'draft-preview' } : {}) },
-    { maxScore: num(p.maxScore) || marksOf(its), minutes: practice ? PRACTICE_MINUTES : num(p.minutes) || minutesFor(examId0(p), its.length), title, more: { paperVersionId: p.id, ...again, ...(preview ? { preview: true } : {}) } });
+    { maxScore: num(p.maxScore) || marksOf(its), minutes: num(p.minutes) || minutesFor(examId0(p), its.length), title, more: { paperVersionId: p.id, ...again, ...(preview ? { preview: true } : {}) } });
 }
 const examId0 = (p) => p.examId;
 // One line per paper for the Previous Year Papers page: the learner's own Exam mode attempts (first, best, latest) and practice count.

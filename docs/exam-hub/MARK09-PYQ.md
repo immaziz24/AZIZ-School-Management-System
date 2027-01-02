@@ -76,3 +76,11 @@ The text package (`AZIZ_PYQ_TEXT`) is delivered to the owner outside the repo; i
 | 4 | The importer accepts the package folder or the folder above it. |
 
 Tests: `tests/exam-pyq10.emulator.test.mjs` (5 tests, synthetic data only).
+
+## Batch 150 · 2 Jan 2027 night — Practice mode like the real exam
+
+| Rank | Change |
+|------|--------|
+| 1 | Practice mode uses the paper's own time (90 minutes), not 24 hours. |
+| 2 | No "Check answer" in any test. Answers and explanations show on the answer sheet after submission (and in the Answer key download). The server refuses `checkAnswer`. |
+| 3 | Already in place and now tested for previous year papers: one test at a time (a running or paused test blocks a new start); Pause and Exit stop the clock (Exit uses one of the 7 pauses). |

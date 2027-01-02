@@ -471,7 +471,7 @@ function pyqCards(o) {
         h('a', { class: 'btn', id: 'pyq-dlq-' + x.id, href: '#/pyqdl?id=' + encodeURIComponent(x.id) + '&part=paper' }, 'Question paper (PDF)'),
         h('a', { class: 'btn', id: 'pyq-dlk-' + x.id, href: '#/pyqdl?id=' + encodeURIComponent(x.id) + '&part=key' }, 'Answer key & explanations (PDF)'),
         last || x.lastPractice ? h('a', { class: 'btn', id: 'pyq-sol-' + x.id, href: '#/answers?id=' + encodeURIComponent((last || x.lastPractice).id) }, 'Solutions') : h('button', { type: 'button', class: 'btn', disabled: true, title: 'Solutions open after your first attempt' }, 'Solutions'))); };
-  return [h('p', { class: 'set-meta' }, 'The original WBJEEB papers, as printed. Exam mode is timed and scored at the end. Practice mode shows the answer to each question when you check it. You can download the question paper, and the answer key with explanations, at any time — before or after a test. Your own answer sheet (Solutions) opens after you attempt a paper.'),
+  return [h('p', { class: 'set-meta' }, 'The original WBJEEB papers, as printed. Exam mode is timed and scored at the end. Practice mode is the same paper and time, but it does not count as your first attempt; answers show after you submit. You can download the question paper, and the answer key with explanations, at any time — before or after a test. Your own answer sheet (Solutions) opens after you attempt a paper.'),
     h('div', { class: 'fm-tabs', role: 'group', 'aria-label': 'Year' }, chip(0, 'All years'), ...years.map((y) => chip(y, String(y)))),
     shown.length ? h('div', { class: 'sets' }, shown.map(card)) : h('p', { class: 'empty' }, 'No paper for this year.')];
 }
@@ -799,7 +799,6 @@ function examScreen(r) {
       h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
   }
   const multi = q.selection === 'multiple'; const scan = q.delivery === 'scan'; const chk = (E.checked || {})[q.id] || null; const lockedQ = E.locked || !!chk || !!(E.data.checked || {})[q.id];
-  if (!chk && (E.data.checked || {})[q.id] && E.checking !== q.n && !(E.rechk || {})[q.id]) { E.rechk = E.rechk || {}; E.rechk[q.id] = true; setTimeout(() => exCheck(q), 0); } // reopened: show the checked result again
   const opts = h('fieldset', { class: 'ex-opts' + (scan ? ' ex-opts-scan' : '') }, h('legend', { class: 'sr' }, (multi ? 'Choose one or more options' : 'Choose one option') + (scan ? ' for the printed question above' : '')),
     q.options.map((o) => h('label', { for: 'opt-' + o.id, class: 'ex-opt' + (res.s.includes(o.id) ? ' on' : '') + (chk && chk.correct.includes(o.id) ? ' right' : '') },
       h('input', { id: 'opt-' + o.id, type: multi ? 'checkbox' : 'radio', name: 'ans-' + q.id, value: o.id, checked: res.s.includes(o.id), disabled: lockedQ, 'aria-label': scan ? 'Option ' + o.id : null,
@@ -811,8 +810,6 @@ function examScreen(r) {
     !scan && picQ(q) ? scanView(E, q) : null,
     q.figure && q.figure.type !== 'scan' ? h('div', { class: 'ex-fig' }, figure(q.figure, E.zoom), h('button', { class: 'btn', type: 'button', id: 'ex-zoom', onclick: () => { E.zoom = !E.zoom; draw(); } }, E.zoom ? 'Zoom out' : 'Zoom in')) : null,
     multi ? h('p', { class: 'ex-hint' }, 'Choose one or more options.') : null, opts,
-    E.data.practice ? (chk ? checkedBox(chk) : h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'ex-check', disabled: E.locked || E.checking === q.n, onclick: () => exCheck(q) }, E.checking === q.n ? 'Checking…' : 'Check answer'),
-      h('small', { class: 'set-meta' }, 'After checking, this answer cannot be changed.'))) : null,
     h('div', { class: 'actions ex-nav' }, h('button', { class: 'btn', type: 'button', id: 'ex-prev', disabled: E.cur === 0, onclick: () => go(E.cur - 1) }, '← Previous'),
       h('button', { class: 'btn', type: 'button', id: 'ex-clear', disabled: lockedQ || !res.s.length, onclick: () => { setAnswer(q, []); draw(); } }, 'Clear Response'),
       h('button', { class: 'btn', type: 'button', id: 'ex-mark', 'aria-pressed': String(!!res.m), disabled: E.locked, onclick: () => { setAnswer(q, undefined, !res.m); draw(); } }, res.m ? 'Unmark review' : 'Mark for Review'),

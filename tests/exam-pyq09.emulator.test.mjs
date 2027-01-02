@@ -81,7 +81,7 @@ test('Exam mode: scans without keys, own attempt only; withdrawn gives marks to 
   assert.doesNotMatch(JSON.stringify(P), /correctOptionIds|explanation|Synthetic teaching/);
   const sc = await call('ln1', 'attemptScans', { attemptId: s.attemptId, ns: [1, 2, 3, 999] }); assert.deepEqual(sc.scans.map((x) => x.n), [1, 2, 3]); assert.equal(Buffer.from(sc.scans[0].data, 'base64')[0], 0xff);
   assert.match(await err(call('ln2', 'attemptScans', { attemptId: s.attemptId, ns: [1] })), /not found/i, 'another learner cannot fetch them');
-  assert.match(await err(call('ln1', 'checkAnswer', { attemptId: s.attemptId, n: 1 })), /only in Practice mode/, 'no key during an exam');
+  assert.match(await err(call('ln1', 'checkAnswer', { attemptId: s.attemptId, n: 1 })), /after you submit/, 'no key during an exam');
   const all = P.questions.map((q) => ({ q: q.id, s: q.selection === 'multiple' ? ['A', 'C'] : ['B'], v: 1 }));
   await call('ln1', 'saveResponses', { attemptId: s.attemptId, changes: all.slice(0, 100) });
   const r = await call('ln1', 'submitAttempt', { attemptId: s.attemptId, confirm: true });
@@ -96,7 +96,7 @@ test('Exam mode: scans without keys, own attempt only; withdrawn gives marks to 
   const nb = await call('ln1', 'notebook', {}); assert.equal(nb.items.length, 0, 'an all-correct run and a blank run add nothing wrong');
 });
 
-test('2021 (no final key): a provisional score clearly apart, never an official one; Practice mode checks and locks answers', { skip }, async () => {
+test('2021 (no final key): a provisional score clearly apart, never an official one; Practice mode has the real time and shows answers only after submission', { skip }, async () => {
   const call = (u, a, x) => fn.examHub.run(req(u, a, x)); const ID = 'WB-ANM-GNM-PYQ-2021-S1-A-v1';
   const info = await call('ln2', 'startInfo', { mode: 'previousYear', input: { paperVersionId: ID } }); assert.match(info.instructions.notes.join(' '), /provisional/); assert.equal(info.instructions.sections.length, 6);
   const s = await call('ln2', 'startAttempt', { mode: 'previousYear', input: { paperVersionId: ID }, confirmed: true, startKey: 'pyq21exam001' }); const P = await call('ln2', 'attemptPaper', { attemptId: s.attemptId });
@@ -104,11 +104,15 @@ test('2021 (no final key): a provisional score clearly apart, never an official 
   const r = await call('ln2', 'submitAttempt', { attemptId: s.attemptId, confirm: true });
   assert.equal(r.result.score, 0); assert.equal(r.result.held, 65); assert.equal(r.result.resolvedMax, 0); assert.equal(r.result.provisional, '0.75', '1 − 0.25; the unresolved Q25 is not scored even provisionally');
   const dash = await call('ln2', 'dashboard', {}); const before = dash.testsAttempted;
-  const p = await call('ln2', 'startAttempt', { mode: 'previousYear', input: { paperVersionId: ID, practice: true }, confirmed: true, startKey: 'pyq21prac001' }); assert.equal(p.minutes, 24 * 60);
+  const p = await call('ln2', 'startAttempt', { mode: 'previousYear', input: { paperVersionId: ID, practice: true }, confirmed: true, startKey: 'pyq21prac001' }); assert.equal(p.minutes, 90, 'owner 2 Jan 2027 night: Practice mode has the real exam time');
   const PP = await call('ln2', 'attemptPaper', { attemptId: p.attemptId }); assert.equal(PP.practice, true);
-  const c = await call('ln2', 'checkAnswer', { attemptId: p.attemptId, n: 2, change: { s: ['A'], v: 1 } }); assert.deepEqual([c.correct, c.yours, c.outcome, c.provisional.outcome, c.authority], [['B'], ['A'], 'held', 'wrong', 'editorial']);
-  await call('ln2', 'saveResponses', { attemptId: p.attemptId, changes: [{ q: PP.questions[1].id, s: ['B'], v: 5 }] });
-  assert.deepEqual((await db.doc('examResponses/' + p.attemptId).get()).data().r[PP.questions[1].id].s, ['A'], 'a checked answer is locked');
+  assert.match(await err(call('ln2', 'startAttempt', { mode: 'previousYear', input: { paperVersionId: ID }, confirmed: true, startKey: 'pyq21second1' })), /You have a test running/, 'one test at a time');
+  await call('ln2', 'pauseAttempt', { attemptId: p.attemptId });
+  assert.match(await err(call('ln2', 'startAttempt', { mode: 'previousYear', input: { paperVersionId: ID }, confirmed: true, startKey: 'pyq21second2' })), /You have a paused test/, 'a paused test also blocks a new one');
+  await call('ln2', 'resumeAttempt', { attemptId: p.attemptId });
+  assert.match(await err(call('ln2', 'checkAnswer', { attemptId: p.attemptId, n: 2, change: { s: ['A'], v: 1 } })), /after you submit/, 'no answer is shown during Practice mode either');
+  await call('ln2', 'saveResponses', { attemptId: p.attemptId, changes: [{ q: PP.questions[1].id, s: ['A'], v: 1 }] }); await call('ln2', 'saveResponses', { attemptId: p.attemptId, changes: [{ q: PP.questions[1].id, s: ['B'], v: 2 }] });
+  assert.deepEqual((await db.doc('examResponses/' + p.attemptId).get()).data().r[PP.questions[1].id].s, ['B'], 'an answer can be changed until submission');
   await call('ln2', 'submitAttempt', { attemptId: p.attemptId, confirm: true });
   assert.equal((await call('ln2', 'dashboard', {})).testsAttempted, before, 'a practice run is not a first attempt');
   assert.equal((await db.doc('examAttempts/' + p.attemptId).get()).data().retryOf, undefined);

@@ -232,7 +232,7 @@ function makeExamHub(deps) {
     if (po.keyStatus === 'provisional') out.push('No final WBJEEB answer key was found for this paper. The answers are worked out by AZIZ and are provisional, so you get a provisional score, not an official one.');
     if (po.held && po.keyStatus !== 'provisional') out.push(po.held + ' question' + (po.held > 1 ? 's are' : ' is') + ' on hold (withdrawn by WBJEEB, award not announced) and not scored.');
     if (po.withdrawn && po.keyStatus !== 'provisional') { const credit = po.withdrawn - (po.held || 0); if (credit > 0) out.push(credit + ' question' + (credit > 1 ? 's were' : ' was') + ' withdrawn by WBJEEB: everyone gets the marks.'); }
-    if (po.practice) out.push('Practice mode: after answering a question, press Check answer to see the answer and the explanation. A checked answer cannot be changed. You have 24 hours to finish, and it does not count as your first attempt.');
+    if (po.practice) out.push('Practice mode: the same paper and the same time as the real exam. The answers and explanations show on your answer sheet after you submit. It does not count as your first attempt.');
     return out; }
   function instructionsOf(r, examId) {
     const bp = stats.BLUEPRINTS[examId] || null; const live = r.mode === 'live';
@@ -513,7 +513,8 @@ function makeExamHub(deps) {
   // Practice mode (previous year papers): the learner checks one question; the answer then locks and the key and note are shown.
   async function checkAnswer(request, d) {
     const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
-    if (!(a.policy && a.policy.practice)) throw new HttpsError('failed-precondition', 'Answers are shown only in Practice mode, or after you submit.');
+    // Owner 2 Jan 2027 night: no answer is shown during any test, Practice mode included. Answers open on the answer sheet after submission.
+    if (a) throw new HttpsError('failed-precondition', 'Answers are shown on your answer sheet after you submit.');
     if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.', { code: 'finished' });
     const n = Number(d.n); if (!(Number.isInteger(n) && n >= 1 && n <= a.itemIds.length)) throw new HttpsError('invalid-argument', 'Choose a question.');
     const id = a.itemIds[n - 1];
