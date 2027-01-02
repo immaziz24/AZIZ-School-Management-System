@@ -337,6 +337,7 @@ function instructionsPanel() {
       x.sections ? h('li', {}, h('span', { class: 't' }, h('b', {}, 'Paper pattern'), x.sections.map((s2) => h('small', { style: 'display:block' }, s2.name + ' ' + s2.range + ': ' + s2.questions + ' questions, ' + s2.marks + ' marks' + (s2.catII ? ' (' + s2.catII + ' have more than one answer)' : ''))))) : null,
       h('li', {}, h('span', { class: 't' }, h('b', {}, 'Marking'), h('small', { style: 'display:block' }, x.marking.single), h('small', { style: 'display:block' }, x.marking.multiple))),
       h('li', {}, h('span', { class: 't' }, h('b', {}, 'Language'), h('small', {}, x.language))),
+      ...((x.notes || []).map((t) => h('li', { class: 'ins-note' }, h('span', { class: 't' }, h('b', {}, 'Please note'), h('small', {}, t))))),
       h('li', {}, h('span', { class: 't' }, h('b', {}, 'Results'), h('small', {}, x.resultRelease + (x.resultReleaseAtMs ? ' ' + when(x.resultReleaseAtMs) : '')))),
       x.liveCloseAtMs ? h('li', {}, h('span', { class: 't' }, h('b', {}, 'Closes'), h('small', {}, 'The test ends at ' + when(x.liveCloseAtMs) + ' even if your time is not used up.'))) : null,
       h('li', {}, h('span', { class: 't' }, h('b', {}, 'Online'), h('small', {}, x.online)))) : null,
@@ -390,6 +391,7 @@ function setupPanel(mode, title, intro) {
   const subjOf = (k) => o.subjects.find((x) => x.key === k) || { chapters: [] };
   function fields() {
     if (mode === 'fullMock') return fullMockSets(o);
+    if (mode === 'previousYear') return pyqCards(o);
     if (mode === 'subject') return [sel('subject', 'Subject', subjOpts), numF('count', 'Number of questions', 1, o.maxCount)];
     if (mode === 'chapter') { const chs = subjOf(f.subject).chapters; const c = chs.find((x) => x.name === f.chapter) || { topics: [] };
       return [sel('subject', 'Subject', subjOpts, () => { f.chapter = (subjOf(f.subject).chapters[0] || {}).name || ''; f.topic = ''; }),
@@ -412,14 +414,14 @@ function setupPanel(mode, title, intro) {
     return [];
   }
   function paint() { const keep = document.activeElement && document.activeElement.id;
-    if (mode === 'fullMock') { box.replaceChildren(...fields()); if (keep) document.getElementById(keep)?.focus(); return; }
+    if (mode === 'fullMock' || mode === 'previousYear') { box.replaceChildren(...fields()); if (keep) document.getElementById(keep)?.focus(); return; }
     box.replaceChildren(...fields().filter(Boolean), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', id: 'go-' + mode, disabled: !lastOk, 'aria-describedby': 'st-' + mode,
       onclick: () => { S.ins = { mode: pickMode(mode, f), panel: mode, input: inputOf(mode, f), key: newKey(), ack: false, info: null }; draw(); } }, 'Continue to instructions')),
       h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, lastOk ? 'Next you will see the instructions and a readiness check. Nothing starts until you press Start Examination.' : 'Choose a selection that has questions to continue.'));
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
   paint();
-  if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper yet.';
-  else if (mode !== 'fullMock') preview();
+  if (mode === 'live' && !o.live.length) out.textContent = 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.';
+  else if (mode !== 'fullMock' && mode !== 'previousYear') preview();
   return h('section', { class: 'card' }, h('h2', {}, title), intro ? h('p', { style: 'color:var(--mut)' }, intro) : null, box);
 }
 
@@ -444,6 +446,31 @@ function fullMockSets(o) {
   return [h('div', { class: 'fm-tabs', role: 'tablist', 'aria-label': 'Full mock tests' }, tab('new', 'New tests (' + fresh.length + ')'), tab('done', 'Attempted (' + done.length + ')')),
     list.length ? h('div', { class: 'sets', role: 'tabpanel' }, list.map(card)) : h('p', { class: 'empty' }, S.fmTab === 'new' ? (sets.length ? 'You have taken every practice set. Reattempt one from the Attempted tab.' : 'No practice set yet.') : 'No practice set submitted yet. Your submitted sets appear here.')];
 }
+// Previous year papers (owner 2 Jan 2027): the original printed papers, newest first, one card per year and shift. Exam mode is
+// timed and scored at the end; Practice mode checks each answer as you go; Solutions opens the answer sheet of your last attempt.
+const KEY_STATUS = { official: ['WBJEEB final answer key', 'ok'], 'partial-hold': ['WBJEEB final key · some questions on hold', 'part'], provisional: ['Provisional answers (worked by AZIZ, no official key found)', 'prov'] };
+function startPyq(x, practice) { S.ins = { mode: 'previousYear', panel: 'previousYear', input: x.draft ? { previewPaperId: x.id, practice } : { paperVersionId: x.id, practice }, key: newKey(), ack: false, info: null, reattempt: practice ? 0 : x.attempts || 0 }; draw(); }
+function pyqCards(o) {
+  const list = (o.previous || []).concat(o.pyqPreviews || []); const years = [...new Set(list.map((x) => x.year))].sort((a, b) => b - a);
+  if (!list.length) return [h('p', { class: 'empty', id: 'pyq-empty' }, 'No previous year paper is published yet. When a paper is checked and released, it appears here.')];
+  if (S.pyqYear && !years.includes(S.pyqYear)) S.pyqYear = 0;
+  const chip = (y, t) => h('button', { type: 'button', class: 'chip', id: 'pyq-y-' + (y || 'all'), 'aria-pressed': String((S.pyqYear || 0) === y), onclick: () => { S.pyqYear = y; draw(); } }, t);
+  const shown = list.filter((x) => !S.pyqYear || x.year === S.pyqYear).sort((a, b) => b.year - a.year || (a.shift || 0) - (b.shift || 0) || Number(!!a.draft) - Number(!!b.draft));
+  const card = (x) => { const [ks, cls] = KEY_STATUS[x.keyStatus] || KEY_STATUS.official; const last = x.last || x.first; const mx = x.maxScore;
+    const sc = (a) => (x.keyStatus === 'provisional' ? 'not scored (provisional key)' : score(a.score) + '/' + (a.held ? mx - a.held + ' scored' : mx));
+    return h('article', { class: 'set-card', id: 'pyq-' + x.id }, h('div', {},
+      h('h3', {}, x.year + (x.shift ? ' · Shift ' + x.shift : ''), x.draft ? h('span', { class: 'pill' }, 'Draft preview') : null),
+      h('p', { class: 'set-meta' }, 'Booklet ' + (x.bookletSeries || '—') + ' · ' + x.questions + ' questions · ' + mx + ' marks · ' + x.minutes + ' minutes'),
+      h('p', { class: 'ks', 'data-k': cls }, ks), x.withdrawn ? h('p', { class: 'set-meta' }, x.withdrawn + ' question' + (x.withdrawn > 1 ? 's' : '') + ' withdrawn by WBJEEB') : null,
+      x.attempts ? h('p', {}, 'First attempt: ', h('b', {}, sc(x.first)), ' · ' + when(x.first.atMs), x.attempts > 1 ? h('span', { class: 'set-meta', style: 'display:block' }, 'Attempts: ' + x.attempts + ' · best ' + sc(x.best)) : null) : h('p', { class: 'set-meta' }, 'Not attempted yet'),
+      x.practices ? h('p', { class: 'set-meta' }, 'Practice runs: ' + x.practices) : null),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', id: 'pyq-exam-' + x.id, onclick: () => startPyq(x, false) }, x.attempts ? 'Reattempt (Exam mode)' : 'Exam mode'),
+        h('button', { type: 'button', class: 'btn', id: 'pyq-prac-' + x.id, onclick: () => startPyq(x, true) }, 'Practice mode'),
+        last || x.lastPractice ? h('a', { class: 'btn', id: 'pyq-sol-' + x.id, href: '#/answers?id=' + encodeURIComponent((last || x.lastPractice).id) }, 'Solutions') : h('button', { type: 'button', class: 'btn', disabled: true, title: 'Solutions open after your first attempt' }, 'Solutions'))); };
+  return [h('p', { class: 'set-meta' }, 'The original WBJEEB papers, as printed. Exam mode is timed and scored at the end. Practice mode shows the answer to each question when you check it. Solutions open after you have attempted a paper.'),
+    h('div', { class: 'fm-tabs', role: 'group', 'aria-label': 'Year' }, chip(0, 'All years'), ...years.map((y) => chip(y, String(y)))),
+    shown.length ? h('div', { class: 'sets' }, shown.map(card)) : h('p', { class: 'empty' }, 'No paper for this year.')];
+}
 function vPractice(r) {
   const key = r.view === 'daily' ? 'daily' : r.view + '/' + r.tab; const mode = MODE_OF[key];
   const title = r.view === 'daily' ? 'Daily Practice' : (ROUTES[r.view].tabs.find(([k]) => k === r.tab) || [])[1];
@@ -452,7 +479,7 @@ function vPractice(r) {
   if (s && S.opts && S.mfHash[mode] !== location.hash) { S.mfHash[mode] = location.hash; S.mf = S.mf || {}; const f = (S.mf[mode] = defaultsOf(mode, S.opts)); f.subject = s; f.subjects = [s];
     f.chapter = (((S.opts.subjects.find((x) => x.key === s) || {}).chapters || [])[0] || {}).name || ''; }
   const intro = { fullMock: 'The full exam, timed like the real one.', subject: 'Practise one subject.', chapter: 'One chapter, or one subtopic of it at a chosen difficulty. The result links to your Syllabus Tracker.',
-    previousYear: 'Past papers in their original order and marking.', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
+    previousYear: '', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
   if (mode === 'fullMock' && S.ins && S.ins.panel === 'preview') return instructionsPanel();
   const o = S.opts && S.opts.examId === S.d.examId ? S.opts : null;
   const prev = mode === 'fullMock' && o && (o.previews || []).length && !(S.d.active && !S.d.active.expired) ? previewPanel(o.previews) : null;
@@ -479,8 +506,8 @@ function stateOf(E, q) {
 const STATE = { a: ['Answered', '✓'], v: ['Not answered', '✗'], n: ['Not visited', '·'], m: ['Marked for review', '⚑'], am: ['Answered and marked', '✓⚑'] };
 // ---- Mark 08 (W058–W065): answers are kept on this device (IndexedDB, per login and attempt) until the server confirms them ----
 const IDB = (() => { let p = null;
-  const open = () => p || (p = new Promise((res, rej) => { if (!self.indexedDB) { rej(new Error('no storage')); return; } const r = indexedDB.open('aziz-exam', 1);
-    r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('ops')) d.createObjectStore('ops', { keyPath: 'k' }); if (!d.objectStoreNames.contains('papers')) d.createObjectStore('papers', { keyPath: 'k' }); };
+  const open = () => p || (p = new Promise((res, rej) => { if (!self.indexedDB) { rej(new Error('no storage')); return; } const r = indexedDB.open('aziz-exam', 2);
+    r.onupgradeneeded = () => { const d = r.result; for (const st of ['ops', 'papers', 'scans']) if (!d.objectStoreNames.contains(st)) d.createObjectStore(st, { keyPath: 'k' }); };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error || new Error('storage')); }).catch((e) => { p = null; throw e; }));
   const run = async (store, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const q = fn(t.objectStore(store));
     t.oncomplete = () => res(q && 'result' in q ? q.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('storage')); }); };
@@ -500,7 +527,7 @@ const curKey = (id) => 'aziz-exam-cur:' + id;
 // A lost connection (retry) versus an answer from the server (act on it).
 function netErr(e) { if (e && e.details && e.details.code) return false; const c = String((e && e.code) || ''); return !navigator.onLine || /unavailable|deadline-exceeded|internal|unknown|network/.test(c); }
 function reasonOf(e) { return (e && e.details && e.details.code) || (/finished/i.test((e && e.message) || '') ? 'finished' : /Time is up/i.test((e && e.message) || '') ? 'time' : ''); }
-async function forgetAttempt(uid, id) { await IDB.clear('ops', uid + '|' + id + '|').catch(() => {}); await IDB.del('papers', uid + '|' + id).catch(() => {}); try { localStorage.removeItem(curKey(id)); } catch { /* fine */ } }
+async function forgetAttempt(uid, id) { await IDB.clear('ops', uid + '|' + id + '|').catch(() => {}); await IDB.clear('scans', uid + '|' + id + '|').catch(() => {}); await IDB.del('papers', uid + '|' + id).catch(() => {}); try { localStorage.removeItem(curKey(id)); } catch { /* fine */ } }
 async function exLoad(id) {
   const uid = S.user && S.user.uid; S.ex = { id, loading: true };
   let x = null; let offline = false;
@@ -530,6 +557,7 @@ async function exLoad(id) {
   S.ex = { id, uid, data: x, qs: x.questions, cur: q0, resp, visited, pending, seq, sync: pending.size ? 'saving' : 'saved', summary: false, zoom: false, provisional: offline,
     lang: pref(LANG_KEY, 'en'), font: Number(pref(FONT_KEY, '1')) || 1, leaseWarn: !offline && x.leaseHeld === false ? { atMs: x.otherDeviceAtMs } : null };
   if (S.ex.leaseWarn) S.ex.locked = true; else { visit(S.ex.qs[q0]); if (pending.size) flushSoon(); }
+  if (!offline) { const E0 = S.ex; hub('bookmarks', {}).then((b) => { E0.bm = new Set(b.items.map((x) => x.itemId)); if (S.ex === E0) draw(); }).catch(() => {}); }
   draw();
 }
 function visit(q) { const E = S.ex; if (!q || E.visited.has(q.id)) return; E.visited.add(q.id); queue({ q: q.id, visit: true }); }
@@ -572,7 +600,7 @@ function paintWaiting(E) { for (const q of E.qs || []) { const b = document.getE
 function syncLabel() { const el = document.getElementById('ex-sync'); const E = S.ex; if (!el || !E || !E.pending) return; const n = unsynced(E);
   const offline = !navigator.onLine || E.sync === 'failed';
   el.textContent = offline ? (n ? n + ' answer' + (n > 1 ? 's' : '') + ' waiting to sync' : 'Offline — nothing waiting') : n ? 'Saving…' : 'All answers saved'; el.dataset.state = offline ? 'failed' : E.sync; }
-function setAnswer(q, sel, mark) { const E = S.ex; if (E.locked) return; const r = E.resp[q.id] || { s: [], m: false, v: 0 };
+function setAnswer(q, sel, mark) { const E = S.ex; if (E.locked || (E.checked || {})[q.id] || (E.data.checked || {})[q.id]) return; const r = E.resp[q.id] || { s: [], m: false, v: 0 };
   const n = { s: sel === undefined ? r.s : [...sel].sort(), m: mark === undefined ? r.m : mark, v: r.v + 1 }; E.resp[q.id] = n; queue({ q: q.id, s: n.s, m: n.m, v: n.v }); }
 function go(i) { const E = S.ex; if (i < 0) return; if (i >= E.qs.length) { E.summary = true; draw(); return; } E.cur = i; E.summary = false; E.zoom = false; visit(E.qs[i]);
   history.replaceState(null, '', '#/attempt?id=' + encodeURIComponent(E.id) + '&q=' + (i + 1)); setPref(curKey(E.id), String(i + 1)); draw(); document.getElementById('ex-q')?.focus({ preventScroll: false }); }
@@ -655,6 +683,52 @@ function pausedScreen(E) { const p = E.paused;
       h('button', { class: 'btn', type: 'button', id: 'pz-submit', disabled: !!E.busy, onclick: exSubmitPaused }, 'Submit now'),
       h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard')));
 }
+// ---- Previous year papers on the question screen: the printed scan, Practice mode checks, bookmarks, error reports ----
+// Scans come from the server for the current question and its neighbours, and are kept on the device so a reopened test works offline.
+const scanKey = (E, n) => E.uid + '|' + E.id + '|' + n;
+async function loadScans(E, around) {
+  if (!E || !E.qs || !E.qs.some((q) => q.delivery === 'scan')) return; E.scans = E.scans || {}; E.scanErr = E.scanErr || {};
+  const want = [around, around + 1, around - 1, around + 2].filter((n) => n >= 1 && n <= E.qs.length && !E.scans[n] && !E.scanErr[n] && !(E.scanBusy || {})[n]); // a failed picture waits for Retry
+  if (!want.length) return; E.scanBusy = E.scanBusy || {}; for (const n of want) E.scanBusy[n] = true;
+  const local = await Promise.all(want.map((n) => IDB.get('scans', scanKey(E, n)).catch(() => null)));
+  const need = []; want.forEach((n, i) => { if (local[i] && local[i].url) E.scans[n] = local[i].url; else need.push(n); });
+  if (need.length) { try { const r = await hub('attemptScans', { attemptId: E.id, ns: need });
+      for (const x of r.scans) { if (x.missing) { E.scanErr[x.n] = 'missing'; continue; } const url = 'data:' + x.mime + ';base64,' + x.data; E.scans[x.n] = url; delete E.scanErr[x.n]; IDB.put('scans', { k: scanKey(E, x.n), url }).catch(() => {}); } }
+    catch { for (const n of need) if (!E.scans[n]) E.scanErr[n] = 'failed'; } }
+  for (const n of want) delete E.scanBusy[n];
+  if (S.ex === E) draw();
+}
+function scanView(E, q) {
+  const url = (E.scans || {})[q.n]; const bad = (E.scanErr || {})[q.n]; const z = E.zoomScan || 1;
+  if (!url && !bad) { setTimeout(() => loadScans(E, q.n), 0); return h('div', { class: 'ex-scan wait', role: 'status' }, 'Loading question ' + q.n + '…'); }
+  if (!url) return h('div', { class: 'ex-scan bad', role: 'alert' }, h('p', {}, h('b', {}, 'The picture of question ' + q.n + ' could not load.'), ' Your answers are kept.'),
+    h('button', { class: 'btn', type: 'button', id: 'ex-scan-retry', onclick: () => { E.scanErr = {}; loadScans(E, q.n); draw(); } }, 'Retry'));
+  setTimeout(() => loadScans(E, q.n), 0); // neighbours in the background
+  return h('div', { class: 'ex-scanbox' }, h('div', { class: 'ex-scan', id: 'ex-scan' }, h('img', { src: url, alt: 'Question ' + q.n + ' as printed in the original paper, in English and Bengali, with options A to D', style: 'width:' + Math.round(z * 100) + '%' })),
+    h('div', { class: 'actions ex-scantools' }, h('button', { class: 'btn', type: 'button', id: 'ex-zin', disabled: z >= 3, onclick: () => { E.zoomScan = Math.min(3, z + 0.5); draw(); } }, 'Zoom in'),
+      h('button', { class: 'btn', type: 'button', id: 'ex-zout', disabled: z <= 1, onclick: () => { E.zoomScan = Math.max(1, z - 0.5); draw(); } }, 'Zoom out'),
+      h('button', { class: 'btn', type: 'button', id: 'ex-full', onclick: () => { const el = document.getElementById('ex-scan'); if (el && el.requestFullscreen) el.requestFullscreen().catch(() => {}); } }, 'Full screen')));
+}
+async function exCheck(q) { const E = S.ex; const r0 = E.resp[q.id] || { s: [], v: 0 }; E.checking = q.n; draw();
+  try { const r = await hub('checkAnswer', { attemptId: E.id, n: q.n, change: { s: r0.s, m: !!r0.m, v: (r0.v || 0) + 1 } }); E.checked = E.checked || {}; E.checked[q.id] = r; E.resp[q.id] = { ...r0, s: r.yours, v: (r0.v || 0) + 1 }; E.pending.delete(q.id); }
+  catch (e) { alert(e.message || 'Could not check this answer. Check your connection.'); }
+  E.checking = 0; draw(); }
+function checkedBox(r) { const lab = OUTCOME2[r.outcome] || ['', '']; return h('div', { class: 'ex-check', 'data-o': lab[1], role: 'status', id: 'ex-checked' },
+  h('p', {}, h('b', {}, lab[0]), r.outcome === 'held' && r.provisional ? ' · By the provisional answer: ' + (OUTCOME2[r.provisional.outcome] || [''])[0].toLowerCase() : ''),
+  h('p', {}, keyLine(r)), r.explanationEn ? h('p', {}, h('b', {}, 'AZIZ teaching note: '), r.explanationEn) : null, r.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, r.explanationBn) : null); }
+const OUTCOME2 = { correct: ['Correct', 'ok'], partial: ['Partly correct', 'part'], wrong: ['Wrong', 'bad'], blank: ['Not answered', 'blank'], credit: ['Withdrawn by WBJEEB — marks to everyone', 'ok'], held: ['Not scored', 'held'] };
+function keyLine(r) {
+  if (r.authority === 'withdrawn') return r.scoring === 'credit_all' ? 'WBJEEB withdrew this question and gives the mark to every candidate.' : 'WBJEEB withdrew this question. The award has not been announced, so it is not scored.';
+  if (r.authority === 'unresolved') return 'The answer to this question is not settled yet, so it is not scored.';
+  const k = (r.correct || []).join(', ') || '—';
+  return r.authority === 'editorial' ? 'Provisional answer: ' + k + ' (worked out by AZIZ; no official WBJEEB key was found).' : 'WBJEEB final answer: ' + k + '.';
+}
+async function exBookmark(q) { const E = S.ex; E.bm = E.bm || new Set(); const on = !E.bm.has(q.id); if (on) E.bm.add(q.id); else E.bm.delete(q.id); draw();
+  try { await hub('bookmark', { attemptId: E.id, n: q.n, on }); } catch { if (on) E.bm.delete(q.id); else E.bm.add(q.id); draw(); } }
+async function exReport(q) { const E = S.ex; const paper = E.data.paperRef || E.data.title;
+  const text = prompt('Report an error in question ' + q.n + ' (' + paper + ').\n\nWhat is wrong? For example: the picture is unclear, an option is cut off, or the answer looks wrong.');
+  if (!text || text.trim().length < 5) return;
+  try { await hub('reportQuestion', { attemptId: E.id, n: q.n, text: text.trim() }); alert('Thank you. Your report for question ' + q.n + ' was sent to AZIZ.'); } catch (e) { alert(e.message || 'Could not send the report.'); } }
 // W058: tell the learner what reached AZIZ, what is still on this device and that the timer keeps running.
 function offBanner(E) { const off = !navigator.onLine || E.sync === 'failed'; const n = unsynced(E); const out = [];
   if (E.storeFail) out.push(h('p', { class: 'ex-alert', role: 'alert', id: 'ex-store' }, h('b', {}, 'Warning: this device cannot store your answers. '), 'Stay online and wait for "All answers saved" before you leave this page.'));
@@ -674,7 +748,9 @@ function examScreen(r) {
     E.done.receiptId ? h('p', { class: 'note', id: 'done-receipt' }, 'Receipt: ', h('b', {}, E.done.receiptId), E.done.submittedAtMs ? ' · received by AZIZ ' + when(E.done.submittedAtMs) : '') : null,
     E.excluded ? h('p', { class: 'alert', role: 'alert', id: 'done-excluded' }, E.excluded + ' answer' + (E.excluded > 1 ? 's' : '') + ' from this device reached AZIZ after the time ended and ' + (E.excluded > 1 ? 'were' : 'was') + ' not counted. ', h('a', { href: '#/help' }, 'Contact support')) : null,
     x.pendingUntilMs ? h('p', { class: 'note' }, 'Your answers are recorded. The result is released at ' + when(x.pendingUntilMs) + '.')
-      : h('ul', { class: 'list' }, h('li', {}, h('b', {}, 'Score: ' + x.display + ' of ' + x.maxScore)), h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
+      : h('ul', { class: 'list' }, h('li', {}, h('b', {}, x.held && x.resolvedMax === 0 ? 'Official score: not available (no final WBJEEB key)' : 'Score: ' + x.display + ' of ' + (x.held ? x.resolvedMax + ' scored marks' : x.maxScore))),
+        x.provisional !== null && x.provisional !== undefined ? h('li', { class: 'ks', 'data-k': 'prov' }, 'Provisional score: ' + x.provisional + ' of ' + x.maxScore + ' (AZIZ-worked answers, not official)') : null,
+        x.held && x.provisional == null ? h('li', {}, x.held + ' question' + (x.held > 1 ? 's' : '') + ' on hold, not scored') : null, x.credited ? h('li', {}, x.credited + ' withdrawn question' + (x.credited > 1 ? 's' : '') + ': marks to all') : null, h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
     h('div', { class: 'actions' }, x.pendingUntilMs ? null : h('a', { class: 'btn primary', id: 'done-sheet', href: '#/answers?id=' + encodeURIComponent(E.id) }, 'View answer sheet'),
       h('a', { class: x.pendingUntilMs ? 'btn primary' : 'btn', href: '#/results' }, 'My Results'), h('a', { class: 'btn', href: '#/dashboard' }, 'Dashboard'))); }
   const q = E.qs[E.cur]; const res = E.resp[q.id] || { s: [], m: false }; const bi = E.lang === 'enbn';
@@ -684,6 +760,7 @@ function examScreen(r) {
     const ms = E.data.deadlineAtMs - clockNow(); el.textContent = mmss(ms); if (ms <= 0 && !E.locked) { clearInterval(S.exTick); E.timeUp = true; E.summary = true; exFinish(false); } }, 1000);
   const head = h('header', { class: 'ex-top' }, h('div', {}, h('b', {}, E.data.title), E.data.preview ? h('span', { class: 'pill' }, 'Draft preview') : null),
     h('div', { class: 'ex-tools' }, h('span', { 'aria-label': 'Time remaining' }, 'Time remaining ', h('b', { id: 'ex-time', role: 'timer' }, mmss(left)), E.provisional ? h('small', {}, ' (provisional)') : null),
+      E.qs.every((x) => x.delivery === 'scan') ? h('span', { class: 'set-meta' }, 'As printed: English + বাংলা') :
       h('label', { for: 'ex-lang' }, 'Language ', h('select', { id: 'ex-lang', onchange: (e) => { E.lang = e.target.value; setPref(LANG_KEY, E.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
       h('span', { role: 'group', 'aria-label': 'Text size' }, h('button', { class: 'btn', type: 'button', id: 'ex-fminus', 'aria-label': 'Smaller text', disabled: E.font <= 0, onclick: () => { E.font -= 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A−'),
         h('button', { class: 'btn', type: 'button', id: 'ex-fplus', 'aria-label': 'Larger text', disabled: E.font >= 3, onclick: () => { E.font += 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A+')),
@@ -712,28 +789,33 @@ function examScreen(r) {
         h('button', { class: 'btn primary', type: 'button', id: 'ex-confirm', disabled: E.locked, onclick: () => exFinish(true) }, E.submitPending ? 'Waiting for connection…' : E.locked ? 'Submitting…' : 'Confirm submission'))), palette),
       h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
   }
-  const multi = q.selection === 'multiple';
-  const opts = h('fieldset', { class: 'ex-opts' }, h('legend', { class: 'sr' }, multi ? 'Choose one or more options' : 'Choose one option'),
-    q.options.map((o) => h('label', { for: 'opt-' + o.id, class: 'ex-opt' + (res.s.includes(o.id) ? ' on' : '') },
-      h('input', { id: 'opt-' + o.id, type: multi ? 'checkbox' : 'radio', name: 'ans-' + q.id, value: o.id, checked: res.s.includes(o.id), disabled: E.locked,
+  const multi = q.selection === 'multiple'; const scan = q.delivery === 'scan'; const chk = (E.checked || {})[q.id] || null; const lockedQ = E.locked || !!chk || !!(E.data.checked || {})[q.id];
+  if (!chk && (E.data.checked || {})[q.id] && E.checking !== q.n && !(E.rechk || {})[q.id]) { E.rechk = E.rechk || {}; E.rechk[q.id] = true; setTimeout(() => exCheck(q), 0); } // reopened: show the checked result again
+  const opts = h('fieldset', { class: 'ex-opts' + (scan ? ' ex-opts-scan' : '') }, h('legend', { class: 'sr' }, (multi ? 'Choose one or more options' : 'Choose one option') + (scan ? ' for the printed question above' : '')),
+    q.options.map((o) => h('label', { for: 'opt-' + o.id, class: 'ex-opt' + (res.s.includes(o.id) ? ' on' : '') + (chk && chk.correct.includes(o.id) ? ' right' : '') },
+      h('input', { id: 'opt-' + o.id, type: multi ? 'checkbox' : 'radio', name: 'ans-' + q.id, value: o.id, checked: res.s.includes(o.id), disabled: lockedQ, 'aria-label': scan ? 'Option ' + o.id : null,
         onchange: (e) => { const cur = (E.resp[q.id] || { s: [] }).s; setAnswer(q, multi ? (e.target.checked ? cur.concat(o.id) : cur.filter((x) => x !== o.id)) : [o.id]); draw(); } }),
       h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null))));
   const card = h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'q-h' },
     h('p', { class: 'ex-meta', id: 'q-h' }, q.subjectName + ' | Question ' + String(q.n).padStart(2, '0') + '/' + E.qs.length + ' | ' + (multi ? '+2 (partial credit) · any wrong choice 0' : '+1 | −0.25')),
-    h('p', { class: 'ex-stem' }, q.en), bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null,
+    scan ? scanView(E, q) : h('p', { class: 'ex-stem' }, q.en), !scan && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null,
     q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, E.zoom), h('button', { class: 'btn', type: 'button', id: 'ex-zoom', onclick: () => { E.zoom = !E.zoom; draw(); } }, E.zoom ? 'Zoom out' : 'Zoom in')) : null,
     multi ? h('p', { class: 'ex-hint' }, 'Choose one or more options.') : null, opts,
+    E.data.practice ? (chk ? checkedBox(chk) : h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'ex-check', disabled: E.locked || E.checking === q.n, onclick: () => exCheck(q) }, E.checking === q.n ? 'Checking…' : 'Check answer'),
+      h('small', { class: 'set-meta' }, 'After checking, this answer cannot be changed.'))) : null,
     h('div', { class: 'actions ex-nav' }, h('button', { class: 'btn', type: 'button', id: 'ex-prev', disabled: E.cur === 0, onclick: () => go(E.cur - 1) }, '← Previous'),
-      h('button', { class: 'btn', type: 'button', id: 'ex-clear', disabled: E.locked || !res.s.length, onclick: () => { setAnswer(q, []); draw(); } }, 'Clear Response'),
+      h('button', { class: 'btn', type: 'button', id: 'ex-clear', disabled: lockedQ || !res.s.length, onclick: () => { setAnswer(q, []); draw(); } }, 'Clear Response'),
       h('button', { class: 'btn', type: 'button', id: 'ex-mark', 'aria-pressed': String(!!res.m), disabled: E.locked, onclick: () => { setAnswer(q, undefined, !res.m); draw(); } }, res.m ? 'Unmark review' : 'Mark for Review'),
       h('button', { class: 'btn primary', type: 'button', id: 'ex-next', onclick: () => go(E.cur + 1) }, E.cur === E.qs.length - 1 ? 'Save & Finish' : 'Save & Next →')),
+    h('div', { class: 'actions ex-extra' }, h('button', { class: 'btn', type: 'button', id: 'ex-bm', 'aria-pressed': String(!!(E.bm && E.bm.has(q.id))), onclick: () => exBookmark(q) }, E.bm && E.bm.has(q.id) ? '★ Bookmarked' : '☆ Bookmark'),
+      h('button', { class: 'btn linkish', type: 'button', id: 'ex-report', onclick: () => exReport(q) }, 'Report an error')),
     h('p', { class: 'ex-keys' }, 'Keys: Alt+N next · Alt+P previous · Alt+M mark · Alt+C clear'));
   setTimeout(syncLabel, 0);
   return h('div', { class: 'ex', 'data-font': String(E.font) }, head, ...offBanner(E), h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
 }
 // Answer sheet: every question with the learner's answer, the correct answer, the marks and the explanation. Download = the
 // browser's Save as PDF (print), so nothing is stored on another server.
-const OUTCOME = { correct: ['Correct', 'ok'], partial: ['Partly correct', 'part'], wrong: ['Wrong', 'bad'], blank: ['Not answered', 'blank'] };
+const OUTCOME = { correct: ['Correct', 'ok'], partial: ['Partly correct', 'part'], wrong: ['Wrong', 'bad'], blank: ['Not answered', 'blank'], credit: ['Withdrawn · marks to all', 'ok'], held: ['Not scored', 'held'] };
 const signed = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x * 100) / 100).toFixed(2);
 function answerScreen(r) {
   const id = r.q.get('id') || '';
@@ -744,29 +826,42 @@ function answerScreen(r) {
   if (A.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your answer sheet' }));
   if (A.error) return h('div', { class: 'center card' }, h('h1', {}, 'Answer sheet not available'), h('p', {}, A.error), h('a', { class: 'btn', href: '#/results' }, 'Back to My Results'));
   const x = A.data; const res = x.result || {}; const bi = A.lang === 'enbn'; const p = (S.d && S.d.profile) || {};
-  const counts = { all: x.questions.length, wrong: 0, partial: 0, blank: 0, correct: 0 }; for (const q of x.questions) counts[q.outcome] += 1;
+  const counts = { all: x.questions.length, wrong: 0, partial: 0, blank: 0, correct: 0, credit: 0, held: 0 }; for (const q of x.questions) counts[q.outcome] += 1;
+  if (x.delivery === 'scan' && !A.scanRun) { A.scanRun = true; A.scans = {}; const all = x.questions.map((q) => q.n); (async () => { for (let i = 0; i < all.length; i += 6) { if (S.as !== A) return; // the printed questions, a few at a time
+    try { const r = await hub('attemptScans', { attemptId: A.id, ns: all.slice(i, i + 6) });
+      for (const y of r.scans) if (!y.missing) { A.scans[y.n] = 'data:' + y.mime + ';base64,' + y.data; const el = document.getElementById('as-img-' + y.n); if (el) { el.src = A.scans[y.n]; el.hidden = false; const w = el.parentNode && el.parentNode.querySelector('.as-wait'); if (w) w.remove(); } } }
+    catch { A.scanFail = true; } } })(); }
   const list = x.questions.filter((q) => A.filter === 'all' || q.outcome === A.filter);
-  const download = () => { const old = document.title; const prevFilter = A.filter; A.filter = 'all'; draw(); document.title = 'Answer sheet - ' + x.title + ' - ' + (p.displayName || '');
+  const download = () => { const got = Object.keys(A.scans || {}).length;
+    if (x.delivery === 'scan' && got < x.questions.length) { alert('Please wait a moment: the printed questions are still loading (' + got + ' of ' + x.questions.length + '). Then press Download again.'); return; }
+    const old = document.title; const prevFilter = A.filter; A.filter = 'all'; draw(); document.title = 'Answer sheet - ' + x.title + ' - ' + (p.displayName || '');
     setTimeout(() => { window.print(); document.title = old; A.filter = prevFilter; draw(); }, 50); };
   const head = h('header', { class: 'as-head' },
     h('div', {}, h('h1', {}, 'Answer sheet'), h('p', {}, h('b', {}, x.title)), h('p', { class: 'as-sub' }, (p.displayName ? p.displayName + (p.aspirantId ? ' · ' + p.aspirantId : '') + ' · ' : '') + 'Submitted ' + when(x.submittedAtMs)),
-      h('p', { class: 'as-score' }, 'Score: ', h('b', {}, res.display + ' of ' + res.maxScore), ' · ' + res.fullyCorrect + ' correct · ' + res.partial + ' partly correct · ' + res.wrong + ' wrong · ' + res.blank + ' not answered · negative marks ' + Number(res.penalty || 0).toFixed(2))),
+      h('p', { class: 'as-score' }, 'Score: ', h('b', {}, res.held && res.resolvedMax === 0 ? 'not scored' : res.display + ' of ' + (res.held ? res.resolvedMax + ' scored marks' : res.maxScore)), ' · ' + res.fullyCorrect + ' correct · ' + res.partial + ' partly correct · ' + res.wrong + ' wrong · ' + res.blank + ' not answered · negative marks ' + Number(res.penalty || 0).toFixed(2)),
+      res.provisional !== null && res.provisional !== undefined ? h('p', { class: 'ks', 'data-k': 'prov' }, 'Provisional score: ' + res.provisional + ' of ' + res.maxScore + ' — worked out by AZIZ because no final WBJEEB key was found. It is not an official score.') : null,
+      res.held && res.provisional == null ? h('p', { class: 'set-meta' }, res.held + ' question' + (res.held > 1 ? 's are' : ' is') + ' on hold and not scored.') : null,
+      res.credited ? h('p', { class: 'set-meta' }, res.credited + ' question' + (res.credited > 1 ? 's were' : ' was') + ' withdrawn by WBJEEB; everyone gets the marks.') : null),
     h('div', { class: 'as-tools no-print' }, h('button', { class: 'btn primary', type: 'button', id: 'as-dl', onclick: download }, 'Download (PDF)'),
-      h('label', { for: 'as-lang' }, 'Language ', h('select', { id: 'as-lang', onchange: (e) => { A.lang = e.target.value; setPref(LANG_KEY, A.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
+      x.delivery === 'scan' ? null : h('label', { for: 'as-lang' }, 'Language ', h('select', { id: 'as-lang', onchange: (e) => { A.lang = e.target.value; setPref(LANG_KEY, A.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
       h('a', { class: 'btn', href: '#/results' }, 'My Results')),
-    h('div', { class: 'as-filter no-print', role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partly correct'], ['blank', 'Not answered'], ['correct', 'Correct']].map(([k, t]) =>
+    h('div', { class: 'as-filter no-print', role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partly correct'], ['blank', 'Not answered'], ['correct', 'Correct'], ...(counts.held ? [['held', 'Not scored']] : []), ...(counts.credit ? [['credit', 'Withdrawn']] : [])].map(([k, t]) =>
       h('button', { type: 'button', class: 'chip', id: 'as-f-' + k, 'aria-pressed': String(A.filter === k), onclick: () => { A.filter = k; draw(); } }, t + ' (' + counts[k] + ')'))));
   const items = list.map((q) => { const [label, cls] = OUTCOME[q.outcome];
     return h('article', { class: 'as-q', 'data-o': cls, id: 'as-q' + q.n },
       h('p', { class: 'as-meta' }, h('b', {}, 'Q' + q.n), ' · ' + q.subjectName + ' · ' + (q.selection === 'multiple' ? 'more than one answer may be correct' : 'one answer'),
         h('span', { class: 'as-badge', 'data-o': cls }, label + ' ' + signed(q.earned))),
-      h('p', { class: 'ex-stem' }, q.en), bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null, q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
-      h('ul', { class: 'as-opts' }, q.options.map((o) => { const right = q.correct.includes(o.id); const mine = q.yours.includes(o.id);
-        return h('li', { 'data-right': String(right), 'data-mine': String(mine) }, h('span', { class: 'as-tag' }, right ? '✓' : mine ? '✗' : ''),
+      q.delivery === 'scan' ? h('div', { class: 'as-scan' }, (A.scans || {})[q.n] ? null : h('p', { class: 'as-wait set-meta' }, A.scanFail ? 'The picture could not load. Open the answer sheet again to retry.' : 'Loading the printed question…'),
+        h('img', { id: 'as-img-' + q.n, alt: 'Question ' + q.n + ' as printed', src: (A.scans || {})[q.n] || '', hidden: !(A.scans || {})[q.n] })) : h('p', { class: 'ex-stem' }, q.en),
+      q.delivery !== 'scan' && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null, q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
+      h('ul', { class: 'as-opts' }, q.options.map((o) => { const right = q.correct.includes(o.id); const mine = q.yours.includes(o.id); const open = q.authority === 'withdrawn' || q.authority === 'unresolved';
+        return h('li', { 'data-right': String(right), 'data-mine': String(mine && !open) }, h('span', { class: 'as-tag' }, right ? '✓' : mine && !open ? '✗' : ''),
           h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null),
-          h('span', { class: 'as-note' }, [right ? 'Correct answer' : '', mine ? 'Your answer' : ''].filter(Boolean).join(' · '))); })),
-      h('p', { class: 'as-line' }, 'Your answer: ', h('b', {}, q.yours.length ? q.yours.join(', ') : 'not answered'), ' · Correct answer: ', h('b', {}, q.correct.join(', ') || '—')),
-      q.explanationEn || q.explanationBn ? h('div', { class: 'as-exp' }, h('b', {}, 'Explanation'), q.explanationEn ? h('p', {}, q.explanationEn) : null, q.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, q.explanationBn) : null) : null); });
+          h('span', { class: 'as-note' }, [right ? (q.authority === 'editorial' ? 'Provisional answer' : 'Correct answer') : '', mine ? 'Your answer' : ''].filter(Boolean).join(' · '))); })),
+      h('p', { class: 'as-line' }, 'Your answer: ', h('b', {}, q.yours.length ? q.yours.join(', ') : 'not answered'), q.authority ? ' · ' + keyLine(q) : ' · Correct answer: ', q.authority ? null : h('b', {}, q.correct.join(', ') || '—')),
+      q.outcome === 'held' && q.provisional ? h('p', { class: 'ks', 'data-k': 'prov' }, 'By the provisional answer you would be: ' + (OUTCOME[q.provisional.outcome] || [''])[0].toLowerCase() + ' (' + signed(q.provisional.earned) + '). Not an official mark.') : null,
+      q.explanationEn || q.explanationBn ? h('div', { class: 'as-exp' }, h('b', {}, q.authority ? 'AZIZ teaching note' : 'Explanation'), q.explanationEn ? h('p', {}, q.explanationEn) : null, q.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, q.explanationBn) : null,
+        q.source && q.authority && q.authority !== 'editorial' ? h('p', { class: 'set-meta' }, 'WBJEEB decision: ', h('a', { href: q.source, target: '_blank', rel: 'noopener' }, 'final answer key notice')) : null) : null); });
   return h('div', { class: 'as' }, head, items.length ? items : h('p', { class: 'empty' }, 'No question in this group.'));
 }
 addEventListener('keydown', (e) => { const E = S.ex; if (!E || !E.qs || E.summary || !e.altKey || parseRoute(location.hash).view !== 'attempt') return; const k = e.key.toLowerCase(); const q = E.qs[E.cur];
@@ -786,7 +881,15 @@ function vPerformance() {
   return h('section', { class: 'card' }, h('h2', {}, 'Performance analysis'), h('p', { class: 'note' }, 'Compared only within the same exam version and score scale (' + (d.blueprint ? d.blueprint.maxScore : 115) + ' marks).'),
     h('table', { class: 'data' }, h('caption', { class: 'sr' }, 'Accuracy by subject'), h('tr', {}, h('th', {}, 'Subject'), h('th', {}, 'Accuracy'), h('th', {}, 'Answers')),
       d.subjects.map((s) => h('tr', {}, h('th', {}, s.name), h('td', {}, pct(s.value)), h('td', {}, String(s.attempted))))),
-    h('p', { style: 'margin-top:1rem' }, 'Overall accuracy: ', h('b', {}, pct(d.accuracy)), ' · Best full mock: ', h('b', {}, d.bestScore === null ? dash : score(d.bestScore) + '/' + d.maxScore)));
+    h('p', { style: 'margin-top:1rem' }, 'Overall accuracy: ', h('b', {}, pct(d.accuracy)), ' · Best full mock: ', h('b', {}, d.bestScore === null ? dash : score(d.bestScore) + '/' + d.maxScore)), pyqPerformance());
+}
+// Previous year papers compared only within the same year, shift and version (each has its own scale and key status).
+function pyqPerformance() { const o = modeOpts(); if (!o || o.error) return null; const list = (o.previous || []).filter((x) => x.attempts);
+  if (!list.length) return h('p', { class: 'set-meta', style: 'margin-top:1rem' }, 'Previous year papers: attempt one to see it here.');
+  return h('div', { style: 'margin-top:1.2rem' }, h('h3', {}, 'Previous year papers'), h('p', { class: 'note' }, 'Each paper is compared only with itself: the same year, shift and version. Practice runs are not included.'),
+    h('table', { class: 'data' }, h('tr', {}, h('th', {}, 'Paper'), h('th', {}, 'First attempt'), h('th', {}, 'Best'), h('th', {}, 'Attempts')),
+      list.map((x) => { const f = (a) => (x.keyStatus === 'provisional' ? 'provisional' : score(a.score) + '/' + (a.held ? x.maxScore - a.held : x.maxScore));
+        return h('tr', {}, h('th', {}, x.year + (x.shift ? ' · Shift ' + x.shift : '') + ' (v' + x.version + ')'), h('td', {}, f(x.first)), h('td', {}, f(x.best)), h('td', {}, String(x.attempts))); })));
 }
 
 function vLeaderboard() {
@@ -794,12 +897,25 @@ function vLeaderboard() {
 }
 
 function filterChips() {
-  return h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partial'], ['skipped', 'Skipped']].map(([k, t]) =>
+  return h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partly right']].map(([k, t]) =>
     h('a', { href: 'javascript:void 0', role: 'button', 'aria-pressed': String(S.wrongFilter === k), ...(S.wrongFilter === k ? { 'aria-current': 'page' } : {}), onclick: (e) => { e.preventDefault(); S.wrongFilter = k; draw(); } }, t)));
 }
-function vBookmarks() { return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('p', { class: 'empty' }, 'No bookmarks yet. During a test, bookmark a question to find it here; you can retry it or remove the bookmark.')); }
+function vBookmarks() {
+  if (!S.bms) { if (!S.bmsBusy) { S.bmsBusy = true; hub('bookmarks', {}).then((x) => { S.bms = x.items; }).catch(() => { S.bms = 'error'; }).finally(() => { S.bmsBusy = false; draw(); }); }
+    return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading bookmarks' })); }
+  if (S.bms === 'error') return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), h('p', { class: 'empty' }, 'Could not load your bookmarks. Refresh to try again.'));
+  return h('section', { class: 'card' }, h('h2', {}, 'Bookmarked Questions'), S.bms.length ? h('ul', { class: 'list' }, S.bms.map((b) => h('li', {}, h('span', { class: 't' }, h('b', {}, b.paperTitle + ' · Question ' + b.number), h('small', {}, 'Bookmarked ' + when(b.atMs))),
+    h('span', { class: 'rt' }, b.attemptId ? h('a', { class: 'btn', href: '#/answers?id=' + encodeURIComponent(b.attemptId) }, 'Answer sheet') : null,
+      h('button', { class: 'btn', type: 'button', onclick: async () => { await hub('bookmark', { attemptId: b.attemptId, n: b.number, on: false }).catch(() => {}); S.bms = null; draw(); } }, 'Remove')))))
+    : h('p', { class: 'empty' }, 'No bookmarks yet. During a test, press ☆ Bookmark on a question to find it here.'));
+}
 function vRevision(r) {
-  if (r.tab === 'wrong') return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), filterChips(), h('p', { class: 'empty' }, 'Nothing here yet (' + S.wrongFilter + '). Questions you get wrong, partly right or skip will collect here for retry.'));
+  if (r.tab === 'wrong') { if (!S.nb) { if (!S.nbBusy) { S.nbBusy = true; hub('notebook', {}).then((x) => { S.nb = x.items; }).catch(() => { S.nb = []; }).finally(() => { S.nbBusy = false; draw(); }); }
+      return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), h('div', { class: 'skel', role: 'status', 'aria-label': 'Loading' })); }
+    const list = S.nb.filter((x) => S.wrongFilter === 'all' || x.reason === S.wrongFilter);
+    return h('section', { class: 'card' }, h('h2', {}, 'Wrong Answer Notebook'), filterChips(), list.length ? h('ul', { class: 'list' }, list.map((x) => h('li', {}, h('span', { class: 't' }, h('b', {}, x.paperTitle + ' · Question ' + x.number),
+      h('small', {}, (x.reason === 'partial' ? 'Partly right' : 'Wrong') + ' · ' + when(x.atMs) + (x.mastered ? ' · mastered' : ''))), x.attemptId ? h('a', { class: 'btn', href: '#/answers?id=' + encodeURIComponent(x.attemptId) }, 'Answer sheet') : null)))
+      : h('p', { class: 'empty' }, 'Nothing here yet. Questions you get wrong or partly right collect here. Withdrawn and not-scored questions never do.')); }
   if (S.d.active && !S.d.active.expired && !S.ins) return runningPanel(S.d.active);
   return [setupPanel('weakness', 'Weakness test', 'Targets the topics where your own answers show the most mistakes.'), setupPanel('revision', 'Revision test', 'Retry your wrong, partly right and bookmarked questions.')];
 }
@@ -875,7 +991,7 @@ function drawNoProfile() {
 async function doSignOut() {
   const uid = S.user && S.user.uid; const left = uid ? await IDB.all('ops', uid + '|').then((x) => x.filter((o) => o.v !== undefined && !o.acked).length).catch(() => 0) : 0;
   if (left && !confirm(left + ' answer' + (left > 1 ? 's' : '') + ' on this device have not reached AZIZ yet. If you sign out now they will be lost.\n\nSign out anyway?')) return;
-  if (uid) { await IDB.clear('ops', uid + '|').catch(() => {}); await IDB.clear('papers', uid + '|').catch(() => {}); } // W065: this device keeps no private test data after sign-out
+  if (uid) { for (const st of ['ops', 'papers', 'scans']) await IDB.clear(st, uid + '|').catch(() => {}); } // W065: this device keeps no private test data after sign-out
   S = fresh(); draw(); forgetWorkspace(); await signOut(auth).catch(() => {}); }
 
 // Switching or signing out clears everything that belonged to the previous login (no name, score or answer survives).

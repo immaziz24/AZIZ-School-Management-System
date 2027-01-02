@@ -142,8 +142,15 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 .ex-off{margin:.6rem 1.2rem 0;background:#fff4d6;color:#5c3d00;border:1px solid #e9c46a;border-radius:10px;padding:.55rem .9rem;display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
 .ex-alert{margin:.6rem 1.2rem 0;background:#fde8e8;color:#7a1414;border:1px solid #e9a0a0;border-radius:10px;padding:.55rem .9rem}.ex-q .ex-alert{margin:.6rem 0}
 .ex-nums button[data-wait=true]{position:relative}.ex-nums button[data-wait=true]::after{content:'';position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#d08a00;box-shadow:0 0 0 2px #fff}
+.ks{font-size:.88rem;font-weight:700;border-radius:8px;padding:.3rem .6rem;display:inline-block;margin:.25rem 0}.ks[data-k=ok]{background:#E4F8F1;color:#0b6b3a}.ks[data-k=part]{background:#fff4d6;color:#8a5a00}.ks[data-k=prov]{background:#eef0ff;color:#3b2f9e}
+.ex-scanbox{margin:.4rem 0 .8rem}.ex-scan{overflow:auto;max-height:70vh;border:1px solid var(--border);border-radius:12px;background:#fff;touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch}
+.ex-scan img{display:block;max-width:none;height:auto}.ex-scan:fullscreen{max-height:none;background:#fff}.ex-scan.wait,.ex-scan.bad{padding:2.5rem 1rem;text-align:center;color:var(--mut)}.ex-scan.bad{background:#fdf1f1;color:#7a1414;border-color:#e9a0a0}
+.ex-scantools{margin-top:.5rem}.ex-opts-scan{grid-template-columns:repeat(4,minmax(0,1fr))}.ex-opts-scan .ex-opt{justify-content:center;font-size:1.15em}.ex-opt.right{border-color:#1f9d55;background:#effaf4}
+.ex-check{border-radius:12px;padding:.8rem 1rem;margin:.6rem 0;background:#f6f8fb;border:1.5px solid var(--border)}.ex-check[data-o=ok]{border-color:#1f9d55;background:#effaf4}.ex-check[data-o=bad]{border-color:#d64545;background:#fdf1f1}.ex-check[data-o=part]{border-color:#d08a00;background:#fff8e6}.ex-check p{margin:.3rem 0}
+.ex-extra{margin-top:.4rem}.as-scan img{max-width:100%;height:auto;border:1px solid var(--border);border-radius:10px;display:block}.as-scan img[hidden]{display:none}.as-q[data-o=held]{border-left-color:#6b5fd3}.as-badge[data-o=held]{background:#eef0ff;color:#3b2f9e}
+@media(max-width:480px){.ex-opts-scan{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fm-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fm-tabs .chip{border:1.5px solid var(--border);background:#fff;color:#18283A;border-radius:999px;padding:.5rem 1.1rem;font:inherit;font-weight:700;cursor:pointer}
-.fm-tabs .chip[aria-selected=true]{background:#087E71;border-color:#087E71;color:#fff}.sets{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.fm-tabs .chip[aria-pressed=true],.fm-tabs .chip[aria-selected=true]{background:#087E71;border-color:#087E71;color:#fff}.sets{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .set-card{border:1px solid var(--border);border-radius:14px;padding:1rem 1.1rem;display:flex;flex-direction:column;justify-content:space-between;gap:.6rem;background:#fff}
 .set-card h3{margin:0 0 .25rem;font-size:1.1rem}.set-card p{margin:.2rem 0}.set-meta{color:var(--mut);font-size:.92rem}.set-tip{color:#8a5a00;background:#fff4d6;border-radius:8px;padding:.35rem .6rem;font-size:.88rem}
 .as{max-width:980px;margin:0 auto;padding:1.2rem 1rem 3rem}.as-head{background:#fff;border:1px solid var(--border);border-radius:16px;padding:1rem 1.2rem;margin-bottom:1rem}
@@ -179,5 +186,5 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 <body>
 <a class="skip" href="#page">Skip to content</a>
 <div id="root" aria-live="polite"><noscript><p class="center">Please turn on JavaScript to open your Exam Hub dashboard.</p></noscript><div class="center"><div class="skel" role="status" aria-label="Loading"></div></div></div>
-<script type="module" src="/exam-app.mjs?v=eh-21"></script>
+<script type="module" src="/exam-app.mjs?v=eh-22"></script>
 </body></html>
