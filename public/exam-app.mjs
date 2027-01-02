@@ -448,7 +448,7 @@ function fullMockSets(o) {
 }
 // Previous year papers (owner 2 Jan 2027): the original printed papers, newest first, one card per year and shift. Exam mode is
 // timed and scored at the end; Practice mode checks each answer as you go; Solutions opens the answer sheet of your last attempt.
-const KEY_STATUS = { official: ['WBJEEB final answer key', 'ok'], 'partial-hold': ['WBJEEB final key · some questions on hold', 'part'], provisional: ['Provisional answers (worked by AZIZ, no official key found)', 'prov'] };
+const KEY_STATUS = { official: ['WBJEEB final answer key', 'ok'], aziz: ['AZIZ answer key (WBJEEB published no final key)', 'part'], 'aziz-hold': ['AZIZ answer key · one question on hold', 'part'], 'partial-hold': ['WBJEEB final key · some questions on hold', 'part'], provisional: ['Provisional answers (worked by AZIZ, no official key found)', 'prov'] };
 function startPyq(x, practice) { S.ins = { mode: 'previousYear', panel: 'previousYear', input: x.draft ? { previewPaperId: x.id, practice } : { paperVersionId: x.id, practice }, key: newKey(), ack: false, info: null, reattempt: practice ? 0 : x.attempts || 0 }; draw(); }
 function pyqCards(o) {
   const list = (o.previous || []).concat(o.pyqPreviews || []); const years = [...new Set(list.map((x) => x.year))].sort((a, b) => b - a);
@@ -604,6 +604,11 @@ function setAnswer(q, sel, mark) { const E = S.ex; if (E.locked || (E.checked ||
   const n = { s: sel === undefined ? r.s : [...sel].sort(), m: mark === undefined ? r.m : mark, v: r.v + 1 }; E.resp[q.id] = n; queue({ q: q.id, s: n.s, m: n.m, v: n.v }); }
 function go(i) { const E = S.ex; if (i < 0) return; if (i >= E.qs.length) { E.summary = true; draw(); return; } E.cur = i; E.summary = false; E.zoom = false; visit(E.qs[i]);
   history.replaceState(null, '', '#/attempt?id=' + encodeURIComponent(E.id) + '&q=' + (i + 1)); setPref(curKey(E.id), String(i + 1)); draw(); document.getElementById('ex-q')?.focus({ preventScroll: false }); }
+// Original question wording keeps its printed emphasis: **bold** and *italic* marks become real bold/italic, line breaks stay.
+function rich(t) { const out = []; const re = /\*\*([^*]+)\*\*|\*([^*]+)\*/g; let i = 0; let m; const s = String(t || '');
+  while ((m = re.exec(s))) { if (m.index > i) out.push(s.slice(i, m.index)); out.push(m[1] ? h('b', {}, m[1]) : h('i', {}, m[2])); i = re.lastIndex; }
+  if (i < s.length) out.push(s.slice(i)); return out; }
+const picQ = (q) => q.delivery === 'scan' || !!(q.figure && q.figure.type === 'scan');
 function figure(f, zoom) {
   if (!f || f.type !== 'squareGrid') return null; const c = 26; const w = f.columns * c; const hh = f.rows * c; const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + (w + 2) + ' ' + (hh + 2)); svg.setAttribute('width', String((w + 2) * (zoom ? 2 : 1))); svg.setAttribute('role', 'img');
@@ -687,8 +692,8 @@ function pausedScreen(E) { const p = E.paused;
 // Scans come from the server for the current question and its neighbours, and are kept on the device so a reopened test works offline.
 const scanKey = (E, n) => E.uid + '|' + E.id + '|' + n;
 async function loadScans(E, around) {
-  if (!E || !E.qs || !E.qs.some((q) => q.delivery === 'scan')) return; E.scans = E.scans || {}; E.scanErr = E.scanErr || {};
-  const want = [around, around + 1, around - 1, around + 2].filter((n) => n >= 1 && n <= E.qs.length && !E.scans[n] && !E.scanErr[n] && !(E.scanBusy || {})[n]); // a failed picture waits for Retry
+  if (!E || !E.qs || !E.qs.some(picQ)) return; E.scans = E.scans || {}; E.scanErr = E.scanErr || {};
+  const want = [around, around + 1, around - 1, around + 2].filter((n) => n >= 1 && n <= E.qs.length && picQ(E.qs[n - 1]) && !E.scans[n] && !E.scanErr[n] && !(E.scanBusy || {})[n]); // a failed picture waits for Retry
   if (!want.length) return; E.scanBusy = E.scanBusy || {}; for (const n of want) E.scanBusy[n] = true;
   const local = await Promise.all(want.map((n) => IDB.get('scans', scanKey(E, n)).catch(() => null)));
   const need = []; want.forEach((n, i) => { if (local[i] && local[i].url) E.scans[n] = local[i].url; else need.push(n); });
@@ -704,7 +709,7 @@ function scanView(E, q) {
   if (!url) return h('div', { class: 'ex-scan bad', role: 'alert' }, h('p', {}, h('b', {}, 'The picture of question ' + q.n + ' could not load.'), ' Your answers are kept.'),
     h('button', { class: 'btn', type: 'button', id: 'ex-scan-retry', onclick: () => { E.scanErr = {}; loadScans(E, q.n); draw(); } }, 'Retry'));
   setTimeout(() => loadScans(E, q.n), 0); // neighbours in the background
-  return h('div', { class: 'ex-scanbox' }, h('div', { class: 'ex-scan', id: 'ex-scan' }, h('img', { src: url, alt: 'Question ' + q.n + ' as printed in the original paper, in English and Bengali, with options A to D', style: 'width:' + Math.round(z * 100) + '%' })),
+  return h('div', { class: 'ex-scanbox' }, h('div', { class: 'ex-scan', id: 'ex-scan' }, h('img', { src: url, alt: q.delivery === 'scan' ? 'Question ' + q.n + ' as printed in the original paper, in English and Bengali, with options A to D' : 'The diagram of question ' + q.n + ' as printed in the original paper', style: 'width:' + Math.round(z * 100) + '%' })),
     h('div', { class: 'actions ex-scantools' }, h('button', { class: 'btn', type: 'button', id: 'ex-zin', disabled: z >= 3, onclick: () => { E.zoomScan = Math.min(3, z + 0.5); draw(); } }, 'Zoom in'),
       h('button', { class: 'btn', type: 'button', id: 'ex-zout', disabled: z <= 1, onclick: () => { E.zoomScan = Math.max(1, z - 0.5); draw(); } }, 'Zoom out'),
       h('button', { class: 'btn', type: 'button', id: 'ex-full', onclick: () => { const el = document.getElementById('ex-scan'); if (el && el.requestFullscreen) el.requestFullscreen().catch(() => {}); } }, 'Full screen')));
@@ -721,7 +726,7 @@ function keyLine(r) {
   if (r.authority === 'withdrawn') return r.scoring === 'credit_all' ? 'WBJEEB withdrew this question and gives the mark to every candidate.' : 'WBJEEB withdrew this question. The award has not been announced, so it is not scored.';
   if (r.authority === 'unresolved') return 'The answer to this question is not settled yet, so it is not scored.';
   const k = (r.correct || []).join(', ') || '—';
-  return r.authority === 'editorial' ? 'Provisional answer: ' + k + ' (worked out by AZIZ; no official WBJEEB key was found).' : 'WBJEEB final answer: ' + k + '.';
+  return r.authority === 'editorial' ? 'Provisional answer: ' + k + ' (worked out by AZIZ; no official WBJEEB key was found).' : r.authority === 'aziz' ? 'AZIZ answer key: ' + k + ' (WBJEEB published no final key for this paper).' : 'WBJEEB final answer: ' + k + '.';
 }
 async function exBookmark(q) { const E = S.ex; E.bm = E.bm || new Set(); const on = !E.bm.has(q.id); if (on) E.bm.add(q.id); else E.bm.delete(q.id); draw();
   try { await hub('bookmark', { attemptId: E.id, n: q.n, on }); } catch { if (on) E.bm.delete(q.id); else E.bm.add(q.id); draw(); } }
@@ -795,11 +800,12 @@ function examScreen(r) {
     q.options.map((o) => h('label', { for: 'opt-' + o.id, class: 'ex-opt' + (res.s.includes(o.id) ? ' on' : '') + (chk && chk.correct.includes(o.id) ? ' right' : '') },
       h('input', { id: 'opt-' + o.id, type: multi ? 'checkbox' : 'radio', name: 'ans-' + q.id, value: o.id, checked: res.s.includes(o.id), disabled: lockedQ, 'aria-label': scan ? 'Option ' + o.id : null,
         onchange: (e) => { const cur = (E.resp[q.id] || { s: [] }).s; setAnswer(q, multi ? (e.target.checked ? cur.concat(o.id) : cur.filter((x) => x !== o.id)) : [o.id]); draw(); } }),
-      h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null))));
+      h('span', {}, h('b', {}, o.id + '. '), rich(o.en), bi && o.bn && o.bn !== o.en ? h('span', { class: 'bn', lang: 'bn' }, rich(o.bn)) : null))));
   const card = h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'q-h' },
     h('p', { class: 'ex-meta', id: 'q-h' }, q.subjectName + ' | Question ' + String(q.n).padStart(2, '0') + '/' + E.qs.length + ' | ' + (multi ? '+2 (partial credit) · any wrong choice 0' : '+1 | −0.25')),
-    scan ? scanView(E, q) : h('p', { class: 'ex-stem' }, q.en), !scan && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null,
-    q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, E.zoom), h('button', { class: 'btn', type: 'button', id: 'ex-zoom', onclick: () => { E.zoom = !E.zoom; draw(); } }, E.zoom ? 'Zoom out' : 'Zoom in')) : null,
+    scan ? scanView(E, q) : h('p', { class: 'ex-stem' }, rich(q.en)), !scan && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, rich(q.bn)) : null,
+    !scan && picQ(q) ? scanView(E, q) : null,
+    q.figure && q.figure.type !== 'scan' ? h('div', { class: 'ex-fig' }, figure(q.figure, E.zoom), h('button', { class: 'btn', type: 'button', id: 'ex-zoom', onclick: () => { E.zoom = !E.zoom; draw(); } }, E.zoom ? 'Zoom out' : 'Zoom in')) : null,
     multi ? h('p', { class: 'ex-hint' }, 'Choose one or more options.') : null, opts,
     E.data.practice ? (chk ? checkedBox(chk) : h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'ex-check', disabled: E.locked || E.checking === q.n, onclick: () => exCheck(q) }, E.checking === q.n ? 'Checking…' : 'Check answer'),
       h('small', { class: 'set-meta' }, 'After checking, this answer cannot be changed.'))) : null,
@@ -827,7 +833,7 @@ function answerScreen(r) {
   if (A.error) return h('div', { class: 'center card' }, h('h1', {}, 'Answer sheet not available'), h('p', {}, A.error), h('a', { class: 'btn', href: '#/results' }, 'Back to My Results'));
   const x = A.data; const res = x.result || {}; const bi = A.lang === 'enbn'; const p = (S.d && S.d.profile) || {};
   const counts = { all: x.questions.length, wrong: 0, partial: 0, blank: 0, correct: 0, credit: 0, held: 0 }; for (const q of x.questions) counts[q.outcome] += 1;
-  if (x.delivery === 'scan' && !A.scanRun) { A.scanRun = true; A.scans = {}; const all = x.questions.map((q) => q.n); (async () => { for (let i = 0; i < all.length; i += 6) { if (S.as !== A) return; // the printed questions, a few at a time
+  if (x.questions.some(picQ) && !A.scanRun) { A.scanRun = true; A.scans = {}; const all = x.questions.filter(picQ).map((q) => q.n); (async () => { for (let i = 0; i < all.length; i += 6) { if (S.as !== A) return; // the printed questions, a few at a time
     try { const r = await hub('attemptScans', { attemptId: A.id, ns: all.slice(i, i + 6) });
       for (const y of r.scans) if (!y.missing) { A.scans[y.n] = 'data:' + y.mime + ';base64,' + y.data; const el = document.getElementById('as-img-' + y.n); if (el) { el.src = A.scans[y.n]; el.hidden = false; const w = el.parentNode && el.parentNode.querySelector('.as-wait'); if (w) w.remove(); } } }
     catch { A.scanFail = true; } } })(); }
@@ -852,16 +858,19 @@ function answerScreen(r) {
       h('p', { class: 'as-meta' }, h('b', {}, 'Q' + q.n), ' · ' + q.subjectName + ' · ' + (q.selection === 'multiple' ? 'more than one answer may be correct' : 'one answer'),
         h('span', { class: 'as-badge', 'data-o': cls }, label + ' ' + signed(q.earned))),
       q.delivery === 'scan' ? h('div', { class: 'as-scan' }, (A.scans || {})[q.n] ? null : h('p', { class: 'as-wait set-meta' }, A.scanFail ? 'The picture could not load. Open the answer sheet again to retry.' : 'Loading the printed question…'),
-        h('img', { id: 'as-img-' + q.n, alt: 'Question ' + q.n + ' as printed', src: (A.scans || {})[q.n] || '', hidden: !(A.scans || {})[q.n] })) : h('p', { class: 'ex-stem' }, q.en),
-      q.delivery !== 'scan' && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null, q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
+        h('img', { id: 'as-img-' + q.n, alt: 'Question ' + q.n + ' as printed', src: (A.scans || {})[q.n] || '', hidden: !(A.scans || {})[q.n] })) : h('p', { class: 'ex-stem' }, rich(q.en)),
+      q.delivery !== 'scan' && bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, rich(q.bn)) : null,
+      q.delivery !== 'scan' && picQ(q) ? h('div', { class: 'as-scan' }, (A.scans || {})[q.n] ? null : h('p', { class: 'as-wait set-meta' }, A.scanFail ? 'The diagram could not load. Open the answer sheet again to retry.' : 'Loading the diagram…'),
+        h('img', { id: 'as-img-' + q.n, alt: 'The diagram of question ' + q.n + ' as printed', src: (A.scans || {})[q.n] || '', hidden: !(A.scans || {})[q.n] })) : null,
+      q.figure && q.figure.type !== 'scan' ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
       h('ul', { class: 'as-opts' }, q.options.map((o) => { const right = q.correct.includes(o.id); const mine = q.yours.includes(o.id); const open = q.authority === 'withdrawn' || q.authority === 'unresolved';
         return h('li', { 'data-right': String(right), 'data-mine': String(mine && !open) }, h('span', { class: 'as-tag' }, right ? '✓' : mine && !open ? '✗' : ''),
-          h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null),
-          h('span', { class: 'as-note' }, [right ? (q.authority === 'editorial' ? 'Provisional answer' : 'Correct answer') : '', mine ? 'Your answer' : ''].filter(Boolean).join(' · '))); })),
+          h('span', {}, h('b', {}, o.id + '. '), rich(o.en), bi && o.bn && o.bn !== o.en ? h('span', { class: 'bn', lang: 'bn' }, rich(o.bn)) : null),
+          h('span', { class: 'as-note' }, [right ? (q.authority === 'editorial' ? 'Provisional answer' : q.authority === 'aziz' ? 'AZIZ answer' : 'Correct answer') : '', mine ? 'Your answer' : ''].filter(Boolean).join(' · '))); })),
       h('p', { class: 'as-line' }, 'Your answer: ', h('b', {}, q.yours.length ? q.yours.join(', ') : 'not answered'), q.authority ? ' · ' + keyLine(q) : ' · Correct answer: ', q.authority ? null : h('b', {}, q.correct.join(', ') || '—')),
       q.outcome === 'held' && q.provisional ? h('p', { class: 'ks', 'data-k': 'prov' }, 'By the provisional answer you would be: ' + (OUTCOME[q.provisional.outcome] || [''])[0].toLowerCase() + ' (' + signed(q.provisional.earned) + '). Not an official mark.') : null,
       q.explanationEn || q.explanationBn ? h('div', { class: 'as-exp' }, h('b', {}, q.authority ? 'AZIZ teaching note' : 'Explanation'), q.explanationEn ? h('p', {}, q.explanationEn) : null, q.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, q.explanationBn) : null,
-        q.source && q.authority && q.authority !== 'editorial' ? h('p', { class: 'set-meta' }, 'WBJEEB decision: ', h('a', { href: q.source, target: '_blank', rel: 'noopener' }, 'final answer key notice')) : null) : null); });
+        q.source && q.authority && q.authority !== 'editorial' && q.authority !== 'aziz' ? h('p', { class: 'set-meta' }, 'WBJEEB decision: ', h('a', { href: q.source, target: '_blank', rel: 'noopener' }, 'final answer key notice')) : null) : null); });
   return h('div', { class: 'as' }, head, items.length ? items : h('p', { class: 'empty' }, 'No question in this group.'));
 }
 addEventListener('keydown', (e) => { const E = S.ex; if (!E || !E.qs || E.summary || !e.altKey || parseRoute(location.hash).view !== 'attempt') return; const k = e.key.toLowerCase(); const q = E.qs[E.cur];

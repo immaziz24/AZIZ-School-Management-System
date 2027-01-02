@@ -28,28 +28,29 @@ async function readFolder(files) {
   const scans = new Map(pick(/^scans\/[0-9a-z]+\/\d{3}\.jpg$/).map((f) => [rel(f), f]));
   const ignored = all.length - 1 - papers.length - privates.length - scans.size;
   S.pack = { manifest, papers, privates, scans, ignored }; S.plan = null;
-  S.msg = 'Read ' + papers.length + ' paper file(s), ' + privates.length + ' key file(s) and ' + scans.size + ' scan(s). ' + ignored + ' other file(s) ignored (Review.html and review/data.js are never uploaded).';
+  S.msg = 'Read ' + papers.length + ' paper file(s), ' + privates.length + ' key file(s) and ' + scans.size + ' picture(s). ' + ignored + ' other file(s) ignored (Review.html and review/data.js are never uploaded).';
 }
 const payload = () => ({ manifest: S.pack.manifest, papers: S.pack.papers, privates: S.pack.privates, scanPaths: [...S.pack.scans.keys()] });
 const b64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(new Error('Could not read ' + f.name)); r.readAsDataURL(f); });
 async function importAll() {
   const batchId = 'PYQ-' + Date.now().toString(36).toUpperCase(); const a = await call('pyqApply', { batchId, ...payload() });
   if (!a.ok) { S.plan = a; throw new Error('Nothing was imported: fix the problems shown in the dry run.'); }
-  const jobs = []; for (const p of S.pack.papers) for (const q of p.questions) jobs.push({ itemId: q.questionId + '-v' + p.version, path: q.image, file: S.pack.scans.get(q.image) });
+  const jobs = []; for (const p of S.pack.papers) for (const q of p.questions) if (q.image) jobs.push({ itemId: q.questionId + '-v' + p.version, path: q.image, file: S.pack.scans.get(q.image) });
   let done = 0; const problems = [];
   for (let i = 0; i < jobs.length; i += 30) { const part = jobs.slice(i, i + 30);
     const files = await Promise.all(part.map(async (j) => ({ itemId: j.itemId, path: j.path, data: await b64(j.file) })));
-    const r = await call('pyqScans', { batchId, files }); done += r.done; problems.push(...r.problems); S.progress = 'Scans stored: ' + done + ' of ' + jobs.length; draw(); }
+    const r = await call('pyqScans', { batchId, files }); done += r.done; problems.push(...r.problems); S.progress = 'Pictures stored: ' + done + ' of ' + jobs.length; draw(); }
   S.progress = ''; await refresh();
-  S.msg = 'Imported as hidden drafts: batch ' + batchId + ', ' + a.questions + ' questions, ' + done + ' scans.' + (problems.length ? ' Scan problems: ' + problems.slice(0, 5).join('; ') : '');
+  S.msg = 'Imported as hidden drafts: batch ' + batchId + ', ' + a.questions + ' questions, ' + done + ' picture(s).' + (problems.length ? ' Picture problems: ' + problems.slice(0, 5).join('; ') : '');
 }
 async function openPaper(id, filter) { S.paper = id; S.filter = filter || S.filter; S.open = null; const r = await call('pyqQuestions', { paperId: id, filter: S.filter }); S.rows = r.rows || []; }
-async function openRow(row) { S.open = { ...row, keyDraft: row.key.slice(), reason: '' }; draw(); if (!S.scan[row.itemId]) { const r = await call('pyqScan', { itemId: row.itemId }); S.scan[row.itemId] = r.ok ? 'data:' + r.mime + ';base64,' + r.data : 'none'; draw(); } }
+async function openRow(row) { S.open = { ...row, keyDraft: row.key.slice(), reason: '', tx: { en: row.en, bn: row.bn, optionsEn: row.options.map((x) => x.en), optionsBn: row.options.map((x) => x.bn) } }; draw(); if ((row.delivery === 'scan' || row.picture) && !S.scan[row.itemId]) { const r = await call('pyqScan', { itemId: row.itemId }); S.scan[row.itemId] = r.ok ? 'data:' + r.mime + ';base64,' + r.data : 'none'; draw(); } }
 async function save() { const o = S.open;
-  const r = await call('pyqEdit', { itemId: o.itemId, explanationEn: o.explanationEn, explanationBn: o.explanationBn, flags: o.flags, reviewed: o.reviewed,
+  const txChanged = o.delivery === 'text' && JSON.stringify(o.tx) !== JSON.stringify({ en: o.en, bn: o.bn, optionsEn: o.options.map((x) => x.en), optionsBn: o.options.map((x) => x.bn) });
+  const r = await call('pyqEdit', { itemId: o.itemId, explanationEn: o.explanationEn, explanationBn: o.explanationBn, flags: o.flags, reviewed: o.reviewed, ...(txChanged ? { text: o.tx, reason: o.reason } : {}),
     ...(o.keyDraft.join() !== o.key.join() || o.authority !== o.a0 || o.scoring !== o.s0 ? { key: o.keyDraft, authority: o.authority, scoring: o.scoring, reason: o.reason } : {}) });
   if (!r.ok) throw new Error(r.error); S.msg = r.unchanged ? 'Nothing changed.' : 'Saved Q' + o.number + ' (' + r.changed.join(', ') + ').'; await openPaper(S.paper); await refresh(); }
-const CHECKS = [['sourcePermission', 'Permission to publish these source scans is confirmed.'], ['qrChecked', 'Third-party QR codes or marks in the scans are checked, masked or replaced (question content still visible).'],
+const CHECKS = [['sourcePermission', 'Permission to publish these previous year questions is confirmed.'], ['qrChecked', 'No QR codes or third-party marks are shown: text questions have none, and each diagram picture is checked.'],
   ['keysChecked', 'The answer keys are checked against the WBJEEB final notices (first five keys match the fingerprint; exceptions handled).'], ['subjectReviewed', 'A subject teacher has checked the questions, keys and English notes.'], ['bengaliReviewed', 'A Bengali reviewer has checked the Bengali explanations.']];
 function publishDialog(p) {
   const ticks = {}; const dlg = h('dialog', { 'aria-labelledby': 'pub-h' }, h('h2', { id: 'pub-h' }, 'Publish ' + p.title), h('p', { class: 'mut' }, 'Learners will see this version on Previous Year Papers. Tick each check yourself; nothing is ticked for you.'),
@@ -93,12 +94,17 @@ function draw() {
           h('td', {}, r.authority + ' · ' + r.scoring), h('td', {}, r.explanationBn ? '✓' : '—'), h('td', {}, r.reviewed ? '✓' : ''),
           h('td', {}, Object.entries(r.flags).filter(([, v]) => v).map(([k]) => h('span', { class: 'pill' }, k)), r.edited ? h('span', { class: 'pill' }, 'edited ' + r.edited) : null, r.reports.length ? h('span', { class: 'pill' }, r.reports.length + ' report(s)') : null))))),
         o ? h('div', {}, h('h3', {}, 'Question ' + o.number),
-          S.scan[o.itemId] && S.scan[o.itemId] !== 'none' ? h('img', { src: S.scan[o.itemId], alt: 'Question ' + o.number + ' scan' }) : h('p', { class: 'mut' }, S.scan[o.itemId] === 'none' ? 'No scan stored.' : 'Loading scan…'),
+          o.delivery === 'text' ? h('div', { class: 'tx' }, h('p', {}, h('b', {}, 'Question (English) — as printed'), h('textarea', { oninput: (e) => { o.tx.en = e.target.value; } }, o.tx.en)),
+            ['A', 'B', 'C', 'D'].map((x, j) => h('p', {}, h('label', {}, x + ' ', h('input', { type: 'text', style: 'width:90%', value: o.tx.optionsEn[j] || '', oninput: (e) => { o.tx.optionsEn[j] = e.target.value; } })))),
+            h('p', {}, h('b', {}, 'প্রশ্ন (Bengali) — leave empty for English-only sections'), h('textarea', { lang: 'bn', oninput: (e) => { o.tx.bn = e.target.value; } }, o.tx.bn)),
+            ['A', 'B', 'C', 'D'].map((x, j) => h('p', {}, h('label', {}, x + ' ', h('input', { type: 'text', lang: 'bn', style: 'width:90%', value: o.tx.optionsBn[j] || '', oninput: (e) => { o.tx.optionsBn[j] = e.target.value; } })))),
+            h('p', { class: 'mut' }, 'Wording changes need a reason below (for example: typo checked against the printed paper) and are kept in the history' + (o.textEdits ? ' (' + o.textEdits + ' so far)' : '') + '.')) : null,
+          o.delivery === 'scan' || o.picture ? (S.scan[o.itemId] && S.scan[o.itemId] !== 'none' ? h('img', { src: S.scan[o.itemId], alt: 'Question ' + o.number + (o.delivery === 'scan' ? ' scan' : ' diagram') }) : h('p', { class: 'mut' }, S.scan[o.itemId] === 'none' ? 'No picture stored.' : 'Loading picture…')) : null,
           h('p', {}, 'Key: ', ['A', 'B', 'C', 'D'].map((x) => h('label', {}, h('input', { type: 'checkbox', checked: o.keyDraft.includes(x), onchange: (e) => { o.keyDraft = e.target.checked ? [...o.keyDraft, x].sort() : o.keyDraft.filter((y) => y !== x); } }), x)),
             o.original ? h('span', { class: 'mut' }, ' · imported as ' + (o.original.correctOptionIds.join('') || o.original.sourceCode || '—') + ' (' + o.original.authority + ')') : null),
-          h('p', {}, h('label', {}, 'Authority ', h('select', { onchange: (e) => { o.authority = e.target.value; } }, ['board_final', 'editorial', 'withdrawn', 'unresolved'].map((x) => h('option', { value: x, selected: o.authority === x }, x)))),
+          h('p', {}, h('label', {}, 'Authority ', h('select', { onchange: (e) => { o.authority = e.target.value; } }, ['board_final', 'aziz', 'editorial', 'withdrawn', 'unresolved'].map((x) => h('option', { value: x, selected: o.authority === x }, x)))),
             ' ', h('label', {}, 'Scoring ', h('select', { onchange: (e) => { o.scoring = e.target.value; } }, ['normal', 'hold', 'credit_all', 'pending_policy'].map((x) => h('option', { value: x, selected: o.scoring === x }, x))))),
-          h('p', {}, h('label', { style: 'display:block' }, 'Reason for a key or status change (kept with the history)'), h('input', { type: 'text', style: 'width:100%', oninput: (e) => { o.reason = e.target.value; } })),
+          h('p', {}, h('label', { style: 'display:block' }, 'Reason for a key, status or wording change (kept with the history)'), h('input', { type: 'text', style: 'width:100%', oninput: (e) => { o.reason = e.target.value; } })),
           h('p', {}, h('b', {}, 'AZIZ teaching note (English)'), h('textarea', { oninput: (e) => { o.explanationEn = e.target.value; } }, o.explanationEn)),
           h('p', {}, h('b', {}, 'বাংলা ব্যাখ্যা (Bengali)'), h('textarea', { lang: 'bn', oninput: (e) => { o.explanationBn = e.target.value; } }, o.explanationBn)),
           h('p', {}, ['image', 'academic', 'bengali', 'qr'].map((k) => h('label', {}, h('input', { type: 'checkbox', checked: !!o.flags[k], onchange: (e) => { o.flags = { ...o.flags, [k]: e.target.checked }; } }), { image: 'Image needs correction', academic: 'Academic flag', bengali: 'Bengali needs work', qr: 'QR / mark to mask' }[k])), ' ',
