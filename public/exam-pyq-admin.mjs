@@ -19,7 +19,11 @@ const KS = { official: 'WBJEEB final key', 'partial-hold': 'Final key, some on h
 
 // The folder picker gives every file with its path inside the chosen folder. Paths are read relative to the package root.
 async function readFolder(files) {
-  const rel = (f) => (f.webkitRelativePath || f.name).split('/').slice(1).join('/'); const all = [...files];
+  const full = (f) => (f.webkitRelativePath || f.name); const all = [...files];
+  // Works when the owner picks the package folder or the folder above it (a zip often unpacks into a folder of the same name).
+  const mf = all.map(full).filter((x) => /(^|\/)manifest\.json$/.test(x)).sort((x, y) => x.split('/').length - y.split('/').length)[0] || '';
+  const root = mf.includes('/') ? mf.slice(0, mf.lastIndexOf('/') + 1) : '';
+  const rel = (f) => { const x = full(f); return root && x.startsWith(root) ? x.slice(root.length) : x.split('/').slice(1).join('/'); };
   const pick = (re) => all.filter((f) => re.test(rel(f)));
   const man = pick(/^manifest\.json$/)[0]; if (!man) throw new Error('manifest.json was not found. Choose the extracted package folder itself (the one that contains manifest.json, papers, private and scans).');
   const manifest = JSON.parse(await man.text()); const papers = []; const privates = [];
@@ -66,7 +70,7 @@ function draw() {
   root.replaceChildren(...[
     S.msg ? h('p', { class: /fail|not|error|nothing was|problem/i.test(S.msg) ? 'err' : 'ok', role: 'status' }, S.msg) : null, S.busy ? h('p', { role: 'status' }, S.busy + '… ' + S.progress) : null,
     h('section', { class: 'card' }, h('h2', {}, '1. Pick the extracted package folder'),
-      h('p', { class: 'mut' }, 'Unzip AZIZ_PYQ_2021_2025.zip on your computer, outside the project folder. Then choose that folder here. Your browser asks to "upload" it: the files are only read on this page until you press Import.'),
+      h('p', { class: 'mut' }, 'Unzip AZIZ_PYQ_TEXT.zip on your computer, outside the project folder. Then choose the AZIZ_PYQ_TEXT folder here. Your browser asks to "upload" it: the files are only read on this page until you press Import.'),
       h('input', { id: 'f-dir', type: 'file', webkitdirectory: true, multiple: true, onchange: (e) => run('Reading', async () => { await readFolder(e.target.files); }) }),
       S.pack ? h('p', { class: 'mut' }, 'Chosen: ' + S.pack.papers.length + ' papers, ' + S.pack.privates.length + ' key files, ' + S.pack.scans.size + ' scans.') : null),
     S.pack ? h('section', { class: 'card' }, h('h2', {}, '2. Dry run (nothing is saved)'),
