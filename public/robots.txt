@@ -14,4 +14,5 @@ Disallow: /login
 Disallow: /workspaces
 Disallow: /admin-origins
 Disallow: /admin-exam-import
+Disallow: /admin-exam-pyq
 Sitemap: https://azizschoolmanagementsystem.com/sitemap.xml

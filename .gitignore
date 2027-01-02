@@ -8,3 +8,9 @@ Claude outputs/
 .tmp.driveupload/
 .tmp.drivedownload/
 deploy-*.txt
+# Mark 09: previous-year packages and their review files never go to GitHub
+AZIZ_PYQ*/
+AZIZ_PYQ*.zip
+Review.html
+review/data.js
+**/private/WB-ANM-GNM-PYQ-*.json

@@ -95,9 +95,9 @@ function makeExamAdmin({ db, Timestamp, getAuth, FieldValue }) {
   }
   async function list() {
     const [imps, papers, cfg] = await Promise.all([db.collection('examImports').orderBy('atMs', 'desc').limit(20).get(), db.collection('paperVersions').limit(1000).get(), db.doc('platformConfig/examHub').get()]);
-    const all = papers.docs.map((x) => ({ id: x.id, title: x.data().title, status: x.data().status, mode: x.data().mode, questions: (x.data().itemIds || []).length, batch: x.data().importBatch || '', underReview: x.data().reviewStatus === 'under-review', publishedAtMs: x.data().publishedAtMs || null }))
-      .filter((x) => x.batch).sort((a, b) => (a.id < b.id ? -1 : 1));
-    return { imports: imps.docs.map((x) => ({ batchId: x.id, atMs: x.data().atMs, by: x.data().by, papers: (x.data().papers || []).length, questions: x.data().questions || 0, undone: !!x.data().undone })),
+    const all = papers.docs.filter((x) => !x.data().pyq).map((x) => ({ id: x.id, title: x.data().title, status: x.data().status, mode: x.data().mode, questions: (x.data().itemIds || []).length, batch: x.data().importBatch || '', underReview: x.data().reviewStatus === 'under-review', publishedAtMs: x.data().publishedAtMs || null }))
+      .filter((x) => x.batch) // previous year papers have their own page and release checks.sort((a, b) => (a.id < b.id ? -1 : 1));
+    return { imports: imps.docs.filter((x) => x.data().kind !== 'previousYear').map((x) => ({ batchId: x.id, atMs: x.data().atMs, by: x.data().by, papers: (x.data().papers || []).length, questions: x.data().questions || 0, undone: !!x.data().undone })),
       drafts: all.filter((x) => x.status === 'draft'), papers: all, startsOpen: cfg.exists && cfg.data().newStartsOpen === true };
   }
   // Owner decision 31 Dec 2026: release imported papers to every Exam Hub learner, labelled "under review" until the teacher and
@@ -106,6 +106,7 @@ function makeExamAdmin({ db, Timestamp, getAuth, FieldValue }) {
     const ids = (Array.isArray(paperIds) ? paperIds : []).map(String).slice(0, 200); const done = []; const skipped = [];
     for (const id of ids) {
       const ref = db.doc('paperVersions/' + id); const s = await ref.get(); if (!s.exists || !s.data().importBatch) { skipped.push(id + ' (not found)'); continue; }
+      if (s.data().pyq) { skipped.push(id + ' (a previous year paper: publish it from Previous year papers, after its checks)'); continue; }
       const p = s.data(); const from = p.status;
       if (to === 'published' && !['draft', 'withdrawn'].includes(from)) { skipped.push(id + ' (already released)'); continue; }
       if (to === 'withdrawn' && from !== 'published') { skipped.push(id + ' (not released)'); continue; }

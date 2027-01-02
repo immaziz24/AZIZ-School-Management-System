@@ -12233,6 +12233,12 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'resumeAttempt') return examHubApi.resumeAttempt(request, d);
   if (action === 'answerSheet') return examHubApi.answerSheet(request, d);
   if (action === 'claimAttempt') return examHubApi.claimAttempt(request, d);
+  if (action === 'attemptScans') return examHubApi.attemptScans(request, d);
+  if (action === 'checkAnswer') return examHubApi.checkAnswer(request, d);
+  if (action === 'bookmark') return examHubApi.bookmark(request, d);
+  if (action === 'bookmarks') return examHubApi.bookmarks(request, d);
+  if (action === 'notebook') return examHubApi.notebook(request, d);
+  if (action === 'reportQuestion') return examHubApi.reportQuestion(request, d);
   if (action === 'revisionMaster') return examHubApi.revisionMaster(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });
@@ -12282,6 +12288,7 @@ exports.adminAccountOrigins = onCall({ memory: '1GiB', timeoutSeconds: 540 }, as
 
 // Exam Hub draft papers (owner decision 31 Dec 2026): dry run, import as hidden drafts, undo, preview logins. Owner only for changes.
 const examAdmin = require('./exam-import').makeExamAdmin({ db, Timestamp, getAuth, FieldValue: require('firebase-admin/firestore').FieldValue });
+const pyqAdmin = require('./exam-pyq').makePyqAdmin({ db, FieldValue: require('firebase-admin/firestore').FieldValue });
 exports.adminExamImport = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async (request) => {
   const who = await requirePlatformAdmin(request); const d = request.data || {}; const action = String(d.action || '');
   const adminDoc = (await db.doc('platformAdmins/' + who.uid).get()).data();
@@ -12295,5 +12302,17 @@ exports.adminExamImport = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async 
   if (action === 'release') return examAdmin.setStatus(d.paperIds, 'published', who.email);
   if (action === 'withdraw') return examAdmin.setStatus(d.paperIds, 'withdrawn', who.email);
   if (action === 'setStarts') return examAdmin.setStarts(d.open, who.email);
+  // Previous year papers (owner 2 Jan 2027): import as hidden drafts, scans, review, and publication per version after release checks.
+  if (action === 'pyqDryRun') return pyqAdmin.dryRun(d);
+  if (action === 'pyqApply') return pyqAdmin.apply(d, who.email);
+  if (action === 'pyqScans') return pyqAdmin.putScans(d);
+  if (action === 'pyqList') return pyqAdmin.list();
+  if (action === 'pyqQuestions') return pyqAdmin.questions(d);
+  if (action === 'pyqScan') return pyqAdmin.scanOf(d);
+  if (action === 'pyqEdit') return pyqAdmin.edit(d, who.email);
+  if (action === 'pyqCloseReport') return pyqAdmin.closeReport(d);
+  if (action === 'pyqPublish') return pyqAdmin.publish(d, who.email);
+  if (action === 'pyqWithdraw') return pyqAdmin.withdraw(d, who.email);
+  if (action === 'pyqUndo') return pyqAdmin.undo(String(d.batchId || ''));
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

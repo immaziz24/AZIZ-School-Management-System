@@ -103,8 +103,7 @@ function select(mode, input, ctx) {
     if (!p) return fail('empty', 'Choose a published previous year paper.');
     if (p.clearedForUse !== true) return fail('not-cleared', 'This paper is not cleared for practice use.');
     const its = paperItems(p, 'previousYear'); if (!its || !its.length) return fail('incomplete', 'This paper is incomplete, so it cannot be started.');
-    return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, year: num(p.year), shift: str(p.shift, 20), version: str(p.version, 20), order: 'historical', marking: p.marking || null, requested: its.length },
-      { maxScore: num(p.maxScore) || marksOf(its), minutes: num(p.minutes) || minutesFor(examId, its.length), title: str(p.title) || ('Previous year ' + num(p.year) + (p.shift ? ' · ' + str(p.shift, 20) : '')), more: { paperVersionId: p.id } });
+    return pyqChoice(p, its, inp, ctx, done);
   }
 
   if (mode === 'live') { // W039: join window, final cutoff, results release; one eligible ranked attempt per person per event
@@ -195,6 +194,27 @@ function ownSubmitted(ctx, paperId) {
   return (ctx.attempts || []).filter((a) => a && a.uid === ctx.uid && a.paperVersionId === paperId && a.status === 'submitted' && a.preview !== true && a.voided !== true)
     .sort((x, y) => num(x.submittedAtMs) - num(y.submittedAtMs));
 }
+// Owner 2 Jan 2027: a previous year paper runs in Exam mode (timed, scored at the end, reattempts kept apart) or Practice mode
+// (check each answer as you go, 24 hours to finish, never a first attempt). The printed order and marking never change.
+const PRACTICE_MINUTES = 24 * 60;
+function pyqChoice(p, its, inp, ctx, done, preview) {
+  const practice = inp.practice === true; const prior = ownSubmitted(ctx, p.id).filter((a) => !(a.policy && a.policy.practice));
+  const again = !practice && !preview && prior.length ? { retryOf: prior[0].id, attemptNo: prior.length + 1 } : {};
+  const title = (preview ? 'Preview · ' : '') + (str(p.title) || ('Previous year ' + num(p.year))) + (practice ? ' · Practice' : '');
+  return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, year: num(p.year), shift: p.shift ? String(p.shift) : '', version: String(p.version || ''), order: 'historical', marking: p.marking || null,
+    requested: its.length, keyStatus: str(p.keyStatus, 20) || 'official', held: num(p.held), withdrawn: num(p.withdrawn), practice, delivery: str(p.delivery, 10) || 'text', ...(preview ? { kind: 'draft-preview' } : {}) },
+    { maxScore: num(p.maxScore) || marksOf(its), minutes: practice ? PRACTICE_MINUTES : num(p.minutes) || minutesFor(examId0(p), its.length), title, more: { paperVersionId: p.id, ...again, ...(preview ? { preview: true } : {}) } });
+}
+const examId0 = (p) => p.examId;
+// One line per paper for the Previous Year Papers page: the learner's own Exam mode attempts (first, best, latest) and practice count.
+function pyqCard(p, ctx) {
+  const at = ownSubmitted(ctx, p.id); const exam = at.filter((a) => !(a.policy && a.policy.practice)); const one = (a, i) => a ? { id: a.id, score: num(a.score), held: num(a.held), atMs: num(a.submittedAtMs), n: i } : null;
+  const best = exam.reduce((b, a) => (!b || num(a.score) > num(b.score) ? a : b), null);
+  return { id: p.id, title: str(p.title), year: num(p.year), shift: p.shift ? num(p.shift) : null, bookletSeries: str(p.bookletSeries, 2), version: num(p.version) || 1, questions: (p.itemIds || []).length, maxScore: num(p.maxScore),
+    minutes: num(p.minutes), keyStatus: str(p.keyStatus, 20) || 'official', held: num(p.held), withdrawn: num(p.withdrawn), delivery: str(p.delivery, 10) || 'text',
+    attempts: exam.length, practices: at.length - exam.length, first: one(exam[0], 1), best: best ? one(best, exam.indexOf(best) + 1) : null, last: exam.length > 1 ? one(exam[exam.length - 1], exam.length) : null,
+    lastPractice: one(at.filter((a) => a.policy && a.policy.practice).slice(-1)[0], 0) };
+}
 function options(ctx) {
   const { examId, uid, nowMs } = ctx; const practice = (ctx.items || []).filter((it) => usable(it, examId, 'practice'));
   const papers = (ctx.papers || []).filter((p) => p && p.examId === examId && p.status === 'published'); const bp = BLUEPRINTS[examId];
@@ -207,8 +227,8 @@ function options(ctx) {
   const full = papers.filter((x) => x.mode === 'fullMock' && bp && x.blueprintId === bp.id);
   const live = papers.filter((x) => x.mode === 'live' && num(x.endAtMs) > nowMs).sort((x, y) => num(x.startAtMs) - num(y.startAtMs))
     .map((p) => ({ id: p.id, title: str(p.title) || 'Live examination', startAtMs: num(p.startAtMs), cutoffAtMs: num(p.cutoffAtMs), endAtMs: num(p.endAtMs), resultReleaseAtMs: num(p.resultReleaseAtMs), open: nowMs >= num(p.startAtMs) && nowMs < num(p.cutoffAtMs) }));
-  const previous = papers.filter((x) => x.mode === 'previousYear' && x.clearedForUse === true).sort((x, y) => num(y.year) - num(x.year))
-    .map((p) => ({ id: p.id, title: str(p.title), year: num(p.year), shift: str(p.shift, 20), version: str(p.version, 20), questions: (p.itemIds || []).length, maxScore: num(p.maxScore) }));
+  const previous = papers.filter((x) => x.mode === 'previousYear' && x.clearedForUse === true).sort((x, y) => num(y.year) - num(x.year) || num(x.shift) - num(y.shift))
+    .map((p) => pyqCard(p, ctx));
   const rev = { wrong: 0, partial: 0, bookmark: 0 };
   for (const r of ctx.revisionItems || []) if (r && r.uid === uid && r.examId === examId && r.mastered !== true && rev[r.reason] !== undefined) rev[r.reason] += 1;
   for (const b of ctx.bookmarks || []) if (b && b.uid === uid && b.examId === examId) rev.bookmark += 1;
@@ -221,4 +241,4 @@ function options(ctx) {
     previous, live, revision: rev, weakness: { answered: stats.reduce((s, t) => s + t.attempted, 0), diagnostic: stats.reduce((s, t) => s + t.attempted, 0) < 30 || !weakTopics(stats).length } };
 }
 
-module.exports = { ownSubmitted, MODES, RANKED, CAT_MARKS, DIFFICULTY, DAILY_COUNT, MAX_COUNT, usable, marksOf, sample, distinct, fromPool, topicStats, weakTopics, select, options, minutesFor };
+module.exports = { ownSubmitted, pyqChoice, pyqCard, PRACTICE_MINUTES, MODES, RANKED, CAT_MARKS, DIFFICULTY, DAILY_COUNT, MAX_COUNT, usable, marksOf, sample, distinct, fromPool, topicStats, weakTopics, select, options, minutesFor };

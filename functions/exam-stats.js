@@ -47,7 +47,7 @@ const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 // Submitted, not void, for this exam.
 const counted = (attempts, examId) => attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && a.voided !== true && a.preview !== true); // a draft preview never counts
 // Owner 2 Jan 2027: dashboard and performance numbers use first attempts only; a reattempt of a remembered paper would inflate them.
-const firsts = (attempts, examId) => counted(attempts, examId).filter((a) => !a.retryOf);
+const firsts = (attempts, examId) => counted(attempts, examId).filter((a) => !a.retryOf && !(a.policy && a.policy.practice)); // practice runs of a paper are not first attempts either
 
 function fullMockCards(attempts, examId) {
   const bp = BLUEPRINTS[examId];

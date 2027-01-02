@@ -8,6 +8,7 @@ const LANGS = ['en']; // owner's decision 31 Dec 2026: Exam Hub is English only
 const MODES = ['fullMock', 'subject', 'chapter', 'topic', 'previousYear', 'daily', 'live']; // counted kinds of published paper
 const modes = require('./exam-modes');
 const scorer = require('./exam-score');
+const pyq = require('./exam-pyq');
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0, O, 1, I
 
 const clean = (s, max) => String(s == null ? '' : s).replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -197,16 +198,22 @@ function makeExamHub(deps) {
     return { examId, uid, nowMs: now(), items, papers, attempts, revisionItems, bookmarks, dailyCount: cfg.dailyCount, cfg, previewer: (cfg.previewUids || []).includes(uid) };
   }
   async function modeOptions(request, d) { const uid = request.auth.uid; const p = await profileOf(uid); const ctx = await modeContext(uid, p, d || {});
-    let previews = [];
+    let previews = []; let pyqPreviews = [];
     if (ctx.previewer) { const q = await db.collection('paperVersions').where('examId', '==', ctx.examId).where('status', '==', 'draft').limit(1000).get().catch(() => ({ docs: [] }));
-      previews = q.docs.map((x) => ({ id: x.id, title: x.data().title || x.id })).sort((a, b) => (a.id < b.id ? -1 : 1)); }
-    return { ...modes.options(ctx), startsOpen: ctx.cfg.newStartsOpen, previews }; }
+      previews = q.docs.filter((x) => !x.data().pyq).map((x) => ({ id: x.id, title: x.data().title || x.id })).sort((a, b) => (a.id < b.id ? -1 : 1));
+      pyqPreviews = q.docs.filter((x) => x.data().pyq).map((x) => ({ ...modes.pyqCard({ id: x.id, ...x.data() }, ctx), draft: true })).sort((a, b) => b.year - a.year || (a.shift || 0) - (b.shift || 0)); }
+    return { ...modes.options(ctx), startsOpen: ctx.cfg.newStartsOpen, previews, pyqPreviews }; }
   // Owner decision 31 Dec 2026: logins the owner chose may open a draft full mock in a preview. It is never ranked or counted.
   async function previewSelect(ctx, d) {
     const id = String(((d && d.input) || {}).previewPaperId || ''); if (!ctx.previewer) return { ok: false, code: 'preview', message: 'Draft preview is not switched on for this login.' };
     const ps = await db.doc('paperVersions/' + id).get(); if (!ps.exists || ps.data().status !== 'draft' || ps.data().examId !== ctx.examId) return { ok: false, code: 'empty', message: 'This draft paper was not found.' };
     const p = ps.data(); const snaps = p.itemIds.length ? await db.getAll(...p.itemIds.map((x) => db.doc('examItems/' + x))) : [];
     const byId = new Map(snaps.filter((x) => x.exists).map((x) => [x.id, x.data()])); const bp = stats.BLUEPRINTS[ctx.examId];
+    if (p.pyq) { if (byId.size !== p.itemIds.length) return { ok: false, code: 'incomplete', message: 'This draft paper is incomplete.' };
+      const its = p.itemIds.map((x) => ({ id: x, ...byId.get(x) }));
+      const r = modes.pyqChoice({ id, ...p }, its, (d && d.input) || {}, ctx, (sel, policy, extra) => ({ ok: true, mode: 'previousYear', ranked: false, itemIds: sel.items.map((x) => x.id), count: sel.items.length,
+        maxScore: extra.maxScore, minutes: extra.minutes, title: extra.title, policy: { mode: 'previousYear', ...policy, served: sel.items.length }, ...extra.more }), true);
+      return r; }
     const probs = stats.paperProblems(p.itemIds, byId, bp); if (probs.length) return { ok: false, code: 'incomplete', message: 'This draft does not follow the template: ' + probs[0] };
     return { ok: true, mode: 'fullMock', ranked: false, preview: true, itemIds: p.itemIds, count: p.itemIds.length, maxScore: bp.maxScore, minutes: bp.minutes, title: 'Preview · ' + (p.title || id),
       blueprintId: bp.id, paperVersionId: id, policy: { mode: 'fullMock', kind: 'draft-preview', paperVersionId: id, order: 'published', requested: p.itemIds.length, served: p.itemIds.length } };
@@ -220,8 +227,21 @@ function makeExamHub(deps) {
   // ---- Mark 06 (W049–W051): instructions, readiness and a single start ----
   // What the instructions screen shows for this choice, and whether everything needed is in place. No question ids or content
   // (W050: ranked questions are never exposed during preflight). Device storage and connectivity are checked in the browser.
+  function pyqNotes(r) { const po = r.policy || {}; const out = [];
+    if (po.keyStatus === 'provisional') out.push('No final WBJEEB answer key was found for this paper. The answers are worked out by AZIZ and are provisional, so you get a provisional score, not an official one.');
+    if (po.held && po.keyStatus !== 'provisional') out.push(po.held + ' question' + (po.held > 1 ? 's are' : ' is') + ' on hold (withdrawn by WBJEEB, award not announced) and not scored.');
+    if (po.withdrawn && po.keyStatus !== 'provisional') { const credit = po.withdrawn - (po.held || 0); if (credit > 0) out.push(credit + ' question' + (credit > 1 ? 's were' : ' was') + ' withdrawn by WBJEEB: everyone gets the marks.'); }
+    if (po.practice) out.push('Practice mode: after answering a question, press Check answer to see the answer and the explanation. A checked answer cannot be changed. You have 24 hours to finish, and it does not count as your first attempt.');
+    return out; }
   function instructionsOf(r, examId) {
     const bp = stats.BLUEPRINTS[examId] || null; const live = r.mode === 'live';
+    if (r.mode === 'previousYear' && r.policy && r.policy.delivery === 'scan') { const pat = pyq.patternOf(r.policy.year);
+      return { mode: r.mode, title: r.title, count: r.count, maxScore: r.maxScore, minutes: r.minutes, ranked: false, practice: !!r.policy.practice,
+        sections: pat.ranges.map(([name, a, b]) => { const two = pat.catII.find(([x, y]) => x >= a && y <= b); return { name, questions: b - a + 1, range: 'Q' + a + '–' + b, marks: (b - a + 1) + (two ? two[1] - two[0] + 1 : 0), catII: two ? 'Q' + two[0] + '–' + two[1] : null, englishOnly: false }; }),
+        marking: { single: 'One answer: +1 if correct, −0.25 if wrong, 0 if left blank.', multiple: pat.catII.length ? 'More than one answer may be correct: any wrong choice gives 0; otherwise 2 marks × the correct choices you picked ÷ all correct choices (partial credit).' : 'Every question in this paper has one answer.' },
+        language: 'Each question is shown as it was printed in the original paper, in English and Bengali. Zoom in or open it full screen if the print is small.',
+        notes: pyqNotes(r), resultRelease: 'Your result is shown as soon as you submit.', resultReleaseAtMs: null, liveCloseAtMs: null, reattempt: r.retryOf ? r.attemptNo - 1 : 0,
+        online: 'Answers are saved to the server as you go. Stay online; if the connection drops, keep going and they sync when you are back.' }; }
     return { mode: r.mode, title: r.title, count: r.count, maxScore: r.maxScore, minutes: r.minutes, ranked: r.ranked,
       sections: r.mode === 'fullMock' && bp ? bp.sections.map((x) => ({ name: x.name, questions: x.to - x.from + 1, range: 'Q' + x.from + '–' + x.to, marks: x.marks, catII: x.catII ? 'Q' + x.catII[0] + '–' + x.catII[1] : null, englishOnly: !!x.englishOnly })) : null,
       marking: { single: 'One answer: +1 if correct, −0.25 if wrong, 0 if left blank.', multiple: 'More than one answer may be correct: any wrong choice gives 0; otherwise 2 marks × the correct choices you picked ÷ all correct choices (partial credit).' },
@@ -312,15 +332,22 @@ function makeExamHub(deps) {
   async function finalise(ref, why) {
     const a0 = (await ref.get()).data(); if (a0.status !== 'in_progress') return a0;
     const [rs, its, ks] = await Promise.all([db.doc('examResponses/' + ref.id).get(), db.getAll(...a0.itemIds.map((x) => db.doc('examItems/' + x))), db.getAll(...a0.itemIds.map((x) => db.doc('examKeys/' + x)))]);
-    const items = its.map((x, i) => ({ id: a0.itemIds[i], ...(x.exists ? x.data() : {}) })); const keys = new Map(ks.map((x, i) => [a0.itemIds[i], x.exists ? x.data().correctOptionIds : []]));
+    const items = its.map((x, i) => ({ id: a0.itemIds[i], ...(x.exists ? x.data() : {}) })); const keys = new Map(ks.map((x, i) => [a0.itemIds[i], x.exists ? x.data() : { correctOptionIds: [] }]));
     const sc = scorer.scoreAttempt(items, keys, (rs.exists && rs.data().r) || {}); const at = now();
     const upd = { status: 'submitted', submittedAtMs: at, finishedBy: why, receiptId: receiptOf(ref.id, at), score: sc.score, scoreTwelfths: sc.totalT, penalty: sc.penalty, attempted: sc.attempted, fullyCorrect: sc.fullyCorrect, partial: sc.partial,
-      wrong: sc.wrong, blank: sc.blank, subjects: sc.subjects, topics: sc.topics };
+      wrong: sc.wrong, blank: sc.blank, subjects: sc.subjects, topics: sc.topics, held: sc.held, credited: sc.credited, resolvedMax: sc.resolvedMax, provisionalScore: sc.provisionalScore };
     let out = null;
     await db.runTransaction(async (tx) => { const cur = (await tx.get(ref)).data(); if (cur.status !== 'in_progress') { out = cur; return; } tx.update(ref, upd); out = { ...cur, ...upd }; });
+    // W072: wrong and partly right answers go to the learner's notebook. Withdrawn, held and draft-preview questions never do.
+    if (!a0.preview && out && out.submittedAtMs === at) {
+      const list = items.filter((it) => ['wrong', 'partial'].includes((sc.perItem[it.id] || {}).outcome)).slice(0, 200);
+      for (let i = 0; i < list.length; i += 400) { const b = db.batch(); for (const it of list.slice(i, i + 400)) b.set(db.doc('examRevisionItems/' + a0.uid + '_' + it.id), { uid: a0.uid, examId: a0.examId, itemId: it.id,
+        reason: sc.perItem[it.id].outcome, attemptId: ref.id, paperTitle: stats.cleanTitle(a0.title), number: a0.itemIds.indexOf(it.id) + 1, subject: it.subject || '', atMs: at, mastered: false }, { merge: true }); await b.commit().catch(() => {}); }
+    }
     return out;
   }
-  const resultOf = (a, t) => (a.ranked && a.resultReleaseAtMs > t ? { pendingUntilMs: a.resultReleaseAtMs } : { score: a.score, display: scorer.display(a.score || 0), maxScore: a.maxScore, attempted: a.attempted, fullyCorrect: a.fullyCorrect, partial: a.partial, wrong: a.wrong, blank: a.blank, penalty: a.penalty });
+  const resultOf = (a, t) => (a.ranked && a.resultReleaseAtMs > t ? { pendingUntilMs: a.resultReleaseAtMs } : { score: a.score, display: scorer.display(a.score || 0), maxScore: a.maxScore, attempted: a.attempted, fullyCorrect: a.fullyCorrect, partial: a.partial, wrong: a.wrong, blank: a.blank, penalty: a.penalty,
+    held: a.held || 0, credited: a.credited || 0, resolvedMax: a.held ? a.resolvedMax : null, provisional: a.provisionalScore === null || a.provisionalScore === undefined ? null : scorer.display(a.provisionalScore), keyStatus: (a.policy && a.policy.keyStatus) || null, practice: !!(a.policy && a.policy.practice) });
   // The paper is sent only for the learner's own started attempt, in the pinned order, without keys or explanations.
   async function attemptPaper(request, d) {
     const uid = request.auth.uid; let { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
@@ -330,10 +357,13 @@ function makeExamHub(deps) {
     const dev = devOf(d); const leaseHeld = leaseOk(a, dev, t); if (leaseHeld) await touchLease(ref, a, dev, t);
     const [its, rs] = await Promise.all([db.getAll(...a.itemIds.map((x) => db.doc('examItems/' + x))), db.doc('examResponses/' + ref.id).get()]);
     const bp = stats.BLUEPRINTS[a.examId]; const engOnly = new Set((bp ? bp.sections : []).filter((x) => x.englishOnly).map((x) => x.subject));
-    const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; return { id: a.itemIds[i], n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, marks: q.marks || (q.category === 'II' ? 2 : 1),
-      selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), en: q.en || '', bn: engOnly.has(q.subject) ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: o.en, bn: engOnly.has(q.subject) ? '' : o.bn || '' })), figure: q.figure || null }; });
+    const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; const scan = q.delivery === 'scan'; const eo = !scan && engOnly.has(q.subject);
+      return { id: a.itemIds[i], n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, marks: q.marks || (q.category === 'II' ? 2 : 1),
+      selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), delivery: scan ? 'scan' : 'text', en: scan ? '' : q.en || '', bn: eo || scan ? '' : q.bn || '',
+      options: (q.options || []).map((o) => ({ id: o.id, en: scan ? '' : o.en, bn: eo || scan ? '' : o.bn || '' })), figure: q.figure || null }; });
     const r = (rs.exists && rs.data()) || {};
-    return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, ...pauseInfo(a), leaseHeld, otherDeviceAtMs: leaseHeld ? null : Number(a.writer.atMs), questions, responses: r.r || {}, visited: r.visited || [] };
+    return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, ...pauseInfo(a), leaseHeld, otherDeviceAtMs: leaseHeld ? null : Number(a.writer.atMs),
+      practice: !!(a.policy && a.policy.practice), paperRef: a.paperVersionId || null, questions, responses: r.r || {}, visited: r.visited || [], checked: r.checked || {} };
   }
   // W053: every change is saved at once, per question, with a version number; an older save never overwrites a newer one.
   // Each change carries a version per question, so a repeated or late-arriving operation is accepted once and never undoes a
@@ -346,11 +376,11 @@ function makeExamHub(deps) {
       for (const c of changes) {
         const q = String(c.q || ''); if (!ids.has(q)) continue; if (c.visit) visited.add(q);
         if (c.v === undefined) continue; const v = Math.floor(Number(c.v)); if (!(v >= 1)) continue;
-        const prev = r[q]; if (prev && prev.v >= v) { saved[q] = prev.v; continue; }
+        const prev = r[q]; if (prev && prev.v >= v) { saved[q] = prev.v; continue; } if ((cur.checked || {})[q]) { saved[q] = prev ? prev.v : 0; continue; } // checked in Practice mode: locked
         const sel = [...new Set((Array.isArray(c.s) ? c.s : []).map(String).filter((x) => /^[A-D]$/.test(x)))].sort();
         r[q] = { s: sel, m: c.m === true, v, at: t }; saved[q] = v; visited.add(q);
       }
-      tx.set(rref, { uid, attemptId: ref.id, r, visited: [...visited], updatedAtMs: t });
+      tx.set(rref, { uid, attemptId: ref.id, r, visited: [...visited], updatedAtMs: t, checked: cur.checked || {} });
     });
     return saved;
   }
@@ -429,13 +459,69 @@ function makeExamHub(deps) {
     const [its, ks, rs] = await Promise.all([db.getAll(...a.itemIds.map((x) => db.doc('examItems/' + x))), db.getAll(...a.itemIds.map((x) => db.doc('examKeys/' + x))), db.doc('examResponses/' + ref.id).get()]);
     const bp = stats.BLUEPRINTS[a.examId]; const engOnly = new Set((bp ? bp.sections : []).filter((x) => x.englishOnly).map((x) => x.subject));
     const resp = (rs.exists && rs.data().r) || {};
-    const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; const k = ks[i].exists ? ks[i].data() : {}; const id = a.itemIds[i]; const eo = engOnly.has(q.subject);
-      const sc = scorer.scoreItem(q.category, k.correctOptionIds || [], resp[id] && resp[id].s);
+    const items = its.map((x, i) => ({ id: a.itemIds[i], ...(x.exists ? x.data() : {}) })); const keyMap = new Map(ks.map((x, i) => [a.itemIds[i], x.exists ? x.data() : { correctOptionIds: [] }]));
+    const sc = scorer.scoreAttempt(items, keyMap, resp);
+    const questions = items.map((q, i) => { const k = keyMap.get(q.id); const id = q.id; const scan = q.delivery === 'scan'; const eo = !scan && engOnly.has(q.subject); const pi = sc.perItem[id] || { t: 0, outcome: 'blank' };
       return { n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), marks: q.marks || (q.category === 'II' ? 2 : 1),
-        en: q.en || '', bn: eo ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: o.en, bn: eo ? '' : o.bn || '' })), figure: q.figure || null,
-        yours: (resp[id] && resp[id].s) || [], marked: !!(resp[id] && resp[id].m), correct: k.correctOptionIds || [], outcome: sc.outcome, earned: sc.t / scorer.T,
-        explanationEn: k.explanationEn || '', explanationBn: eo ? '' : k.explanationBn || '' }; });
-    return { attemptId: ref.id, title: stats.cleanTitle(a.title), mode: a.mode, submittedAtMs: a.submittedAtMs, serverNowMs: t, result: resultOf(a, t), questions };
+        delivery: scan ? 'scan' : 'text', en: scan ? '' : q.en || '', bn: eo || scan ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: scan ? '' : o.en, bn: eo || scan ? '' : o.bn || '' })), figure: q.figure || null,
+        yours: (resp[id] && resp[id].s) || [], marked: !!(resp[id] && resp[id].m), correct: k.correctOptionIds || [], outcome: pi.outcome, earned: pi.t / scorer.T,
+        provisional: pi.provisional ? { outcome: pi.provisional.outcome, earned: pi.provisional.t / scorer.T } : null, authority: k.authority || null, scoring: k.scoring || null,
+        explanationEn: k.explanationEn || '', explanationBn: eo ? '' : k.explanationBn || '', source: k.boardNotice || '' }; });
+    return { attemptId: ref.id, title: stats.cleanTitle(a.title), mode: a.mode, submittedAtMs: a.submittedAtMs, serverNowMs: t, result: resultOf(a, t), delivery: items.some((x) => x.delivery === 'scan') ? 'scan' : 'text', questions };
+  }
+
+  // Scans of the learner's own attempt, a few at a time (the current question and its neighbours). Drafts and other people's
+  // attempts are never reachable: the attempt must be the caller's, and only its pinned questions are served.
+  async function attemptScans(request, d) {
+    const uid = request.auth.uid; const { a } = await ownAttempt(uid, d && d.attemptId);
+    if (isPaused(a) && a.status === 'in_progress') throw new HttpsError('failed-precondition', 'This test is paused. Resume it first.', { code: 'paused' });
+    const ns = [...new Set((Array.isArray(d.ns) ? d.ns : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= a.itemIds.length))].slice(0, 6);
+    const snaps = ns.length ? await db.getAll(...ns.map((n) => db.doc('examScans/' + a.itemIds[n - 1]))) : [];
+    return { scans: snaps.map((s, i) => (s.exists ? { n: ns[i], mime: s.data().mime || 'image/jpeg', data: s.data().data } : { n: ns[i], missing: true })) };
+  }
+  // Practice mode (previous year papers): the learner checks one question; the answer then locks and the key and note are shown.
+  async function checkAnswer(request, d) {
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
+    if (!(a.policy && a.policy.practice)) throw new HttpsError('failed-precondition', 'Answers are shown only in Practice mode, or after you submit.');
+    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.', { code: 'finished' });
+    const n = Number(d.n); if (!(Number.isInteger(n) && n >= 1 && n <= a.itemIds.length)) throw new HttpsError('invalid-argument', 'Choose a question.');
+    const id = a.itemIds[n - 1];
+    if (Array.isArray(d.change && d.change.s)) await applyChanges(ref, a, uid, [{ ...d.change, q: id }], t);
+    const rref = db.doc('examResponses/' + ref.id);
+    await db.runTransaction(async (tx) => { const cur = (await tx.get(rref)).data() || { uid, attemptId: ref.id, r: {}, visited: [] }; tx.set(rref, { ...cur, checked: { ...(cur.checked || {}), [id]: t } }); });
+    const [it, k, rs] = await Promise.all([db.doc('examItems/' + id).get(), db.doc('examKeys/' + id).get(), rref.get()]);
+    const q = { id, ...(it.exists ? it.data() : {}) }; const key = k.exists ? k.data() : { correctOptionIds: [] }; const resp = (rs.data().r || {});
+    const pi = scorer.scoreAttempt([q], new Map([[id, key]]), resp).perItem[id];
+    return { n, correct: key.correctOptionIds || [], yours: (resp[id] && resp[id].s) || [], outcome: pi.outcome, earned: pi.t / scorer.T, provisional: pi.provisional ? { outcome: pi.provisional.outcome, earned: pi.provisional.t / scorer.T } : null,
+      authority: key.authority || null, scoring: key.scoring || null, explanationEn: key.explanationEn || '', explanationBn: key.explanationBn || '', source: key.boardNotice || '' };
+  }
+  // W071: bookmarks. A learner bookmarks a question of an attempt they took; the list is theirs alone.
+  async function bookmark(request, d) {
+    const uid = request.auth.uid; const { a } = await ownAttempt(uid, d && d.attemptId); const n = Number(d.n);
+    if (!(Number.isInteger(n) && n >= 1 && n <= a.itemIds.length)) throw new HttpsError('invalid-argument', 'Choose a question.');
+    const id = a.itemIds[n - 1]; const ref = db.doc('examBookmarks/' + uid + '_' + id);
+    if (d.on === false) await ref.delete(); else await ref.set({ uid, examId: a.examId, itemId: id, attemptId: d.attemptId, number: n, paperTitle: stats.cleanTitle(a.title), atMs: now() });
+    return { ok: true, on: d.on !== false };
+  }
+  async function bookmarks(request) {
+    const uid = request.auth.uid; const q = await db.collection('examBookmarks').where('uid', '==', uid).limit(500).get().catch(() => ({ docs: [] }));
+    return { items: q.docs.map((x) => ({ itemId: x.data().itemId, attemptId: x.data().attemptId || null, number: x.data().number || null, paperTitle: x.data().paperTitle || '', atMs: x.data().atMs || 0 })).sort((p, r) => r.atMs - p.atMs) };
+  }
+  // W072: the wrong answer notebook, newest first, filtered by reason; mastered items stay listed but marked.
+  async function notebook(request) {
+    const uid = request.auth.uid; const q = await db.collection('examRevisionItems').where('uid', '==', uid).limit(1000).get().catch(() => ({ docs: [] }));
+    return { items: q.docs.map((x) => ({ id: x.id, reason: x.data().reason, attemptId: x.data().attemptId || null, number: x.data().number || null, paperTitle: x.data().paperTitle || '', subject: x.data().subject || '', atMs: x.data().atMs || 0, mastered: !!x.data().mastered }))
+      .sort((p, r) => r.atMs - p.atMs) };
+  }
+  // W071: "Report an error" carries the paper, version and question number; the owner sees open reports in the review queue.
+  async function reportQuestion(request, d) {
+    const uid = request.auth.uid; const { a } = await ownAttempt(uid, d && d.attemptId); const n = Number(d.n); const text = String((d && d.text) || '').trim().slice(0, 1000);
+    if (!(Number.isInteger(n) && n >= 1 && n <= a.itemIds.length)) throw new HttpsError('invalid-argument', 'Choose a question.');
+    if (text.length < 5) throw new HttpsError('invalid-argument', 'Describe the problem in a few words.');
+    const recent = await db.collection('examReports').where('uid', '==', uid).where('atMs', '>', now() - 3600000).limit(21).get().catch(() => ({ size: 0 }));
+    if (recent.size > 20) throw new HttpsError('resource-exhausted', 'Too many reports in the last hour. Please try again later.');
+    const ref = await db.collection('examReports').add({ uid, examId: a.examId, attemptId: d.attemptId, paperId: a.paperVersionId || null, number: n, itemId: a.itemIds[n - 1], text, atMs: now(), open: true });
+    return { ok: true, reportId: ref.id };
   }
 
   // W042: mark a revision item mastered (or not). Past scores and attempts are never touched.
@@ -447,7 +533,7 @@ function makeExamHub(deps) {
     return { id, mastered: d.mastered === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, claimAttempt, finaliseExpired, revisionMaster };
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, claimAttempt, finaliseExpired, attemptScans, checkAnswer, bookmark, bookmarks, notebook, reportQuestion, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };
