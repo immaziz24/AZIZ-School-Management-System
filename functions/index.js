@@ -12203,6 +12203,10 @@ const accountPolicy = require('./account-policy').makeAccountPolicy({ db, HttpsE
 
 // ---- AZIZ Exam Hub Volume 01 Mark 01 (W005-W008): public catalogue counts and Exam Hub-only registration (exam-hub.js) ----
 const examHubApi = require('./exam-hub').makeExamHub({ db, HttpsError, Timestamp, workspacesOf: (uid) => accountCentreApi.workspaces(uid), randomInt: (n) => nodeCrypto.randomInt(n), policy: accountPolicy });
+// Mark 08 W064: finish Exam Hub tests whose time ran out, even when the learner's browser is closed.
+exports.examFinaliseExpired = onSchedule({ schedule: '*/5 * * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', timeoutSeconds: 300 }, async () => {
+  const n = await examHubApi.finaliseExpired(); if (n) logger.info('Exam Hub: finished ' + n + ' expired test(s)');
+});
 exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (request) => {
   const action = String((request.data && request.data.action) || '');
   if (action === 'catalogue') return examHubApi.catalogue();
@@ -12228,6 +12232,7 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'pauseAttempt') return examHubApi.pauseAttempt(request, d);
   if (action === 'resumeAttempt') return examHubApi.resumeAttempt(request, d);
   if (action === 'answerSheet') return examHubApi.answerSheet(request, d);
+  if (action === 'claimAttempt') return examHubApi.claimAttempt(request, d);
   if (action === 'revisionMaster') return examHubApi.revisionMaster(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

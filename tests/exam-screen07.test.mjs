@@ -36,7 +36,7 @@ test('W052-W057 on the page: radio vs checkboxes, no count of correct answers, f
   for (const t of ["'Clear Response'", "'Mark for Review'", "'Save & Next →'", "'← Previous'", "'Return to test'", "'Confirm submission'", "'Not yet saved: '", "'Marked for review: '", "'Left blank: '", "'Attempted: '", "'English + বাংলা'"]) assert.ok(m.includes(t), t);
   for (const t of ["a: ['Answered', '✓']", "v: ['Not answered', '✗']", "n: ['Not visited', '·']", "m: ['Marked for review', '⚑']", "am: ['Answered and marked', '✓⚑']"]) assert.ok(m.includes(t), t);
   assert.match(m, /history\.replaceState\(null, '', '#\/attempt\?id=' \+ encodeURIComponent\(E\.id\) \+ '&q=' \+ \(i \+ 1\)\)/, 'browser Back leaves the test without losing answers');
-  assert.match(m, /if \(E\.pending\.get\(c\.q\) === c\) E\.pending\.delete\(c\.q\);/);
+  assert.match(m, /if \(E\.pending\.get\(c\.q\) === c\) \{ E\.pending\.delete\(c\.q\); IDB\.del\('ops', c\.k\)/, 'a newer change made while a save was on its way stays queued, on the page and on the device');
   // W055 / acceptance: each item is in exactly one state; the example palette 42/8/40/6/4 totals 100 with 46 answered and 54 blank
   const body = m.slice(m.indexOf('function stateOf'), m.indexOf('const STATE')); const stateOf = new Function(body + '; return stateOf;')();
   const qs = Array.from({ length: 100 }, (_, i) => ({ id: 'q' + i })); const E = { resp: {}, visited: new Set() };

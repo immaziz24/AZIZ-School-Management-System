@@ -477,41 +477,104 @@ function stateOf(E, q) {
   if (ans && m) return 'am'; if (m) return 'm'; if (ans) return 'a'; if (E.visited.has(q.id)) return 'v'; return 'n';
 }
 const STATE = { a: ['Answered', '✓'], v: ['Not answered', '✗'], n: ['Not visited', '·'], m: ['Marked for review', '⚑'], am: ['Answered and marked', '✓⚑'] };
-function exLoad(id) {
+// ---- Mark 08 (W058–W065): answers are kept on this device (IndexedDB, per login and attempt) until the server confirms them ----
+const IDB = (() => { let p = null;
+  const open = () => p || (p = new Promise((res, rej) => { if (!self.indexedDB) { rej(new Error('no storage')); return; } const r = indexedDB.open('aziz-exam', 1);
+    r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('ops')) d.createObjectStore('ops', { keyPath: 'k' }); if (!d.objectStoreNames.contains('papers')) d.createObjectStore('papers', { keyPath: 'k' }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error || new Error('storage')); }).catch((e) => { p = null; throw e; }));
+  const run = async (store, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const q = fn(t.objectStore(store));
+    t.oncomplete = () => res(q && 'result' in q ? q.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('storage')); }); };
+  const range = (pre) => IDBKeyRange.bound(pre, pre + '\uffff');
+  return { put: (st, v) => run(st, 'readwrite', (o) => o.put(v)), del: (st, k) => run(st, 'readwrite', (o) => o.delete(k)), get: (st, k) => run(st, 'readonly', (o) => o.get(k)),
+    all: (st, pre) => run(st, 'readonly', (o) => o.getAll(range(pre))), clear: (st, pre) => run(st, 'readwrite', (o) => o.delete(range(pre))) };
+})();
+// W060: keep this page and its code on the device, so an open test can be continued after a restart without a connection.
+// Only public page code is kept here; answers and the paper are in IndexedDB and are cleared on submission and sign-out.
+const SHELL = ['/exam-hub', import.meta.url, new URL('./firebase-client.mjs', import.meta.url).href, new URL('./session-core.mjs?v=ws4', import.meta.url).href, new URL('./session-logic.mjs?v=ws4', import.meta.url).href,
+  ...['app', 'auth', 'functions'].map((x) => 'https://www.gstatic.com/firebasejs/12.19.0/firebase-' + x + '.js')];
+function keepShell() { try { if (!self.caches) return; caches.open('aziz-exam-shell').then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).catch(() => {}); } catch { /* no cache: online only */ } }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const DEVICE = (() => { let x = pref('aziz-exam-device', ''); if (!/^[A-Za-z0-9_-]{8,64}$/.test(x)) { x = newKey().slice(0, 32); setPref('aziz-exam-device', x); } return x; })();
+const opKey = (uid, id, q) => uid + '|' + id + '|' + q;
+const curKey = (id) => 'aziz-exam-cur:' + id;
+// A lost connection (retry) versus an answer from the server (act on it).
+function netErr(e) { if (e && e.details && e.details.code) return false; const c = String((e && e.code) || ''); return !navigator.onLine || /unavailable|deadline-exceeded|internal|unknown|network/.test(c); }
+function reasonOf(e) { return (e && e.details && e.details.code) || (/finished/i.test((e && e.message) || '') ? 'finished' : /Time is up/i.test((e && e.message) || '') ? 'time' : ''); }
+async function forgetAttempt(uid, id) { await IDB.clear('ops', uid + '|' + id + '|').catch(() => {}); await IDB.del('papers', uid + '|' + id).catch(() => {}); try { localStorage.removeItem(curKey(id)); } catch { /* fine */ } }
+async function exLoad(id) {
   const uid = S.user && S.user.uid; S.ex = { id, loading: true };
-  hub('attemptPaper', { attemptId: id }).then((x) => { if (!S.user || S.user.uid !== uid || !S.ex || S.ex.id !== id) return;
-    S.clock = { serverNowMs: x.serverNowMs, at: performance.now() };
-    if (x.status !== 'in_progress') { S.ex = { id, done: x }; return; }
-    if (x.paused) { S.ex = { id, paused: x }; return; }
-    const resp = {}; for (const [k, v] of Object.entries(x.responses || {})) resp[k] = { s: v.s || [], m: !!v.m, v: v.v || 0 };
-    const q0 = Math.max(0, Math.min(x.questions.length - 1, Number(new URLSearchParams(location.hash.split('?')[1] || '').get('q') || 1) - 1));
-    S.ex = { id, data: x, qs: x.questions, cur: q0, resp, visited: new Set(x.visited || []), pending: new Map(), sync: 'saved', summary: false, zoom: false,
-      lang: pref(LANG_KEY, 'en'), font: Number(pref(FONT_KEY, '1')) || 1 };
-    visit(S.ex.qs[q0]);
-  }).catch((e) => { if (S.ex && S.ex.id === id) S.ex = { id, error: e.message || 'Could not open the test.' }; }).finally(() => draw());
+  let x = null; let offline = false;
+  try { x = await hub('attemptPaper', { attemptId: id, deviceId: DEVICE }); }
+  catch (e) { if (!netErr(e)) { if (S.ex && S.ex.id === id) S.ex = { id, error: e.message || 'Could not open the test.' }; draw(); return; } offline = true; }
+  if (!S.user || S.user.uid !== uid || !S.ex || S.ex.id !== id) return;
+  if (offline) { // W060: after a restart without a connection, continue with the copy on this device; the time is provisional
+    const c = await IDB.get('papers', uid + '|' + id).catch(() => null);
+    if (!c) { S.ex = { id, error: 'You are offline and this test is not stored on this device yet. Connect to the internet and open it again.' }; draw(); return; }
+    x = c.data; S.clock = { serverNowMs: Date.now() + (c.offsetMs || 0), at: performance.now() };
+  } else S.clock = { serverNowMs: x.serverNowMs, at: performance.now() };
+  if (x.status !== 'in_progress') { await forgetAttempt(uid, id); S.ex = { id, done: x }; draw(); return; }
+  if (x.paused) { S.ex = { id, paused: x }; draw(); return; }
+  if (!offline) keepShell();
+  if (!offline) IDB.put('papers', { k: uid + '|' + id, data: { ...x, leaseHeld: true }, offsetMs: x.serverNowMs - Date.now() }).catch(() => {});
+  const resp = {}; for (const [k, v] of Object.entries(x.responses || {})) resp[k] = { s: v.s || [], m: !!v.m, v: v.v || 0 };
+  const visited = new Set(x.visited || []); const pending = new Map(); let seq = 0;
+  // W061/W062: answers from this device that the server has not confirmed go back into the queue; confirmed ones are removed.
+  const ops = await IDB.all('ops', uid + '|' + id + '|').catch(() => []);
+  for (const op of ops.sort((p1, p2) => (p1.seq || 0) - (p2.seq || 0))) { if (op.uid !== uid) continue; seq = Math.max(seq, op.seq || 0);
+    const srv = resp[op.q]; const newer = op.v !== undefined && (!srv || op.v > srv.v); const unseen = op.visit && !visited.has(op.q);
+    if (newer) resp[op.q] = { s: op.s || [], m: !!op.m, v: op.v }; if (op.visit) visited.add(op.q);
+    if (newer || unseen) pending.set(op.q, op); else IDB.del('ops', op.k).catch(() => {}); }
+  const hashQ = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('q')) || Number(pref(curKey(id), '1')) || 1;
+  const q0 = Math.max(0, Math.min(x.questions.length - 1, hashQ - 1));
+  S.ex = { id, uid, data: x, qs: x.questions, cur: q0, resp, visited, pending, seq, sync: pending.size ? 'saving' : 'saved', summary: false, zoom: false, provisional: offline,
+    lang: pref(LANG_KEY, 'en'), font: Number(pref(FONT_KEY, '1')) || 1, leaseWarn: !offline && x.leaseHeld === false ? { atMs: x.otherDeviceAtMs } : null };
+  if (S.ex.leaseWarn) S.ex.locked = true; else { visit(S.ex.qs[q0]); if (pending.size) flushSoon(); }
+  draw();
 }
 function visit(q) { const E = S.ex; if (!q || E.visited.has(q.id)) return; E.visited.add(q.id); queue({ q: q.id, visit: true }); }
-// W053: each change is sent at once; a newer version is never replaced by an older one; failures retry.
-function queue(c) { const E = S.ex; const prev = E.pending.get(c.q) || {}; E.pending.set(c.q, { ...prev, ...c }); flushSoon(); }
+// W059: every change goes to this device's store first, then to the server. If the device cannot store it, say so loudly.
+function queue(c) { const E = S.ex; const prev = E.pending.get(c.q) || {}; E.seq = (E.seq || 0) + 1;
+  const op = { ...prev, ...c, k: opKey(E.uid, E.id, c.q), uid: E.uid, attemptId: E.id, seq: E.seq, opId: newKey().slice(0, 16), version: 1 }; E.pending.set(c.q, op);
+  IDB.put('ops', op).then(() => { if (E.storeFail) { E.storeFail = false; draw(); } }).catch(() => { if (!E.storeFail) { E.storeFail = true; draw(); } });
+  flushSoon(); }
 function flushSoon() { clearTimeout(S.exT); S.exT = setTimeout(flush, 120); }
-async function flush() {
-  const E = S.ex; if (!E || !E.pending || !E.pending.size || E.flushing || E.locked) return; E.flushing = true; E.sync = 'saving'; syncLabel();
-  const batch = [...E.pending.values()];
-  try { const r = await hub('saveResponses', { attemptId: E.id, changes: batch });
-    for (const c of batch) if (E.pending.get(c.q) === c) E.pending.delete(c.q); // a change made while this save was on its way stays queued (r.saved has the versions kept)
-    void r;
-    E.sync = E.pending.size ? 'saving' : 'saved';
-  } catch (e) { E.sync = 'failed'; if (/finished|Time is up/.test(e.message || '')) { E.locked = true; exLoad(E.id); } }
-  E.flushing = false; syncLabel(); if (E.pending.size && E.sync !== 'failed') flushSoon(); else if (E.sync === 'failed') { clearTimeout(S.exT); S.exT = setTimeout(flush, 4000); }
+function onLost(E, e) { const why = reasonOf(e);
+  if (why === 'lease') { E.leaseLost = true; E.locked = true; draw(); return true; }
+  if (why === 'finished' || why === 'time' || why === 'paused') { E.locked = true; E.excluded = why === 'time' ? unsynced(E) : 0; exLoad(E.id).then(() => { if (S.ex && S.ex.done && E.excluded) { S.ex.excluded = E.excluded; draw(); } }); return true; }
+  return false; }
+async function flush(force) {
+  const E = S.ex; if (!E || !E.pending || !E.pending.size || E.flushing || (E.locked && force !== true)) return; E.flushing = true; E.sync = 'saving'; syncLabel();
+  const batch = [...E.pending.values()].sort((p1, p2) => p1.seq - p2.seq); // W062: in order
+  try { await hub('saveResponses', { attemptId: E.id, deviceId: DEVICE, changes: batch.map(({ q, s, m, v, visit: vi }) => ({ q, s, m, v, visit: vi })) });
+    for (const c of batch) if (E.pending.get(c.q) === c) { E.pending.delete(c.q); IDB.del('ops', c.k).catch(() => {}); } // a newer change made meanwhile stays queued
+    E.sync = E.pending.size ? 'saving' : 'saved'; if (E.provisional) resync(E);
+  } catch (e) { E.sync = 'failed'; E.flushing = false; if (onLost(E, e)) return; }
+  E.flushing = false; syncLabel(); paintWaiting(E);
+  if (E.pending.size && E.sync !== 'failed') flushSoon(); else if (E.sync === 'failed') { clearTimeout(S.exT); S.exT = setTimeout(flush, 4000); }
 }
-addEventListener('online', () => { if (S.ex && S.ex.pending && S.ex.pending.size) flush(); });
-function unsynced(E) { let n = 0; for (const c of E.pending.values()) if (c.v !== undefined) n += 1; return n; }
+// W060: the clock comes from the server deadline plus a monotonic interval; it is checked again when the page comes back.
+async function resync(E) { if (!E || !E.data || E.resyncing) return; E.resyncing = true;
+  try { const st = await hub('attemptStatus', { attemptId: E.id }); if (S.ex !== E) return; S.clock = { serverNowMs: st.serverNowMs, at: performance.now() };
+    if (st.status !== 'in_progress' || st.paused) { exLoad(E.id); return; } E.data.deadlineAtMs = st.deadlineAtMs; if (E.provisional) { E.provisional = false; draw(); } }
+  catch { /* still offline: keep the provisional time */ } finally { E.resyncing = false; } }
+// W061: a heartbeat keeps this device the writer; another device opening the test sees a warning first.
+setInterval(() => { const E = S.ex; if (!E || !E.data || E.locked || E.flushing || !navigator.onLine || parseRoute(location.hash).view !== 'attempt') return;
+  if (E.pending.size) { flush(); return; }
+  hub('saveResponses', { attemptId: E.id, deviceId: DEVICE, changes: [] }).then(() => { if (E.sync === 'failed') { E.sync = 'saved'; syncLabel(); } }).catch((e) => { onLost(E, e); }); }, 30000);
+addEventListener('online', () => { const E = S.ex; if (!E) return; if (E.submitPending) { exFinish(true); return; } if (E.timeUp && E.pending && E.locked) { exFinish(false); return; }
+  if (E.pending && E.pending.size) flush(); resync(E); draw(); });
+addEventListener('offline', () => { if (S.ex && S.ex.data) draw(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.ex && S.ex.data && navigator.onLine) { resync(S.ex); if (S.ex.pending && S.ex.pending.size) flush(); } });
+function unsynced(E) { let n = 0; for (const c of (E.pending || new Map()).values()) if (c.v !== undefined) n += 1; return n; }
+function paintWaiting(E) { for (const q of E.qs || []) { const b = document.getElementById('pal-' + q.n); if (b) b.dataset.wait = String(!!(E.pending.get(q.id) && E.pending.get(q.id).v !== undefined)); }
+  const off = document.getElementById('ex-off-n'); if (off) off.textContent = String(unsynced(E)); }
 function syncLabel() { const el = document.getElementById('ex-sync'); const E = S.ex; if (!el || !E || !E.pending) return; const n = unsynced(E);
-  el.textContent = E.sync === 'failed' ? (n ? n + ' answer' + (n > 1 ? 's' : '') + ' waiting to save. Retrying…' : 'Connection problem. Retrying…') : n ? 'Saving…' : 'All answers saved'; el.dataset.state = E.sync; }
+  const offline = !navigator.onLine || E.sync === 'failed';
+  el.textContent = offline ? (n ? n + ' answer' + (n > 1 ? 's' : '') + ' waiting to sync' : 'Offline — nothing waiting') : n ? 'Saving…' : 'All answers saved'; el.dataset.state = offline ? 'failed' : E.sync; }
 function setAnswer(q, sel, mark) { const E = S.ex; if (E.locked) return; const r = E.resp[q.id] || { s: [], m: false, v: 0 };
   const n = { s: sel === undefined ? r.s : [...sel].sort(), m: mark === undefined ? r.m : mark, v: r.v + 1 }; E.resp[q.id] = n; queue({ q: q.id, s: n.s, m: n.m, v: n.v }); }
 function go(i) { const E = S.ex; if (i < 0) return; if (i >= E.qs.length) { E.summary = true; draw(); return; } E.cur = i; E.summary = false; E.zoom = false; visit(E.qs[i]);
-  history.replaceState(null, '', '#/attempt?id=' + encodeURIComponent(E.id) + '&q=' + (i + 1)); draw(); document.getElementById('ex-q')?.focus({ preventScroll: false }); }
+  history.replaceState(null, '', '#/attempt?id=' + encodeURIComponent(E.id) + '&q=' + (i + 1)); setPref(curKey(E.id), String(i + 1)); draw(); document.getElementById('ex-q')?.focus({ preventScroll: false }); }
 function figure(f, zoom) {
   if (!f || f.type !== 'squareGrid') return null; const c = 26; const w = f.columns * c; const hh = f.rows * c; const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + (w + 2) + ' ' + (hh + 2)); svg.setAttribute('width', String((w + 2) * (zoom ? 2 : 1))); svg.setAttribute('role', 'img');
@@ -519,17 +582,40 @@ function figure(f, zoom) {
   for (let r = 0; r < f.rows; r += 1) for (let k = 0; k < f.columns; k += 1) { const e = document.createElementNS(NS, 'rect'); e.setAttribute('x', String(1 + k * c)); e.setAttribute('y', String(1 + r * c)); e.setAttribute('width', String(c)); e.setAttribute('height', String(c)); e.setAttribute('fill', '#fff'); e.setAttribute('stroke', '#18283A'); e.setAttribute('stroke-width', '1.5'); svg.append(e); }
   return svg;
 }
+// W063: Submit sends every answer still waiting in the same final request. Offline it waits and retries; success is shown only
+// when the server returns a receipt. W065: after a lost reply the attempt is looked up by its ID before trying again.
 async function exFinish(confirmSubmit) {
-  const E = S.ex; E.locked = true; draw(); await flush();
-  try { const r = confirmSubmit ? await hub('submitAttempt', { attemptId: E.id, confirm: true }) : await hub('attemptPaper', { attemptId: E.id }); S.ex = { id: E.id, done: r }; S.opts = null; load(); }
-  catch (e) { E.locked = false; E.err = e.message || 'Could not submit. Check your connection and try again.'; }
-  draw();
+  const E = S.ex; if (!E || E.submitting) return; E.locked = true; E.submitting = true; E.err = ''; draw();
+  const finish = async (r, excluded) => { await forgetAttempt(E.uid, E.id); clearTimeout(S.subT); S.ex = { id: E.id, done: r, excluded: excluded || 0 }; S.opts = null; load(); draw(); };
+  const waiting = () => [...E.pending.values()].filter((c) => c.v !== undefined).map(({ q, s, m, v }) => ({ q, s, m, v }));
+  try {
+    if (confirmSubmit) { E.submitReq = E.submitReq || newKey(); const r = await hub('submitAttempt', { attemptId: E.id, confirm: true, changes: waiting(), deviceId: DEVICE, requestId: E.submitReq }); await finish(r, r.lateExcluded); return; }
+    // time is up: send what is waiting (the server still accepts it within the grace moment), then ask for the result
+    let left = unsynced(E); if (left) { try { await hub('saveResponses', { attemptId: E.id, deviceId: DEVICE, changes: waiting() }); left = 0; } catch (e2) { if (netErr(e2)) throw e2; } }
+    const r = await hub('attemptPaper', { attemptId: E.id, deviceId: DEVICE }); if (r.status === 'in_progress') throw Object.assign(new Error('not yet'), { code: 'functions/unavailable' });
+    await finish(r, left);
+  } catch (e) {
+    E.submitting = false;
+    if (netErr(e)) { try { const st = await hub('attemptPaper', { attemptId: E.id, deviceId: DEVICE }); if (st.status !== 'in_progress') { await finish(st, confirmSubmit ? 0 : unsynced(E)); return; } } catch { /* still offline */ }
+      if (confirmSubmit) E.submitPending = true; draw(); clearTimeout(S.subT); S.subT = setTimeout(() => { if (S.ex === E && (E.submitPending || E.timeUp)) exFinish(confirmSubmit); }, 5000); return; }
+    if (reasonOf(e) === 'lease') { E.leaseLost = true; draw(); return; }
+    E.locked = false; E.submitPending = false; E.err = e.message || 'Could not submit. Check your connection and try again.'; draw();
+  }
 }
+async function exClaim() { const E = S.ex; E.busy = true; draw();
+  try { await hub('claimAttempt', { attemptId: E.id, deviceId: DEVICE }); S.ex = null; draw(); } catch (e) { E.busy = false; E.err = e.message || 'Could not switch to this device.'; draw(); } }
+function leaseScreen(E) { const lost = E.leaseLost; const ago = E.leaseWarn && E.leaseWarn.atMs ? Math.max(1, Math.round((clockNow() - E.leaseWarn.atMs) / 1000)) : null;
+  return h('div', { class: 'center card', role: 'alertdialog', 'aria-labelledby': 'ls-h' }, h('h1', { id: 'ls-h' }, lost ? 'This test moved to another device' : 'This test is open on another device'),
+    h('p', {}, lost ? 'Your test was opened on another device, so answers made here are no longer saved. Answers saved before that are kept.' : 'It was active there ' + (ago ? ago + ' seconds ago' : 'a moment ago') + '. Only one device can write answers.'),
+    h('p', { class: 'note' }, 'If you continue here, the other device stops saving. Your timer keeps running either way.'),
+    E.err ? h('p', { class: 'alert', role: 'alert' }, E.err) : null,
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', id: 'ls-claim', disabled: !!E.busy, onclick: exClaim }, E.busy ? 'Please wait…' : 'Continue on this device'),
+      h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard'))); }
 // Pause: practice tests only, up to 7 times per paper. Answers are saved first; the server stops the clock and keeps the time left.
 async function exPause() {
   const E = S.ex; const left = E.data.pausesLeft;
   if (!confirm('Pause this test?\n\nThe clock stops and your answers are kept. You can resume later from the dashboard.\nPauses left for this paper after this one: ' + (left - 1) + ' of 7.')) return;
-  E.locked = true; draw(); await flush();
+  E.locked = true; draw(); await flush(true);
   try { const x = await hub('pauseAttempt', { attemptId: E.id }); clearInterval(S.exTick); S.ex = { id: E.id, paused: { ...x, title: E.data.title, mode: E.data.mode } }; load(); }
   catch (e) { E.locked = false; alert(e.message || 'Could not pause. Check your connection and try again.'); if (/Time is up/.test(e.message || '')) exLoad(E.id); }
   draw();
@@ -541,7 +627,7 @@ async function exExit() {
   const msg = canPause ? 'Exit the test without submitting?\n\nYour answers are saved and the clock stops. Resume later from the dashboard.\nThis uses 1 pause (' + (E.data.pausesLeft - 1) + ' of 7 left after this).'
     : 'Exit the test without submitting?\n\nYour answers are saved, but the clock keeps running' + (E.data.pausable ? ' (all 7 pauses are used)' : ' (this test cannot be paused)') + '. Come back from the dashboard before the time runs out.';
   if (!confirm(msg)) return;
-  E.locked = true; draw(); await flush();
+  E.locked = true; draw(); await flush(true);
   if (canPause) { try { await hub('pauseAttempt', { attemptId: E.id }); } catch (e) { E.locked = false; alert(e.message || 'Could not exit. Check your connection and try again.'); draw(); return; } }
   clearInterval(S.exTick); S.ex = null; S.opts = null; location.hash = '#/dashboard'; load();
 }
@@ -568,6 +654,13 @@ function pausedScreen(E) { const p = E.paused;
       h('button', { class: 'btn', type: 'button', id: 'pz-submit', disabled: !!E.busy, onclick: exSubmitPaused }, 'Submit now'),
       h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard')));
 }
+// W058: tell the learner what reached AZIZ, what is still on this device and that the timer keeps running.
+function offBanner(E) { const off = !navigator.onLine || E.sync === 'failed'; const n = unsynced(E); const out = [];
+  if (E.storeFail) out.push(h('p', { class: 'ex-alert', role: 'alert', id: 'ex-store' }, h('b', {}, 'Warning: this device cannot store your answers. '), 'Stay online and wait for "All answers saved" before you leave this page.'));
+  if (off) out.push(h('p', { class: 'ex-off', role: 'status', id: 'ex-off' }, h('b', {}, 'Offline'), ' • ', h('span', { id: 'ex-off-n' }, String(n)), ' answer' + (n === 1 ? '' : 's') + ' waiting to sync. Your timer is running. ',
+    h('button', { class: 'btn', type: 'button', id: 'ex-retry', onclick: () => { E.sync = 'saving'; flush(); resync(E); } }, 'Try now')));
+  if (E.provisional) out.push(h('p', { class: 'ex-off', role: 'status', id: 'ex-prov' }, 'The time shown is provisional: this device has not reached AZIZ since the page was reopened.'));
+  return out; }
 function examScreen(r) {
   const id = r.q.get('id') || '';
   if (!S.ex || S.ex.id !== id) { exLoad(id); return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' })); }
@@ -575,7 +668,10 @@ function examScreen(r) {
   if (E.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your test' }));
   if (E.error) return h('div', { class: 'center card' }, h('h1', {}, 'This test could not be opened'), h('p', {}, E.error), h('a', { class: 'btn', href: '#/dashboard' }, 'Back to dashboard'));
   if (E.paused) return pausedScreen(E);
+  if (E.leaseWarn || E.leaseLost) return leaseScreen(E);
   if (E.done) { const x = E.done.result || {}; return h('div', { class: 'center card', role: 'region', 'aria-labelledby': 'done-h' }, h('h1', { id: 'done-h' }, 'Test submitted'), h('p', {}, E.done.title || ''),
+    E.done.receiptId ? h('p', { class: 'note', id: 'done-receipt' }, 'Receipt: ', h('b', {}, E.done.receiptId), E.done.submittedAtMs ? ' · received by AZIZ ' + when(E.done.submittedAtMs) : '') : null,
+    E.excluded ? h('p', { class: 'alert', role: 'alert', id: 'done-excluded' }, E.excluded + ' answer' + (E.excluded > 1 ? 's' : '') + ' from this device reached AZIZ after the time ended and ' + (E.excluded > 1 ? 'were' : 'was') + ' not counted. ', h('a', { href: '#/help' }, 'Contact support')) : null,
     x.pendingUntilMs ? h('p', { class: 'note' }, 'Your answers are recorded. The result is released at ' + when(x.pendingUntilMs) + '.')
       : h('ul', { class: 'list' }, h('li', {}, h('b', {}, 'Score: ' + x.display + ' of ' + x.maxScore)), h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
     h('div', { class: 'actions' }, x.pendingUntilMs ? null : h('a', { class: 'btn primary', id: 'done-sheet', href: '#/answers?id=' + encodeURIComponent(E.id) }, 'View answer sheet'),
@@ -584,9 +680,9 @@ function examScreen(r) {
   const counts = { a: 0, v: 0, n: 0, m: 0, am: 0 }; for (const x of E.qs) counts[stateOf(E, x)] += 1;
   const left = E.data.deadlineAtMs - clockNow();
   clearInterval(S.exTick); S.exTick = setInterval(() => { const el = document.getElementById('ex-time'); if (!el || !S.ex || S.ex !== E) { clearInterval(S.exTick); return; }
-    const ms = E.data.deadlineAtMs - clockNow(); el.textContent = mmss(ms); if (ms <= 0 && !E.locked) { clearInterval(S.exTick); E.timeUp = true; exFinish(false); } }, 1000);
+    const ms = E.data.deadlineAtMs - clockNow(); el.textContent = mmss(ms); if (ms <= 0 && !E.locked) { clearInterval(S.exTick); E.timeUp = true; E.summary = true; exFinish(false); } }, 1000);
   const head = h('header', { class: 'ex-top' }, h('div', {}, h('b', {}, E.data.title), E.data.preview ? h('span', { class: 'pill' }, 'Draft preview') : null),
-    h('div', { class: 'ex-tools' }, h('span', { 'aria-label': 'Time remaining' }, 'Time remaining ', h('b', { id: 'ex-time', role: 'timer' }, mmss(left))),
+    h('div', { class: 'ex-tools' }, h('span', { 'aria-label': 'Time remaining' }, 'Time remaining ', h('b', { id: 'ex-time', role: 'timer' }, mmss(left)), E.provisional ? h('small', {}, ' (provisional)') : null),
       h('label', { for: 'ex-lang' }, 'Language ', h('select', { id: 'ex-lang', onchange: (e) => { E.lang = e.target.value; setPref(LANG_KEY, E.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
       h('span', { role: 'group', 'aria-label': 'Text size' }, h('button', { class: 'btn', type: 'button', id: 'ex-fminus', 'aria-label': 'Smaller text', disabled: E.font <= 0, onclick: () => { E.font -= 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A−'),
         h('button', { class: 'btn', type: 'button', id: 'ex-fplus', 'aria-label': 'Larger text', disabled: E.font >= 3, onclick: () => { E.font += 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A+')),
@@ -599,18 +695,20 @@ function examScreen(r) {
     [...new Set(E.qs.map((x) => x.subject))].map((sub) => { const list = E.qs.filter((x) => x.subject === sub);
       return h('div', {}, h('h3', {}, h('button', { class: 'linkish', type: 'button', onclick: () => go(E.qs.indexOf(list[0])) }, list[0].subjectName)),
         h('div', { class: 'ex-nums' }, list.map((x) => { const st = stateOf(E, x); const i = E.qs.indexOf(x);
-          return h('button', { type: 'button', id: 'pal-' + x.n, 'data-s': st, 'aria-current': i === E.cur && !E.summary ? 'true' : null, 'aria-label': 'Question ' + x.n + ': ' + STATE[st][0], onclick: () => go(i) }, String(x.n)); }))); }));
+          return h('button', { type: 'button', id: 'pal-' + x.n, 'data-s': st, 'data-wait': String(!!(E.pending.get(x.id) && E.pending.get(x.id).v !== undefined)), 'aria-current': i === E.cur && !E.summary ? 'true' : null, 'aria-label': 'Question ' + x.n + ': ' + STATE[st][0], onclick: () => go(i) }, String(x.n)); }))); }));
   if (E.summary) {
     const marked = counts.m + counts.am; const answered = counts.a + counts.am; const n = unsynced(E);
     setTimeout(syncLabel, 0);
-    return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'sum-h' }, h('h2', { id: 'sum-h' }, E.timeUp ? 'Time is up' : 'Before you submit'),
+    return h('div', { class: 'ex', 'data-font': String(E.font) }, head, ...offBanner(E), h('div', { class: 'ex-body' }, h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'sum-h' }, h('h2', { id: 'sum-h' }, E.timeUp ? 'Time is up' : 'Before you submit'),
+      E.submitPending ? h('p', { class: 'ex-alert', role: 'alert', id: 'ex-subpend' }, h('b', {}, 'Submission pending. '), 'You are offline. Your answers are kept on this device and the test is submitted as soon as the connection returns. Keep this page open.') : null,
+      E.timeUp && E.locked && !E.submitting && unsynced(E) ? h('p', { class: 'ex-alert', role: 'alert' }, 'Time is up and you are offline. ' + unsynced(E) + ' answer(s) on this device have not reached AZIZ yet. They are sent when you reconnect; answers that arrive after the time ended are not counted.') : null,
       h('ul', { class: 'list' }, h('li', {}, 'Attempted: ', h('b', {}, String(answered)), ' (marked answers count)'), h('li', {}, 'Left blank: ', h('b', {}, String(E.qs.length - answered))), h('li', {}, 'Marked for review: ', h('b', {}, String(marked))),
         h('li', {}, 'Not yet saved: ', h('b', {}, String(n)), n ? ' — wait for "All answers saved" or check your connection.' : '')),
       E.err ? h('p', { class: 'alert', role: 'alert' }, E.err) : null,
       E.timeUp ? null : h('p', { class: 'note' }, 'Confirm submission ends the test and shows your score. To leave and come back later, use Exit without submitting.'),
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', disabled: E.locked, onclick: () => { E.summary = false; E.err = ''; draw(); } }, 'Return to test'),
         E.timeUp ? null : h('button', { class: 'btn', type: 'button', id: 'ex-exit2', disabled: E.locked, onclick: exExit }, 'Exit without submitting'),
-        h('button', { class: 'btn primary', type: 'button', id: 'ex-confirm', disabled: E.locked, onclick: () => exFinish(true) }, E.locked ? 'Submitting…' : 'Confirm submission'))), palette),
+        h('button', { class: 'btn primary', type: 'button', id: 'ex-confirm', disabled: E.locked, onclick: () => exFinish(true) }, E.submitPending ? 'Waiting for connection…' : E.locked ? 'Submitting…' : 'Confirm submission'))), palette),
       h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
   }
   const multi = q.selection === 'multiple';
@@ -630,7 +728,7 @@ function examScreen(r) {
       h('button', { class: 'btn primary', type: 'button', id: 'ex-next', onclick: () => go(E.cur + 1) }, E.cur === E.qs.length - 1 ? 'Save & Finish' : 'Save & Next →')),
     h('p', { class: 'ex-keys' }, 'Keys: Alt+N next · Alt+P previous · Alt+M mark · Alt+C clear'));
   setTimeout(syncLabel, 0);
-  return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
+  return h('div', { class: 'ex', 'data-font': String(E.font) }, head, ...offBanner(E), h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
 }
 // Answer sheet: every question with the learner's answer, the correct answer, the marks and the explanation. Download = the
 // browser's Save as PDF (print), so nothing is stored on another server.
@@ -773,7 +871,11 @@ function drawNoProfile() {
     h('div', { style: 'display:flex;gap:.6rem;flex-wrap:wrap' }, h('a', { class: 'btn primary', href: '/app' }, 'Open my dashboard'), h('a', { class: 'btn', href: '/register' }, 'Exam Hub registration'), h('button', { class: 'btn', type: 'button', onclick: doSignOut }, 'Sign out')))));
 }
 
-async function doSignOut() { S = fresh(); draw(); forgetWorkspace(); await signOut(auth).catch(() => {}); }
+async function doSignOut() {
+  const uid = S.user && S.user.uid; const left = uid ? await IDB.all('ops', uid + '|').then((x) => x.filter((o) => o.v !== undefined).length).catch(() => 0) : 0;
+  if (left && !confirm(left + ' answer' + (left > 1 ? 's' : '') + ' on this device have not reached AZIZ yet. If you sign out now they will be lost.\n\nSign out anyway?')) return;
+  if (uid) { await IDB.clear('ops', uid + '|').catch(() => {}); await IDB.clear('papers', uid + '|').catch(() => {}); } // W065: this device keeps no private test data after sign-out
+  S = fresh(); draw(); forgetWorkspace(); await signOut(auth).catch(() => {}); }
 
 // Switching or signing out clears everything that belonged to the previous login (no name, score or answer survives).
 onAuthStateChanged(auth, (user) => {

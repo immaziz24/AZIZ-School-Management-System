@@ -1,6 +1,6 @@
 // Service worker: keeps the page shell so the app opens without a connection.
 // School data always comes live from Firebase; nothing private is stored here.
-const CACHE = 'aziz-shell-v8';
+const CACHE = 'aziz-shell-v9';
 const SHELL = ['./', './index.html', './sign-in.css', './sign-in.mjs', './platform.mjs', './ui.mjs', './i18n.mjs', './firebase-client.mjs',
   './school.html', './school.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
@@ -12,14 +12,24 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+    .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && !key.startsWith('aziz-exam')).map((key) => caches.delete(key)))) // the Exam Hub keeps its own page copy
     .then(() => self.clients.claim()));
 });
 
 // Network first, so a new release is picked up straight away; the cached copy is used only offline.
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  // Firebase's own code has the version in its address and never changes, so a saved copy is used at once. This lets an open
+  // Exam Hub test reopen without a connection (Mark 08 W060). Nothing private is in these files.
+  const u = new URL(request.url);
+  if (request.method === 'GET' && u.origin === 'https://www.gstatic.com' && u.pathname.startsWith('/firebasejs/')) {
+    event.respondWith(caches.match(request).then((hit) => hit || fetch(request).then((response) => {
+      if (response.ok) { const copy = response.clone(); caches.open(CACHE).then((cache) => cache.put(request, copy)); }
+      return response;
+    })));
+    return;
+  }
+  if (request.method !== 'GET' || u.origin !== self.location.origin) return;
   // Files with a version number in the address (?v=batch-NN) never change, so the saved copy is used at once. This makes a refresh fast.
   if (new URL(request.url).searchParams.has('v')) {
     event.respondWith(caches.match(request).then((hit) => hit || fetch(request).then((response) => {

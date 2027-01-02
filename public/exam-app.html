@@ -139,6 +139,9 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 .pill{display:inline-block;margin-left:.6rem;background:#FFF4DC;color:#7A4B00;border-radius:99px;padding:.1rem .6rem;font-size:.8rem;font-weight:800}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:900px){.ex-body{grid-template-columns:1fr}.ex-pal{position:static;max-height:none}.ex-nums{grid-template-columns:repeat(8,1fr)}}
+.ex-off{margin:.6rem 1.2rem 0;background:#fff4d6;color:#5c3d00;border:1px solid #e9c46a;border-radius:10px;padding:.55rem .9rem;display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.ex-alert{margin:.6rem 1.2rem 0;background:#fde8e8;color:#7a1414;border:1px solid #e9a0a0;border-radius:10px;padding:.55rem .9rem}.ex-q .ex-alert{margin:.6rem 0}
+.ex-nums button[data-wait=true]{position:relative}.ex-nums button[data-wait=true]::after{content:'';position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#d08a00;box-shadow:0 0 0 2px #fff}
 .fm-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fm-tabs .chip{border:1.5px solid var(--border);background:#fff;color:#18283A;border-radius:999px;padding:.5rem 1.1rem;font:inherit;font-weight:700;cursor:pointer}
 .fm-tabs .chip[aria-selected=true]{background:#087E71;border-color:#087E71;color:#fff}.sets{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .set-card{border:1px solid var(--border);border-radius:14px;padding:1rem 1.1rem;display:flex;flex-direction:column;justify-content:space-between;gap:.6rem;background:#fff}
@@ -176,5 +179,5 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 <body>
 <a class="skip" href="#page">Skip to content</a>
 <div id="root" aria-live="polite"><noscript><p class="center">Please turn on JavaScript to open your Exam Hub dashboard.</p></noscript><div class="center"><div class="skel" role="status" aria-label="Loading"></div></div></div>
-<script type="module" src="/exam-app.mjs?v=eh-19"></script>
+<script type="module" src="/exam-app.mjs?v=eh-20"></script>
 </body></html>

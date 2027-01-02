@@ -285,7 +285,7 @@ function makeExamHub(deps) {
     const uid = request.auth.uid; const id = String((d && d.attemptId) || ''); const a = id ? await db.doc('examAttempts/' + id).get() : null;
     if (!a || !a.exists || a.data().uid !== uid) throw new HttpsError('not-found', 'Test not found.');
     const x = a.data(); const t = now();
-    return { attemptId: a.id, mode: x.mode, title: stats.cleanTitle(x.title), status: x.status, count: x.count, maxScore: x.maxScore, deadlineAtMs: x.deadlineAtMs, serverNowMs: t, ...pauseInfo(x), expired: x.status === 'in_progress' && !isPaused(x) && x.deadlineAtMs <= t };
+    return { attemptId: a.id, mode: x.mode, title: stats.cleanTitle(x.title), status: x.status, count: x.count, maxScore: x.maxScore, deadlineAtMs: x.deadlineAtMs, serverNowMs: t, ...pauseInfo(x), receiptId: x.receiptId || null, expired: x.status === 'in_progress' && !isPaused(x) && x.deadlineAtMs <= t };
   }
   // ---- Mark 07 (W052–W057): the question paper for a started attempt, autosave, and submission ----
   const SUBJ_NAME = Object.fromEntries(stats.SUBJECTS);
@@ -300,13 +300,21 @@ function makeExamHub(deps) {
   const pauseInfo = (a) => { const used = Number(a.pauseCount) || 0; return { pausable: pausable(a), paused: isPaused(a), pausesUsed: used, pausesLeft: pausable(a) ? Math.max(0, MAX_PAUSES - used) : 0, maxPauses: MAX_PAUSES,
     remainingMs: isPaused(a) ? Math.max(0, Number(a.remainingMs) || 0) : null }; };
   const expiredAt = (a, t) => !isPaused(a) && a.deadlineAtMs + grace(a) <= t;
+  // Mark 08 W061: one writing device per attempt. The browser sends a device ID; the device that holds the lease keeps it with
+  // every save and a heartbeat. Another device can take over only after a warning; the old one then stops saving.
+  const LEASE_STALE = 90000; const LEASE_TOUCH = 30000;
+  const devOf = (d) => { const x = String((d && d.deviceId) || ''); return /^[A-Za-z0-9_-]{8,64}$/.test(x) ? x : ''; };
+  const leaseOk = (a, dev, t) => !dev || !a.writer || a.writer.device === dev || t - Number(a.writer.atMs || 0) > LEASE_STALE;
+  const touchLease = async (ref, a, dev, t) => { if (dev && (!a.writer || a.writer.device !== dev || t - Number(a.writer.atMs || 0) > LEASE_TOUCH)) await ref.update({ writer: { device: dev, atMs: t } }); };
+  const leaseError = () => new HttpsError('failed-precondition', 'This test is now open on another device. Answers on this device are not being saved.', { code: 'lease' });
+  const receiptOf = (id, at) => 'AZ-' + id.slice(0, 6).toUpperCase() + '-' + Number(at).toString(36).toUpperCase();
   // Scores and locks the attempt once. Safe to call again: a finished attempt is returned as it is.
   async function finalise(ref, why) {
     const a0 = (await ref.get()).data(); if (a0.status !== 'in_progress') return a0;
     const [rs, its, ks] = await Promise.all([db.doc('examResponses/' + ref.id).get(), db.getAll(...a0.itemIds.map((x) => db.doc('examItems/' + x))), db.getAll(...a0.itemIds.map((x) => db.doc('examKeys/' + x)))]);
     const items = its.map((x, i) => ({ id: a0.itemIds[i], ...(x.exists ? x.data() : {}) })); const keys = new Map(ks.map((x, i) => [a0.itemIds[i], x.exists ? x.data().correctOptionIds : []]));
     const sc = scorer.scoreAttempt(items, keys, (rs.exists && rs.data().r) || {}); const at = now();
-    const upd = { status: 'submitted', submittedAtMs: at, finishedBy: why, score: sc.score, scoreTwelfths: sc.totalT, penalty: sc.penalty, attempted: sc.attempted, fullyCorrect: sc.fullyCorrect, partial: sc.partial,
+    const upd = { status: 'submitted', submittedAtMs: at, finishedBy: why, receiptId: receiptOf(ref.id, at), score: sc.score, scoreTwelfths: sc.totalT, penalty: sc.penalty, attempted: sc.attempted, fullyCorrect: sc.fullyCorrect, partial: sc.partial,
       wrong: sc.wrong, blank: sc.blank, subjects: sc.subjects, topics: sc.topics };
     let out = null;
     await db.runTransaction(async (tx) => { const cur = (await tx.get(ref)).data(); if (cur.status !== 'in_progress') { out = cur; return; } tx.update(ref, upd); out = { ...cur, ...upd }; });
@@ -317,22 +325,21 @@ function makeExamHub(deps) {
   async function attemptPaper(request, d) {
     const uid = request.auth.uid; let { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
     if (a.status === 'in_progress' && expiredAt(a, t)) a = await finalise(ref, 'time'); // expiry locks it
-    if (a.status !== 'in_progress') return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, serverNowMs: t, result: resultOf(a, now()) };
+    if (a.status !== 'in_progress') return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, serverNowMs: t, result: resultOf(a, now()), receiptId: a.receiptId || (a.submittedAtMs ? receiptOf(ref.id, a.submittedAtMs) : null), submittedAtMs: a.submittedAtMs || null, finishedBy: a.finishedBy || null };
     if (isPaused(a)) return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, preview: !!a.preview, serverNowMs: t, ...pauseInfo(a) }; // no questions while paused
+    const dev = devOf(d); const leaseHeld = leaseOk(a, dev, t); if (leaseHeld) await touchLease(ref, a, dev, t);
     const [its, rs] = await Promise.all([db.getAll(...a.itemIds.map((x) => db.doc('examItems/' + x))), db.doc('examResponses/' + ref.id).get()]);
     const bp = stats.BLUEPRINTS[a.examId]; const engOnly = new Set((bp ? bp.sections : []).filter((x) => x.englishOnly).map((x) => x.subject));
     const questions = its.map((x, i) => { const q = x.exists ? x.data() : {}; return { id: a.itemIds[i], n: i + 1, subject: q.subject, subjectName: SUBJ_NAME[q.subject] || q.subject, category: q.category, marks: q.marks || (q.category === 'II' ? 2 : 1),
       selection: q.selection || (q.category === 'II' ? 'multiple' : 'single'), en: q.en || '', bn: engOnly.has(q.subject) ? '' : q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: o.en, bn: engOnly.has(q.subject) ? '' : o.bn || '' })), figure: q.figure || null }; });
     const r = (rs.exists && rs.data()) || {};
-    return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, ...pauseInfo(a), questions, responses: r.r || {}, visited: r.visited || [] };
+    return { attemptId: ref.id, status: a.status, title: stats.cleanTitle(a.title), mode: a.mode, ranked: !!a.ranked, preview: !!a.preview, deadlineAtMs: a.deadlineAtMs, serverNowMs: t, ...pauseInfo(a), leaseHeld, otherDeviceAtMs: leaseHeld ? null : Number(a.writer.atMs), questions, responses: r.r || {}, visited: r.visited || [] };
   }
   // W053: every change is saved at once, per question, with a version number; an older save never overwrites a newer one.
-  async function saveResponses(request, d) {
-    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
-    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished. Answers can no longer change.');
-    if (isPaused(a)) throw new HttpsError('failed-precondition', 'This test is paused. Resume it to change answers.');
-    if (expiredAt(a, t)) { await finalise(ref, 'time'); throw new HttpsError('deadline-exceeded', 'Time is up. Your test has been submitted.'); }
-    const changes = (Array.isArray(d.changes) ? d.changes : []).slice(0, 100); const ids = new Set(a.itemIds);
+  // Each change carries a version per question, so a repeated or late-arriving operation is accepted once and never undoes a
+  // newer one (W062). Writes are refused after the deadline (W064).
+  async function applyChanges(ref, a, uid, list, t) {
+    const changes = (Array.isArray(list) ? list : []).slice(0, 200); const ids = new Set(a.itemIds); if (!changes.length) return {};
     const rref = db.doc('examResponses/' + ref.id); const saved = {};
     await db.runTransaction(async (tx) => {
       const cur = (await tx.get(rref)).data() || { uid, attemptId: ref.id, r: {}, visited: [] }; const r = cur.r || {}; const visited = new Set(cur.visited || []);
@@ -345,14 +352,44 @@ function makeExamHub(deps) {
       }
       tx.set(rref, { uid, attemptId: ref.id, r, visited: [...visited], updatedAtMs: t });
     });
-    return { ok: true, saved, serverNowMs: t };
+    return saved;
+  }
+  async function saveResponses(request, d) {
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now(); const dev = devOf(d);
+    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished. Answers can no longer change.', { code: 'finished' });
+    if (isPaused(a)) throw new HttpsError('failed-precondition', 'This test is paused. Resume it to change answers.', { code: 'paused' });
+    if (expiredAt(a, t)) { await finalise(ref, 'time'); throw new HttpsError('deadline-exceeded', 'Time is up. Your test has been submitted.', { code: 'time' }); }
+    if (!leaseOk(a, dev, t)) throw leaseError();
+    await touchLease(ref, a, dev, t); // an empty list is the heartbeat that keeps this device the writer
+    const saved = await applyChanges(ref, a, uid, d && d.changes, t);
+    return { ok: true, saved, serverNowMs: t, deadlineAtMs: a.deadlineAtMs };
+  }
+  // W061: take over from another device after the learner saw the warning. The old device's next save is refused.
+  async function claimAttempt(request, d) {
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now(); const dev = devOf(d);
+    if (a.status !== 'in_progress') throw new HttpsError('failed-precondition', 'This test is finished.', { code: 'finished' });
+    if (!dev) throw new HttpsError('invalid-argument', 'Open the test again from the dashboard.');
+    await ref.update({ writer: { device: dev, atMs: t }, takeovers: (Number(a.takeovers) || 0) + 1 });
+    return { ok: true, serverNowMs: t };
+  }
+  // W064: the server finishes tests whose time ran out even when every browser is closed (scheduled every 5 minutes).
+  async function finaliseExpired() {
+    const t = now(); const q = await db.collection('examAttempts').where('status', '==', 'in_progress').limit(500).get(); let n = 0;
+    for (const doc of q.docs) { const a = doc.data(); if (!expiredAt(a, t)) continue; try { await finalise(doc.ref, 'time'); n += 1; } catch { /* the next run retries */ } }
+    return n;
   }
   // W057: submission only after the learner confirms; then edits are locked. The result appears at once (live: at release).
+  // W063: the final request carries any answers still waiting, applied before scoring while time is left. Replies carry a receipt;
+  // a retry with the same request returns the same receipt (finalise runs once).
   async function submitAttempt(request, d) {
-    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId);
+    const uid = request.auth.uid; const { ref, a } = await ownAttempt(uid, d && d.attemptId); const t = now();
     if (a.status === 'in_progress' && (!d || d.confirm !== true)) throw new HttpsError('failed-precondition', 'Confirm the submission first.');
-    const f = await finalise(ref, a.status === 'in_progress' ? 'learner' : a.finishedBy || 'learner'); const t = now();
-    return { attemptId: ref.id, status: f.status, title: stats.cleanTitle(f.title), result: resultOf(f, t), serverNowMs: t };
+    const pending = (Array.isArray(d && d.changes) ? d.changes : []).filter((c) => c && c.v !== undefined); let late = 0;
+    if (a.status === 'in_progress' && pending.length) {
+      if (expiredAt(a, t)) late = pending.length; else if (leaseOk(a, devOf(d), t)) await applyChanges(ref, a, uid, pending, t); else throw leaseError();
+    }
+    const f = await finalise(ref, a.status === 'in_progress' ? (expiredAt(a, t) ? 'time' : 'learner') : a.finishedBy || 'learner'); const t2 = now();
+    return { attemptId: ref.id, status: f.status, title: stats.cleanTitle(f.title), result: resultOf(f, t2), receiptId: f.receiptId || receiptOf(ref.id, f.submittedAtMs), submittedAtMs: f.submittedAtMs, lateExcluded: late, serverNowMs: t2 };
   }
 
   async function pauseAttempt(request, d) {
@@ -410,7 +447,7 @@ function makeExamHub(deps) {
     return { id, mastered: d.mastered === true };
   }
 
-  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, revisionMaster };
+  return { catalogue, me, register, activateExam, dashboard, profileSave, setExam, notifications, notificationsRead, syllabusSet, config, modeOptions, modePreview, startInfo, startAttempt, attemptStatus, attemptPaper, saveResponses, submitAttempt, pauseAttempt, resumeAttempt, answerSheet, claimAttempt, finaliseExpired, revisionMaster };
 }
 
 module.exports = { makeExamHub, checkForm, newAspirantId, EXAMS, MODES };
