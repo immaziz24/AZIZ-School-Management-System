@@ -139,10 +139,14 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 .pill{display:inline-block;margin-left:.6rem;background:#FFF4DC;color:#7A4B00;border-radius:99px;padding:.1rem .6rem;font-size:.8rem;font-weight:800}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:900px){.ex-body{grid-template-columns:1fr}.ex-pal{position:static;max-height:none}.ex-nums{grid-template-columns:repeat(8,1fr)}}
+.fm-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 1rem}.fm-tabs .chip{border:1.5px solid var(--border);background:#fff;color:#18283A;border-radius:999px;padding:.5rem 1.1rem;font:inherit;font-weight:700;cursor:pointer}
+.fm-tabs .chip[aria-selected=true]{background:#087E71;border-color:#087E71;color:#fff}.sets{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.set-card{border:1px solid var(--border);border-radius:14px;padding:1rem 1.1rem;display:flex;flex-direction:column;justify-content:space-between;gap:.6rem;background:#fff}
+.set-card h3{margin:0 0 .25rem;font-size:1.1rem}.set-card p{margin:.2rem 0}.set-meta{color:var(--mut);font-size:.92rem}.set-tip{color:#8a5a00;background:#fff4d6;border-radius:8px;padding:.35rem .6rem;font-size:.88rem}
 .as{max-width:980px;margin:0 auto;padding:1.2rem 1rem 3rem}.as-head{background:#fff;border:1px solid var(--border);border-radius:16px;padding:1rem 1.2rem;margin-bottom:1rem}
 .as-head h1{margin:0 0 .3rem;font-size:1.5rem}.as-head p{margin:.2rem 0}.as-sub{color:var(--mut)}.as-score{margin-top:.5rem!important}
 .as-tools{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.8rem}.as-filter{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem}
-.as-filter .chip{border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:.35rem .8rem;font:inherit;cursor:pointer}.as-filter .chip[aria-pressed=true]{background:#087E71;border-color:#087E71;color:#fff}
+.as-filter .chip{border:1.5px solid var(--border);background:#fff;color:#18283A;border-radius:999px;padding:.35rem .8rem;font:inherit;cursor:pointer}.as-filter .chip[aria-pressed=true]{background:#087E71;border-color:#087E71;color:#fff}
 .as-q{background:#fff;border:1px solid var(--border);border-left:5px solid #94a3b8;border-radius:12px;padding:1rem 1.2rem;margin-bottom:.8rem;break-inside:avoid;page-break-inside:avoid}
 .as-q[data-o=ok]{border-left-color:#1f9d55}.as-q[data-o=bad]{border-left-color:#d64545}.as-q[data-o=part]{border-left-color:#d08a00}
 .as-meta{color:var(--mut);margin:0 0 .5rem;display:flex;flex-wrap:wrap;gap:.3rem;align-items:center}.as-badge{margin-left:auto;font-weight:700;border-radius:999px;padding:.15rem .6rem;background:#eef2f6;color:#334155}
@@ -172,5 +176,5 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 <body>
 <a class="skip" href="#page">Skip to content</a>
 <div id="root" aria-live="polite"><noscript><p class="center">Please turn on JavaScript to open your Exam Hub dashboard.</p></noscript><div class="center"><div class="skel" role="status" aria-label="Loading"></div></div></div>
-<script type="module" src="/exam-app.mjs?v=eh-18"></script>
+<script type="module" src="/exam-app.mjs?v=eh-19"></script>
 </body></html>
