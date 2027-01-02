@@ -139,6 +139,22 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 .pill{display:inline-block;margin-left:.6rem;background:#FFF4DC;color:#7A4B00;border-radius:99px;padding:.1rem .6rem;font-size:.8rem;font-weight:800}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:900px){.ex-body{grid-template-columns:1fr}.ex-pal{position:static;max-height:none}.ex-nums{grid-template-columns:repeat(8,1fr)}}
+.as{max-width:980px;margin:0 auto;padding:1.2rem 1rem 3rem}.as-head{background:#fff;border:1px solid var(--border);border-radius:16px;padding:1rem 1.2rem;margin-bottom:1rem}
+.as-head h1{margin:0 0 .3rem;font-size:1.5rem}.as-head p{margin:.2rem 0}.as-sub{color:var(--mut)}.as-score{margin-top:.5rem!important}
+.as-tools{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.8rem}.as-filter{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem}
+.as-filter .chip{border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:.35rem .8rem;font:inherit;cursor:pointer}.as-filter .chip[aria-pressed=true]{background:#087E71;border-color:#087E71;color:#fff}
+.as-q{background:#fff;border:1px solid var(--border);border-left:5px solid #94a3b8;border-radius:12px;padding:1rem 1.2rem;margin-bottom:.8rem;break-inside:avoid;page-break-inside:avoid}
+.as-q[data-o=ok]{border-left-color:#1f9d55}.as-q[data-o=bad]{border-left-color:#d64545}.as-q[data-o=part]{border-left-color:#d08a00}
+.as-meta{color:var(--mut);margin:0 0 .5rem;display:flex;flex-wrap:wrap;gap:.3rem;align-items:center}.as-badge{margin-left:auto;font-weight:700;border-radius:999px;padding:.15rem .6rem;background:#eef2f6;color:#334155}
+.as-badge[data-o=ok]{background:#E4F8F1;color:#0b6b3a}.as-badge[data-o=bad]{background:#fde8e8;color:#a61b1b}.as-badge[data-o=part]{background:#fff4d6;color:#8a5a00}
+.as-opts{list-style:none;padding:0;margin:.7rem 0;display:grid;gap:.4rem}.as-opts li{display:grid;grid-template-columns:1.6rem 1fr auto;gap:.5rem;align-items:start;border:1.5px solid var(--border);border-radius:10px;padding:.55rem .8rem}
+.as-opts li[data-right=true]{border-color:#1f9d55;background:#effaf4}.as-opts li[data-mine=true][data-right=false]{border-color:#d64545;background:#fdf1f1}
+.as-tag{font-weight:800}.as-opts li[data-right=true] .as-tag{color:#1f9d55}.as-opts li[data-mine=true][data-right=false] .as-tag{color:#d64545}.as-note{font-size:.85rem;font-weight:700;color:var(--mut);white-space:nowrap}
+.as-line{margin:.3rem 0}.as-exp{background:#f6f8fb;border-radius:10px;padding:.7rem .9rem;margin-top:.6rem}.as-exp p{margin:.3rem 0}
+.list li .rt{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:600px){.as-opts li{grid-template-columns:1.4rem 1fr}.as-note{grid-column:2}}
+@media print{.no-print,.skip,nav,aside,.rail,.bottombar{display:none!important}body{background:#fff}.as{max-width:none;padding:0}.as-head,.as-q{border-color:#999}.as-q{border-left-width:5px}
+ .as-opts li[data-right=true],.as-opts li[data-mine=true][data-right=false],.as-badge,.as-exp{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media(max-width:480px){.ex-nums{grid-template-columns:repeat(6,1fr)}.ex-top{padding:.6rem .8rem}.ex-body{padding:.8rem .6rem 4rem}}
 /* Mark 04 (W030): phone bottom bar; the full menu opens from More */
 .bottombar{display:none}
@@ -156,5 +172,5 @@ table.data{width:100%;border-collapse:collapse}table.data th,table.data td{text-
 <body>
 <a class="skip" href="#page">Skip to content</a>
 <div id="root" aria-live="polite"><noscript><p class="center">Please turn on JavaScript to open your Exam Hub dashboard.</p></noscript><div class="center"><div class="skel" role="status" aria-label="Loading"></div></div></div>
-<script type="module" src="/exam-app.mjs?v=eh-17"></script>
+<script type="module" src="/exam-app.mjs?v=eh-18"></script>
 </body></html>

@@ -94,10 +94,10 @@ test('owner 31 Dec 2026: release to every learner (under review), open new tests
   const hub = require('./exam-hub.js').makeExamHub({ db, HttpsError: require('firebase-functions/v2/https').HttpsError, Timestamp: require('firebase-admin/firestore').Timestamp, workspacesOf: async () => [], randomInt: () => 1, policy: null });
   const call = (uid, name, d) => hub[name]({ auth: { uid } }, d);
   const o = await call('kid1', 'modeOptions', {});
-  assert.deepEqual(o.fullMock.sets.map((x) => x.title), ['Synthetic Set 01 (under review)', 'Synthetic Set 02 (under review)']); assert.equal(o.total, 200, 'both papers feed the practice pool');
+  assert.deepEqual(o.fullMock.sets.map((x) => x.title), ['Synthetic Set 01', 'Synthetic Set 02'], 'owner 2 Jan 2027: learners never see the review label'); assert.equal(o.total, 200, 'both papers feed the practice pool');
   assert.equal(o.subjects.find((x) => x.key === 'lifeScience').count, 80);
   const a = await call('kid1', 'startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-P02-v1' }, confirmed: true, startKey: 'realkid00001' });
-  assert.equal(a.title, 'Synthetic Set 02 (under review)'); const P = await call('kid1', 'attemptPaper', { attemptId: a.attemptId }); assert.match(P.questions[0].id, /^TEST-P02-/);
+  assert.equal(a.title, 'Synthetic Set 02'); assert.equal((await db.doc('paperVersions/TEST-P02-v1').get()).data().reviewStatus, 'under-review', 'the owner still sees it'); const P = await call('kid1', 'attemptPaper', { attemptId: a.attemptId }); assert.match(P.questions[0].id, /^TEST-P02-/);
   await fn.adminExamImport.run(areq('owner1', { action: 'withdraw', paperIds: ['TEST-P02-v1'] }));
   const res = await call('kid1', 'submitAttempt', { attemptId: a.attemptId, confirm: true }); assert.equal(res.status, 'submitted', 'a running test of a withdrawn paper can still be finished');
   const hub2 = require('./exam-hub.js').makeExamHub({ db, HttpsError: require('firebase-functions/v2/https').HttpsError, Timestamp: require('firebase-admin/firestore').Timestamp, workspacesOf: async () => [], randomInt: () => 1, policy: null });

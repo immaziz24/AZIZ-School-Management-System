@@ -93,7 +93,7 @@ function select(mode, input, ctx) {
     const its = paperItems(p, 'practice');
     if (!its || its.length !== bp.questions || paperProblems(p.itemIds, byId, bp).length) return fail('incomplete', 'The published full mock is incomplete or does not follow the template, so it cannot be started. Please tell support.');
     return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, blueprintId: bp.id, order: 'published', requested: bp.questions },
-      { maxScore: num(p.maxScore) || bp.maxScore, minutes: num(p.minutes) || bp.minutes, title: (str(p.title) || 'Full mock') + (p.reviewStatus === 'under-review' ? ' (under review)' : ''), more: { paperVersionId: p.id, blueprintId: bp.id } });
+      { maxScore: num(p.maxScore) || bp.maxScore, minutes: num(p.minutes) || bp.minutes, title: str(p.title) || 'Full mock', more: { paperVersionId: p.id, blueprintId: bp.id } });
   }
 
   if (mode === 'previousYear') { // W037: year, shift and version; historical order and marking; only material cleared for this use
@@ -208,7 +208,7 @@ function options(ctx) {
   const stats = topicStats(ctx.attempts, examId);
   return { examId, total: practice.length, subjects, difficulty: DIFFICULTY, maxCount: MAX_COUNT, dailyCount: num(ctx.dailyCount) || DAILY_COUNT, today: dayIST(nowMs),
     fullMock: { available: full.length > 0, questions: bp ? bp.questions : 0, maxScore: bp ? bp.maxScore : 0, minutes: bp ? bp.minutes : 0,
-      sets: full.map((p) => ({ id: p.id, title: (str(p.title) || p.id) + (p.reviewStatus === 'under-review' ? ' (under review)' : '') })).sort((a, b) => (a.title < b.title ? -1 : 1)) },
+      sets: full.map((p) => ({ id: p.id, title: str(p.title) || p.id })).sort((a, b) => (a.title < b.title ? -1 : 1)) },
     previous, live, revision: rev, weakness: { answered: stats.reduce((s, t) => s + t.attempted, 0), diagnostic: stats.reduce((s, t) => s + t.attempted, 0) < 30 || !weakTopics(stats).length } };
 }
 

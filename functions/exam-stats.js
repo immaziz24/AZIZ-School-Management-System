@@ -104,10 +104,12 @@ function scoreTrend(attempts, examId, last) {
   return mocks.slice(-n).map((a, i, arr) => ({ id: a.id, label: a.title || 'Test ' + (mocks.length - arr.length + i + 1), score: num(a.score), maxScore: num(a.maxScore) || (bp && bp.maxScore), atMs: num(a.submittedAtMs), retry: !!a.retryOf }));
 }
 
+// Titles of attempts started before 2 Jan 2027 carry an internal "(under review)" label; learners never see it.
+const cleanTitle = (t) => String(t || '').replace(/\s*\(under review\)\s*$/i, '');
 function recent(attempts, examId, nowMs) {
   return attempts.filter((a) => a && a.examId === examId && a.status !== 'void' && !a.voided)
     .sort((x, y) => (num(y.submittedAtMs) || num(y.startedAtMs)) - (num(x.submittedAtMs) || num(x.startedAtMs))).slice(0, 5)
-    .map((a) => ({ id: a.id, mode: a.mode, title: a.title || '', status: a.status, score: a.status === 'submitted' && !(a.resultReleaseAtMs > nowMs) ? num(a.score) : null,
+    .map((a) => ({ id: a.id, mode: a.mode, title: cleanTitle(a.title), status: a.status, score: a.status === 'submitted' && !(a.resultReleaseAtMs > nowMs) ? num(a.score) : null,
       maxScore: num(a.maxScore) || null, attempted: num(a.attempted), fullyCorrect: num(a.fullyCorrect), atMs: num(a.submittedAtMs) || num(a.startedAtMs),
       pendingUntilMs: a.resultReleaseAtMs > nowMs ? num(a.resultReleaseAtMs) : null }));
 }
@@ -117,14 +119,14 @@ function activeAttempt(attempts, examId, nowMs) {
   const open = attempts.filter((a) => a && a.examId === examId && a.status === 'in_progress').sort((x, y) => num(y.startedAtMs) - num(x.startedAtMs))[0];
   if (!open) return null;
   const paused = num(open.pausedAtMs) > 0;
-  return { id: open.id, mode: open.mode, title: open.title || '', deadlineAtMs: num(open.deadlineAtMs), paused, remainingMs: paused ? num(open.remainingMs) : null, pausesUsed: num(open.pauseCount),
+  return { id: open.id, mode: open.mode, title: cleanTitle(open.title), deadlineAtMs: num(open.deadlineAtMs), paused, remainingMs: paused ? num(open.remainingMs) : null, pausesUsed: num(open.pauseCount),
     expired: !paused && num(open.deadlineAtMs) > 0 && num(open.deadlineAtMs) <= nowMs, route: ROUTE_OF[open.mode] || '#/mocks/full' };
 }
 
 // My Results: every submitted or pending attempt, newest first (up to 100).
 function results(attempts, examId, nowMs) {
   return attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && !a.voided).sort((x, y) => num(y.submittedAtMs) - num(x.submittedAtMs)).slice(0, 100)
-    .map((a) => ({ id: a.id, mode: a.mode, title: a.title || '', retry: !!a.retryOf, atMs: num(a.submittedAtMs), maxScore: num(a.maxScore) || null,
+    .map((a) => ({ id: a.id, mode: a.mode, title: cleanTitle(a.title), retry: !!a.retryOf, atMs: num(a.submittedAtMs), maxScore: num(a.maxScore) || null,
       score: a.resultReleaseAtMs > nowMs ? null : num(a.score), pendingUntilMs: a.resultReleaseAtMs > nowMs ? num(a.resultReleaseAtMs) : null,
       attempted: num(a.attempted), fullyCorrect: num(a.fullyCorrect) }));
 }
@@ -138,4 +140,4 @@ function dashboardNumbers(attempts, examId, nowMs, last, syllabus) {
     trend: scoreTrend(attempts, examId, last), subjects: subjectAccuracy(attempts, examId), recent: recent(attempts, examId, nowMs), results: results(attempts, examId, nowMs), active: activeAttempt(attempts, examId, nowMs) };
 }
 
-module.exports = { nextTopic, liveWindow, dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST, ROUTE_OF, paperProblems };
+module.exports = { cleanTitle, nextTopic, liveWindow, dashboardNumbers, results, fullMockCards, accuracy, subjectAccuracy, streak, scoreTrend, recent, activeAttempt, SUBJECTS, BLUEPRINTS, dayIST, ROUTE_OF, paperProblems };

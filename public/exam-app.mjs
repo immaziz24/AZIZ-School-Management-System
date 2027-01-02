@@ -28,6 +28,7 @@ export const ROUTES = {
   profile: { title: 'My Profile', group: 'Account', icon: 'user', tabs: [['settings', 'Profile & Settings'], ['payments', 'Subscription & Payments'], ['notifications', 'Notifications']] },
   help: { title: 'Help & Support', group: 'Account', icon: 'help' },
   attempt: { title: 'Test', group: 'Practice', icon: 'layers' }, // Mark 07 question screen (not in the menu)
+  answers: { title: 'Answer sheet', group: 'Progress', icon: 'check' }, // the submitted answer sheet with keys and explanations (not in the menu)
 };
 // Volume 01 Mark 04 (W025-W029): the sidebar lists all 21 destinations by name, in this order, in five groups.
 export const NAV = [
@@ -112,6 +113,7 @@ function draw() {
   if (S.error === 'noprofile') return drawNoProfile();
   if (S.d && S.d.closed) return root.append(h('div', { class: 'center card' }, h('h1', {}, 'Exam Hub is paused'), h('p', {}, 'The dashboard is closed for a short while. Please try again later.')));
   const r = parseRoute(location.hash);
+  if (r.view === 'answers') { root.append(answerScreen(r)); return; }
   if (r.view === 'attempt') { root.append(examScreen(r)); if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true }); return; }
   root.append(h('div', { class: 'shell' }, rail(r), h('div', { class: 'backdrop' + (S.drawer ? ' open' : ''), onclick: () => setDrawer(false) }),
     h('div', { class: 'main' }, topbar(r), h('main', { class: 'page', id: 'page', tabindex: '-1' }, body(r))), bottomBar(r)));
@@ -383,26 +385,25 @@ function setupPanel(mode, title, intro) {
   const checks = (k, label, opts) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 .9rem' }, h('legend', { style: 'font-weight:700;margin-bottom:.35rem' }, label),
     opts.length ? opts.map(([v, t]) => h('label', { class: 'tick', for: 'mf-' + mode + '-' + k + '-' + v }, h('input', { id: 'mf-' + mode + '-' + k + '-' + v, type: 'checkbox', checked: f[k].includes(v),
       onchange: (e) => { f[k] = e.target.checked ? [...f[k], v] : f[k].filter((x) => x !== v); changed(); } }), t)) : h('p', { style: 'color:var(--mut)' }, 'None yet.'));
-  const subjOpts = o.subjects.map((x) => [x.key, x.name + ' (' + x.count + ' available)']);
+  const subjOpts = o.subjects.map((x) => [x.key, x.name]);
   const subjOf = (k) => o.subjects.find((x) => x.key === k) || { chapters: [] };
   function fields() {
     if (mode === 'fullMock') { const sets = o.fullMock.sets || []; if (sets.length && !sets.some((x) => x.id === f.paper)) f.paper = sets[0].id;
-      return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes, in the same published order for everyone.'),
-        sets.length ? sel('paper', 'Practice set', sets.map((x) => [x.id, x.title])) : null,
-        sets.some((x) => /under review/.test(x.title)) ? h('p', { style: 'color:var(--mut)' }, '"Under review" means our teachers are still checking these questions.') : null]; }
+      return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes.'),
+        sets.length ? sel('paper', 'Practice set', sets.map((x) => [x.id, x.title])) : null]; }
     if (mode === 'subject') return [sel('subject', 'Subject', subjOpts), numF('count', 'Number of questions', 1, o.maxCount)];
     if (mode === 'chapter') { const chs = subjOf(f.subject).chapters; const c = chs.find((x) => x.name === f.chapter) || { topics: [] };
       return [sel('subject', 'Subject', subjOpts, () => { f.chapter = (subjOf(f.subject).chapters[0] || {}).name || ''; f.topic = ''; }),
-        chs.length ? sel('chapter', 'Chapter', chs.map((x) => [x.name, x.name + ' (' + x.count + ')']), () => { f.topic = ''; }) : h('p', { style: 'color:var(--mut)' }, 'No chapter has published questions yet.'),
-        c.topics.length ? sel('topic', 'Subtopic (optional)', [['', 'Whole chapter']].concat(c.topics.map((x) => [x.name, x.name + ' (' + x.count + ')']))) : null,
+        chs.length ? sel('chapter', 'Chapter', chs.map((x) => [x.name, x.name]), () => { f.topic = ''; }) : h('p', { style: 'color:var(--mut)' }, 'No chapter tests for this subject yet.'),
+        c.topics.length ? sel('topic', 'Subtopic (optional)', [['', 'Whole chapter']].concat(c.topics.map((x) => [x.name, x.name]))) : null,
         f.topic ? sel('difficulty', 'Difficulty', [['', 'Any'], ['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']]) : null, numF('count', 'Number of questions', 1, o.maxCount)]; }
     if (mode === 'previousYear') return o.previous.length ? [sel('paper', 'Paper', o.previous.map((x) => [x.id, x.year + (x.shift ? ' · ' + x.shift : '') + (x.version ? ' · ' + x.version : '') + ' (' + x.questions + ' questions)']))] : [];
     if (mode === 'daily') return [h('p', {}, 'Today (' + o.today + '): ' + o.dailyCount + ' questions, the same set for everyone. A new set starts at midnight India time; one completed set counts once towards your streak.')];
     if (mode === 'live') { if (!o.live.length) return []; const ev = o.live.find((x) => x.id === f.event) || o.live[0];
       return [sel('event', 'Live examination', o.live.map((x) => [x.id, x.title])), h('ul', { class: 'list' }, h('li', {}, 'Joining opens: ' + when(ev.startAtMs)), h('li', {}, 'Final joining time: ' + when(ev.cutoffAtMs)),
         h('li', {}, 'Last submission: ' + when(ev.endAtMs)), h('li', {}, 'Results released: ' + when(ev.resultReleaseAtMs))), h('p', { style: 'color:var(--mut)' }, 'One ranked attempt per person.')]; }
-    if (mode === 'custom') { const chs = [].concat(...f.subjects.map((k) => subjOf(k).chapters.map((c) => [c.name, c.name + ' (' + c.count + ')'])));
-      return [checks('subjects', 'Subjects', o.subjects.map((x) => [x.key, x.name + ' (' + x.count + ')'])), checks('chapters', 'Chapters (none ticked = all)', chs),
+    if (mode === 'custom') { const chs = [].concat(...f.subjects.map((k) => subjOf(k).chapters.map((c) => [c.name, c.name])));
+      return [checks('subjects', 'Subjects', o.subjects.map((x) => [x.key, x.name])), checks('chapters', 'Chapters (none ticked = all)', chs),
         checks('difficulty', 'Difficulty (none ticked = any)', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']]),
         h('div', { class: 'grid split2' }, numF('count', 'Number of questions', 1, o.maxCount), numF('minutes', 'Duration in minutes (optional)', 5, 180, 'Exam pace'))]; }
     if (mode === 'weakness') return [h('p', {}, o.weakness.diagnostic ? 'You have ' + o.weakness.answered + ' answers so far, which is not enough to find weak topics. You will get a short diagnostic across all six subjects first.' : 'Built from the topics where you have made the most mistakes. The reasons are shown below.'), numF('count', 'Number of questions', 1, o.maxCount)];
@@ -417,9 +418,9 @@ function setupPanel(mode, title, intro) {
       h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, lastOk ? 'Next you will see the instructions and a readiness check. Nothing starts until you press Start Examination.' : 'Choose a selection that has questions to continue.'));
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
   paint();
-  if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper is published yet.';
+  if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper yet.';
   else preview();
-  return h('section', { class: 'card' }, h('h2', {}, title), intro ? h('p', { style: 'color:var(--mut)' }, intro) : null, h('p', { style: 'color:var(--mut)' }, 'Published questions for this exam: ' + o.total), box);
+  return h('section', { class: 'card' }, h('h2', {}, title), intro ? h('p', { style: 'color:var(--mut)' }, intro) : null, box);
 }
 
 function vPractice(r) {
@@ -429,8 +430,8 @@ function vPractice(r) {
   const s = r.view === 'subjects' ? r.q.get('s') : null; S.mfHash = S.mfHash || {};
   if (s && S.opts && S.mfHash[mode] !== location.hash) { S.mfHash[mode] = location.hash; S.mf = S.mf || {}; const f = (S.mf[mode] = defaultsOf(mode, S.opts)); f.subject = s; f.subjects = [s];
     f.chapter = (((S.opts.subjects.find((x) => x.key === s) || {}).chapters || [])[0] || {}).name || ''; }
-  const intro = { fullMock: 'The current approved pattern with its time limit.', subject: 'One subject. You see how many questions are available before you start.', chapter: 'One chapter, or one subtopic of it at a chosen difficulty. The result links to your Syllabus Tracker.',
-    previousYear: 'Past papers in their original order and marking, where cleared for practice.', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
+  const intro = { fullMock: 'The full exam, timed like the real one.', subject: 'Practise one subject.', chapter: 'One chapter, or one subtopic of it at a chosen difficulty. The result links to your Syllabus Tracker.',
+    previousYear: 'Past papers in their original order and marking.', daily: 'A short set each day.', live: 'Scheduled ranked examinations.', custom: 'Choose subjects, chapters, difficulty, length and time.' }[mode];
   if (mode === 'fullMock' && S.ins && S.ins.panel === 'preview') return instructionsPanel();
   const o = S.opts && S.opts.examId === S.d.examId ? S.opts : null;
   const prev = mode === 'fullMock' && o && (o.previews || []).length && !(S.d.active && !S.d.active.expired) ? previewPanel(o.previews) : null;
@@ -556,7 +557,8 @@ function examScreen(r) {
   if (E.done) { const x = E.done.result || {}; return h('div', { class: 'center card', role: 'region', 'aria-labelledby': 'done-h' }, h('h1', { id: 'done-h' }, 'Test submitted'), h('p', {}, E.done.title || ''),
     x.pendingUntilMs ? h('p', { class: 'note' }, 'Your answers are recorded. The result is released at ' + when(x.pendingUntilMs) + '.')
       : h('ul', { class: 'list' }, h('li', {}, h('b', {}, 'Score: ' + x.display + ' of ' + x.maxScore)), h('li', {}, x.fullyCorrect + ' fully correct · ' + x.partial + ' partly correct · ' + x.wrong + ' wrong · ' + x.blank + ' left blank'), h('li', {}, 'Negative marks: ' + Number(x.penalty || 0).toFixed(2))),
-    h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/results' }, 'My Results'), h('a', { class: 'btn', href: '#/dashboard' }, 'Dashboard'))); }
+    h('div', { class: 'actions' }, x.pendingUntilMs ? null : h('a', { class: 'btn primary', id: 'done-sheet', href: '#/answers?id=' + encodeURIComponent(E.id) }, 'View answer sheet'),
+      h('a', { class: x.pendingUntilMs ? 'btn primary' : 'btn', href: '#/results' }, 'My Results'), h('a', { class: 'btn', href: '#/dashboard' }, 'Dashboard'))); }
   const q = E.qs[E.cur]; const res = E.resp[q.id] || { s: [], m: false }; const bi = E.lang === 'enbn';
   const counts = { a: 0, v: 0, n: 0, m: 0, am: 0 }; for (const x of E.qs) counts[stateOf(E, x)] += 1;
   const left = E.data.deadlineAtMs - clockNow();
@@ -609,6 +611,44 @@ function examScreen(r) {
   setTimeout(syncLabel, 0);
   return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, card, palette), h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
 }
+// Answer sheet: every question with the learner's answer, the correct answer, the marks and the explanation. Download = the
+// browser's Save as PDF (print), so nothing is stored on another server.
+const OUTCOME = { correct: ['Correct', 'ok'], partial: ['Partly correct', 'part'], wrong: ['Wrong', 'bad'], blank: ['Not answered', 'blank'] };
+const signed = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x * 100) / 100).toFixed(2);
+function answerScreen(r) {
+  const id = r.q.get('id') || '';
+  if (!S.as || S.as.id !== id) { const uid = S.user && S.user.uid; S.as = { id, loading: true, filter: 'all', lang: pref(LANG_KEY, 'en') };
+    hub('answerSheet', { attemptId: id }).then((x) => { if (S.user && S.user.uid === uid && S.as && S.as.id === id) { S.as.data = x; S.as.loading = false; } })
+      .catch((e) => { if (S.as && S.as.id === id) { S.as.loading = false; S.as.error = e.message || 'Could not open the answer sheet.'; } }).finally(() => draw()); }
+  const A = S.as;
+  if (A.loading) return h('div', { class: 'center' }, h('div', { class: 'skel', role: 'status', 'aria-label': 'Opening your answer sheet' }));
+  if (A.error) return h('div', { class: 'center card' }, h('h1', {}, 'Answer sheet not available'), h('p', {}, A.error), h('a', { class: 'btn', href: '#/results' }, 'Back to My Results'));
+  const x = A.data; const res = x.result || {}; const bi = A.lang === 'enbn'; const p = (S.d && S.d.profile) || {};
+  const counts = { all: x.questions.length, wrong: 0, partial: 0, blank: 0, correct: 0 }; for (const q of x.questions) counts[q.outcome] += 1;
+  const list = x.questions.filter((q) => A.filter === 'all' || q.outcome === A.filter);
+  const download = () => { const old = document.title; const prevFilter = A.filter; A.filter = 'all'; draw(); document.title = 'Answer sheet - ' + x.title + ' - ' + (p.displayName || '');
+    setTimeout(() => { window.print(); document.title = old; A.filter = prevFilter; draw(); }, 50); };
+  const head = h('header', { class: 'as-head' },
+    h('div', {}, h('h1', {}, 'Answer sheet'), h('p', {}, h('b', {}, x.title)), h('p', { class: 'as-sub' }, (p.displayName ? p.displayName + (p.aspirantId ? ' · ' + p.aspirantId : '') + ' · ' : '') + 'Submitted ' + when(x.submittedAtMs)),
+      h('p', { class: 'as-score' }, 'Score: ', h('b', {}, res.display + ' of ' + res.maxScore), ' · ' + res.fullyCorrect + ' correct · ' + res.partial + ' partly correct · ' + res.wrong + ' wrong · ' + res.blank + ' not answered · negative marks ' + Number(res.penalty || 0).toFixed(2))),
+    h('div', { class: 'as-tools no-print' }, h('button', { class: 'btn primary', type: 'button', id: 'as-dl', onclick: download }, 'Download (PDF)'),
+      h('label', { for: 'as-lang' }, 'Language ', h('select', { id: 'as-lang', onchange: (e) => { A.lang = e.target.value; setPref(LANG_KEY, A.lang); draw(); } }, h('option', { value: 'en', selected: !bi }, 'English'), h('option', { value: 'enbn', selected: bi }, 'English + বাংলা'))),
+      h('a', { class: 'btn', href: '#/results' }, 'My Results')),
+    h('div', { class: 'as-filter no-print', role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['wrong', 'Wrong'], ['partial', 'Partly correct'], ['blank', 'Not answered'], ['correct', 'Correct']].map(([k, t]) =>
+      h('button', { type: 'button', class: 'chip', id: 'as-f-' + k, 'aria-pressed': String(A.filter === k), onclick: () => { A.filter = k; draw(); } }, t + ' (' + counts[k] + ')'))));
+  const items = list.map((q) => { const [label, cls] = OUTCOME[q.outcome];
+    return h('article', { class: 'as-q', 'data-o': cls, id: 'as-q' + q.n },
+      h('p', { class: 'as-meta' }, h('b', {}, 'Q' + q.n), ' · ' + q.subjectName + ' · ' + (q.selection === 'multiple' ? 'more than one answer may be correct' : 'one answer'),
+        h('span', { class: 'as-badge', 'data-o': cls }, label + ' ' + signed(q.earned))),
+      h('p', { class: 'ex-stem' }, q.en), bi && q.bn ? h('p', { class: 'ex-stem bn', lang: 'bn' }, q.bn) : null, q.figure ? h('div', { class: 'ex-fig' }, figure(q.figure, false)) : null,
+      h('ul', { class: 'as-opts' }, q.options.map((o) => { const right = q.correct.includes(o.id); const mine = q.yours.includes(o.id);
+        return h('li', { 'data-right': String(right), 'data-mine': String(mine) }, h('span', { class: 'as-tag' }, right ? '✓' : mine ? '✗' : ''),
+          h('span', {}, h('b', {}, o.id + '. '), o.en, bi && o.bn ? h('span', { class: 'bn', lang: 'bn' }, o.bn) : null),
+          h('span', { class: 'as-note' }, [right ? 'Correct answer' : '', mine ? 'Your answer' : ''].filter(Boolean).join(' · '))); })),
+      h('p', { class: 'as-line' }, 'Your answer: ', h('b', {}, q.yours.length ? q.yours.join(', ') : 'not answered'), ' · Correct answer: ', h('b', {}, q.correct.join(', ') || '—')),
+      q.explanationEn || q.explanationBn ? h('div', { class: 'as-exp' }, h('b', {}, 'Explanation'), q.explanationEn ? h('p', {}, q.explanationEn) : null, q.explanationBn ? h('p', { class: 'bn', lang: 'bn' }, q.explanationBn) : null) : null); });
+  return h('div', { class: 'as' }, head, items.length ? items : h('p', { class: 'empty' }, 'No question in this group.'));
+}
 addEventListener('keydown', (e) => { const E = S.ex; if (!E || !E.qs || E.summary || !e.altKey || parseRoute(location.hash).view !== 'attempt') return; const k = e.key.toLowerCase(); const q = E.qs[E.cur];
   if (k === 'n') { e.preventDefault(); go(E.cur + 1); } else if (k === 'p') { e.preventDefault(); go(E.cur - 1); } else if (k === 'm' && !E.locked) { e.preventDefault(); setAnswer(q, undefined, !(E.resp[q.id] || {}).m); draw(); } else if (k === 'c' && !E.locked) { e.preventDefault(); setAnswer(q, []); draw(); } });
 addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S.ex)) { e.preventDefault(); e.returnValue = ''; } });
@@ -616,7 +656,8 @@ addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S
 function vResults() {
   const rs = S.d.results;
   return h('section', { class: 'card' }, h('h2', {}, 'My Results'), rs.length ? h('ul', { class: 'list' }, rs.map((a) => h('li', {}, h('span', { class: 't' }, h('b', {}, (a.title || MODE_NAME[a.mode] || 'Test') + (a.retry ? ' (retry)' : '')),
-    h('small', {}, a.pendingUntilMs ? 'Result released ' + when(a.pendingUntilMs) : 'Score ' + score(a.score) + (a.maxScore ? '/' + a.maxScore : '') + ' · ' + a.fullyCorrect + ' of ' + a.attempted + ' fully correct')), h('small', {}, when(a.atMs)))))
+    h('small', {}, a.pendingUntilMs ? 'Result released ' + when(a.pendingUntilMs) : 'Score ' + score(a.score) + (a.maxScore ? '/' + a.maxScore : '') + ' · ' + a.fullyCorrect + ' of ' + a.attempted + ' fully correct')),
+    h('span', { class: 'rt' }, h('small', {}, when(a.atMs)), a.pendingUntilMs ? null : h('a', { class: 'btn', href: '#/answers?id=' + encodeURIComponent(a.id) }, 'Answer sheet')))))
     : h('p', { class: 'empty' }, 'No results yet. Each submitted test, with its receipt, will be listed here.'));
 }
 

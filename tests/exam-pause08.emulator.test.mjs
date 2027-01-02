@@ -70,3 +70,25 @@ test('a paused test blocks a new start and can be submitted while paused; ranked
   assert.match(await err(call('pauseAttempt', { attemptId: s2.attemptId })), /cannot be paused/);
   assert.equal((await call('attemptPaper', { attemptId: s2.attemptId })).pausable, false);
 });
+
+test('answer sheet: only after submission, only the owner, with the real answers, marks and explanations; ranked waits for release', { skip }, async () => {
+  const call = (a, x, uid = 'pz3') => fn.examHub.run(req(uid, a, x));
+  await db.doc('examProfiles/pz3').set({ uid: 'pz3', aspirantId: 'EXMPZ3RRRRRRR', origin: 'exam', displayName: 'Learner pz3', targetExams: [E], examYear: Y, language: 'en' });
+  await db.doc('examProfiles/pz2').set({ uid: 'pz2', aspirantId: 'EXMPZ2RRRRRRR', origin: 'exam', displayName: 'Learner pz2', targetExams: [E], examYear: Y, language: 'en' });
+  const s = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'sheetkey0001' });
+  const P = await call('attemptPaper', { attemptId: s.attemptId }); const q = (n) => P.questions[n - 1].id;
+  await call('saveResponses', { attemptId: s.attemptId, changes: [{ q: q(1), s: ['B'], v: 1 }, { q: q(2), s: ['A'], m: true, v: 1 }, { q: q(36), s: ['A', 'C'], v: 1 }] });
+  assert.match(await err(call('answerSheet', { attemptId: s.attemptId })), /after you submit/);
+  await call('submitAttempt', { attemptId: s.attemptId, confirm: true });
+  assert.match(await err(call('answerSheet', { attemptId: s.attemptId }, 'pz2')), /not found/i, 'another learner cannot open it');
+  const A = await call('answerSheet', { attemptId: s.attemptId });
+  assert.equal(A.questions.length, 100); assert.equal(A.title, 'Synthetic Pause Set'); assert.equal(A.result.display, (1 - 0.25 + 2 * 2 / 3).toFixed(2));
+  const [a1, a2, a36, a3] = [A.questions[0], A.questions[1], A.questions[35], A.questions[2]];
+  assert.deepEqual([a1.yours, a1.correct, a1.outcome, a1.earned], [['B'], ['B'], 'correct', 1]);
+  assert.deepEqual([a2.yours, a2.outcome, a2.earned, a2.marked], [['A'], 'wrong', -0.25, true]);
+  assert.equal(a36.outcome, 'partial'); assert.ok(Math.abs(a36.earned - 4 / 3) < 1e-9); assert.deepEqual(a36.correct, ['A', 'C', 'D']);
+  assert.deepEqual([a3.yours, a3.outcome, a3.earned], [[], 'blank', 0]);
+  assert.equal(a1.explanationBn, 'ব্যাখ্যা 1'); assert.equal(A.questions[69].explanationBn, '', 'English-only section shows no Bengali');
+  await db.doc('examAttempts/' + s.attemptId).update({ ranked: true, resultReleaseAtMs: Date.now() + 3600000 });
+  assert.match(await err(call('answerSheet', { attemptId: s.attemptId })), /when the result is released/);
+});

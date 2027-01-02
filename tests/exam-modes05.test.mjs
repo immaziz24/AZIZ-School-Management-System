@@ -83,7 +83,7 @@ test('options show pools and real maxima per subject and chapter, with no questi
 
 test('the server never sends the question list or answers to the learner; starts need the owner switch and one running test at a time', () => {
   const h = read('functions/exam-hub.js'); const body = h.slice(h.indexOf('async function startAttempt'), h.indexOf('async function revisionMaster'));
-  assert.match(body, /const reply = \(id, a, nowMs\) => \(\{ attemptId: id, mode: a\.mode, count: a\.count, maxScore: a\.maxScore, minutes: a\.minutes, deadlineAtMs: a\.deadlineAtMs, serverNowMs: nowMs, title: a\.title, ranked: a\.ranked \}\);/);
+  assert.match(body, /const reply = \(id, a, nowMs\) => \(\{ attemptId: id, mode: a\.mode, count: a\.count, maxScore: a\.maxScore, minutes: a\.minutes, deadlineAtMs: a\.deadlineAtMs, serverNowMs: nowMs, title: stats\.cleanTitle\(a\.title\), ranked: a\.ranked \}\);/);
   assert.match(body, /const \{ r, checks, ready \} = await readiness\(uid, ctx, d\);/); assert.match(h, /New tests are not open yet\./); assert.match(h, /You have a test running\. Finish it first\./);
   const prev = h.slice(h.indexOf('async function modePreview'), h.indexOf('async function startAttempt')); assert.doesNotMatch(prev, /itemIds/);
 });

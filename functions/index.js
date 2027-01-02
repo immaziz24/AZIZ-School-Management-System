@@ -12227,6 +12227,7 @@ exports.examHub = onCall({ memory: '256MiB', timeoutSeconds: 30 }, async (reques
   if (action === 'submitAttempt') return examHubApi.submitAttempt(request, d);
   if (action === 'pauseAttempt') return examHubApi.pauseAttempt(request, d);
   if (action === 'resumeAttempt') return examHubApi.resumeAttempt(request, d);
+  if (action === 'answerSheet') return examHubApi.answerSheet(request, d);
   if (action === 'revisionMaster') return examHubApi.revisionMaster(request, d);
   throw new HttpsError('invalid-argument', 'Unknown action.');
 });

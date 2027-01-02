@@ -29,3 +29,10 @@ Server actions: `attemptPaper` (own started attempt only, pinned order, no keys)
 - A paused test can be submitted from the paused screen. A paused test also blocks starting another test until it is resumed or submitted.
 - Every pause and resume is logged on the attempt (pauseLog, pauseCount, pausedTotalMs).
 - Ranked and live examinations have no Pause button and the server refuses a pause.
+
+## Learner screens and answer sheet (owner decision, 2 Jan 2027)
+
+- Learners no longer see internal wording: no "(under review)" on set titles, no bank counts ("Published questions: 2000", "(800 available)"), no "approved pattern" or "published order" text. The review status stays on the paper and on the owner's Exam Hub papers page.
+- Old attempt titles that carry "(under review)" are cleaned when shown (exam-stats cleanTitle).
+- Answer sheet (route #/answers?id=…, server action answerSheet): after submission the learner sees every question with their answer, the correct answer, the marks for it and the explanation. Filters: All / Wrong / Partly correct / Not answered / Correct. Download (PDF) uses the browser's Save as PDF.
+- It opens only for the learner's own submitted attempt; a ranked or live result opens only after its release time. Before submission the keys never leave the server.

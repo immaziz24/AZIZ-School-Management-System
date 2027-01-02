@@ -59,7 +59,7 @@ test('the page: 21 destinations with stable routes, light theme only on /exam-hu
   for (const d of dests) assert.ok(m.includes("'" + d + "'"), d);
   for (const c of ['#F6F8FA', '#FFFFFF', '#087E71', '#E4F8F1', '#18283A', '#E6AA3B', '#E5EAF0']) assert.ok(html.includes(c), c);
   assert.match(html, /--rail:232px;--head:74px/); assert.match(html, /@media\(max-width:1040px\)/); assert.match(html, /@media\(max-width:820px\)/); assert.match(html, /@media\(max-width:590px\)/);
-  assert.match(html, /family=Manrope/); assert.equal((m.match(/বাংলা/g) || []).length, 1, 'Bengali appears only as the question-screen language choice (owner, 31 Dec 2026: the learner chooses)'); assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
+  assert.match(html, /family=Manrope/); assert.equal((m.match(/বাংলা/g) || []).length, 2, 'Bengali appears only as the language choice on the question screen and the answer sheet (owner: the learner chooses)'); assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
   assert.doesNotMatch(m, /correctOption|answerKey|isCorrect|solution\s*:/i, 'no answers in the client');
   assert.doesNotMatch(m, /78\.50|#158|Riya|112\/115/, 'no sample scores or identity from the design image');
   assert.match(m, /if \(!S\.user \|\| S\.user\.uid !== uid\) return;/, 'a reply for an older login is dropped');
@@ -70,7 +70,7 @@ test('the page: 21 destinations with stable routes, light theme only on /exam-hu
 test('routes: /exam-hub is served, kept out of search, and the registration done page leads there', () => {
   const ht = read('.htaccess'); assert.match(ht, /RewriteRule \^exam-hub\/\?\$ public\/exam-app\.html \[L\]/); assert.match(ht, /exam-app\\\.mjs\|/);
   assert.match(read('public/robots.txt'), /Disallow: \/exam-hub/); assert.match(read('public/exam-register.mjs'), /href: '\/exam-hub' \}, 'Open my Exam Hub dashboard'/);
-  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-17/);
+  assert.match(read('public/exam-app.html'), /\/exam-app\.mjs\?v=eh-18/);
 });
 
 test('after sign-in the header "Open dashboard" leads an exam aspirant to /exam-hub (same login, no second sign-in)', async () => {
