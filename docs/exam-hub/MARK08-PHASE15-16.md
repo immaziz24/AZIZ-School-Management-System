@@ -21,3 +21,8 @@ Volume 01, W058–W065. Built 2 Jan 2027 (Batch 144).
 - Offline at Q65: two answers and one clear, sent late, out of order and with a stale replay, all reach AZIZ once with the newest kept.
 - After the cutoff: late writes are refused, and the ranked result uses only the on-time save.
 - Browser check: offline answers, offline reload (provisional time, same question, answers kept), offline submit pending, then reconnect, receipt, device cleared.
+
+## Fix after the live check (Batch 145, 2 Jan 2027)
+
+- Live check by the owner: after an offline reload, Q1 (saved to AZIZ before going offline) showed as unanswered, because the device copy of the paper was taken when the test opened. Confirmed answers now stay on the device, marked "acked", until the test is submitted or the next online open. An offline reopen shows every answer, and the next change gets the right version number, so AZIZ accepts it.
+- The "Reload site? Changes may not be saved" browser warning now appears only when this device cannot store answers.
