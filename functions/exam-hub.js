@@ -226,7 +226,7 @@ function makeExamHub(deps) {
       sections: r.mode === 'fullMock' && bp ? bp.sections.map((x) => ({ name: x.name, questions: x.to - x.from + 1, range: 'Q' + x.from + '–' + x.to, marks: x.marks, catII: x.catII ? 'Q' + x.catII[0] + '–' + x.catII[1] : null, englishOnly: !!x.englishOnly })) : null,
       marking: { single: 'One answer: +1 if correct, −0.25 if wrong, 0 if left blank.', multiple: 'More than one answer may be correct: any wrong choice gives 0; otherwise 2 marks × the correct choices you picked ÷ all correct choices (partial credit).' },
       language: 'English, or English with Bengali where available — switch at any time on the question screen. Basic English and Logical Reasoning are in English only.', resultRelease: live ? 'Results are released at the time shown below. Until then you get a receipt.' : 'Your result is shown as soon as you submit.', resultReleaseAtMs: live ? (r.policy && r.policy.resultReleaseAtMs) || null : null,
-      liveCloseAtMs: live ? (r.policy && r.policy.endAtMs) || null : null, online: 'Answers are saved to the server as you go. Stay online; if the connection drops, keep going and they sync when you are back.' };
+      liveCloseAtMs: live ? (r.policy && r.policy.endAtMs) || null : null, reattempt: r.retryOf ? r.attemptNo - 1 : 0, online: 'Answers are saved to the server as you go. Stay online; if the connection drops, keep going and they sync when you are back.' };
   }
   async function readiness(uid, ctx, d) {
     const checks = []; const add = (key, ok, text) => checks.push({ key, ok, text });
@@ -265,7 +265,7 @@ function makeExamHub(deps) {
       minutes: r.minutes, title: r.title, startedAtMs, deadlineAtMs, createdAt: Timestamp.fromMillis(startedAtMs), startKey: key, confirmedAtMs: startedAtMs, ...(r.preview ? { preview: true } : {}),
       frozen: { blueprintId: bp ? bp.id : null, marking: (r.policy && r.policy.marking) || (bp ? bp.marking : null), languages: bp ? bp.languages : ['en'], sections: r.mode === 'fullMock' && bp ? bp.sections : null },
       ...(r.blueprintId ? { blueprintId: r.blueprintId } : {}), ...(r.paperVersionId ? { paperVersionId: r.paperVersionId } : {}), ...(r.eventId ? { eventId: r.eventId } : {}),
-      ...(r.resultReleaseAtMs ? { resultReleaseAtMs: r.resultReleaseAtMs } : {}), ...(r.date ? { date: r.date } : {}) };
+      ...(r.resultReleaseAtMs ? { resultReleaseAtMs: r.resultReleaseAtMs } : {}), ...(r.date ? { date: r.date } : {}), ...(r.retryOf ? { retryOf: r.retryOf, attemptNo: r.attemptNo } : {}) };
     const ref = r.attemptKey ? db.doc('examAttempts/' + r.attemptKey) : db.collection('examAttempts').doc();
     try {
       await db.runTransaction(async (tx) => {

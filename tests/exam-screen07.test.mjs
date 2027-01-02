@@ -66,7 +66,7 @@ test('owner 31 Dec 2026: Super Admin links, release / withdraw / open new tests 
   const m = read('public/exam-import-admin.mjs');
   for (const t of ["'4. Release to learners'", "'Release ticked'", "'Release all'", "'Withdraw ticked'", "'Open new tests'", "'Close new tests'"]) assert.ok(m.includes(t), t);
   assert.match(m, /call\('release', \{ paperIds: ids \}\)/); assert.match(m, /call\('withdraw', \{ paperIds: ids \}\)/); assert.match(m, /call\('setStarts', \{ open: !S\.list\.startsOpen \}\)/);
-  const app = read('public/exam-app.mjs'); assert.match(app, /sel\('paper', 'Practice set', sets\.map\(\(x\) => \[x\.id, x\.title\]\)\)/); assert.match(app, /if \(mode === 'fullMock'\) return f\.paper \? \{ paperVersionId: f\.paper \} : \{\};/);
+  const app = read('public/exam-app.mjs'); assert.match(app, /tab\('new', 'New tests \(' \+ fresh\.length/); assert.match(app, /tab\('done', 'Attempted \(' \+ done\.length/); assert.match(app, /input: \{ paperVersionId: x\.id \}/); assert.match(app, /if \(mode === 'fullMock'\) return f\.paper \? \{ paperVersionId: f\.paper \} : \{\};/);
   const imp = read('functions/exam-import.js'); assert.match(imp, /filter\(\(x\) => gone\.has\(x\.id\)\); \/\/ keys of released questions stay/);
   assert.doesNotMatch(read('functions/exam-modes.js'), /' \(under review\)'/, 'owner 2 Jan 2027: learners never see the review label'); assert.match(read('functions/exam-import.js'), /underReview: x\.data\(\)\.reviewStatus === 'under-review'/, 'the owner page still shows it');
 });

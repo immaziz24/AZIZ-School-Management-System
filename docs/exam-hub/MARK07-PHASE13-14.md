@@ -36,3 +36,11 @@ Server actions: `attemptPaper` (own started attempt only, pinned order, no keys)
 - Old attempt titles that carry "(under review)" are cleaned when shown (exam-stats cleanTitle).
 - Answer sheet (route #/answers?id=…, server action answerSheet): after submission the learner sees every question with their answer, the correct answer, the marks for it and the explanation. Filters: All / Wrong / Partly correct / Not answered / Correct. Download (PDF) uses the browser's Save as PDF.
 - It opens only for the learner's own submitted attempt; a ranked or live result opens only after its release time. Before submission the keys never leave the server.
+
+## Full mock tabs and reattempts (owner decision, 2 Jan 2027)
+
+- Full Mock Tests shows two tabs: New tests (sets not yet submitted) and Attempted. Each set is a card. A submitted set moves to Attempted.
+- Attempted cards show the first score and date, any reattempts with the latest score, and the buttons Answer sheet (latest attempt) and Reattempt.
+- A reattempt is stored with retryOf (the first attempt) and attemptNo (2, 3 …). Its score is kept separately. My Results shows it as "Reattempt 1, 2 …".
+- Dashboard and performance numbers (tests attempted, full-mock average and best, accuracy, subject accuracy) use first attempts only (W072, W073). This replaces the earlier rule that a retry counted as answered items.
+- A tip, not a block: within 7 days of the last attempt the card says a reattempt works best after 7 days.

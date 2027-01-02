@@ -91,9 +91,11 @@ function select(mode, input, ctx) {
     if (inp.paperVersionId && !p) return fail('empty', 'This practice set is not available.');
     if (!p) return fail('empty', 'No full mock is published for the current pattern yet.', { available: 0 });
     const its = paperItems(p, 'practice');
+    // Owner 2 Jan 2027: a set can be taken again. A reattempt points at the first attempt; the first score stays the one that counts.
+    const prior = ownSubmitted(ctx, p.id); const again = prior.length ? { retryOf: prior[0].id, attemptNo: prior.length + 1 } : {};
     if (!its || its.length !== bp.questions || paperProblems(p.itemIds, byId, bp).length) return fail('incomplete', 'The published full mock is incomplete or does not follow the template, so it cannot be started. Please tell support.');
     return done({ items: its }, { kind: 'fixed-paper', paperVersionId: p.id, blueprintId: bp.id, order: 'published', requested: bp.questions },
-      { maxScore: num(p.maxScore) || bp.maxScore, minutes: num(p.minutes) || bp.minutes, title: str(p.title) || 'Full mock', more: { paperVersionId: p.id, blueprintId: bp.id } });
+      { maxScore: num(p.maxScore) || bp.maxScore, minutes: num(p.minutes) || bp.minutes, title: str(p.title) || 'Full mock', more: { paperVersionId: p.id, blueprintId: bp.id, ...again } });
   }
 
   if (mode === 'previousYear') { // W037: year, shift and version; historical order and marking; only material cleared for this use
@@ -188,6 +190,11 @@ function select(mode, input, ctx) {
 }
 
 // What the learner can choose before starting (W034/W040: the pool and the real maximum). Counts only; no question content.
+// The learner's own submitted attempts at one paper, oldest first (draft previews and voided attempts left out).
+function ownSubmitted(ctx, paperId) {
+  return (ctx.attempts || []).filter((a) => a && a.uid === ctx.uid && a.paperVersionId === paperId && a.status === 'submitted' && a.preview !== true && a.voided !== true)
+    .sort((x, y) => num(x.submittedAtMs) - num(y.submittedAtMs));
+}
 function options(ctx) {
   const { examId, uid, nowMs } = ctx; const practice = (ctx.items || []).filter((it) => usable(it, examId, 'practice'));
   const papers = (ctx.papers || []).filter((p) => p && p.examId === examId && p.status === 'published'); const bp = BLUEPRINTS[examId];
@@ -208,8 +215,10 @@ function options(ctx) {
   const stats = topicStats(ctx.attempts, examId);
   return { examId, total: practice.length, subjects, difficulty: DIFFICULTY, maxCount: MAX_COUNT, dailyCount: num(ctx.dailyCount) || DAILY_COUNT, today: dayIST(nowMs),
     fullMock: { available: full.length > 0, questions: bp ? bp.questions : 0, maxScore: bp ? bp.maxScore : 0, minutes: bp ? bp.minutes : 0,
-      sets: full.map((p) => ({ id: p.id, title: str(p.title) || p.id })).sort((a, b) => (a.title < b.title ? -1 : 1)) },
+      sets: full.map((p) => { const at = ownSubmitted(ctx, p.id); const one = (a, i) => ({ id: a.id, score: num(a.score), atMs: num(a.submittedAtMs), n: i + 1 });
+        return { id: p.id, title: str(p.title) || p.id, attempts: at.length, first: at.length ? one(at[0], 0) : null, last: at.length > 1 ? one(at[at.length - 1], at.length - 1) : null }; })
+        .sort((a, b) => (a.title < b.title ? -1 : 1)) },
     previous, live, revision: rev, weakness: { answered: stats.reduce((s, t) => s + t.attempted, 0), diagnostic: stats.reduce((s, t) => s + t.attempted, 0) < 30 || !weakTopics(stats).length } };
 }
 
-module.exports = { MODES, RANKED, CAT_MARKS, DIFFICULTY, DAILY_COUNT, MAX_COUNT, usable, marksOf, sample, distinct, fromPool, topicStats, weakTopics, select, options, minutesFor };
+module.exports = { ownSubmitted, MODES, RANKED, CAT_MARKS, DIFFICULTY, DAILY_COUNT, MAX_COUNT, usable, marksOf, sample, distinct, fromPool, topicStats, weakTopics, select, options, minutesFor };

@@ -92,3 +92,25 @@ test('answer sheet: only after submission, only the owner, with the real answers
   await db.doc('examAttempts/' + s.attemptId).update({ ranked: true, resultReleaseAtMs: Date.now() + 3600000 });
   assert.match(await err(call('answerSheet', { attemptId: s.attemptId })), /when the result is released/);
 });
+
+test('owner 2 Jan 2027: a submitted set moves to Attempted; a reattempt is scored apart and the first score counts', { skip }, async () => {
+  const call = (a, x) => fn.examHub.run(req('pz4', a, x));
+  await db.doc('examProfiles/pz4').set({ uid: 'pz4', aspirantId: 'EXMPZ4RRRRRRR', origin: 'exam', displayName: 'Learner pz4', targetExams: [E], examYear: Y, language: 'en' });
+  const set = async () => (await call('modeOptions', {})).fullMock.sets.find((x) => x.id === 'TEST-PZ1-v1');
+  assert.deepEqual([(await set()).attempts, (await set()).first], [0, null], 'a new set');
+  const one = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'reatt0000001' });
+  const P = await call('attemptPaper', { attemptId: one.attemptId });
+  await call('saveResponses', { attemptId: one.attemptId, changes: [{ q: P.questions[0].id, s: ['B'], v: 1 }] });
+  await call('submitAttempt', { attemptId: one.attemptId, confirm: true });
+  const s1 = await set(); assert.equal(s1.attempts, 1); assert.equal(s1.first.id, one.attemptId); assert.equal(s1.first.score, 1); assert.equal(s1.last, null);
+  const info = await call('startInfo', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' } }); assert.equal(info.instructions.reattempt, 1);
+  const two = await call('startAttempt', { mode: 'fullMock', input: { paperVersionId: 'TEST-PZ1-v1' }, confirmed: true, startKey: 'reatt0000002' });
+  const a2 = (await db.doc('examAttempts/' + two.attemptId).get()).data(); assert.equal(a2.retryOf, one.attemptId); assert.equal(a2.attemptNo, 2);
+  const P2 = await call('attemptPaper', { attemptId: two.attemptId });
+  await call('saveResponses', { attemptId: two.attemptId, changes: P2.questions.slice(0, 30).map((x) => ({ q: x.id, s: ['B'], v: 1 })) });
+  await call('submitAttempt', { attemptId: two.attemptId, confirm: true });
+  const s2 = await set(); assert.equal(s2.attempts, 2); assert.equal(s2.first.score, 1, 'the first score stays'); assert.equal(s2.last.score, 30); assert.equal(s2.last.n, 2);
+  const d = await call('dashboard', {}); assert.equal(d.testsAttempted, 1, 'a reattempt is not a new test'); assert.equal(d.bestScore, 1, 'full mock numbers use the first attempt');
+  assert.equal(d.answersAttempted, 1, 'accuracy uses first attempts only');
+  const r = d.results.find((x) => x.id === two.attemptId); assert.equal(r.retry, true); assert.equal(r.attemptNo, 2);
+});

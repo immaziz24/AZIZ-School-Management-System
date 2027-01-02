@@ -331,6 +331,7 @@ function instructionsPanel() {
       catch (err) { I.starting = false; I.info = null; I.err = err.message || 'Could not start.'; draw(); } } }, I.starting ? 'Starting…' : 'Start Examination');
   return h('section', { class: 'card', 'aria-labelledby': 'ins-h' }, h('h2', { id: 'ins-h' }, 'Instructions · ' + (x ? x.title : '')),
     I.err ? h('p', { class: 'note', role: 'alert' }, I.err) : null,
+    x && x.reattempt ? h('p', { class: 'note', id: 'ins-re' }, 'This is reattempt ' + x.reattempt + ' of this set. Your first score stays on your record; this score is shown separately.') : null,
     x ? h('ul', { class: 'list' },
       h('li', {}, h('span', { class: 't' }, h('b', {}, x.count + ' questions · ' + x.maxScore + ' marks · ' + x.minutes + ' minutes'), h('small', {}, x.ranked ? 'Ranked: your first attempt counts on the leaderboard.' : 'Practice: not ranked.'))),
       x.sections ? h('li', {}, h('span', { class: 't' }, h('b', {}, 'Paper pattern'), x.sections.map((s2) => h('small', { style: 'display:block' }, s2.name + ' ' + s2.range + ': ' + s2.questions + ' questions, ' + s2.marks + ' marks' + (s2.catII ? ' (' + s2.catII + ' have more than one answer)' : ''))))) : null,
@@ -388,9 +389,7 @@ function setupPanel(mode, title, intro) {
   const subjOpts = o.subjects.map((x) => [x.key, x.name]);
   const subjOf = (k) => o.subjects.find((x) => x.key === k) || { chapters: [] };
   function fields() {
-    if (mode === 'fullMock') { const sets = o.fullMock.sets || []; if (sets.length && !sets.some((x) => x.id === f.paper)) f.paper = sets[0].id;
-      return [h('p', {}, o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes.'),
-        sets.length ? sel('paper', 'Practice set', sets.map((x) => [x.id, x.title])) : null]; }
+    if (mode === 'fullMock') return fullMockSets(o);
     if (mode === 'subject') return [sel('subject', 'Subject', subjOpts), numF('count', 'Number of questions', 1, o.maxCount)];
     if (mode === 'chapter') { const chs = subjOf(f.subject).chapters; const c = chs.find((x) => x.name === f.chapter) || { topics: [] };
       return [sel('subject', 'Subject', subjOpts, () => { f.chapter = (subjOf(f.subject).chapters[0] || {}).name || ''; f.topic = ''; }),
@@ -413,16 +412,38 @@ function setupPanel(mode, title, intro) {
     return [];
   }
   function paint() { const keep = document.activeElement && document.activeElement.id;
+    if (mode === 'fullMock') { box.replaceChildren(...fields()); if (keep) document.getElementById(keep)?.focus(); return; }
     box.replaceChildren(...fields().filter(Boolean), out, h('div', { class: 'actions', style: 'margin-top:1rem' }, h('button', { type: 'button', class: 'btn primary', id: 'go-' + mode, disabled: !lastOk, 'aria-describedby': 'st-' + mode,
       onclick: () => { S.ins = { mode: pickMode(mode, f), panel: mode, input: inputOf(mode, f), key: newKey(), ack: false, info: null }; draw(); } }, 'Continue to instructions')),
       h('p', { id: 'st-' + mode, style: 'color:var(--mut);font-size:.85rem' }, lastOk ? 'Next you will see the instructions and a readiness check. Nothing starts until you press Start Examination.' : 'Choose a selection that has questions to continue.'));
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); } }
   paint();
   if ((mode === 'previousYear' && !o.previous.length) || (mode === 'live' && !o.live.length)) out.textContent = mode === 'live' ? 'No live examination is scheduled. Each one will show its joining window, final joining time and result release here.' : 'No previous year paper yet.';
-  else preview();
+  else if (mode !== 'fullMock') preview();
   return h('section', { class: 'card' }, h('h2', {}, title), intro ? h('p', { style: 'color:var(--mut)' }, intro) : null, box);
 }
 
+// Full mocks (owner 2 Jan 2027): two tabs. A submitted set moves from New tests to Attempted, where it shows the first score,
+// the answer sheet and Reattempt. A reattempt is scored on its own; the first score stays the one that counts.
+const WEEK = 7 * 86400000;
+function startSet(x) { const n = x.attempts || 0; S.ins = { mode: 'fullMock', panel: 'fullMock', input: { paperVersionId: x.id }, key: newKey(), ack: false, info: null, reattempt: n }; draw(); }
+function fullMockSets(o) {
+  const sets = o.fullMock.sets || []; const fresh = sets.filter((x) => !x.attempts); const done = sets.filter((x) => x.attempts).sort((a, b) => ((b.last || b.first).atMs - (a.last || a.first).atMs));
+  if (!S.fmTab) S.fmTab = fresh.length || !done.length ? 'new' : 'done';
+  const tab = (k, t) => h('button', { type: 'button', role: 'tab', class: 'chip', id: 'fm-tab-' + k, 'aria-selected': String(S.fmTab === k), onclick: () => { S.fmTab = k; draw(); } }, t);
+  const meta = o.fullMock.questions + ' questions · ' + o.fullMock.maxScore + ' marks · ' + o.fullMock.minutes + ' minutes';
+  const card = (x) => { const recent = x.attempts && Date.now() - (x.last || x.first).atMs < WEEK;
+    return h('article', { class: 'set-card', id: 'set-' + x.id }, h('div', {}, h('h3', {}, x.title), h('p', { class: 'set-meta' }, meta),
+      x.attempts ? h('p', {}, 'Your score: ', h('b', {}, score(x.first.score) + '/' + o.fullMock.maxScore), ' · ' + when(x.first.atMs)) : null,
+      x.last ? h('p', { class: 'set-meta' }, 'Reattempts: ' + (x.attempts - 1) + ' · latest ' + score(x.last.score) + '/' + o.fullMock.maxScore + ' · ' + when(x.last.atMs)) : null,
+      recent ? h('p', { class: 'set-tip' }, 'Tip: a reattempt works best after 7 days — you may still remember the answers.') : null),
+      h('div', { class: 'actions' }, x.attempts ? [h('a', { class: 'btn', href: '#/answers?id=' + encodeURIComponent((x.last || x.first).id) }, 'Answer sheet'),
+        h('button', { type: 'button', class: 'btn primary', id: 're-' + x.id, onclick: () => startSet(x) }, 'Reattempt')]
+        : h('button', { type: 'button', class: 'btn primary', id: 'go-' + x.id, onclick: () => startSet(x) }, 'Start test'))); };
+  const list = S.fmTab === 'new' ? fresh : done;
+  return [h('div', { class: 'fm-tabs', role: 'tablist', 'aria-label': 'Full mock tests' }, tab('new', 'New tests (' + fresh.length + ')'), tab('done', 'Attempted (' + done.length + ')')),
+    list.length ? h('div', { class: 'sets', role: 'tabpanel' }, list.map(card)) : h('p', { class: 'empty' }, S.fmTab === 'new' ? (sets.length ? 'You have taken every practice set. Reattempt one from the Attempted tab.' : 'No practice set yet.') : 'No practice set submitted yet. Your submitted sets appear here.')];
+}
 function vPractice(r) {
   const key = r.view === 'daily' ? 'daily' : r.view + '/' + r.tab; const mode = MODE_OF[key];
   const title = r.view === 'daily' ? 'Daily Practice' : (ROUTES[r.view].tabs.find(([k]) => k === r.tab) || [])[1];
@@ -655,7 +676,7 @@ addEventListener('beforeunload', (e) => { if (S.ex && S.ex.pending && unsynced(S
 
 function vResults() {
   const rs = S.d.results;
-  return h('section', { class: 'card' }, h('h2', {}, 'My Results'), rs.length ? h('ul', { class: 'list' }, rs.map((a) => h('li', {}, h('span', { class: 't' }, h('b', {}, (a.title || MODE_NAME[a.mode] || 'Test') + (a.retry ? ' (retry)' : '')),
+  return h('section', { class: 'card' }, h('h2', {}, 'My Results'), rs.length ? h('ul', { class: 'list' }, rs.map((a) => h('li', {}, h('span', { class: 't' }, h('b', {}, (a.title || MODE_NAME[a.mode] || 'Test') + (a.retry ? ' · Reattempt ' + Math.max(1, (a.attemptNo || 2) - 1) : '')),
     h('small', {}, a.pendingUntilMs ? 'Result released ' + when(a.pendingUntilMs) : 'Score ' + score(a.score) + (a.maxScore ? '/' + a.maxScore : '') + ' · ' + a.fullyCorrect + ' of ' + a.attempted + ' fully correct')),
     h('span', { class: 'rt' }, h('small', {}, when(a.atMs)), a.pendingUntilMs ? null : h('a', { class: 'btn', href: '#/answers?id=' + encodeURIComponent(a.id) }, 'Answer sheet')))))
     : h('p', { class: 'empty' }, 'No results yet. Each submitted test, with its receipt, will be listed here.'));

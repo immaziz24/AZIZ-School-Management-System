@@ -9,12 +9,12 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').re
 const BP = 'wb-anm-gnm-2027-v1'; const E = 'wb-anm-gnm'; const D = 86400000; const NOW = Date.parse('2026-12-31T06:00:00Z');
 const a = (o) => ({ uid: 'u1', examId: E, blueprintId: BP, status: 'submitted', mode: 'fullMock', score: 80, maxScore: 115, attempted: 90, fullyCorrect: 70, partial: 0, submittedAtMs: NOW - D, ...o });
 
-test('W031: tests attempted counts every submitted attempt; averages compare full mocks with the same maximum; partials apart; retries are answered items', () => {
+test('W031 + owner 2 Jan 2027: tests attempted counts every first attempt; averages compare full mocks with the same maximum; partials apart; reattempts kept apart', () => {
   const list = [a({ score: 90 }), a({ score: 70 }), a({ mode: 'daily', score: 4, attempted: 5, fullyCorrect: 4 }), a({ retryOf: 'x', score: 110, attempted: 100, fullyCorrect: 95, partial: 3 }), a({ blueprintId: 'old', score: 10 }), a({ status: 'void' }), a({ status: 'in_progress' })];
   const n = S.dashboardNumbers(list, E, NOW, 8, {});
-  assert.equal(n.testsAttempted, 5, 'two mocks, a daily, a retry and an old-pattern paper were submitted'); assert.equal(n.fullMocks, 2);
+  assert.equal(n.testsAttempted, 4, 'two mocks, a daily and an old-pattern paper; the reattempt is not a new test'); assert.equal(n.fullMocks, 2);
   assert.equal(n.averageScore, 80); assert.equal(n.bestScore, 90, 'the retry and the old pattern are not compared');
-  assert.equal(n.answersAttempted, 90 + 90 + 5 + 100 + 90, 'answered items include the retry'); assert.equal(n.partialAnswers, 3); assert.equal(n.accuracy, (70 + 70 + 4 + 95 + 70) / n.answersAttempted);
+  assert.equal(n.answersAttempted, 90 + 90 + 5 + 90, 'a reattempt of a remembered paper does not count'); assert.equal(n.partialAnswers, 0); assert.equal(n.accuracy, (70 + 70 + 4 + 70) / n.answersAttempted);
 });
 
 test('W032 + acceptance: a new learner sees no made-up numbers; the next topic comes from real accuracy, then the syllabus', () => {

@@ -46,6 +46,8 @@ const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
 // Submitted, not void, for this exam.
 const counted = (attempts, examId) => attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && a.voided !== true && a.preview !== true); // a draft preview never counts
+// Owner 2 Jan 2027: dashboard and performance numbers use first attempts only; a reattempt of a remembered paper would inflate them.
+const firsts = (attempts, examId) => counted(attempts, examId).filter((a) => !a.retryOf);
 
 function fullMockCards(attempts, examId) {
   const bp = BLUEPRINTS[examId];
@@ -60,7 +62,7 @@ function fullMockCards(attempts, examId) {
 // W031: partly correct answers are shown on their own (they are attempted, never "correct"); retries count as answered items.
 function accuracy(attempts, examId) {
   let attempted = 0; let correct = 0; let partial = 0;
-  for (const a of counted(attempts, examId)) { attempted += num(a.attempted); correct += num(a.fullyCorrect); partial += num(a.partial); }
+  for (const a of firsts(attempts, examId)) { attempted += num(a.attempted); correct += num(a.fullyCorrect); partial += num(a.partial); }
   return { value: attempted ? correct / attempted : null, attempted, partial, fullyCorrect: correct };
 }
 
@@ -81,7 +83,7 @@ function liveWindow(papers, nowMs) {
 
 function subjectAccuracy(attempts, examId) {
   const out = SUBJECTS.map(([key, name]) => ({ key, name, attempted: 0, fullyCorrect: 0, value: null }));
-  for (const a of counted(attempts, examId)) for (const s of out) { const x = (a.subjects || {})[s.key]; if (x) { s.attempted += num(x.attempted); s.fullyCorrect += num(x.fullyCorrect); } }
+  for (const a of firsts(attempts, examId)) for (const s of out) { const x = (a.subjects || {})[s.key]; if (x) { s.attempted += num(x.attempted); s.fullyCorrect += num(x.fullyCorrect); } }
   for (const s of out) s.value = s.attempted ? s.fullyCorrect / s.attempted : null;
   return out;
 }
@@ -126,7 +128,7 @@ function activeAttempt(attempts, examId, nowMs) {
 // My Results: every submitted or pending attempt, newest first (up to 100).
 function results(attempts, examId, nowMs) {
   return attempts.filter((a) => a && a.examId === examId && a.status === 'submitted' && !a.voided).sort((x, y) => num(y.submittedAtMs) - num(x.submittedAtMs)).slice(0, 100)
-    .map((a) => ({ id: a.id, mode: a.mode, title: cleanTitle(a.title), retry: !!a.retryOf, atMs: num(a.submittedAtMs), maxScore: num(a.maxScore) || null,
+    .map((a) => ({ id: a.id, mode: a.mode, title: cleanTitle(a.title), retry: !!a.retryOf, attemptNo: num(a.attemptNo) || 1, atMs: num(a.submittedAtMs), maxScore: num(a.maxScore) || null,
       score: a.resultReleaseAtMs > nowMs ? null : num(a.score), pendingUntilMs: a.resultReleaseAtMs > nowMs ? num(a.resultReleaseAtMs) : null,
       attempted: num(a.attempted), fullyCorrect: num(a.fullyCorrect) }));
 }
@@ -135,7 +137,7 @@ function results(attempts, examId, nowMs) {
 // with the same maximum only (fullMocks). Practice questions = answered items including retries.
 function dashboardNumbers(attempts, examId, nowMs, last, syllabus) {
   const acc = accuracy(attempts, examId); const fm = fullMockCards(attempts, examId);
-  return { ...fm, fullMocks: fm.testsAttempted, testsAttempted: counted(attempts, examId).length, accuracy: acc.value, answersAttempted: acc.attempted, partialAnswers: acc.partial, fullyCorrect: acc.fullyCorrect,
+  return { ...fm, fullMocks: fm.testsAttempted, testsAttempted: firsts(attempts, examId).length, accuracy: acc.value, answersAttempted: acc.attempted, partialAnswers: acc.partial, fullyCorrect: acc.fullyCorrect,
     nextTopic: nextTopic(attempts, examId, syllabus), streakDays: streak(attempts, nowMs),
     trend: scoreTrend(attempts, examId, last), subjects: subjectAccuracy(attempts, examId), recent: recent(attempts, examId, nowMs), results: results(attempts, examId, nowMs), active: activeAttempt(attempts, examId, nowMs) };
 }
