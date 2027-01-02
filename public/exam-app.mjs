@@ -512,6 +512,17 @@ async function exPause() {
   catch (e) { E.locked = false; alert(e.message || 'Could not pause. Check your connection and try again.'); if (/Time is up/.test(e.message || '')) exLoad(E.id); }
   draw();
 }
+// Exit: leave the test without submitting. Practice tests with a pause left: the clock stops (it uses one pause). Otherwise the
+// clock keeps running and the learner is told so. Nothing is submitted; the result appears only after Confirm submission.
+async function exExit() {
+  const E = S.ex; const canPause = E.data.pausable && E.data.pausesLeft > 0;
+  const msg = canPause ? 'Exit the test without submitting?\n\nYour answers are saved and the clock stops. Resume later from the dashboard.\nThis uses 1 pause (' + (E.data.pausesLeft - 1) + ' of 7 left after this).'
+    : 'Exit the test without submitting?\n\nYour answers are saved, but the clock keeps running' + (E.data.pausable ? ' (all 7 pauses are used)' : ' (this test cannot be paused)') + '. Come back from the dashboard before the time runs out.';
+  if (!confirm(msg)) return;
+  E.locked = true; draw(); await flush();
+  if (canPause) { try { await hub('pauseAttempt', { attemptId: E.id }); } catch (e) { E.locked = false; alert(e.message || 'Could not exit. Check your connection and try again.'); draw(); return; } }
+  clearInterval(S.exTick); S.ex = null; S.opts = null; location.hash = '#/dashboard'; load();
+}
 async function exResume() {
   const E = S.ex; E.busy = true; draw();
   try { await hub('resumeAttempt', { attemptId: E.id }); S.ex = null; load(); }
@@ -558,6 +569,7 @@ function examScreen(r) {
         h('button', { class: 'btn', type: 'button', id: 'ex-fplus', 'aria-label': 'Larger text', disabled: E.font >= 3, onclick: () => { E.font += 1; setPref(FONT_KEY, String(E.font)); draw(); } }, 'A+')),
       E.data.pausable ? h('button', { class: 'btn', type: 'button', id: 'ex-pause', disabled: E.locked || !E.data.pausesLeft, title: E.data.pausesLeft ? 'Stop the clock and leave; resume later' : 'All 7 pauses used for this paper',
         onclick: exPause }, E.data.pausesLeft ? 'Pause (' + E.data.pausesLeft + ' left)' : 'No pauses left') : null,
+      h('button', { class: 'btn', type: 'button', id: 'ex-exit', disabled: E.locked, title: 'Leave without submitting', onclick: exExit }, 'Exit'),
       h('button', { class: 'btn primary', type: 'button', id: 'ex-submit', disabled: E.locked, onclick: () => { E.summary = true; draw(); } }, 'Submit')));
   const palette = h('nav', { class: 'ex-pal', 'aria-label': 'Question palette' },
     h('ul', { class: 'ex-legend' }, Object.entries(STATE).map(([k, [t, ic]]) => h('li', { 'data-s': k }, h('span', { class: 'sw', 'aria-hidden': 'true' }, ic), t + ' ' + counts[k]))),
@@ -567,11 +579,14 @@ function examScreen(r) {
           return h('button', { type: 'button', id: 'pal-' + x.n, 'data-s': st, 'aria-current': i === E.cur && !E.summary ? 'true' : null, 'aria-label': 'Question ' + x.n + ': ' + STATE[st][0], onclick: () => go(i) }, String(x.n)); }))); }));
   if (E.summary) {
     const marked = counts.m + counts.am; const answered = counts.a + counts.am; const n = unsynced(E);
+    setTimeout(syncLabel, 0);
     return h('div', { class: 'ex', 'data-font': String(E.font) }, head, h('div', { class: 'ex-body' }, h('section', { class: 'card ex-q', id: 'ex-q', tabindex: '-1', 'aria-labelledby': 'sum-h' }, h('h2', { id: 'sum-h' }, E.timeUp ? 'Time is up' : 'Before you submit'),
       h('ul', { class: 'list' }, h('li', {}, 'Attempted: ', h('b', {}, String(answered)), ' (marked answers count)'), h('li', {}, 'Left blank: ', h('b', {}, String(E.qs.length - answered))), h('li', {}, 'Marked for review: ', h('b', {}, String(marked))),
         h('li', {}, 'Not yet saved: ', h('b', {}, String(n)), n ? ' — wait for "All answers saved" or check your connection.' : '')),
       E.err ? h('p', { class: 'alert', role: 'alert' }, E.err) : null,
+      E.timeUp ? null : h('p', { class: 'note' }, 'Confirm submission ends the test and shows your score. To leave and come back later, use Exit without submitting.'),
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', disabled: E.locked, onclick: () => { E.summary = false; E.err = ''; draw(); } }, 'Return to test'),
+        E.timeUp ? null : h('button', { class: 'btn', type: 'button', id: 'ex-exit2', disabled: E.locked, onclick: exExit }, 'Exit without submitting'),
         h('button', { class: 'btn primary', type: 'button', id: 'ex-confirm', disabled: E.locked, onclick: () => exFinish(true) }, E.locked ? 'Submitting…' : 'Confirm submission'))), palette),
       h('p', { id: 'ex-sync', class: 'ex-sync', role: 'status' }, ''));
   }
