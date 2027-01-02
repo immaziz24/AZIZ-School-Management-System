@@ -25,7 +25,8 @@ function policyOf(k) {
   if (Array.isArray(k)) return { ids: k, mode: 'normal' };
   const x = k || {}; const ids = Array.isArray(x.correctOptionIds) ? x.correctOptionIds : [];
   if (x.authority === 'withdrawn' && x.scoring === 'credit_all') return { ids, mode: 'credit' };
-  if ((!x.scoring || x.scoring === 'normal') && (!x.authority || x.authority === 'board_final')) return { ids, mode: 'normal' };
+  // aziz: the AZIZ answer key where WBJEEB published none (owner decision). Scored like a final key, labelled as AZIZ's.
+  if ((!x.scoring || x.scoring === 'normal') && (!x.authority || x.authority === 'board_final' || x.authority === 'aziz')) return { ids, mode: 'normal' };
   return { ids, mode: 'held', provisional: x.authority === 'editorial' && ids.length > 0 };
 }
 

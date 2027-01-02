@@ -1,6 +1,19 @@
 # Exam Hub — Mark 09 (Phases 17–18): Previous year papers
 
-Batch 146 · 2 Jan 2027
+Batch 146 · 2 Jan 2027 — first version (printed scans)
+Batch 147 · 2 Jan 2027 evening — owner decisions applied (below)
+
+## Owner decisions, 2 Jan 2027 evening (Batch 147)
+
+| Rank | Decision | What was done |
+|------|----------|---------------|
+| 1 | Real questions, not page screenshots | All 630 questions typed word for word from the printed papers, English + Bengali (English-only sections stay English). Checked against OCR of every page. `delivery: text` |
+| 2 | No QR codes | Text questions carry none. The 14 questions with a diagram show only the cropped diagram, with the page footer and its QR code cut off (each picture checked by eye). |
+| 3 | 2021 has no official key: AZIZ makes one | New key status `aziz`: scored like a final key, always labelled "AZIZ answer key (WBJEEB published no final key)". All 130 questions checked, with English + Bengali explanations including why the other options are wrong. 2021 S1 Q25 keyed A (homologous) with a note that the printed question is imperfect. |
+| 4 | 2022 S1 Q76 award | The 2022 notice only says W = withdrawn. WBJEEB's other final keys say W means marks to all appeared candidates, and the question has no correct option (answer 48/13 days). Set to `credit_all`. |
+| 5 | Both languages | Language switch English / English + বাংলা on the question screen and answer sheet. |
+
+The text package (`AZIZ_PYQ_TEXT`) is delivered to the owner outside the repo; it is never committed.
 
 ## What is built
 
@@ -33,8 +46,7 @@ Batch 146 · 2 Jan 2027
 
 | Rank | Item | Why |
 |------|------|-----|
-| 1 | Detailed Bengali explanations (why each wrong option is wrong) for the remaining ~570 questions | Must be written from each scan and checked by a subject reviewer; editor is ready. Will be done in later batches of ~20–50 per paper. |
-| 2 | Text mode (typed questions instead of scans) | Needs transcription and checking of 630 questions |
+| 1 | Detailed Bengali explanations (why each wrong option is wrong) for 2022–2025 (440 questions; 2021 done in Batch 147) | Must be written from each scan and checked by a subject reviewer; editor is ready. Will be done in later batches of ~20–50 per paper. |
 | 3 | Time spent per question, rankings, "practise similar" | Rest of Mark 9 / Mark 10 |
 
 ## Blocked (needs owner decision)

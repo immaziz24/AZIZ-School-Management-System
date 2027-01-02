@@ -228,6 +228,7 @@ function makeExamHub(deps) {
   // What the instructions screen shows for this choice, and whether everything needed is in place. No question ids or content
   // (W050: ranked questions are never exposed during preflight). Device storage and connectivity are checked in the browser.
   function pyqNotes(r) { const po = r.policy || {}; const out = [];
+    if (po.keyStatus === 'aziz' || po.keyStatus === 'aziz-hold') out.push('WBJEEB did not publish a final answer key for this paper. It is scored with the AZIZ answer key, worked out and checked by AZIZ teachers. It is not an official WBJEEB key.');
     if (po.keyStatus === 'provisional') out.push('No final WBJEEB answer key was found for this paper. The answers are worked out by AZIZ and are provisional, so you get a provisional score, not an official one.');
     if (po.held && po.keyStatus !== 'provisional') out.push(po.held + ' question' + (po.held > 1 ? 's are' : ' is') + ' on hold (withdrawn by WBJEEB, award not announced) and not scored.');
     if (po.withdrawn && po.keyStatus !== 'provisional') { const credit = po.withdrawn - (po.held || 0); if (credit > 0) out.push(credit + ' question' + (credit > 1 ? 's were' : ' was') + ' withdrawn by WBJEEB: everyone gets the marks.'); }
@@ -235,11 +236,11 @@ function makeExamHub(deps) {
     return out; }
   function instructionsOf(r, examId) {
     const bp = stats.BLUEPRINTS[examId] || null; const live = r.mode === 'live';
-    if (r.mode === 'previousYear' && r.policy && r.policy.delivery === 'scan') { const pat = pyq.patternOf(r.policy.year);
+    if (r.mode === 'previousYear' && r.policy && r.policy.year) { const pat = pyq.patternOf(r.policy.year); const scan = r.policy.delivery === 'scan';
       return { mode: r.mode, title: r.title, count: r.count, maxScore: r.maxScore, minutes: r.minutes, ranked: false, practice: !!r.policy.practice,
         sections: pat.ranges.map(([name, a, b]) => { const two = pat.catII.find(([x, y]) => x >= a && y <= b); return { name, questions: b - a + 1, range: 'Q' + a + '–' + b, marks: (b - a + 1) + (two ? two[1] - two[0] + 1 : 0), catII: two ? 'Q' + two[0] + '–' + two[1] : null, englishOnly: false }; }),
         marking: { single: 'One answer: +1 if correct, −0.25 if wrong, 0 if left blank.', multiple: pat.catII.length ? 'More than one answer may be correct: any wrong choice gives 0; otherwise 2 marks × the correct choices you picked ÷ all correct choices (partial credit).' : 'Every question in this paper has one answer.' },
-        language: 'Each question is shown as it was printed in the original paper, in English and Bengali. Zoom in or open it full screen if the print is small.',
+        language: scan ? 'Each question is shown as it was printed in the original paper, in English and Bengali. Zoom in or open it full screen if the print is small.' : 'The original questions, word for word, in English, or English with Bengali — switch at any time on the question screen. Basic English and Logical Reasoning were printed in English only. Questions with a diagram show the printed diagram.',
         notes: pyqNotes(r), resultRelease: 'Your result is shown as soon as you submit.', resultReleaseAtMs: null, liveCloseAtMs: null, reattempt: r.retryOf ? r.attemptNo - 1 : 0,
         online: 'Answers are saved to the server as you go. Stay online; if the connection drops, keep going and they sync when you are back.' }; }
     return { mode: r.mode, title: r.title, count: r.count, maxScore: r.maxScore, minutes: r.minutes, ranked: r.ranked,

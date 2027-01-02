@@ -1,4 +1,6 @@
-// Exam Hub — original previous year papers (owner decision 2 Jan 2027). WB ANM(R) & GNM 2021–2025, delivered as the printed scans.
+// Exam Hub — original previous year papers (owner decision 2 Jan 2027). WB ANM(R) & GNM 2021–2025.
+// Owner, 2 Jan 2027 evening: delivered as real text (English + Bengali, transcribed from the printed papers), not as page scans.
+// Only questions with a diagram keep a picture, with the printed QR codes blanked out. The older scan delivery still loads.
 // A repeatable owner-only import: dry run, hidden drafts, scans as server-only records, undo of a batch while it is a draft.
 // Identity is paperId + version (never the wording: the same question can recur across years). Keys, explanations, flags and
 // review notes live in examKeys (server-only). A paper reaches learners only when the owner publishes that version after ticking
@@ -9,7 +11,9 @@ const crypto = require('crypto');
 const EXAM = 'wb-anm-gnm';
 const SUBJECT = { 'Life Science': 'lifeScience', 'Physical Science': 'physicalScience', Mathematics: 'mathematics', 'English Grammar': 'basicEnglish', 'Basic English': 'basicEnglish',
   'General Knowledge': 'generalKnowledge', 'Logical Reasoning': 'logicalReasoning' };
-const AUTHORITY = ['board_final', 'editorial', 'withdrawn', 'unresolved'];
+// aziz = an answer key worked out and checked by AZIZ where WBJEEB published no final key (owner decision for 2021, 2 Jan 2027).
+// It is scored, and always shown to learners as "AZIZ answer key", never as an official WBJEEB key.
+const AUTHORITY = ['board_final', 'aziz', 'editorial', 'withdrawn', 'unresolved'];
 const SCORING = ['normal', 'hold', 'credit_all', 'pending_policy'];
 const FLAGS = ['image', 'academic', 'bengali', 'qr'];
 // The printed patterns: 2021 had 65 single-answer items (65 marks); from 2022, 100 items (115 marks) with Category II at Q31–40 and Q56–60.
@@ -38,7 +42,8 @@ function checkPyq(meta, paper, priv, scanPaths) {
   if (!(year >= 2015 && year <= 2035)) bad(pid + ': year ' + m.year + ' is not valid.');
   if (Number(m.questionCount) !== pat.questions || Number(m.maxMarks) !== pat.marks || Number(m.durationSeconds) !== pat.minutes * 60)
     bad(pid + ': ' + year + ' papers have ' + pat.questions + ' questions, ' + pat.marks + ' marks and ' + pat.minutes + ' minutes.');
-  if (m.shuffle !== false || m.delivery !== 'scan') bad(pid + ': previous year papers keep the printed order and are delivered as scans (shuffle false, delivery scan).');
+  const text = m.delivery === 'text';
+  if (m.shuffle !== false || !['scan', 'text'].includes(m.delivery)) bad(pid + ': previous year papers keep the printed order (shuffle false) and are delivered as text or scans.');
   const qs = Array.isArray(p.questions) ? p.questions : []; const sols = Array.isArray(k.solutions) ? k.solutions : [];
   if (qs.length !== pat.questions) bad(pid + ': ' + qs.length + ' questions in the paper file, ' + pat.questions + ' expected (a partial file cannot be imported).');
   if (sols.length !== qs.length) bad(pid + ': ' + sols.length + ' keys for ' + qs.length + ' questions.');
@@ -56,21 +61,27 @@ function checkPyq(meta, paper, priv, scanPaths) {
     const opts = Array.isArray(q.optionIds) ? q.optionIds : [];
     if (opts.join() !== 'A,B,C,D') bad(tag + ': options must be A, B, C, D in printed order.');
     if (q.correctOptionIds !== undefined || q.explanationEn !== undefined) bad(tag + ': the paper file must not contain answers or explanations.');
-    const img = str(q.image, 120); if (!/^scans\/[0-9a-z]+\/\d{3}\.jpg$/.test(img)) bad(tag + ': scan path "' + img + '" is not valid.'); else if (scanPaths && !have.has(img)) bad(tag + ': the scan ' + img + ' was not among the chosen files.');
+    const img = str(q.image, 120); const needImg = !text || !!img;
+    if (needImg && !/^scans\/[0-9a-z]+\/\d{3}\.jpg$/.test(img)) bad(tag + ': picture path "' + img + '" is not valid.'); else if (needImg && scanPaths && !have.has(img)) bad(tag + ': the picture ' + img + ' was not among the chosen files.');
+    const tx = text ? q.text || {} : {}; const side = (l) => ({ q: str((tx[l] || {}).q, 3000), o: (Array.isArray((tx[l] || {}).o) ? tx[l].o : []).map((x) => str(x, 600)) });
+    const en = side('en'); const bn = side('bn');
+    if (text && (!en.q || en.o.length !== 4 || en.o.some((x) => !x))) bad(tag + ': the English question and all four options are needed.');
+    if (text && bn.q && (bn.o.length !== 4 || bn.o.some((x) => !x))) bad(tag + ': the Bengali text needs all four options.');
     if (!AUTHORITY.includes(s.authority) || !SCORING.includes(s.scoring)) bad(tag + ': authority and scoring must be one of the known values.');
     const key = Array.isArray(s.correctOptionIds) ? s.correctOptionIds.map(String) : null;
     if (!key || new Set(key).size !== key.length || key.some((x) => !opts.includes(x))) bad(tag + ': malformed key.');
-    else if ((s.authority === 'board_final' || s.authority === 'editorial') && !key.length) bad(tag + ': a ' + s.authority + ' key needs at least one option.');
+    else if (['board_final', 'aziz', 'editorial'].includes(s.authority) && !key.length) bad(tag + ': a ' + s.authority + ' key needs at least one option.');
     else if ((s.authority === 'withdrawn' || s.authority === 'unresolved') && key.length) bad(tag + ': a ' + s.authority + ' question keeps an empty key.');
     else if (!two && key.length > 1) bad(tag + ': a single-answer question has ' + key.length + ' keyed options.');
-    if (s.authority === 'board_final' && s.scoring !== 'normal') bad(tag + ': a final board key is scored normally.');
+    if ((s.authority === 'board_final' || s.authority === 'aziz') && s.scoring !== 'normal') bad(tag + ': a ' + (s.authority === 'aziz' ? 'AZIZ' : 'final board') + ' key is scored normally.');
     if (s.scoring === 'credit_all' && s.authority !== 'withdrawn') bad(tag + ': only a withdrawn question can give marks to all.');
     if (str(s.explanationEn, 4000).length < 20) bad(tag + ': the English explanation or exception note is missing.');
     sum += two ? 2 : 1;
     const id = itemIdOf(qid, ver);
     items.push({ id, data: { examId: EXAM, paperId: docIdOf(pid, ver), questionId: qid, version: ver, number: n, subject: SUBJECT[q.subject] || '', subjectLabel: str(q.subject, 40),
-      category: two ? 'II' : 'I', marks: two ? 2 : 1, selection: two ? 'multiple' : 'single', delivery: 'scan', scanPath: img, sourcePage: Number(q.sourcePage) || null,
-      options: opts.map((o) => ({ id: o })), chapter: str(q.subject, 40), topic: str(q.subject, 40), difficulty: 'medium', status: 'draft', clearedFor: ['previousYear'] } });
+      category: two ? 'II' : 'I', marks: two ? 2 : 1, selection: two ? 'multiple' : 'single', delivery: text ? 'text' : 'scan', scanPath: img || null, sourcePage: Number(q.sourcePage) || null,
+      ...(text ? { en: en.q, bn: bn.q && bn.q !== en.q ? bn.q : '', figure: img ? { type: 'scan' } : null } : {}),
+      options: opts.map((o, j) => (text ? { id: o, en: en.o[j] || '', bn: bn.q && bn.q !== en.q ? bn.o[j] || '' : '' } : { id: o })), chapter: str(q.subject, 40), topic: str(q.subject, 40), difficulty: 'medium', status: 'draft', clearedFor: ['previousYear'] } });
     const rec = { correctOptionIds: key ? key.slice().sort() : [], sourceCode: str(s.sourceCode, 8), authority: s.authority, scoring: s.scoring,
       explanationEn: str(s.explanationEn, 4000), explanationBn: str(s.explanationBn, 6000) };
     keys.push({ id, data: { examId: EXAM, paperId: docIdOf(pid, ver), questionId: qid, version: ver, number: n, ...rec, reviewStatus: str(s.reviewStatus, 40) || 'awaiting_review',
@@ -79,11 +90,12 @@ function checkPyq(meta, paper, priv, scanPaths) {
   if (qs.length === pat.questions && sum !== pat.marks) bad(pid + ': marks add to ' + sum + ', ' + pat.marks + ' expected.');
   const held = keys.filter((x) => !['normal'].includes(x.data.scoring) && x.data.scoring !== 'credit_all').length;
   const withdrawn = keys.filter((x) => x.data.authority === 'withdrawn').length;
-  const keyStatus = keys.length && keys.every((x) => x.data.authority === 'editorial' || x.data.authority === 'unresolved') ? 'provisional' : held ? 'partial-hold' : 'official';
+  const keyStatus = keys.length && keys.every((x) => x.data.authority === 'editorial' || x.data.authority === 'unresolved') ? 'provisional'
+    : keys.length && keys.some((x) => x.data.authority === 'aziz') ? (held ? 'aziz-hold' : 'aziz') : held ? 'partial-hold' : 'official';
   const title = str(m.title, 120) || ('WB ANM(R) & GNM ' + year + (m.shift ? ' • Shift ' + m.shift : ''));
   return { ok: problems.length === 0, problems, paper: { id: docIdOf(pid, ver), data: { examId: EXAM, paperId: pid, version: ver, mode: 'previousYear', pyq: true, status: 'draft',
     title, year, shift: m.shift ? Number(m.shift) : null, bookletSeries: str(m.bookletSeries, 2), minutes: pat.minutes, maxScore: pat.marks, questionCount: pat.questions,
-    itemIds: items.map((x) => x.id), delivery: 'scan', shuffle: false, sourcePdf: str(m.sourcePdf, 120), fileSHA256: str(m.fileSHA256, 64), boardNotice: str(k.boardNotice, 300),
+    itemIds: items.map((x) => x.id), delivery: text ? 'text' : 'scan', pictures: items.filter((x) => x.data.scanPath).length, shuffle: false, sourcePdf: str(m.sourcePdf, 120), fileSHA256: str(m.fileSHA256, 64), boardNotice: str(k.boardNotice, 300),
     keyStatus, held, withdrawn, clearedForUse: false, reviewStatus: 'awaiting_review' } }, items, keys };
 }
 
@@ -132,7 +144,7 @@ function makePyqAdmin({ db, FieldValue }) {
     const b = db.batch(); let n = 0;
     files.forEach((f, i) => {
       const it = items[i]; const id = str(f.itemId, 90); const data = String(f.data || '');
-      if (!it.exists || it.data().delivery !== 'scan') { problems.push(id + ': question not found.'); return; }
+      if (!it.exists || !it.data().scanPath) { problems.push(id + ': question not found, or it has no picture.'); return; }
       if (it.data().status !== 'draft') { problems.push(id + ': already published; its scan is kept as it is.'); return; }
       if (str(f.path, 120) !== it.data().scanPath) { problems.push(id + ': the file ' + f.path + ' is not this question\'s scan.'); return; }
       let buf; try { buf = Buffer.from(data, 'base64'); } catch { buf = Buffer.alloc(0); }
@@ -165,7 +177,9 @@ function makePyqAdmin({ db, FieldValue }) {
     const ids = ps.data().itemIds || []; const [keys, reps] = await Promise.all([db.getAll(...ids.map((i) => db.doc('examKeys/' + i))),
       db.collection('examReports').where('paperId', '==', id).where('open', '==', true).limit(500).get().catch(() => ({ docs: [] }))]);
     const repBy = {}; for (const r of reps.docs) { const n = r.data().number; (repBy[n] = repBy[n] || []).push({ id: r.id, text: r.data().text, atMs: r.data().atMs }); }
-    const rows = keys.map((s, i) => { const k = s.exists ? s.data() : {}; return { itemId: ids[i], number: i + 1, key: k.correctOptionIds || [], sourceCode: k.sourceCode, authority: k.authority, scoring: k.scoring,
+    const its = await db.getAll(...ids.map((i) => db.doc('examItems/' + i)));
+    const rows = keys.map((s, i) => { const k = s.exists ? s.data() : {}; const q = its[i].exists ? its[i].data() : {}; return { itemId: ids[i], number: i + 1, key: k.correctOptionIds || [], sourceCode: k.sourceCode, authority: k.authority, scoring: k.scoring,
+      delivery: q.delivery || 'scan', picture: !!q.scanPath, subject: q.subjectLabel || '', category: q.category, en: q.en || '', bn: q.bn || '', options: (q.options || []).map((o) => ({ id: o.id, en: o.en || '', bn: o.bn || '' })), textEdits: (q.textRevisions || []).length,
       explanationEn: k.explanationEn || '', explanationBn: k.explanationBn || '', reviewed: !!k.reviewed, reviewStatus: k.reviewStatus, flags: k.flags || {}, edited: (k.revisions || []).length,
       original: k.original || null, revisions: (k.revisions || []).slice(-5), reports: repBy[i + 1] || [] }; });
     const f = str(d.filter, 20); const pick = { unverified: (r) => !r.reviewed, withdrawn: (r) => r.authority === 'withdrawn', hold: (r) => r.scoring === 'hold' || r.scoring === 'pending_policy',
@@ -188,12 +202,26 @@ function makePyqAdmin({ db, FieldValue }) {
       const authority = d.authority !== undefined ? d.authority : k.authority; const scoring = d.scoring !== undefined ? d.scoring : k.scoring;
       if (!AUTHORITY.includes(authority) || !SCORING.includes(scoring)) return { ok: false, error: 'Unknown authority or scoring.' };
       if ((authority === 'withdrawn' || authority === 'unresolved') ? uniq.length : !uniq.length) return { ok: false, error: authority + ' needs ' + ((authority === 'withdrawn' || authority === 'unresolved') ? 'an empty key.' : 'at least one option.') };
-      if (authority === 'board_final' && scoring !== 'normal') return { ok: false, error: 'A final board key is scored normally.' };
+      if ((authority === 'board_final' || authority === 'aziz') && scoring !== 'normal') return { ok: false, error: 'A final board key or an AZIZ key is scored normally.' };
       if (scoring === 'credit_all' && authority !== 'withdrawn') return { ok: false, error: 'Only a withdrawn question can give marks to all.' };
       const its = await db.doc('examItems/' + id).get(); if (its.exists && its.data().category !== 'II' && uniq.length > 1) return { ok: false, error: 'A single-answer question takes one key.' };
       set('correctOptionIds', uniq); set('authority', authority); set('scoring', scoring);
       if ((upd.correctOptionIds || upd.authority || upd.scoring) && str(d.reason, 300).length < 5) return { ok: false, error: 'Write the reason for changing the key or its status.' };
     }
+    const textIn = d.text && typeof d.text === 'object' ? d.text : null; let textUpd = null;
+    if (textIn) {
+      if (live) return { ok: false, error: 'This paper is published. Withdraw it first to correct the wording.' };
+      const its = await db.doc('examItems/' + id).get(); const q = its.exists ? its.data() : null; if (!q || q.delivery !== 'text') return { ok: false, error: 'This question has no text to edit.' };
+      const en = str(textIn.en, 3000); const bn = str(textIn.bn, 3000); const oe = (Array.isArray(textIn.optionsEn) ? textIn.optionsEn : []).map((x) => str(x, 600)); const ob = (Array.isArray(textIn.optionsBn) ? textIn.optionsBn : []).map((x) => str(x, 600));
+      if (!en || oe.length !== 4 || oe.some((x) => !x)) return { ok: false, error: 'The English question and all four English options are needed.' };
+      if (bn && (ob.length !== 4 || ob.some((x) => !x))) return { ok: false, error: 'Give all four Bengali options, or leave the Bengali question empty.' };
+      const options = q.options.map((o, j) => ({ id: o.id, en: oe[j], bn: bn ? ob[j] : '' }));
+      if (en !== q.en || bn !== (q.bn || '') || JSON.stringify(options) !== JSON.stringify(q.options)) {
+        if (str(d.reason, 300).length < 5) return { ok: false, error: 'Write the reason for correcting the wording (for example: typo against the printed paper).' };
+        textUpd = { en, bn, options, textRevisions: FieldValue.arrayUnion({ atMs: Date.now(), by, reason: str(d.reason, 300), before: { en: q.en, bn: q.bn || '', options: q.options } }) };
+      }
+    }
+    if (textUpd) { await db.doc('examItems/' + id).update(textUpd); if (!Object.keys(upd).length) return { ok: true, changed: ['text'] }; }
     if (!Object.keys(upd).length) return { ok: true, unchanged: true };
     const rev = { atMs: Date.now(), by, reason: str(d.reason, 300), before };
     await ref.update({ ...upd, revisions: FieldValue.arrayUnion(rev), reviewedBy: upd.reviewed ? by : k.reviewedBy || null, updatedAtMs: rev.atMs });
@@ -208,8 +236,9 @@ function makePyqAdmin({ db, FieldValue }) {
     const checks = d.checks || {}; const missing = CHECKS.filter((c) => checks[c] !== true);
     if (missing.length) return { ok: false, error: 'Tick every release check first: ' + missing.join(', ') + '.' };
     if (d.confirm !== true) return { ok: false, error: 'Confirm the publication.' };
-    const scans = await db.getAll(...p.itemIds.map((i) => db.doc('examScans/' + i)), { fieldMask: ['bytes'] }); const lost = scans.filter((x) => !x.exists).length;
-    if (lost) return { ok: false, error: lost + ' scan(s) are not stored yet. Upload the scans folder again.' };
+    const its = await db.getAll(...p.itemIds.map((i) => db.doc('examItems/' + i)), { fieldMask: ['scanPath'] }); const withPic = p.itemIds.filter((i, j) => its[j].exists && its[j].data().scanPath);
+    const scans = withPic.length ? await db.getAll(...withPic.map((i) => db.doc('examScans/' + i)), { fieldMask: ['bytes'] }) : []; const lost = scans.filter((x) => !x.exists).length;
+    if (lost) return { ok: false, error: lost + ' picture(s) are not stored yet. Choose the folder again and import.' };
     const at = Date.now();
     for (let i = 0; i < p.itemIds.length; i += 400) { const b = db.batch(); for (const it of p.itemIds.slice(i, i + 400)) b.update(db.doc('examItems/' + it), { status: 'published', statusAtMs: at }); await b.commit(); }
     await ref.update({ status: 'published', clearedForUse: true, publishedAtMs: at, releasedBy: by, releaseChecks: { ...Object.fromEntries(CHECKS.map((c) => [c, true])), by, atMs: at } });
